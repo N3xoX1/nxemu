@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "common/scratch_buffer.h"
+#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/engines/sw_blitter/blitter.h"
 #include "yuzu_video_core/engines/sw_blitter/converter.h"
 #include "yuzu_video_core/guest_memory.h"
@@ -37,7 +38,7 @@ void NearestNeighbor(std::span<const uint8_t> input, std::span<uint8_t> output, 
         size_t src_x = 0;
         for (uint32_t x = 0; x < dst_width; x++) {
             const size_t read_from = ((src_y * src_width + src_x) >> 32) * bpp;
-            const size_t write_to = (y * dst_width + x) * bpp;
+            const size_t write_to = (size_t{y} * dst_width + x) * bpp;
 
             std::memcpy(&output[write_to], &input[read_from], bpp);
             src_x += dx_du;
@@ -55,7 +56,7 @@ void NearestNeighborFast(std::span<const float> input, std::span<float> output, 
         size_t src_x = 0;
         for (uint32_t x = 0; x < dst_width; x++) {
             const size_t read_from = ((src_y * src_width + src_x) >> 32) * ir_components;
-            const size_t write_to = (y * dst_width + x) * ir_components;
+            const size_t write_to = (size_t{y} * dst_width + x) * ir_components;
 
             std::memcpy(&output[write_to], &input[read_from], sizeof(float) * ir_components);
             src_x += dx_du;
@@ -105,7 +106,7 @@ void Bilinear(std::span<const float> input, std::span<float> output, size_t src_
 
             const std::array<float, ir_components> result = BilinearSample(x0_y0, x1_y0, x0_y1, x1_y1, weight_x, weight_y);
 
-            const size_t write_to = (y * dst_width + x) * ir_components;
+            const size_t write_to = (size_t{y} * dst_width + x) * ir_components;
 
             std::memcpy(&output[write_to], &result, sizeof(float) * ir_components);
         }
@@ -126,12 +127,18 @@ void ProcessPitchLinear(std::span<const uint8_t> input, std::span<uint8_t> outpu
     }
 }
 
-size_t SurfaceSize(const Fermi2D::Surface& surface, uint32_t bytes_per_pixel) {
+// A staging image larger than this comes from broken registers
+constexpr size_t MAX_BLIT_SIZE = size_t{4} << 30;
+
+size_t SurfaceSize(const Fermi2D::Surface& surface, uint32_t bytes_per_pixel, int32_t x1, int32_t y1) {
     if (surface.linear == Fermi2D::MemoryLayout::BlockLinear) {
         return CalculateSize(true, bytes_per_pixel, surface.width, surface.height, surface.depth,
                              surface.block_height, surface.block_depth);
     }
-    return static_cast<size_t>(surface.pitch * surface.height);
+    // The rectangle can end past the lines of the surface
+    const size_t rectangle_end =
+        size_t{surface.pitch} * static_cast<uint32_t>(y1 - 1) + size_t{static_cast<uint32_t>(x1)} * bytes_per_pixel;
+    return std::max(size_t{surface.pitch} * surface.height, rectangle_end);
 }
 
 } // namespace
@@ -154,20 +161,50 @@ SoftwareBlitEngine::~SoftwareBlitEngine() = default;
 
 bool SoftwareBlitEngine::Blit(Fermi2D::Surface& src, Fermi2D::Surface& dst,
                               Fermi2D::Config& config) {
-    const uint32_t src_extent_x = config.src_x1 - config.src_x0;
-    const uint32_t src_extent_y = config.src_y1 - config.src_y0;
+    const auto extent = [](int32_t begin, int32_t end) {
+        return static_cast<uint32_t>(end) - static_cast<uint32_t>(begin);
+    };
+    // A corner origin moves the start of a reduced blit before the surface
+    config.src_x0 = std::max(config.src_x0, 0);
+    config.src_y0 = std::max(config.src_y0, 0);
+    if (config.src_x1 < config.src_x0 || config.src_y1 < config.src_y0 ||
+        config.dst_x1 < config.dst_x0 || config.dst_y1 < config.dst_y0 || config.dst_x0 < 0 ||
+        config.dst_y0 < 0) {
+        // Only the accelerated path draws mirrored blits, their extents wrap to 4 billion pixels here
+        LOG_ERROR(HW_GPU, "Skipping blit from ({}, {})-({}, {}) to ({}, {})-({}, {})",
+                  config.src_x0, config.src_y0, config.src_x1, config.src_y1, config.dst_x0,
+                  config.dst_y0, config.dst_x1, config.dst_y1);
+        return false;
+    }
+    const uint32_t src_extent_x = extent(config.src_x0, config.src_x1);
+    const uint32_t src_extent_y = extent(config.src_y0, config.src_y1);
 
-    const uint32_t dst_extent_x = config.dst_x1 - config.dst_x0;
-    const uint32_t dst_extent_y = config.dst_y1 - config.dst_y0;
+    const uint32_t dst_extent_x = extent(config.dst_x0, config.dst_x1);
+    const uint32_t dst_extent_y = extent(config.dst_y0, config.dst_y1);
+    if (src_extent_x == 0 || src_extent_y == 0 || dst_extent_x == 0 || dst_extent_y == 0) {
+        // Nothing to copy, and the resampling would divide by zero
+        return true;
+    }
     const uint32_t src_bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(src.format));
     const uint32_t dst_bytes_per_pixel = BytesPerBlock(PixelFormatFromRenderTargetFormat(dst.format));
-    const size_t src_size = SurfaceSize(src, src_bytes_per_pixel);
+    const size_t src_size = SurfaceSize(src, src_bytes_per_pixel, config.src_x1, config.src_y1);
+    const size_t dst_size = SurfaceSize(dst, dst_bytes_per_pixel, config.dst_x1, config.dst_y1);
+    // Checked apart first, as the products below can wrap even in 64 bits
+    if (uint64_t{src_extent_x} * src_extent_y > MAX_BLIT_SIZE ||
+        uint64_t{dst_extent_x} * dst_extent_y > MAX_BLIT_SIZE ||
+        size_t{src_extent_x} * src_extent_y * src_bytes_per_pixel > MAX_BLIT_SIZE ||
+        size_t{dst_extent_x} * dst_extent_y * dst_bytes_per_pixel > MAX_BLIT_SIZE ||
+        src_size > MAX_BLIT_SIZE || dst_size > MAX_BLIT_SIZE) {
+        LOG_ERROR(HW_GPU, "Skipping a blit of {}x{} to {}x{} pixels", src_extent_x, src_extent_y,
+                  dst_extent_x, dst_extent_y);
+        return false;
+    }
 
     Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::SafeRead> tmp_buffer(
         memory_manager, src.Address(), src_size, &impl->tmp_buffer);
 
-    const size_t src_copy_size = src_extent_x * src_extent_y * src_bytes_per_pixel;
-    const size_t dst_copy_size = dst_extent_x * dst_extent_y * dst_bytes_per_pixel;
+    const size_t src_copy_size = size_t{src_extent_x} * src_extent_y * src_bytes_per_pixel;
+    const size_t dst_copy_size = size_t{dst_extent_x} * dst_extent_y * dst_bytes_per_pixel;
 
     impl->src_buffer.resize_destructive(src_copy_size);
 
@@ -222,7 +259,6 @@ bool SoftwareBlitEngine::Blit(Fermi2D::Surface& src, Fermi2D::Surface& dst,
         impl->dst_buffer.swap(impl->src_buffer);
     }
 
-    const size_t dst_size = SurfaceSize(dst, dst_bytes_per_pixel);
     Tegra::Memory::GpuGuestMemoryScoped<uint8_t, 
         GuestMemoryFlags::SafeReadWrite>
         tmp_buffer2(memory_manager, dst.Address(), dst_size, &impl->tmp_buffer);

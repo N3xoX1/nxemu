@@ -863,7 +863,8 @@ private:
 
     /// Find or create a view for a render target with the given image parameters
     [[nodiscard]] ImageViewId FindRenderTargetView(const ImageInfo& info, GPUVAddr gpu_addr,
-                                                   bool discard_contents = false);
+                                                   bool discard_contents = false,
+                                                   uint32_t base_layer = 0);
 
     [[nodiscard]] bool CanDiscardOnClear(const ImageInfo& info, bool is_color, size_t index,
                                          const VideoCommon::IR::ClearCommand* clear);

@@ -500,6 +500,11 @@ Shader::VtgVertexInputs MakeVtgVertexInputs(const FixedPipelineState& state) {
         case Size::Size_R8_G8_B8_A8:
         case Size::Size_X8_B8_G8_R8:
             set_size(4, 8);
+            if (attribute.bgra != 0 && attribute.Type() == Type::UNorm) {
+                input.packed_offsets = {16, 8, 0, 24};
+                input.packed_bits = {8, 8, 8, 8};
+                input.bits = 0;
+            }
             break;
         case Size::Size_R8_G8_B8:
             set_size(3, 8);
@@ -3129,6 +3134,11 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
             Shader::IR::Program program_vb{
                 TranslateProgram(pools.inst, pools.block, env, cfg, graphics_host_info)};
             programs[index] = MergeDualVertexPrograms(program_va, program_vb, env);
+        }
+        if (!VideoCommon::FitsTextureBufferLimit(programs[index].info)) {
+            LOG_WARNING(Render_Vulkan, "Skipping pipeline {:016x}: stage {} has more than {} buffers",
+                        hash, index, VideoCommon::NUM_TEXTURE_BUFFERS);
+            return nullptr;
         }
         if (index == 1 && !uses_vertex_a) {
             // The key masks attributes the header does not declare, so such a read gets (0,0,0,1)

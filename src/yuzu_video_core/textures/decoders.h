@@ -56,15 +56,17 @@ void SwizzleTexture(std::span<uint8_t> output, std::span<const uint8_t> input, u
 std::size_t CalculateSize(bool tiled, uint32_t bytes_per_pixel, uint32_t width, uint32_t height, uint32_t depth,
                           uint32_t block_height, uint32_t block_depth);
 
-/// Copies an untiled subrectangle into a tiled surface.
+/// Copies an untiled subrectangle into a tiled surface. The extent_y lines are one after another in
+/// linear memory; those past the bottom of a slice go on at origin_y of the next one.
 void SwizzleSubrect(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel, uint32_t width,
                     uint32_t height, uint32_t depth, uint32_t origin_x, uint32_t origin_y, uint32_t extent_x, uint32_t extent_y,
-                    uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear);
+                    uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear, uint32_t origin_z = 0);
 
-/// Copies a tiled subrectangle into a linear surface.
+/// Copies a tiled subrectangle into a linear surface, with the lines as in SwizzleSubrect.
 void UnswizzleSubrect(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel,
                       uint32_t width, uint32_t height, uint32_t depth, uint32_t origin_x, uint32_t origin_y, uint32_t extent_x,
-                      uint32_t extent_y, uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear);
+                      uint32_t extent_y, uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear,
+                      uint32_t origin_z = 0);
 
 /// Obtains the offset of the gob for positions 'dst_x' & 'dst_y'
 uint64_t GetGOBOffset(uint32_t width, uint32_t height, uint32_t dst_x, uint32_t dst_y, uint32_t block_height,

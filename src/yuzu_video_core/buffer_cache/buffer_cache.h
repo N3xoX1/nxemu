@@ -1272,6 +1272,10 @@ void BufferCache<P>::UnbindGraphicsTextureBuffers(size_t stage) {
 template <class P>
 void BufferCache<P>::BindGraphicsTextureBuffer(size_t stage, size_t tbo_index, GPUVAddr gpu_addr,
                                                uint32_t size, PixelFormat format, bool is_written) {
+    if (stage >= NUM_STAGES || tbo_index >= NUM_TEXTURE_BUFFERS) [[unlikely]] {
+        LOG_ERROR(HW_GPU, "Texture buffer index {} of stage {} is out of bounds", tbo_index, stage);
+        return;
+    }
     channel_state->enabled_texture_buffers[stage] |= 1U << tbo_index;
     channel_state->written_texture_buffers[stage] |= (is_written ? 1U : 0U) << tbo_index;
     channel_state->texture_buffers[stage][tbo_index] =

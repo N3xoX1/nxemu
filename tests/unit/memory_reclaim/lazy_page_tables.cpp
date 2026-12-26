@@ -41,6 +41,19 @@ void CheckMultiLevelPageTableLifetime() {
     Check(moved[0x1000000 >> 12] == 0x87654321u, "move-constructed multi-level page table lost data");
 }
 
+// The last range ends where the address space does: its end is past the first level. Reserving
+// a chunk must not allocate the one after it either.
+void CheckMultiLevelPageTableEnd() {
+    Common::MultiLevelPageTable<uint32_t> table{32, 8, 12};
+    table.ReserveRange(0xFFFFF000, 0x1000);
+    table[0xFFFFF] = 7;
+    Check(table[0xFFFFF] == 7, "the last page is not reserved");
+    table.ReserveRange(0x1000000, 0x1000000);
+    table.ReserveRange(0x3000000, 0);
+    table[0x1FFFFFF >> 12] = 9;
+    Check(table[0x1FFFFFF >> 12] == 9, "the end of a chunk is not reserved");
+}
+
 #ifdef _WIN32
 void CheckGuardLifetime() {
     constexpr size_t Size = 64 << 20;
@@ -86,6 +99,7 @@ void CheckLazyCommitLifetime() {
 
 int main() {
     CheckMultiLevelPageTableLifetime();
+    CheckMultiLevelPageTableEnd();
 #ifdef _WIN32
     CheckGuardLifetime();
     CheckLazyCommitLifetime();

@@ -111,10 +111,12 @@ void State::ProcessData(std::span<const uint8_t> read_buffer) {
         Tegra::Memory::GpuGuestMemoryScoped<uint8_t, GuestMemoryFlags::SafeReadCachedWrite>
             tmp(memory_manager, address, dst_size, &tmp_buffer);
 
+        // The slice of a volume the lines start in, one the surface doesn't have is ignored
+        const uint32_t origin_z = regs.dest.layer < regs.dest.depth ? regs.dest.layer : 0;
         Tegra::Texture::SwizzleSubrect(tmp, read_buffer, bytes_per_pixel, width, regs.dest.height,
                                        regs.dest.depth, x_offset, regs.dest.y, x_elements,
                                        regs.line_count, regs.dest.BlockHeight(),
-                                       regs.dest.BlockDepth(), source_pitch);
+                                       regs.dest.BlockDepth(), source_pitch, origin_z);
     }
 }
 

@@ -120,6 +120,11 @@ public:
      */
     virtual void Execute(const std::vector<uint32_t>& parameters, uint32_t method) = 0;
 
+    /// HLE macros only. How many parameters the macro reads whatever they are.
+    virtual uint32_t ParameterCount() const {
+        return 0;
+    }
+
     /// HLE macros only. Applies to the decode side registers the register writes that Execute
     /// leaves on the execute side registers.
     virtual void FrontEffects([[maybe_unused]] const std::vector<uint32_t>& parameters,
@@ -201,11 +206,15 @@ protected:
     virtual std::unique_ptr<CachedMacro> Compile(const std::vector<uint32_t>& code) = 0;
 
 private:
+    /// The parameters of a call, or a copy completed with zeros when the guest gave too few
+    const std::vector<uint32_t>& CompleteParameters(const std::vector<uint32_t>& parameters, uint32_t count);
+
     struct CacheInfo {
         std::unique_ptr<CachedMacro> lle_program{};
         std::unique_ptr<CachedMacro> hle_program{};
         uint64_t hash{};
         bool has_hle_program{};
+        uint32_t parameter_count{};
     };
 
     /// Direct lookup of compiled macros by code position, kept in sync with macro_cache. It avoids
@@ -213,6 +222,7 @@ private:
     struct FastEntry {
         CachedMacro* program{};
         bool is_lle{};
+        uint32_t parameter_count{};
     };
     static constexpr std::size_t FAST_LOOKUP_SIZE = 0x2000;
 
@@ -220,6 +230,7 @@ private:
     std::vector<FastEntry> fast_lookup;
     std::unordered_map<uint32_t, std::vector<uint32_t>> uploaded_macro_code;
     std::unique_ptr<HLEMacro> hle_macros;
+    std::vector<uint32_t> completed_parameters;
     Engines::Maxwell3D& maxwell3d;
 };
 

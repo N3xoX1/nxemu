@@ -348,6 +348,7 @@ void TestTargets() {
     tiled.tile_mode.block_height.Assign(4);
     Regs::RenderTargetConfig& linear = regs->rt[1];
     linear = tiled;
+    tiled.base_layer = 3;
     linear.address_high = 1;
     linear.width = 5120;
     linear.tile_mode.is_pitch_linear.Assign(1);
@@ -365,6 +366,8 @@ void TestTargets() {
               color.width == 1280 && color.height == 720 && color.layers == 6 &&
               color.layer_stride == 0x4000 && color.pitch == 0,
           "tiled color target");
+    Check(color.base_layer == 3 && block.colors[1].base_layer == 0,
+          "first layer of a color target");
     Check(color.tiling == SurfaceTiling::Block && color.kind == SurfaceKind::Layered &&
               color.block_bytes_log2 == 6 && color.block_rows_log2 == 7 &&
               color.block_slices_log2 == 0,
@@ -568,12 +571,13 @@ void TestVertexInput() {
     }
     regs->vertex_attrib_format[3].constant.Assign(0);
     regs->vertex_attrib_format[3].buffer.Assign(5);
+    regs->vertex_attrib_format[3].bgra.Assign(1);
     regs->vertex_streams[5].frequency = 2;
     regs->vertex_streams[6].frequency = 3;
     regs->vertex_stream_instances.is_instanced[5] = 1;
     const VertexInputBlock block = Lowered<VertexInputBlock>(*regs);
     Check(block.attributes[3].enable == 1 && block.attributes[3].buffer == 5 &&
-              block.attributes[3].offset == 0x44,
+              block.attributes[3].offset == 0x44 && block.attributes[3].bgra == 1,
           "vertex attribute");
     Check(block.attributes[2].enable == 0 && block.attributes[2].offset == 0,
           "a constant attribute reads nothing");

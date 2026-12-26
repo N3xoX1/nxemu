@@ -21,6 +21,7 @@
 #include <cstdint>
 #include "common/div_ceil.h"
 #include "common/literals.h"
+#include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/lru_cache.h"
 #include "common/range_sets.h"
 #include "yuzu_video_core/buffer_cache/readback_reference.h"
@@ -57,6 +58,22 @@ constexpr uint32_t NUM_COMPUTE_UNIFORM_BUFFERS = 8;
 constexpr uint32_t NUM_STORAGE_BUFFERS = 16;
 constexpr uint32_t NUM_TEXTURE_BUFFERS = 32;
 constexpr uint32_t NUM_STAGES = 5;
+static_assert(NUM_TEXTURE_BUFFERS <= 32, "The masks of texture buffers have 32 bits");
+
+/// Texture and image buffers of a graphics stage share the same bindings
+[[nodiscard]] inline bool FitsTextureBufferLimit(const Shader::Info& info) {
+    uint32_t remaining = NUM_TEXTURE_BUFFERS;
+    const auto fits = [&remaining](const auto& descriptors) {
+        for (const auto& desc : descriptors) {
+            if (desc.count > remaining) {
+                return false;
+            }
+            remaining -= desc.count;
+        }
+        return true;
+    };
+    return fits(info.texture_buffer_descriptors) && fits(info.image_buffer_descriptors);
+}
 
 using UniformBufferSizes = std::array<std::array<uint32_t, NUM_GRAPHICS_UNIFORM_BUFFERS>, NUM_STAGES>;
 using ComputeUniformBufferSizes = std::array<uint32_t, NUM_COMPUTE_UNIFORM_BUFFERS>;

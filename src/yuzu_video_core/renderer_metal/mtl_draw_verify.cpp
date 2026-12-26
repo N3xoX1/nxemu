@@ -147,7 +147,8 @@ Shader::AttributeType AttributeType(const Maxwell::VertexAttribute& attribute) {
 /// The GPU IR keeps the numbers of the registers here, see maxwell_lowering.cpp
 MTL::VertexFormat VertexFormat(const Maxwell::VertexAttribute& attribute) {
     return IrToMTL::VertexFormat(static_cast<IR::VertexLayout>(attribute.size.Value()),
-                                 static_cast<IR::VertexNumeric>(attribute.type.Value()));
+                                 static_cast<IR::VertexNumeric>(attribute.type.Value()),
+                                 attribute.bgra != 0);
 }
 
 void SetVertexInput(FixedPipelineState& state, const Maxwell& regs) {

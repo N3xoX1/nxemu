@@ -106,7 +106,8 @@ template <auto Last, typename Host, typename Enum>
 }
 
 /// Returns MTL::VertexFormatInvalid for combinations Metal cannot express.
-[[nodiscard]] MTL::VertexFormat VertexFormat(IR::VertexLayout layout, IR::VertexNumeric numeric);
+[[nodiscard]] MTL::VertexFormat VertexFormat(IR::VertexLayout layout, IR::VertexNumeric numeric,
+                                             bool bgra);
 
 /// Size in bytes of a single element of @p format, or 0 if it is not one of the
 /// formats VertexFormat() can produce. Metal validates an attribute against its
