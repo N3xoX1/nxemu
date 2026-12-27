@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <ctime>
@@ -117,7 +118,7 @@ void Module::Interface::ThrowFatalWithCpuContext(HLERequestContext& ctx) {
     FatalInfo info{};
 
     ASSERT_MSG(fatal_info.size() == sizeof(FatalInfo), "Invalid fatal info buffer size!");
-    std::memcpy(&info, fatal_info.data(), sizeof(FatalInfo));
+    std::memcpy(&info, fatal_info.data(), (std::min)(fatal_info.size(), sizeof(FatalInfo)));
 
     ThrowFatalError(system, error_code, fatal_type, info);
     IPC::ResponseBuilder rb{ctx, 2};

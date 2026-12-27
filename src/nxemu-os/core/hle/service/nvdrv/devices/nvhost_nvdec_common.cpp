@@ -98,6 +98,17 @@ NvResult nvhost_nvdec_common::Submit(IoctlSubmit& params, std::span<uint8_t> dat
 {
     LOG_DEBUG(Service_NVDRV, "called NVDEC Submit, cmd_buffer_count={}", params.cmd_buffer_count);
 
+    // The guest gives each count apart from the data they describe
+    const uint64_t bytes_needed = uint64_t{params.cmd_buffer_count} * sizeof(CommandBuffer) +
+                                  uint64_t{params.relocation_count} * (sizeof(Reloc) + sizeof(uint32_t)) +
+                                  uint64_t{params.syncpoint_count} * sizeof(SyncptIncr) +
+                                  uint64_t{params.fence_count} * sizeof(uint32_t);
+    if (data.size() < bytes_needed)
+    {
+        LOG_ERROR(Service_NVDRV, "Submit refused: the counts need {} bytes, the input has {}", bytes_needed, data.size());
+        return NvResult::BadParameter;
+    }
+
     // Instantiate param buffers
     std::vector<CommandBuffer> command_buffers(params.cmd_buffer_count);
     std::vector<Reloc> relocs(params.relocation_count);
@@ -113,6 +124,15 @@ NvResult nvhost_nvdec_common::Submit(IoctlSubmit& params, std::span<uint8_t> dat
     offset += SliceVectors(data, syncpt_increments, params.syncpoint_count, offset);
     offset += SliceVectors(data, fence_thresholds, params.fence_count, offset);
 
+    for (const SyncptIncr& syncpt_incr : syncpt_increments)
+    {
+        if (syncpt_incr.id >= MaxSyncPoints)
+        {
+            LOG_ERROR(Service_NVDRV, "Submit refused: invalid syncpoint {}", syncpt_incr.id);
+            return NvResult::BadParameter;
+        }
+    }
+
     IVideo & video = system.GetVideo();
     const auto it = sessions.find(fd);
     if (it == sessions.end()) return NvResult::InvalidState;
@@ -126,13 +146,24 @@ NvResult nvhost_nvdec_common::Submit(IoctlSubmit& params, std::span<uint8_t> dat
         for (std::size_t i = 0; i < syncpt_increments.size(); i++)
         {
             const SyncptIncr& syncpt_incr = syncpt_increments[i];
-            fence_thresholds[i] = syncpoint_manager.IncrementSyncpointMaxExt(syncpt_incr.id, syncpt_incr.increments);
+            const uint32_t threshold = syncpoint_manager.IncrementSyncpointMaxExt(syncpt_incr.id, syncpt_incr.increments);
+            if (i < fence_thresholds.size())
+            {
+                fence_thresholds[i] = threshold;
+            }
         }
     }
     for (const auto& cmd_buffer : command_buffers)
     {
         const auto object = nvmap.GetHandle(cmd_buffer.memory_id);
         ASSERT_OR_EXECUTE(object, return NvResult::InvalidState;);
+        if (cmd_buffer.word_count < 0 ||
+            uint64_t{cmd_buffer.offset} + uint64_t(cmd_buffer.word_count) * sizeof(uint32_t) > object->size)
+        {
+            LOG_ERROR(Service_NVDRV, "Submit refused: {} words at 0x{:x} of a {} byte buffer",
+                      cmd_buffer.word_count, cmd_buffer.offset, object->size);
+            return NvResult::BadParameter;
+        }
         std::vector<uint32_t> cmdlist(cmd_buffer.word_count);
         session->process->GetMemory().ReadBlock(object->address + cmd_buffer.offset, cmdlist.data(), cmdlist.size() * sizeof(uint32_t));
         auto snapshot = core.Host1xDeviceFile().mappings.Snapshot();

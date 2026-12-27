@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2023 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
+#include "core/hle/kernel/svc_results.h"
 #include <array>
 #include "core/core.h"
 #include "core/hle/service/am/applet_manager.h"
@@ -288,11 +290,11 @@ Result IHidServer::GetXpadIds(Out<uint64_t> out_count,
     LOG_DEBUG(Service_HID, "called");
 
     // This function has been hardcoded since 10.0.0+
-    out_basic_pad_ids[0] = 0;
-    out_basic_pad_ids[1] = 1;
-    out_basic_pad_ids[2] = 2;
-    out_basic_pad_ids[3] = 3;
-    *out_count = 4;
+    const uint64_t count = std::min<uint64_t>(out_basic_pad_ids.size(), 4);
+    for (uint64_t i = 0; i < count; i++) {
+        out_basic_pad_ids[i] = static_cast<uint32_t>(i);
+    }
+    *out_count = count;
     R_SUCCEED();
 }
 
@@ -1134,6 +1136,8 @@ Result IHidServer::InitializeSevenSixAxisSensor(ClientAppletResourceUserId aruid
     ASSERT_MSG(t_mem_1_size == 0x1000, "t_mem_1_size is not 0x1000 bytes");
     ASSERT_MSG(t_mem_2_size == 0x7F000, "t_mem_2_size is not 0x7F000 bytes");
 
+    R_UNLESS(t_mem_1, Kernel::ResultInvalidHandle);
+    R_UNLESS(t_mem_2, Kernel::ResultInvalidHandle);
     ASSERT_MSG(t_mem_1->GetSize() == 0x1000, "t_mem_1 has incorrect size");
     ASSERT_MSG(t_mem_2->GetSize() == 0x7F000, "t_mem_2 has incorrect size");
 
@@ -1286,6 +1290,7 @@ Result IHidServer::WritePalmaRgbLedPatternEntry(Palma::PalmaConnectionHandle con
 Result IHidServer::WritePalmaWaveEntry(Palma::PalmaConnectionHandle connection_handle,
                                        Palma::PalmaWaveSet wave_set, uint64_t unknown, uint64_t t_mem_size,
                                        uint64_t size, InCopyHandle<Kernel::KTransferMemory> t_mem) {
+    R_UNLESS(t_mem, Kernel::ResultInvalidHandle);
     ASSERT_MSG(t_mem->GetSize() == t_mem_size, "t_mem has incorrect size");
 
     LOG_WARNING(

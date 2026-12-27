@@ -141,6 +141,7 @@ public:
     bool MustFlushRegion(DAddr addr, uint64_t size,
                          VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
     RasterizerDownloadArea GetFlushArea(DAddr addr, uint64_t size) override;
+    bool ReleasePublishedImages(DAddr addr, uint64_t size) override;
     void InvalidateRegion(DAddr addr, uint64_t size,
                           VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
     void InnerInvalidation(std::span<const std::pair<DAddr, std::size_t>> sequences) override;
@@ -240,7 +241,7 @@ private:
     void HandleTransformFeedback(const VideoCommon::IR::DrawBlocks& blocks);
 
     /// Host format of each guest vertex attribute type and size, VK_FORMAT_UNDEFINED until first used
-    std::array<VkFormat, 512> vertex_format_cache{};
+    std::array<VkFormat, 1024> vertex_format_cache{};
 
     Tegra::GPU& gpu;
     Tegra::MaxwellDeviceMemoryManager& device_memory;

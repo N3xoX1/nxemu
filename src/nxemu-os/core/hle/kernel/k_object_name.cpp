@@ -74,6 +74,20 @@ Result KObjectName::Delete(KernelCore& kernel, KAutoObject* obj, const char* com
     R_THROW(ResultNotFound);
 }
 
+void KObjectName::DeleteAll(KernelCore& kernel) {
+    KObjectNameGlobalData& gd{kernel.ObjectNameGlobalData()};
+
+    KScopedLightLock lk{gd.GetObjectListLock()};
+
+    auto& list = gd.GetObjectList();
+    while (!list.empty()) {
+        KObjectName& name = list.front();
+        list.pop_front();
+        name.GetObject()->Close();
+        KObjectName::Free(kernel, std::addressof(name));
+    }
+}
+
 KScopedAutoObject<KAutoObject> KObjectName::Find(KernelCore& kernel, const char* name) {
     // Get the global data.
     KObjectNameGlobalData& gd{kernel.ObjectNameGlobalData()};

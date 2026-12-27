@@ -129,7 +129,8 @@ FixedPipelineState BuildFixedPipelineState(bool supports_d24s8, const PipelineBl
     std::bitset<IR::VertexBuffersBlock::Count> streams_in_use;
     for (const IR::VertexInputBlock::Attribute& attrib : blocks.vertex_input.attributes) {
         if (attrib.enable != 0 && attrib.buffer < streams_in_use.size() &&
-            IrToMTL::VertexFormat(attrib.layout, attrib.numeric) != MTL::VertexFormatInvalid) {
+            IrToMTL::VertexFormat(attrib.layout, attrib.numeric, attrib.bgra != 0) !=
+                MTL::VertexFormatInvalid) {
             streams_in_use.set(attrib.buffer);
         }
     }
@@ -168,7 +169,8 @@ FixedPipelineState BuildFixedPipelineState(bool supports_d24s8, const PipelineBl
         const bool is_constant = attrib.enable == 0;
         const MTL::VertexFormat format = is_constant
                                              ? MTL::VertexFormatFloat4
-                                             : IrToMTL::VertexFormat(attrib.layout, attrib.numeric);
+                                             : IrToMTL::VertexFormat(attrib.layout, attrib.numeric,
+                                                                     attrib.bgra != 0);
         if (format == MTL::VertexFormatInvalid) {
             continue;
         }

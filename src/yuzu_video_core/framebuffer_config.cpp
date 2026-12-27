@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/framebuffer_config.h"
 
 namespace Tegra {
@@ -24,23 +23,14 @@ Common::Rectangle<float> NormalizeCrop(const FramebufferConfig& framebuffer, uin
         bottom = static_cast<float>(framebuffer.height);
     }
 
-    // Apply transformation flags.
-    Service::android::BufferTransformFlags framebuffer_transform_flags = framebuffer.transform_flags;
-
-    if (True(framebuffer_transform_flags & Service::android::BufferTransformFlags::FlipH)) {
+    // Apply the flips. The rotation comes after them, in ScreenTexCoords.
+    if (True(framebuffer.transform_flags & Service::android::BufferTransformFlags::FlipH)) {
         // Switch left and right.
         std::swap(left, right);
     }
-    if (True(framebuffer_transform_flags & Service::android::BufferTransformFlags::FlipV)) {
+    if (True(framebuffer.transform_flags & Service::android::BufferTransformFlags::FlipV)) {
         // Switch top and bottom.
         std::swap(top, bottom);
-    }
-
-    framebuffer_transform_flags &= ~Service::android::BufferTransformFlags::FlipH;
-    framebuffer_transform_flags &= ~Service::android::BufferTransformFlags::FlipV;
-    if (True(framebuffer_transform_flags)) {
-        UNIMPLEMENTED_MSG("Unsupported framebuffer_transform_flags={}",
-                          static_cast<uint32_t>(framebuffer_transform_flags));
     }
 
     // Normalize coordinate space.
@@ -50,6 +40,21 @@ Common::Rectangle<float> NormalizeCrop(const FramebufferConfig& framebuffer, uin
     bottom /= static_cast<float>(texture_height);
 
     return Common::Rectangle<float>(left, top, right, bottom);
+}
+
+std::array<std::array<float, 2>, 4> ScreenTexCoords(
+    const Common::Rectangle<float>& crop, Service::android::BufferTransformFlags transform_flags) {
+    if (True(transform_flags & Service::android::BufferTransformFlags::Rotate90)) {
+        // Clockwise: the bottom left of the image goes to the top left of the screen
+        return {{{crop.left, crop.bottom},
+                 {crop.left, crop.top},
+                 {crop.right, crop.bottom},
+                 {crop.right, crop.top}}};
+    }
+    return {{{crop.left, crop.top},
+             {crop.right, crop.top},
+             {crop.left, crop.bottom},
+             {crop.right, crop.bottom}}};
 }
 
 } // namespace Tegra

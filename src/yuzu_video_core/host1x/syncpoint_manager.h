@@ -24,12 +24,14 @@ namespace Host1x {
 class SyncpointManager {
 public:
     friend class ::VideoCapture::StateAccess;
+
+    // The guest gives the syncpoint ids. One past the table never counts and never makes anyone wait.
     uint32_t GetGuestSyncpointValue(uint32_t id) const {
-        return syncpoints_guest[id].load(std::memory_order_acquire);
+        return id < NUM_MAX_SYNCPOINTS ? syncpoints_guest[id].load(std::memory_order_acquire) : 0;
     }
 
     uint32_t GetHostSyncpointValue(uint32_t id) const {
-        return syncpoints_host[id].load(std::memory_order_acquire);
+        return id < NUM_MAX_SYNCPOINTS ? syncpoints_host[id].load(std::memory_order_acquire) : 0;
     }
 
     struct RegisteredAction {
@@ -42,12 +44,20 @@ public:
 
     template <typename Func>
     uint32_t RegisterGuestAction(uint32_t syncpoint_id, uint32_t expected_value, Func&& action) {
+        if (syncpoint_id >= NUM_MAX_SYNCPOINTS) {
+            action();
+            return {};
+        }
         return RegisterAction(syncpoints_guest[syncpoint_id], guest_action_storage[syncpoint_id],
                               expected_value, std::move(action));
     }
 
     template <typename Func>
     uint32_t RegisterHostAction(uint32_t syncpoint_id, uint32_t expected_value, Func&& action) {
+        if (syncpoint_id >= NUM_MAX_SYNCPOINTS) {
+            action();
+            return {};
+        }
         return RegisterAction(syncpoints_host[syncpoint_id], host_action_storage[syncpoint_id],
                               expected_value, std::move(action));
     }
@@ -77,15 +87,18 @@ public:
     bool WaitCompleted(uint32_t syncpoint_id, uint32_t expected_value, std::stop_token stop);
 
     bool IsReadyGuest(uint32_t syncpoint_id, uint32_t expected_value) const {
-        return HasReached(syncpoints_guest[syncpoint_id].load(std::memory_order_acquire), expected_value);
+        return syncpoint_id >= NUM_MAX_SYNCPOINTS ||
+               HasReached(syncpoints_guest[syncpoint_id].load(std::memory_order_acquire), expected_value);
     }
 
     bool IsReadyHost(uint32_t syncpoint_id, uint32_t expected_value) const {
-        return HasReached(syncpoints_host[syncpoint_id].load(std::memory_order_acquire), expected_value);
+        return syncpoint_id >= NUM_MAX_SYNCPOINTS ||
+               HasReached(syncpoints_host[syncpoint_id].load(std::memory_order_acquire), expected_value);
     }
 
     bool IsCompleted(uint32_t syncpoint_id, uint32_t expected_value) const {
-        return HasReached(syncpoints_completed[syncpoint_id].load(std::memory_order_acquire), expected_value);
+        return syncpoint_id >= NUM_MAX_SYNCPOINTS ||
+               HasReached(syncpoints_completed[syncpoint_id].load(std::memory_order_acquire), expected_value);
     }
 
 private:

@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <array>
+
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include "yuzu_common/fence.h"
@@ -29,5 +31,10 @@ struct FramebufferConfig {
 
 Common::Rectangle<float> NormalizeCrop(const FramebufferConfig& framebuffer, uint32_t texture_width,
                                      uint32_t texture_height);
+
+/// Texture coordinates of the top left, top right, bottom left and bottom right corners of the
+/// screen. The crop has the flips already, this adds the rotation.
+std::array<std::array<float, 2>, 4> ScreenTexCoords(
+    const Common::Rectangle<float>& crop, Service::android::BufferTransformFlags transform_flags);
 
 } // namespace Tegra

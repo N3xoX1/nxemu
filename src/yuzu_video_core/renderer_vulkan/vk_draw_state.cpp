@@ -590,14 +590,15 @@ void RasterizerVulkan::RefreshVertexInput(const IR::VertexInputBlock& input,
         if (attribute.enable == 0) {
             continue;
         }
-        VkFormat& format = vertex_format_cache[(static_cast<uint32_t>(attribute.numeric) << 6) |
+        VkFormat& format = vertex_format_cache[(static_cast<uint32_t>(attribute.bgra) << 9) |
+                                               (static_cast<uint32_t>(attribute.numeric) << 6) |
                                                static_cast<uint32_t>(attribute.layout)];
         if (format == VK_FORMAT_UNDEFINED) [[unlikely]] {
             // Both enums have the numbers of the registers (checked in maxwell_lowering.cpp)
             using GuestAttribute = Tegra::Engines::Maxwell3D::Regs::VertexAttribute;
             format = MaxwellToVK::VertexFormat(
                 device, static_cast<GuestAttribute::Type>(attribute.numeric),
-                static_cast<GuestAttribute::Size>(attribute.layout));
+                static_cast<GuestAttribute::Size>(attribute.layout), attribute.bgra != 0);
         }
         attributes.push_back({
             .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT,

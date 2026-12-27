@@ -279,6 +279,7 @@ void FixedPipelineState::RefreshFromRegisters(const Maxwell& regs,
                 attribute.offset.Assign(input.offset);
                 attribute.type.Assign(static_cast<uint32_t>(input.type.Value()));
                 attribute.size.Assign(static_cast<uint32_t>(input.size.Value()));
+                attribute.bgra.Assign(input.bgra);
                 read_streams |= 1U << input.buffer;
             }
             // The step rate of a stream no attribute reads does not change the draw, so it is
@@ -448,6 +449,7 @@ void FixedPipelineState::RefreshFromBlocks(const IR::DrawBlocks& blocks,
                 attribute.offset.Assign(src.offset);
                 attribute.type.Assign(static_cast<uint32_t>(src.numeric));
                 attribute.size.Assign(static_cast<uint32_t>(src.layout));
+                attribute.bgra.Assign(src.bgra);
                 read_streams |= 1U << src.buffer;
             }
             // The step rate of a stream no attribute reads does not change the draw

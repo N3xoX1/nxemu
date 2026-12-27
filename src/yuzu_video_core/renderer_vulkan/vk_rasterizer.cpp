@@ -1144,6 +1144,14 @@ RasterizerDownloadArea RasterizerVulkan::GetFlushArea(DAddr addr, uint64_t size)
     return new_area;
 }
 
+bool RasterizerVulkan::ReleasePublishedImages(DAddr addr, uint64_t size) {
+    if (False(device_memory.FilterFlushCaches(addr, size, VideoCommon::CacheType::TextureCache))) {
+        return true;
+    }
+    std::scoped_lock lock{texture_cache.mutex};
+    return texture_cache.ReleasePublishedImages(addr, size);
+}
+
 void RasterizerVulkan::InvalidateRegion(DAddr addr, uint64_t size, VideoCommon::CacheType which) {
     if (addr == 0 || size == 0) {
         return;
@@ -1949,7 +1957,8 @@ bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_in
                                        const VideoCommon::IR::BufferOperand& buffer_operand,
                                        const VideoCommon::IR::ImageOperand& image_operand) {
     Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
-    const VideoCommon::ImageId image_id = texture_cache.DmaImageId(image_operand, IS_IMAGE_UPLOAD);
+    const VideoCommon::ImageId image_id =
+        texture_cache.DmaImageId(copy_info, image_operand, IS_IMAGE_UPLOAD);
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
         return false;
     }

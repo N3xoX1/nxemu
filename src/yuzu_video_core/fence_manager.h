@@ -172,7 +172,16 @@ protected:
     }
 
     virtual ~FenceManager() {
+        StopFenceThread();
+    }
+
+    /// Stops the fencing thread. It calls the virtual functions below, so every backend stops it
+    /// in its own destructor, while they can still be called.
+    void StopFenceThread() {
         if constexpr (can_async_check) {
+            if (!fence_thread.joinable()) {
+                return;
+            }
             {
                 // Under the lock, or the thread can miss it between its check and its wait.
                 std::scoped_lock lock(guard);

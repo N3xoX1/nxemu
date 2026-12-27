@@ -1488,6 +1488,15 @@ void FoldDriverConstBuffer(Environment& env, IR::Block& block, IR::Inst& inst, u
     }
 }
 
+// The index LDC computes from a register in segmented mode becomes an immediate here. The later
+// passes and the backend index arrays of Info::MAX_CBUFS with it.
+void CheckConstBufferIndex(const IR::Inst& inst) {
+    const IR::Value index{inst.Arg(0)};
+    if (index.IsImmediate() && index.U32() >= Info::MAX_CBUFS) {
+        throw NotImplementedException("Constant buffer {} is out of bounds", index.U32());
+    }
+}
+
 void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
     switch (inst.GetOpcode()) {
     case IR::Opcode::GetRegister:
@@ -1614,8 +1623,16 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
                                     IR::Opcode::CompositeInsertF16x4);
     case IR::Opcode::FSwizzleAdd:
         return FoldFSwizzleAdd(block, inst);
+    case IR::Opcode::GetCbufU8:
+    case IR::Opcode::GetCbufS8:
+    case IR::Opcode::GetCbufU16:
+    case IR::Opcode::GetCbufS16:
+    case IR::Opcode::GetCbufU32x2:
+        CheckConstBufferIndex(inst);
+        break;
     case IR::Opcode::GetCbufF32:
     case IR::Opcode::GetCbufU32:
+        CheckConstBufferIndex(inst);
         if (env.HasHLEMacroState()) {
             FoldConstBuffer(env, block, inst);
         }
