@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: 0BSD
  */
 
+#include <oaknut/feature_detection/feature_detection.hpp>
 #include <oaknut/oaknut.hpp>
 
 #include "dynarmic/backend/arm64/a32_jitstate.h"
@@ -19,6 +20,14 @@
 namespace Dynarmic::Backend::Arm64 {
 
 using namespace oaknut::util;
+
+// oaknut has no scalar half-precision forms of these (FEAT_FP16), so they are emitted from their
+// encodings. A host without the feature still cannot run them.
+static void EmitHalfPrecision(oaknut::CodeGenerator& code, u32 encoding, int Rd, int Rn) {
+    static const bool has_fp16 = oaknut::detect_features().has(oaknut::CpuFeature::FP16);
+    ASSERT_MSG(has_fp16, "The host has no half-precision arithmetic");
+    code.dw(encoding | static_cast<u32>(Rn) << 5 | static_cast<u32>(Rd));
+}
 
 template<size_t bitsize, typename EmitFn>
 static void EmitTwoOp(oaknut::CodeGenerator&, EmitContext& ctx, IR::Inst* inst, EmitFn emit) {
@@ -185,10 +194,12 @@ static void EmitFromFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Ins
 
 template<>
 void EmitIR<IR::Opcode::FPAbs16>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    (void)code;
-    (void)ctx;
-    (void)inst;
-    ASSERT_FALSE("Unimplemented");
+    // Only the sign changes: no rounding, no flushing and no exception
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Wresult = ctx.reg_alloc.WriteW(inst);
+    auto Woperand = ctx.reg_alloc.ReadW(args[0]);
+    RegAlloc::Realize(Wresult, Woperand);
+    code.AND(Wresult, Woperand, 0x7FFF);
 }
 
 template<>
@@ -312,10 +323,11 @@ void EmitIR<IR::Opcode::FPMul64>(oaknut::CodeGenerator& code, EmitContext& ctx, 
 
 template<>
 void EmitIR<IR::Opcode::FPMulAdd16>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    (void)code;
-    (void)ctx;
-    (void)inst;
-    ASSERT_FALSE("Unimplemented");
+    EmitFourOp<16>(code, ctx, inst, [&](auto& Hresult, auto& Ha, auto& H1, auto& H2) {
+        // FMADD Hd, Hn, Hm, Ha
+        const u32 operands = static_cast<u32>(H2->index()) << 16 | static_cast<u32>(Ha->index()) << 10;
+        EmitHalfPrecision(code, 0x1FC00000 | operands, Hresult->index(), H1->index());
+    });
 }
 
 template<>
@@ -330,10 +342,11 @@ void EmitIR<IR::Opcode::FPMulAdd64>(oaknut::CodeGenerator& code, EmitContext& ct
 
 template<>
 void EmitIR<IR::Opcode::FPMulSub16>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    (void)code;
-    (void)ctx;
-    (void)inst;
-    ASSERT_FALSE("Unimplemented");
+    EmitFourOp<16>(code, ctx, inst, [&](auto& Hresult, auto& Ha, auto& H1, auto& H2) {
+        // FMSUB Hd, Hn, Hm, Ha
+        const u32 operands = static_cast<u32>(H2->index()) << 16 | static_cast<u32>(Ha->index()) << 10;
+        EmitHalfPrecision(code, 0x1FC08000 | operands, Hresult->index(), H1->index());
+    });
 }
 
 template<>
@@ -358,10 +371,12 @@ void EmitIR<IR::Opcode::FPMulX64>(oaknut::CodeGenerator& code, EmitContext& ctx,
 
 template<>
 void EmitIR<IR::Opcode::FPNeg16>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    (void)code;
-    (void)ctx;
-    (void)inst;
-    ASSERT_FALSE("Unimplemented");
+    // Only the sign changes: no rounding, no flushing and no exception
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Wresult = ctx.reg_alloc.WriteW(inst);
+    auto Woperand = ctx.reg_alloc.ReadW(args[0]);
+    RegAlloc::Realize(Wresult, Woperand);
+    code.EOR(Wresult, Woperand, 0x8000);
 }
 
 template<>
@@ -430,10 +445,36 @@ void EmitIR<IR::Opcode::FPRecipStepFused64>(oaknut::CodeGenerator& code, EmitCon
 
 template<>
 void EmitIR<IR::Opcode::FPRoundInt16>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    (void)code;
-    (void)ctx;
-    (void)inst;
-    ASSERT_FALSE("Unimplemented");
+    const auto rounding_mode = static_cast<FP::RoundingMode>(inst->GetArg(1).GetU8());
+    const bool exact = inst->GetArg(2).GetU1();
+
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Hresult = ctx.reg_alloc.WriteH(inst);
+    auto Hoperand = ctx.reg_alloc.ReadH(args[0]);
+    RegAlloc::Realize(Hresult, Hoperand);
+    ctx.fpsr.Load();
+
+    const u32 encoding = [&]() -> u32 {
+        if (exact) {
+            ASSERT(ctx.FPCR().RMode() == rounding_mode);
+            return 0x1EE74000;  // FRINTX
+        }
+        switch (rounding_mode) {
+        case FP::RoundingMode::ToNearest_TieEven:
+            return 0x1EE44000;  // FRINTN
+        case FP::RoundingMode::TowardsPlusInfinity:
+            return 0x1EE4C000;  // FRINTP
+        case FP::RoundingMode::TowardsMinusInfinity:
+            return 0x1EE54000;  // FRINTM
+        case FP::RoundingMode::TowardsZero:
+            return 0x1EE5C000;  // FRINTZ
+        case FP::RoundingMode::ToNearest_TieAwayFromZero:
+            return 0x1EE64000;  // FRINTA
+        default:
+            ASSERT_FALSE("Invalid RoundingMode");
+        }
+    }();
+    EmitHalfPrecision(code, encoding, Hresult->index(), Hoperand->index());
 }
 
 template<>
@@ -642,6 +683,41 @@ void EmitIR<IR::Opcode::FPDoubleToFixedU64>(oaknut::CodeGenerator& code, EmitCon
     EmitToFixed<64, 64, false>(code, ctx, inst);
 }
 
+template<std::size_t bitsize_to, bool is_signed>
+static void EmitHalfToFixed(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    auto Rto = ctx.reg_alloc.WriteReg<bitsize_to>(inst);
+    auto Hfrom = ctx.reg_alloc.ReadH(args[0]);
+    const std::size_t fbits = args[1].GetImmediateU8();
+    const auto rounding_mode = static_cast<FP::RoundingMode>(args[2].GetImmediateU8());
+    RegAlloc::Realize(Rto, Hfrom);
+    ctx.fpsr.Load();
+
+    const u32 operation = [&]() -> u32 {
+        if (fbits != 0) {
+            ASSERT(rounding_mode == FP::RoundingMode::TowardsZero);
+            return 0x1ED80000 | static_cast<u32>(64 - fbits) << 10;  // FCVTZ<S|U> to fixed-point
+        }
+        switch (rounding_mode) {
+        case FP::RoundingMode::ToNearest_TieEven:
+            return 0x1EE00000;  // FCVTN<S|U>
+        case FP::RoundingMode::TowardsPlusInfinity:
+            return 0x1EE80000;  // FCVTP<S|U>
+        case FP::RoundingMode::TowardsMinusInfinity:
+            return 0x1EF00000;  // FCVTM<S|U>
+        case FP::RoundingMode::TowardsZero:
+            return 0x1EF80000;  // FCVTZ<S|U>
+        case FP::RoundingMode::ToNearest_TieAwayFromZero:
+            return 0x1EE40000;  // FCVTA<S|U>
+        default:
+            ASSERT_FALSE("Invalid RoundingMode");
+        }
+    }();
+    const u32 sf = bitsize_to == 64 ? 0x80000000 : 0;
+    const u32 is_unsigned = is_signed ? 0 : 0x10000;
+    EmitHalfPrecision(code, operation | sf | is_unsigned, Rto->index(), Hfrom->index());
+}
+
 template<>
 void EmitIR<IR::Opcode::FPHalfToFixedS16>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
     (void)code;
@@ -652,18 +728,12 @@ void EmitIR<IR::Opcode::FPHalfToFixedS16>(oaknut::CodeGenerator& code, EmitConte
 
 template<>
 void EmitIR<IR::Opcode::FPHalfToFixedS32>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    (void)code;
-    (void)ctx;
-    (void)inst;
-    ASSERT_FALSE("Unimplemented");
+    EmitHalfToFixed<32, true>(code, ctx, inst);
 }
 
 template<>
 void EmitIR<IR::Opcode::FPHalfToFixedS64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    (void)code;
-    (void)ctx;
-    (void)inst;
-    ASSERT_FALSE("Unimplemented");
+    EmitHalfToFixed<64, true>(code, ctx, inst);
 }
 
 template<>
@@ -676,18 +746,12 @@ void EmitIR<IR::Opcode::FPHalfToFixedU16>(oaknut::CodeGenerator& code, EmitConte
 
 template<>
 void EmitIR<IR::Opcode::FPHalfToFixedU32>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    (void)code;
-    (void)ctx;
-    (void)inst;
-    ASSERT_FALSE("Unimplemented");
+    EmitHalfToFixed<32, false>(code, ctx, inst);
 }
 
 template<>
 void EmitIR<IR::Opcode::FPHalfToFixedU64>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
-    (void)code;
-    (void)ctx;
-    (void)inst;
-    ASSERT_FALSE("Unimplemented");
+    EmitHalfToFixed<64, false>(code, ctx, inst);
 }
 
 template<>
