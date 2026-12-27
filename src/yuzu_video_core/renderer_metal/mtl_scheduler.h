@@ -545,6 +545,12 @@ private:
 
     BlitEncoder WorkerRequestBlit(bool barrier = true);
     void WorkerEndEncoding();
+    /// First draws of a pass on multisampled stand-ins: they take the contents of the 1x targets.
+    /// Done where the encoder opens, so no pass misses it and none pays for it twice. The target
+    /// is read in the pass that resolves to it: a tile reads its own texels and resolves last.
+    void WorkerLoadMixedSamples(RenderEncoder& render, const RenderPassState& pass);
+    /// Resolves the attachments of the ended @p pass that Metal can not resolve itself.
+    void WorkerResolveMixedSamples(const RenderPassState& pass);
 
     const Device& device;
 
