@@ -171,7 +171,7 @@ bool IsFastmemEnabled()
 
 bool IsAotTierEnabled()
 {
-    return Common::GuestWriteJournal::EnvFlag("NXEMU_AOT_TIER", true);
+    return Common::GuestWriteJournal::EnvFlag("NXEMU_AOT_TIER", false);
 }
 
 bool IsAotRecompEnabled()
@@ -180,7 +180,7 @@ bool IsAotRecompEnabled()
     {
         return false;
     }
-    return Common::GuestWriteJournal::EnvFlag("NXEMU_AOT_RECOMP", true);
+    return Common::GuestWriteJournal::EnvFlag("NXEMU_AOT_RECOMP", false);
 }
 
 #if defined(NXEMU_HAS_NCE) && defined(__APPLE__)

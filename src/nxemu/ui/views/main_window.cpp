@@ -808,6 +808,7 @@ bool MainWindow::DialogOpen() const
 
 void MainWindow::OnModulesReleasing()
 {
+    DiagFlags::EndGame();
     if(m_shaderProfileDialog)m_shaderProfileDialog->CancelAndWait();
     if (m_library.Scanning())
     {
@@ -846,6 +847,11 @@ void MainWindow::OnGameStarted(const std::string & path)
     if (m_session.ImportingShaders())
     {
         return;
+    }
+    DiagFlags::BeginGame(path);
+    if (Rml::Element * diagText = m_document->GetElementById("diag-menu-text"))
+    {
+        diagText->SetInnerRML(DiagFlags::BadgeText());
     }
     const GameEntry * game = FindLibraryGame(m_games, path);
     const bool hasIcon = game != nullptr && !game->icon.empty();
@@ -1015,6 +1021,10 @@ void MainWindow::Run(Action action)
         if (index < DiagFlags::kFlags.size())
         {
             DiagFlags::Toggle(index);
+            if (Rml::Element * diagText = m_document->GetElementById("diag-menu-text"))
+            {
+                diagText->SetInnerRML(DiagFlags::BadgeText());
+            }
         }
         m_menuDirty = true;
         return;
@@ -1491,6 +1501,10 @@ void MainWindow::BindEvents()
                 m_pendingSelectMenu = select;
             }
         });
+    }
+    if (Rml::Element * diagText = m_document->GetElementById("diag-menu-text"))
+    {
+        diagText->SetInnerRML(DiagFlags::BadgeText());
     }
     m_volume = std::make_unique<VolumeControl>(m_document->GetElementById("volume"), [this] {
         m_session.FlushSettings();
@@ -2699,7 +2713,7 @@ void MainWindow::ShowSelectMenu(Rml::Element * origin)
     else if (origin->GetId() == "diag-menu")
     {
         // Processor accuracy Accurate already removes the shortcuts tested here
-        items.push_back(MenuItem::Heading("One test at a time, in order (Automatic + AOT forced by default, next launch)"));
+        items.push_back(MenuItem::Heading("Auto-bisect: advances after each crash (Automatic + AOT off)"));
         const auto & values = DiagFlags::Values();
         for (size_t i = 0; i < DiagFlags::kFlags.size(); ++i)
         {
