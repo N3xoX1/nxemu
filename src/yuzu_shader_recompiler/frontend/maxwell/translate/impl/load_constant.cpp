@@ -33,6 +33,11 @@ std::pair<IR::U32, IR::U32> Slot(IR::IREmitter& ir, Mode mode, const IR::U32& im
 
 void TranslatorVisitor::LDC(uint64_t insn) {
     const Encoding ldc{insn};
+    // The field has five bits but a stage has fewer constant buffers. In segmented mode the
+    // register adds to the index, so it is out of bounds in both modes.
+    if (ldc.index >= Info::MAX_CBUFS) {
+        throw NotImplementedException("Constant buffer {} is out of bounds", ldc.index.Value());
+    }
     const IR::U32 imm_index{ir.Imm32(static_cast<uint32_t>(ldc.index))};
     const IR::U32 reg{X(ldc.src_reg)};
     const IR::U32 imm{ir.Imm32(static_cast<int32_t>(ldc.offset))};

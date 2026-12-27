@@ -740,7 +740,11 @@ uint32_t GraphicsEnvironment::ReadCbufValue(uint32_t cbuf_index, uint32_t cbuf_o
                         sizeof(value));
         }
     } else {
-        const Tegra::Engines::ConstBufferInfo& cbuf{maxwell3d->state.shader_stages[stage_index].const_buffers[cbuf_index]};
+        const auto& const_buffers = maxwell3d->state.shader_stages[stage_index].const_buffers;
+        if (cbuf_index >= const_buffers.size()) {
+            throw Shader::LogicError("Shader requested invalid constant buffer {}", cbuf_index);
+        }
+        const Tegra::Engines::ConstBufferInfo& cbuf{const_buffers[cbuf_index]};
         ASSERT(cbuf.enabled);
         if (cbuf_offset < cbuf.size) {
             value = gpu_memory->Read<uint32_t>(cbuf.address + cbuf_offset);
