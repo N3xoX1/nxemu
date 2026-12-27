@@ -494,12 +494,169 @@ void SplitReadback() {
           "the target does not cover the memory next to its parts");
 }
 
+/// A write to a few rows uploads only them, unless the host image has merged rows
+void PartialUpload() {
+    constexpr uint32_t pitch = 1024;
+    constexpr uint32_t height = 128;
+    constexpr uint32_t written_row = 100;
+    for (const uint32_t max_dimension : {16384U, 50U}) {
+        const bool merged = max_dimension < height;
+        const uint32_t host_rows = merged ? 43 : height;
+        Fixture f;
+        videoSettings.resolution_info = {};
+        VideoCommon::Coherence::Manager coherence;
+        f.cache->SetCoherenceManager(&coherence);
+        f.runtime.max_image_dimension = max_dimension;
+        TICEntry texture = MakeTexture(SHARED_ADDRESS, height);
+        texture.header_version.Assign(Tegra::Texture::TICHeaderVersion::Pitch);
+        texture.block_height.Assign(0);
+        texture.pitch_high.Assign(pitch >> 5);
+        texture.texture_type.Assign(Tegra::Texture::TextureType::Texture2DNoMipmap);
+        texture.width_minus_one.Assign(31);
+        f.WriteTexture(0, texture);
+        f.LookUpTexture(0);
+        Check(TestBackend::Image::uploaded_rows == host_rows, "the first upload is whole");
+        f.cache->WriteMemory(SHARED_ADDRESS + written_row * pitch, pitch, true);
+        f.LookUpTexture(0);
+        Check(TestBackend::Image::uploaded_rows == (merged ? host_rows : 1),
+              "the second upload has the written rows");
+        Check(TestBackend::Image::last_uploaded_row <= host_rows,
+              "an upload stays inside the host image");
+    }
+}
+
+/// A pitch linear texture of `width` texels
+TICEntry MakeLinearTexture(uint32_t width, uint32_t height, uint32_t pitch) {
+    TICEntry texture = MakeTexture(SHARED_ADDRESS, height);
+    texture.header_version.Assign(Tegra::Texture::TICHeaderVersion::Pitch);
+    texture.block_height.Assign(0);
+    texture.pitch_high.Assign(pitch >> 5);
+    texture.texture_type.Assign(Tegra::Texture::TextureType::Texture2DNoMipmap);
+    texture.width_minus_one.Assign(width - 1);
+    return texture;
+}
+
+/// Texels of 12 bytes do not fill a pitch of 128 bytes: the rows are uploaded without padding
+void UnevenPitch() {
+    constexpr uint32_t width = 10;
+    constexpr uint32_t height = 6;
+    for (const uint32_t pitch : {128U, 192U}) {
+        Fixture f;
+        videoSettings.resolution_info = {};
+        TICEntry texture = MakeLinearTexture(width, height, pitch);
+        texture.format.Assign(Tegra::Texture::TextureFormat::R32G32B32);
+        texture.r_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+        texture.g_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+        texture.b_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+        texture.a_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+        f.WriteTexture(0, texture);
+        uint8_t* const guest = f.memory.physical.bytes.data() + SHARED_ADDRESS;
+        for (uint32_t byte = 0; byte < pitch * height; ++byte) {
+            guest[byte] = static_cast<uint8_t>(byte * 7 + byte / pitch);
+        }
+        f.LookUpTexture(0);
+        const uint32_t row_length = TestBackend::Image::uploaded_row_length;
+        Check(row_length == (pitch == 128 ? width : pitch / 12), "the row length is in texels");
+        bool same = f.runtime.staging.size() >= size_t{row_length} * 12 * height;
+        for (uint32_t row = 0; same && row < height; ++row) {
+            same = std::memcmp(f.runtime.staging.data() + size_t{row} * row_length * 12,
+                               guest + row * pitch, width * 12) == 0;
+        }
+        Check(same, "every row is uploaded from its own guest bytes");
+    }
+}
+
+/// An image with merged rows shares nothing with the others, whichever comes first
+void MergedRows() {
+    constexpr uint32_t pitch = 1024;
+    constexpr uint32_t tall = 128;
+    constexpr uint32_t low = 40;
+    for (const bool tall_first : {true, false}) {
+        Fixture f;
+        videoSettings.resolution_info = {};
+        f.runtime.max_image_dimension = 50;
+        f.WriteTexture(tall_first ? 0 : 1, MakeLinearTexture(32, tall, pitch));
+        f.WriteTexture(tall_first ? 1 : 0, MakeLinearTexture(32, low, pitch));
+        f.cache->SynchronizeGraphicsDescriptors();
+        std::array<ImageViewInOut, 2> views{{{.index = 0}, {.index = 1}}};
+        f.cache->FillGraphicsImageViews<false>(views);
+        for (const ImageViewInOut& in_out : views) {
+            const TestBackend::ImageView& view = f.cache->GetImageView(in_out.id);
+            const VideoCommon::ImageBase& image = (*view.images)[view.image_id];
+            Check(image.aliased_images.empty(), "merged rows are not copied to or from an alias");
+            Check(True(image.flags & VideoCommon::ImageFlagBits::MergedRows) ==
+                      (view.size.height == tall),
+                  "only the tall image has merged rows");
+            VideoCommon::ImageBase written = image;
+            written.flags |= VideoCommon::ImageFlagBits::GpuModified;
+            written.flags &= ~VideoCommon::ImageFlagBits::CpuModified;
+            Check(written.IsSafeDownload() == (view.size.height == low),
+                  "merged rows are never written back to guest memory");
+        }
+    }
+}
+
+/// Stores to an image with merged rows are dropped, as nothing could write them back
+void MergedStores() {
+    constexpr uint32_t pitch = 1024;
+    Fixture f;
+    videoSettings.resolution_info = {};
+    f.runtime.max_image_dimension = 50;
+    f.WriteTexture(0, MakeLinearTexture(32, 128, pitch));
+    f.WriteTexture(1, MakeLinearTexture(32, 40, pitch));
+    f.cache->SynchronizeGraphicsDescriptors();
+    VideoCommon::IR::ComputeCommand dispatch{};
+    dispatch.texture_table = TABLE_ADDRESS;
+    dispatch.texture_table_size = LAST_IMAGE + 1;
+    dispatch.sampler_table = TABLE_ADDRESS + 0x10000;
+    dispatch.sampler_table_size = 1;
+    f.cache->SynchronizeComputeDescriptors(dispatch);
+    for (const bool compute : {false, true}) {
+        std::array<ImageViewInOut, 3> views{
+            {{.index = 0, .blacklist = true}, {.index = 0}, {.index = 1, .blacklist = true}}};
+        if (compute) {
+            f.cache->FillComputeImageViews(views);
+        } else {
+            f.cache->FillGraphicsImageViews<true>(views);
+        }
+        Check(views[0].id == VideoCommon::NULL_IMAGE_VIEW_ID, "merged rows are not stored to");
+        Check(views[1].id != VideoCommon::NULL_IMAGE_VIEW_ID, "merged rows are still sampled");
+        Check(views[2].id != VideoCommon::NULL_IMAGE_VIEW_ID, "other images are stored to");
+    }
+}
+
+/// The size of this texture in bytes wraps around to a small one
+void WrappedSize() {
+    Fixture f;
+    videoSettings.resolution_info = {};
+    f.WriteTexture(0, MakeLinearTexture(32, 0x10000, 0x10020));
+    f.cache->SynchronizeGraphicsDescriptors();
+    std::array<ImageViewInOut, 1> views{{{.index = 0}}};
+    f.cache->FillGraphicsImageViews<false>(views);
+    Check(views[0].id == VideoCommon::NULL_IMAGE_VIEW_ID, "a wrapped size is refused");
+}
+
+/// A target the host cannot hold is left unbound
+void OversizedTarget() {
+    Fixture f;
+    videoSettings.resolution_info = {};
+    f.runtime.max_image_dimension = 256;
+    f.targets.colors[0] =
+        Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+    f.BindTargets();
+    Check(!f.cache->CurrentRenderTargets().color_buffer_ids[0], "an oversized target is unbound");
+    f.runtime.max_image_dimension = WIDTH;
+    f.BindTargets();
+    Check(static_cast<bool>(f.cache->CurrentRenderTargets().color_buffer_ids[0]),
+          "a target of the largest size is bound");
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 12> SCENARIOS{{
+constexpr std::array<Scenario, 18> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -512,6 +669,12 @@ constexpr std::array<Scenario, 12> SCENARIOS{{
     {"unmapped_target", UnmappedTarget},
     {"split_linear_alias", SplitLinearAlias},
     {"split_readback", SplitReadback},
+    {"partial_upload", PartialUpload},
+    {"uneven_pitch", UnevenPitch},
+    {"merged_rows", MergedRows},
+    {"merged_stores", MergedStores},
+    {"wrapped_size", WrappedSize},
+    {"oversized_target", OversizedTarget},
 }};
 
 } // namespace
