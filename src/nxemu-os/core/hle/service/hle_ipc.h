@@ -326,6 +326,9 @@ public:
     /// Helper function to get the size of the input buffer
     [[nodiscard]] std::size_t GetReadBufferSize(std::size_t buffer_index = 0) const;
 
+    /// Reads what the guest has in an output buffer, zeros where it cannot be read
+    void LoadWriteBuffer(void* buffer, std::size_t size, std::size_t buffer_index = 0) const;
+
     /// Helper function to get the size of the output buffer
     [[nodiscard]] std::size_t GetWriteBufferSize(std::size_t buffer_index = 0) const;
 
