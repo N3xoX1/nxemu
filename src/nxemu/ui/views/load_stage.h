@@ -1,14 +1,22 @@
 #pragma once
 
-// What NXCoreSetting::DiskCacheLoadStage reports while a game loads.
+// What NXCoreSetting::DiskCacheLoadStage reports while a game loads: the stages of
+// VideoCore::LoadCallbackStage, in the order they come.
 enum class LoadStage
 {
-    Game = 0,
-    Shaders = 1,
-    Launch = 2,
-    ReadProfile = 3,
-    ImportProfile = 4,
-    BuildProfile = 5,
-    SearchGame = 6,
-    BuildGame = 7,
+    Game,
+    ReadProfile,
+    ImportProfile,
+    BuildProfile,
+    Shaders,
+    Compile,
+    SearchGame,
+    BuildGame,
+    Launch,
 };
+
+// The stages where the driver compiles shaders, not just reads, imports or reloads them.
+constexpr bool IsCompiling(LoadStage stage)
+{
+    return stage == LoadStage::Compile || stage == LoadStage::BuildProfile || stage == LoadStage::BuildGame;
+}

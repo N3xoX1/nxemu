@@ -514,6 +514,12 @@
     <ClInclude Include="shader_environment.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="load_progress.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="native_compile.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="shader_notify.h">
       <Filter>Header Files</Filter>
     </ClInclude>

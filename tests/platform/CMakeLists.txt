@@ -11,7 +11,11 @@ function(nxemu_platform_executable name)
     add_custom_command(TARGET ${name} POST_BUILD COMMAND codesign -s - -f $<TARGET_FILE:${name}> VERBATIM)
 endfunction()
 
+add_custom_target(nxemu_platform_tests)
+
+# The first argument of the command is the test's executable.
 function(nxemu_platform_test name)
+    add_dependencies(nxemu_platform_tests ${ARGV1})
     add_test(NAME ${name} COMMAND ${ARGN})
     set_tests_properties(${name} PROPERTIES LABELS platform TIMEOUT 600)
 endfunction()
@@ -49,7 +53,7 @@ nxemu_platform_test(test_nce_settings_current_sdk test_nce_settings_current_sdk 
 set(NCE_RUNTIME_INCLUDES "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/nxemu-cpu"
     "${CMAKE_SOURCE_DIR}/external/oaknut/include" "${CMAKE_SOURCE_DIR}/external/dynarmic/src"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
-foreach(_name nce_runtime nce_runtime_modules)
+foreach(_name nce_runtime nce_runtime_modules nce_page_tracking)
     add_executable(${_name} nce_macos_runtime/${_name}.cpp)
     target_include_directories(${_name} PRIVATE ${NCE_RUNTIME_INCLUDES})
     target_link_libraries(${_name} PRIVATE nxemu-cpu)
@@ -59,6 +63,8 @@ endforeach()
 nxemu_platform_test(nce_runtime nce_runtime)
 nxemu_platform_test(nce_runtime_interrupts nce_runtime interrupts)
 nxemu_platform_test(nce_runtime_modules nce_runtime_modules)
+nxemu_platform_test(nce_page_tracking nce_page_tracking)
+set_tests_properties(nce_page_tracking PROPERTIES TIMEOUT 60)
 
 # Native mapping of guest memory through Mach memory entries.
 add_executable(nce_native_mapping nce_macos_runtime/native_mapping.cpp
