@@ -897,7 +897,7 @@ void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<uint32_t>
     FrontState();
     StreamHeader(StreamHLE, static_cast<uint32_t>(hle_count));
     ++hle_count;
-    if (!program->FrontMemoryWrites(parameters, !current_macro_dirty && !current_macro_payload))
+    if (!program->FrontMemoryWrites(parameters, AreFrontParametersFinal()))
     {
         stream_writes_anywhere = true;
     }

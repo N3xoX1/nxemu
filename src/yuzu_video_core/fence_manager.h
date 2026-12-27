@@ -22,12 +22,12 @@
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/host1x/syncpoint_manager.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/recursive_mutex.h"
 #include "video_settings.h"
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
 #include "yuzu_video_core/android/performance_hint.h"
-#include "yuzu_video_core/lock_order.h"
 #endif
 
 namespace VideoCommon {

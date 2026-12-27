@@ -144,6 +144,7 @@ struct Fixture : Engines::EngineInterface {
   std::vector<std::pair<GPUVAddr, size_t>> macro_segments;
   std::vector<GPUVAddr> macro_addresses;
   bool current_macro_dirty{}, current_macro_payload{};
+  bool AreFrontParametersFinal() const { return !current_macro_dirty && !current_macro_payload; }
   unsigned refreshes{}, unflushed_refreshes{};
   struct Back {
     template <typename F> void RunExclusive(F&& f) { f(); }

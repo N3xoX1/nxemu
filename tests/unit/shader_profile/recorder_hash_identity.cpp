@@ -8,7 +8,7 @@ int main(int argc,char** argv)try {
     auto path=std::filesystem::path(argv[1]);
     Check(!std::filesystem::exists(path));
     auto regs=RecorderRegisters();
-    auto draws=std::make_unique<DrawBlocksFixture>();
+    std::unique_ptr<DrawBlocksFixture> draws=std::make_unique<DrawBlocksFixture>();
     const DynamicFeatures features{};
     const auto topology=Maxwell::PrimitiveTopology::Triangles;
     const auto hint=Tegra::Engines::Maxwell3D::EngineHint::None;

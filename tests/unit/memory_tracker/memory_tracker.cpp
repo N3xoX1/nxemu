@@ -49,7 +49,8 @@ struct Page {
 
 int main() {
     DeviceTracker device;
-    const auto tracker = std::make_unique<VideoCommon::MemoryTrackerBase<DeviceTracker>>(device);
+    const std::unique_ptr<VideoCommon::MemoryTrackerBase<DeviceTracker>> tracker =
+        std::make_unique<VideoCommon::MemoryTrackerBase<DeviceTracker>>(device);
     std::vector<Page> model(PAGES);
     std::mt19937 random{3};
 

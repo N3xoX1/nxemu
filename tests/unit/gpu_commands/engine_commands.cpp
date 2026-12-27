@@ -5,6 +5,7 @@
 #include <bit>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -14,6 +15,8 @@
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/macro/macro.h"
+#include "yuzu_video_core/macro/macro_hle.h"
 
 VideoSettings videoSettings{};
 // Parts of the video core the engine does not reach here ask for these
@@ -312,6 +315,73 @@ void TestMemoryWrites() {
               e.recorder.uploads[0].second == std::vector<uint8_t>{21, 0, 0, 0, 22, 0, 0, 0},
           "inline upload");
 }
+
+constexpr uint64_t MultiDrawIndexedIndirectCount = 0x3F5E74B9C9A50164ULL;
+constexpr uint64_t SelectConstBuffer = 0xD7333D26E0A93EDEULL;
+
+/// An indirect multi draw moves the constant buffer offset only when it writes a draw index
+void TestMultiDrawOffset() {
+    constexpr uint32_t offset = MAXWELL3D_REG_INDEX(const_buffer.offset);
+    constexpr uint32_t after_index = 0x648 + sizeof(uint32_t);
+    const auto offset_after = [](std::vector<uint32_t> parameters, bool gpu_written) {
+        Engine e;
+        const std::unique_ptr<Tegra::CachedMacro> macro =
+            Tegra::HLEMacro{e.maxwell3d}.GetHLEProgram(MultiDrawIndexedIndirectCount);
+        e.Write(offset, 0x20);
+        e.maxwell3d.ConsumeSink();
+        if (gpu_written) {
+            // More parameters are to come: the call keeps the state of these
+            e.maxwell3d.current_dirty = true;
+            const uint32_t count = static_cast<uint32_t>(parameters.size());
+            e.maxwell3d.CallMultiMethod(0xE00, parameters.data(), count, count + 1);
+        }
+        e.maxwell3d.FrontHLEMacro(macro.get(), parameters, 0);
+        return e.maxwell3d.GetFrontRegisterValue(offset);
+    };
+    for (const Topo topology : {Topo::Triangles, Topo::Quads}) {
+        const uint32_t raw = static_cast<uint32_t>(topology);
+        Check(offset_after({0, 1, raw, 0, 0, 3, 1, 0, 0, 0}, false) == 0x20,
+              "a multi draw of zero draws moved the constant buffer offset");
+        Check(offset_after({1, 1, raw, 0, 4, 3, 1, 0, 0, 0}, false) == 0x20,
+              "a multi draw of an empty range moved the constant buffer offset");
+        Check(offset_after({0, 1, raw, 0, 1, 3, 1, 0, 0, 0}, false) == after_index,
+              "a multi draw left the constant buffer offset");
+        Check(offset_after({0, 1, raw, 0, 0, 3, 1, 0, 0, 0}, true) == after_index,
+              "an old draw count was used for the constant buffer offset");
+    }
+}
+
+/// Guest values never make the macros read past their parameters or registers
+void TestMacroBounds() {
+    Engine e;
+    const Tegra::HLEMacro macros{e.maxwell3d};
+    const std::unique_ptr<Tegra::CachedMacro> draws =
+        macros.GetHLEProgram(MultiDrawIndexedIndirectCount);
+    e.Write(MAXWELL3D_REG_INDEX(const_buffer.size), 0x1000);
+    e.Write(MAXWELL3D_REG_INDEX(const_buffer.address_low),
+            static_cast<uint32_t>(CopyFixture::Destination));
+    e.maxwell3d.ConsumeSink();
+    // Four draws, and the arguments of one
+    e.maxwell3d.FrontHLEMacro(
+        draws.get(), {0, 4, static_cast<uint32_t>(Topo::Quads), 0, 4, 8, 1, 0, 0, 0}, 0);
+    const std::vector<Recorder::Call> calls = e.Run();
+    Check(calls.size() == 1 && calls[0].args.count == 8, "draws past the macro parameters");
+
+    const std::unique_ptr<Tegra::CachedMacro> select = macros.GetHLEProgram(SelectConstBuffer);
+    e.Write(MAXWELL3D_REG_INDEX(shadow_scratch) + 43, 0x12345678);
+    e.Write(MAXWELL3D_REG_INDEX(shadow_scratch) + 48, 0x100);
+    e.maxwell3d.ConsumeSink();
+    const auto selected = [&](uint32_t index) {
+        e.maxwell3d.FrontHLEMacro(select.get(), {index}, 0);
+        return std::array{
+            e.maxwell3d.GetFrontRegisterValue(MAXWELL3D_REG_INDEX(const_buffer.size)),
+            e.maxwell3d.GetFrontRegisterValue(MAXWELL3D_REG_INDEX(const_buffer.address_high)),
+            e.maxwell3d.GetFrontRegisterValue(MAXWELL3D_REG_INDEX(const_buffer.address_low))};
+    };
+    Check(selected(1) == std::array<uint32_t, 3>{0x100, 0x12, 0x34567800}, "constant buffer choice");
+    Check(selected(0x10000000) == std::array<uint32_t, 3>{},
+          "a constant buffer choice past the scratch registers");
+}
 } // namespace
 
 int main() {
@@ -319,6 +389,8 @@ int main() {
     TestInstances();
     TestStateOrder();
     TestMemoryWrites();
+    TestMultiDrawOffset();
+    TestMacroBounds();
     if (failures != 0) {
         std::fprintf(stderr, "%u checks failed\n", failures);
         return 1;

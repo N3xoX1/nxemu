@@ -3275,6 +3275,12 @@ public:
     /// Decode side: refreshes the parameters of a low level macro before it runs.
     void FrontRefreshParameters();
 
+    /// Decode side: false when the GPU may have written the parameters of the macro, or may still
+    /// write them.
+    bool AreFrontParametersFinal() const {
+        return !current_macro_dirty && !current_macro_payload;
+    }
+
     void SetBackQueue(VideoCommon::GPUThread::BackQueue* queue) {
         back_queue = queue;
     }

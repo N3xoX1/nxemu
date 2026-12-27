@@ -83,7 +83,8 @@ void TestRing() {
 }
 
 void TestShadowBudget() {
-    const auto budget = std::make_shared<ReadbackShadowBudget>(uint64_t{16} * 1000);
+    const std::shared_ptr<ReadbackShadowBudget> budget =
+        std::make_shared<ReadbackShadowBudget>(uint64_t{16} * 1000);
     CHECK(budget->Fits(1000) && !budget->Fits(1001));
     {
         std::optional<ReadbackShadowLease> first = ReadbackShadowLease::Take(budget, 600);

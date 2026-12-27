@@ -485,6 +485,7 @@ bool StagingBufferPool<Derived, Traits>::IsOverBudget() const {
     if (!Backend().SharesSystemMemory()) {
         return false;
     }
+    std::scoped_lock lock{mutex};
     const bool is_submission_over_budget = submission_tick == scheduler.CurrentTick() &&
                                            submission_bytes >= MAX_SUBMISSION_BYTES;
     // What the last release could not free (deferred buffers) must not trigger it at every draw.

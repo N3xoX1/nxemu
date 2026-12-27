@@ -102,7 +102,7 @@ public:
     /// Clears all the sizes of a graphics key, to find it before its dependencies are known
     template <typename GraphicsKey>
     static void ClearGraphicsSizes(GraphicsKey& key) {
-        for (auto& sizes : key.cbuf_sizes) {
+        for (std::array<uint32_t, 18>& sizes : key.cbuf_sizes) {
             sizes.fill(0);
         }
         key.texture_pool = {};
@@ -174,7 +174,8 @@ public:
     void RefreshKey(GraphicsKey& key, const CbufSizeDependencies& dependencies,
                     const Engine& engine, const ResourceTables& tables) {
         Refresh(key.cbuf_sizes, key.unique_hashes, dependencies, [&](size_t stage, size_t bank) {
-            const auto& buffer = engine.state.shader_stages[stage].const_buffers[bank];
+            const Tegra::Engines::ConstBufferInfo& buffer =
+                engine.state.shader_stages[stage].const_buffers[bank];
             return buffer.enabled ? static_cast<uint32_t>(buffer.size) : 0U;
         });
         key.texture_pool = {};

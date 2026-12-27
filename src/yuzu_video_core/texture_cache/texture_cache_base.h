@@ -157,7 +157,6 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
         };
     using Image = typename P::Image;
     using ImageAlloc = typename P::ImageAlloc;
-    using ImageView = typename P::ImageView;
     using Sampler = typename P::Sampler;
     using Framebuffer = typename P::Framebuffer;
     using AsyncBuffer = typename P::AsyncBuffer;
@@ -171,6 +170,8 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
     };
 
 public:
+    using ImageView = typename P::ImageView;
+
     /// The render targets and the descriptor tables come from these blocks, set by the rasterizer.
     const VideoCommon::IR::DrawBlocks* ir_draw{};
 

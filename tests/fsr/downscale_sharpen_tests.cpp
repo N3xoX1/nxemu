@@ -83,17 +83,17 @@ try
                 "Wrong sharpening family or stacked CAS/RCAS");
     }
     const Common::Rectangle<float> shifted{1.f / 512, 0, .5f + 1.f / 512, 1};
-    for (const auto filter : {ScalingFilter::Bilinear, ScalingFilter::Area})
+    for (const ScalingFilter filter : {ScalingFilter::Bilinear, ScalingFilter::Area})
     {
         const PresentScaleSelection native{filter, PresentScaleMode::Native};
         const PresentScaleSelection down{filter, PresentScaleMode::Downscale};
         const PresentScaleSelection up{ScalingFilter::Gaussian, PresentScaleMode::Upscale};
-        for (const auto sharpening : {PresentSharpening::None, PresentSharpening::Cas, PresentSharpening::Rcas})
+        for (const PresentSharpening sharpening : {PresentSharpening::None, PresentSharpening::Cas, PresentSharpening::Rcas})
         {
             const bool rcas = sharpening == PresentSharpening::Rcas;
             const bool off = sharpening == PresentSharpening::None;
             Require(ResolvePresentFilter(up, sharpening) == ScalingFilter::Gaussian, "Upscaler replaced by sharpening");
-            for (const auto & selection : {native, down})
+            for (const PresentScaleSelection & selection : {native, down})
                 Require(ResolvePresentFilter(selection, sharpening) ==
                             (off ? filter : rcas ? ScalingFilter::Fsr : ScalingFilter::CasBilinear),
                         "Wrong pass for a frame that is not upscaled");

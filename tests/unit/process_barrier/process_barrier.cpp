@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
         constexpr std::uint32_t rounds = 5'000'000;
         std::printf("without a barrier: %u of %u stores lost\n", LostStores(false, rounds), rounds);
         constexpr int calls = 100'000;
-        const auto start = std::chrono::steady_clock::now();
+        const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
         for (int i = 0; i < calls; ++i) {
             Common::ProcessMemoryBarrier();
         }

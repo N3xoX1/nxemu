@@ -146,7 +146,8 @@ std::size_t NameIndex(const char* name) {
     }
     Graph& graph = TheGraph();
     std::scoped_lock lock{graph.mutex};
-    const auto it = std::ranges::find(graph.names, std::string_view{name});
+    const std::vector<std::string>::iterator it =
+        std::ranges::find(graph.names, std::string_view{name});
     const std::size_t index = static_cast<std::size_t>(it - graph.names.begin());
     if (it == graph.names.end()) {
         if (index == MaxNames) {
@@ -249,8 +250,9 @@ void Take(const void* lock, const char* name) {
 }
 
 void Release(const void* lock) {
-    const auto it = std::find_if(held.rbegin(), held.rend(),
-                                 [lock](const Held& entry) { return entry.lock == lock; });
+    const std::vector<Held>::reverse_iterator it =
+        std::find_if(held.rbegin(), held.rend(),
+                     [lock](const Held& entry) { return entry.lock == lock; });
     if (it != held.rend()) {
         held.erase(std::next(it).base());
     }

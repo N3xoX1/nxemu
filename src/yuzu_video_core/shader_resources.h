@@ -214,13 +214,13 @@ template <typename TextureCache, typename Covers, typename SameImage>
         if (!view.id) {
             continue;
         }
-        const auto& sampled = texture_cache.GetImageView(view.id);
+        const typename TextureCache::ImageView& sampled = texture_cache.GetImageView(view.id);
         for (uint32_t index = 0; index < Tegra::Engines::Maxwell3D::Regs::NumRenderTargets; ++index) {
             const ImageViewId target_id = texture_cache.ColorBufferViewId(index);
             if (((attachments >> index) & 1) == 0 || !target_id) {
                 continue;
             }
-            const auto& target = texture_cache.GetImageView(target_id);
+            const typename TextureCache::ImageView& target = texture_cache.GetImageView(target_id);
             if (sampled.image_id != target.image_id || sampled.range.base != target.range.base ||
                 !same_image(sampled, target, index)) {
                 continue;

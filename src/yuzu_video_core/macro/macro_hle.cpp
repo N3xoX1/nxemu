@@ -255,11 +255,13 @@ public:
     }
 
     /// The macro of the guest gives each draw its index through the constant buffer, then clears
-    /// the vertex base. The host indirect draw leaves the registers the same way.
+    /// the vertex base. The host indirect draw leaves the registers the same way. Without a draw
+    /// nothing goes to the constant buffer; a count the GPU may have written is not read here.
     void FrontEffects(const std::vector<uint32_t>& parameters) override {
         Maxwell3D::Regs& regs = maxwell3d.front_regs;
         regs.vertex_id_base = 0;
-        if (parameters[0] < parameters[1]) {
+        const bool is_empty = parameters[4] == 0 && maxwell3d.AreFrontParametersFinal();
+        if (parameters[0] < parameters[1] && !is_empty) {
             regs.const_buffer.offset = DrawIndexOffset + sizeof(uint32_t);
         }
     }
@@ -557,7 +559,7 @@ public:
 
     void Execute(const std::vector<uint32_t>& parameters, [[maybe_unused]] uint32_t method) override {
         const Maxwell3D::Regs& regs = maxwell3d.front_regs;
-        auto bounding_box = regs.raster_bounding_box;
+        Maxwell3D::Regs::RasterBoundingBox bounding_box = regs.raster_bounding_box;
         bounding_box.raw = parameters[0] & 0xFFFFF00F;
         bounding_box.pad.Assign(regs.shadow_scratch[52] & regs.conservative_raster_enable);
         maxwell3d.FrontWriteRegister(MAXWELL3D_REG_INDEX(raster_bounding_box), bounding_box.raw);

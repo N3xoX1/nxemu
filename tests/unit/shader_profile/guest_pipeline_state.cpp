@@ -169,15 +169,15 @@ int main() try {
     // The recorder follows the blocks of the draws, group by group. Whatever the registers do, it
     // must hold what a capture of all the registers gives.
     {
-        auto regs = std::make_unique<Maxwell>();
+        std::unique_ptr<Maxwell> regs = std::make_unique<Maxwell>();
         Initialise(*regs);
         // Blocks leave out targets without a size and vertex streams without an address, like the
         // framebuffer and the live key. Registers keep them, so this test has neither.
-        for (auto& target : regs->rt) {
+        for (Maxwell::RenderTargetConfig& target : regs->rt) {
             target.width = target.height = 64;
             target.depth.Assign(1);
         }
-        for (auto& stream : regs->vertex_streams) {
+        for (Maxwell::VertexStream& stream : regs->vertex_streams) {
             stream.address_low = 0x1000;
         }
         DrawBlocksFixture draws;
@@ -229,10 +229,12 @@ int main() try {
                 default: regs->stream_out_layout[slot][0].attribute0.Assign(pick(4)); break;
                 }
             }
-            const auto topology = static_cast<Maxwell::PrimitiveTopology>(3 + pick(3));
-            const auto hint = pick(4) == 0 ? Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro
-                                           : Tegra::Engines::Maxwell3D::EngineHint::None;
-            const auto& blocks = draws.Draw(*regs, topology, hint);
+            const Maxwell::PrimitiveTopology topology =
+                static_cast<Maxwell::PrimitiveTopology>(3 + pick(3));
+            const Tegra::Engines::Maxwell3D::EngineHint hint =
+                pick(4) == 0 ? Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro
+                             : Tegra::Engines::Maxwell3D::EngineHint::None;
+            const VideoCommon::IR::DrawBlocks& blocks = draws.Draw(*regs, topology, hint);
             // Changes add up over the draws that are not observed
             if (pick(3) == 0) {
                 continue;

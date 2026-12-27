@@ -562,7 +562,8 @@ protected:
     /// Ties the caches to the ticks of the GPU and to the coherence manager. For the end of the
     /// constructor of Derived, once its objects exist.
     void ConnectCaches() {
-        auto& ticks = Self().GpuScheduler().GetMasterSemaphore();
+        decltype(Self().GpuScheduler().GetMasterSemaphore()) ticks =
+            Self().GpuScheduler().GetMasterSemaphore();
         Self().Lifetime().BindQueueAtomics(QueueId::Graphics, ticks.CurrentTickPtr(),
                                            ticks.KnownGpuTickPtr(), [&ticks]() -> uint64_t {
                                                ticks.Refresh();

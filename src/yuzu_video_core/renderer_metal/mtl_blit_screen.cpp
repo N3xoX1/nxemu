@@ -429,7 +429,8 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
 
 #ifdef NXEMU_ENABLE_INTEL_CMAA2
 MTL::ComputePipelineState* BlitScreen::EnsureCmaa2Pipelines(uint32_t candidate_capacity) {
-    if (const auto it = cmaa2_args_pipelines.find(candidate_capacity);
+    if (const std::unordered_map<uint32_t, Owned<MTL::ComputePipelineState>>::iterator it =
+            cmaa2_args_pipelines.find(candidate_capacity);
         it != cmaa2_args_pipelines.end()) {
         return cmaa2_edges_pipeline && cmaa2_candidates_pipeline ? it->second.get() : nullptr;
     }
