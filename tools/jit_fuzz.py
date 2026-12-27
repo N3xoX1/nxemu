@@ -36,6 +36,8 @@ rounding.
 Bit 131072 makes RET, BR and BLR jump to the shared return stack buffer and fast dispatch lookups
 (the code generation before) instead of a copy of the lookup in each block. The random sequences
 have no indirect branches: test it with stress.
+Bit 262144 makes vector FADD, FSUB, FMUL, FDIV, FMAX and FMIN call the FP code for a NaN and vector
+compares flush denormals first (the code generation before).
 On an ARM64 host the JIT is the ARM64 backend, where only bits 64 and 65536 apply. Bit 65536
 makes every condition load NZCV from the guest state (the code generation before) instead of using
 the host flags that the flag-setting instruction right before left. Off Windows, use FASTMEM 0.
