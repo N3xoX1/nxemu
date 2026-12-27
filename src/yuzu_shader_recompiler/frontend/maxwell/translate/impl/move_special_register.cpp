@@ -158,6 +158,9 @@ enum class SpecialRegister : uint64_t {
         return ir.SubgroupGeMask();
     case SpecialRegister::SR_Y_DIRECTION:
         return ir.BitCast<IR::U32>(ir.YDirection());
+    case SpecialRegister::SR_DIRECTCBEWRITEADDRESSLOW:
+    case SpecialRegister::SR_DIRECTCBEWRITEADDRESSHIGH:
+        return ir.Imm32(0); // See DirectOutput: stores to this buffer become attribute writes.
     case SpecialRegister::SR_AFFINITY:
         LOG_WARNING(Shader, "(STUBBED) SR_AFFINITY");
         return ir.Imm32(0); // This is the default value hardware returns.

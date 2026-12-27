@@ -44,7 +44,8 @@ uint32_t GetBytesPerPixel(const Tegra::FramebufferConfig& framebuffer) {
 }
 
 std::size_t GetSizeInBytes(const Tegra::FramebufferConfig& framebuffer) {
-    return static_cast<std::size_t>(framebuffer.stride) *
+    // The upload writes rows of the image's width, even when the guest gives a smaller stride
+    return static_cast<std::size_t>(std::max(framebuffer.stride, framebuffer.width)) *
            static_cast<std::size_t>(framebuffer.height) * GetBytesPerPixel(framebuffer);
 }
 
@@ -94,7 +95,7 @@ PresentScaleSelection Layer::ConfigureDraw(PresentPushConstants* out_push_consta
     const uint32_t scaled_height = texture_info ? texture_info->scaled_height : texture_height;
     const bool use_accelerated = texture_info.has_value();
 
-    RefreshResources(framebuffer);
+    RefreshResources(framebuffer, !use_accelerated);
     SetAntiAliasPass({scaled_width, scaled_height});
 
     // Finish any pending renderpass
@@ -210,7 +211,8 @@ PresentScaleSelection Layer::ConfigureDraw(PresentPushConstants* out_push_consta
     }
 
     SetMatrixData(*out_push_constants, layout);
-    SetVertexData(*out_push_constants, layout, crop_rect);
+    SetVertexData(*out_push_constants, layout,
+                  Tegra::ScreenTexCoords(crop_rect, framebuffer.transform_flags));
     if (scaling_filter == ScalingFilter::CatmullRom || scaling_filter == ScalingFilter::CasCatmullRom ||
         scaling_filter == ScalingFilter::CatmullRomFast || scaling_filter == ScalingFilter::CasCatmullRomFast) {
         out_push_constants->filter_constants[1] = CanUseNativeRcas(scaled_width, scaled_height,
@@ -283,9 +285,17 @@ void Layer::CreateFSR(VkExtent2D output_size, bool easu_only) {
     fsr = std::make_unique<FSR>(device, memory_allocator, image_count, output_size, easu_only);
 }
 
-void Layer::RefreshResources(const Tegra::FramebufferConfig& framebuffer) {
+void Layer::RefreshResources(const Tegra::FramebufferConfig& framebuffer, bool needs_upload) {
     if (framebuffer.width == raw_width && framebuffer.height == raw_height &&
         framebuffer.pixel_format == pixel_format && !raw_images.empty()) {
+        // The staging buffer is sized from stride * height, only an upload uses it
+        if (needs_upload && framebuffer.stride != raw_stride) {
+            for (const uint64_t tick : resource_ticks) {
+                scheduler.Wait(tick);
+            }
+            raw_stride = framebuffer.stride;
+            CreateStagingBuffer(framebuffer);
+        }
         return;
     }
 
@@ -295,6 +305,7 @@ void Layer::RefreshResources(const Tegra::FramebufferConfig& framebuffer) {
 
     raw_width = framebuffer.width;
     raw_height = framebuffer.height;
+    raw_stride = framebuffer.stride;
     pixel_format = framebuffer.pixel_format;
     ReleaseRawImages();
     CreateStagingBuffer(framebuffer);
@@ -367,17 +378,17 @@ void Layer::SetMatrixData(PresentPushConstants& data,
 }
 
 void Layer::SetVertexData(PresentPushConstants& data, const Layout::FramebufferLayout& layout,
-                          const Common::Rectangle<float>& crop) const {
+                          const std::array<std::array<float, 2>, 4>& uv) const {
     const Common::Rectangle<uint32_t>& screen = layout.screen;
     const float x = static_cast<float>(screen.left);
     const float y = static_cast<float>(screen.top);
     const float w = static_cast<float>(screen.GetWidth());
     const float h = static_cast<float>(screen.GetHeight());
 
-    data.vertices[0] = ScreenRectVertex(x, y, crop.left, crop.top);
-    data.vertices[1] = ScreenRectVertex(x + w, y, crop.right, crop.top);
-    data.vertices[2] = ScreenRectVertex(x, y + h, crop.left, crop.bottom);
-    data.vertices[3] = ScreenRectVertex(x + w, y + h, crop.right, crop.bottom);
+    data.vertices[0] = ScreenRectVertex(x, y, uv[0][0], uv[0][1]);
+    data.vertices[1] = ScreenRectVertex(x + w, y, uv[1][0], uv[1][1]);
+    data.vertices[2] = ScreenRectVertex(x, y + h, uv[2][0], uv[2][1]);
+    data.vertices[3] = ScreenRectVertex(x + w, y + h, uv[3][0], uv[3][1]);
 }
 
 void Layer::UpdateDescriptorSet(VkImageView image_view, VkSampler sampler, size_t image_index) {

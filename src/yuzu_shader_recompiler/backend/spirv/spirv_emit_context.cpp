@@ -2262,7 +2262,8 @@ void EmitContext::DefineInputs(const IR::Program& program) {
     if (info.uses_local_invocation_id) {
         local_invocation_id = DefineInput(*this, U32[3], false, spv::BuiltIn::LocalInvocationId);
     }
-    if (info.uses_invocation_id) {
+    // Tessellation control outputs are indexed with it, even when the guest never reads it
+    if (info.uses_invocation_id || stage == Shader::Stage::TessellationControl) {
         invocation_id = DefineInput(*this, U32[1], false, spv::BuiltIn::InvocationId);
     }
     if (info.uses_invocation_info &&
@@ -2271,6 +2272,11 @@ void EmitContext::DefineInputs(const IR::Program& program) {
     }
     if (info.uses_sample_id) {
         sample_id = DefineIntegerInput(*this, U32[1], spv::BuiltIn::SampleId);
+    }
+    if (info.uses_sample_mask_in) {
+        const Id mask_type{TypeArray(U32[1], Const(1U))};
+        sample_mask_in = DefineInput(*this, mask_type, false, spv::BuiltIn::SampleMask);
+        Decorate(sample_mask_in, spv::Decoration::Flat);
     }
     if (info.uses_is_helper_invocation) {
         is_helper_invocation = DefineInput(*this, U1, false, spv::BuiltIn::HelperInvocation);

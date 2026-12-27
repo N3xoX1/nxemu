@@ -11,5 +11,14 @@
             "skip_untracked_store_readback" : true
          }
       }
+   },
+   "0100F2C0115B6000" : {
+      "name" : "The Legend of Zelda: Tears of the Kingdom",
+      "reason" : "Reads on the CPU the normal maps that the GPU draws for the terrain, to place the grass. Off by default on Android",
+      "nxemu-video" : {
+         "video" : {
+            "use_reactive_flushing" : true
+         }
+      }
    }
 }

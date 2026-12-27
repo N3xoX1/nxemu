@@ -129,6 +129,11 @@ struct KernelCore::Impl {
 
         preemption_event = nullptr;
 
+        // A name holds a reference on its object, which would outlive the shutdown.
+        if (object_name_global_data) {
+            KObjectName::DeleteAll(system.Kernel());
+        }
+
         // Cleanup persistent kernel objects
         auto CleanupObject = [](KAutoObject* obj) {
             if (obj) {
@@ -1078,6 +1083,10 @@ static std::jthread RunHostThreadFunc(KernelCore& kernel, KProcess* process,
 
             // Run the callback.
             func_();
+
+            // Closing the process below takes the scheduler lock, after the thread is destroyed.
+            // It can't be the current thread anymore.
+            kernel.SetCurrentEmuThread(nullptr);
 
             // Close the thread.
             // This will free the process if it is the last reference.
