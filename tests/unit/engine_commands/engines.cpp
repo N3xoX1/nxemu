@@ -3,7 +3,7 @@
 // blitter converters and the Vulkan quad table, driven without a renderer.
 
 #include "../fast_copy/fixture.h"
-#include "nxemu-video/video_settings.h"
+#include "nxemu-module-spec/base.h"
 
 #include <array>
 #include <bit>
@@ -26,7 +26,7 @@
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/renderer_vulkan/quad_index_table.h"
 
-VideoSettings videoSettings{};
+IModuleSettings* g_settings{}; // read by video_settings.cpp
 
 // Only some of the files are built with the sanitizer: the others grow a vector without telling it
 #ifndef _MSC_VER

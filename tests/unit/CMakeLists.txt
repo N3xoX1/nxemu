@@ -284,7 +284,9 @@ endif()
 # Inline indices, Host1x method bounds, VP9 carries, software blitter formats and quad tables.
 add_executable(test_engine_commands engine_commands/engines.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/cdma_pusher.cpp"
-    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/engines/sw_blitter/converter.cpp")
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/engines/sw_blitter/converter.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video/video_settings.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video/video_enum_strings.cpp")
 target_include_directories(test_engine_commands PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/src/nxemu-video"
     "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost"
