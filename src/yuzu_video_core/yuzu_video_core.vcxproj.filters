@@ -586,6 +586,9 @@
     <ClInclude Include="renderer_vulkan\cbuf_size_dependencies.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="renderer_vulkan\draw_params.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_compute_pipeline.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>

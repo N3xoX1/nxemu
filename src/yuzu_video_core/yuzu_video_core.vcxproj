@@ -247,6 +247,7 @@
     <ClInclude Include="renderer_vulkan\descriptor_limits.h" />
     <ClInclude Include="renderer_vulkan\descriptor_payload.h" />
     <ClInclude Include="renderer_vulkan\cbuf_size_dependencies.h" />
+    <ClInclude Include="renderer_vulkan\draw_params.h" />
     <ClInclude Include="renderer_vulkan\vk_compute_pipeline.h" />
     <ClInclude Include="renderer_vulkan\vk_descriptor_pool.h" />
     <ClInclude Include="renderer_vulkan\vk_display.h" />
