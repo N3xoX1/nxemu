@@ -40,21 +40,22 @@ static_assert(offsetof(PresentPushConstants, vertices) == 16);
 static_assert(offsetof(PresentPushConstants, filter_constants) == 80);
 static_assert(sizeof(PresentPushConstants) <= 128, "Push constants are too large");
 
-/// Draws the crop of the source over @p screen, in a target of the given size.
+/// Draws the source over @p screen, in a target of the given size. The texture coordinates are the
+/// ones of Tegra::ScreenTexCoords.
 static inline void SetPresentRect(PresentPushConstants& constants, uint32_t target_width,
                                   uint32_t target_height,
                                   const Common::Rectangle<uint32_t>& screen,
-                                  const Common::Rectangle<float>& crop) {
+                                  const std::array<std::array<float, 2>, 4>& uv) {
     const float x = static_cast<float>(screen.left);
     const float y = static_cast<float>(screen.top);
     const float w = static_cast<float>(screen.GetWidth());
     const float h = static_cast<float>(screen.GetHeight());
     constants.transform = MakeOrthographicTransform(static_cast<float>(target_width),
                                                     static_cast<float>(target_height));
-    constants.vertices = {ScreenRectVertex(x, y, crop.left, crop.top),
-                          ScreenRectVertex(x + w, y, crop.right, crop.top),
-                          ScreenRectVertex(x, y + h, crop.left, crop.bottom),
-                          ScreenRectVertex(x + w, y + h, crop.right, crop.bottom)};
+    constants.vertices = {ScreenRectVertex(x, y, uv[0][0], uv[0][1]),
+                          ScreenRectVertex(x + w, y, uv[1][0], uv[1][1]),
+                          ScreenRectVertex(x, y + h, uv[2][0], uv[2][1]),
+                          ScreenRectVertex(x + w, y + h, uv[3][0], uv[3][1])};
 }
 
 /// Constants of present_area.frag.

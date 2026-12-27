@@ -455,6 +455,18 @@ void DmaPusher::ProcessCommands(std::span<const CommandHeader> commands)
             if (dma_state.method >= non_puller_methods)
             {
                 Engines::EngineInterface * const subchannel = subchannels[dma_state.subchannel];
+                if (subchannel == nullptr) [[unlikely]]
+                {
+                    // No engine takes these words
+                    const uint32_t skipped = static_cast<uint32_t>(
+                        std::min<size_t>(dma_state.method_count, commands.size() - index));
+                    LOG_ERROR(HW_GPU, "Skipping {} methods from 0x{:x} on subchannel {} without an engine",
+                              skipped, dma_state.method, dma_state.subchannel);
+                    dma_state.method += skipped;
+                    dma_state.method_count -= skipped;
+                    index += skipped;
+                    continue;
+                }
                 if (subchannel_type[dma_state.subchannel] == Engines::EngineTypes::Maxwell3D &&
                     !subchannel->execution_mask[dma_state.method])
                 {
@@ -1227,6 +1239,11 @@ void DmaPusher::CallMethod(uint32_t argument) const
     else
     {
         Engines::EngineInterface* subchannel = subchannels[dma_state.subchannel];
+        if (subchannel == nullptr) [[unlikely]]
+        {
+            LOG_ERROR(HW_GPU, "Method 0x{:x} on subchannel {} without an engine", dma_state.method, dma_state.subchannel);
+            return;
+        }
         if (!subchannel->execution_mask[dma_state.method]) [[likely]]
         {
             if (subchannel_type[dma_state.subchannel] == Engines::EngineTypes::Maxwell3D)
@@ -1308,6 +1325,11 @@ void DmaPusher::CallMultiMethod(const uint32_t * base_start, uint32_t num_method
     else
     {
         Engines::EngineInterface* subchannel = subchannels[dma_state.subchannel];
+        if (subchannel == nullptr) [[unlikely]]
+        {
+            LOG_ERROR(HW_GPU, "Method 0x{:x} on subchannel {} without an engine", dma_state.method, dma_state.subchannel);
+            return;
+        }
         if (subchannel_type[dma_state.subchannel] != Engines::EngineTypes::Maxwell3D)
         {
             if (IsThreaded())

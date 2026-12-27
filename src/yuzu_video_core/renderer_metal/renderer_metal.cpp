@@ -219,7 +219,9 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
                                             static_cast<unsigned>(selection.mode));
         }
         m_blit_screen.Draw(source, target, width, height, crop.left, crop.top, crop.right,
-                           crop.bottom, config.blending, !drew_any, layout.screen);
+                           crop.bottom, config.blending, !drew_any, layout.screen,
+                           /*apply_post_processing=*/true,
+                           config.transform_flags);
         drew_any = true;
     }
     VideoCore::PublishPresentationStatus(false, screen_width, screen_height,
@@ -327,7 +329,9 @@ void RendererMetal::RenderScreenshot(std::span<const Tegra::FramebufferConfig> f
             config, guest_width != 0 ? guest_width : static_cast<uint32_t>(source->width()),
             guest_height != 0 ? guest_height : static_cast<uint32_t>(source->height()));
         m_blit_screen.Draw(source, m_screenshot_texture.get(), width, height, crop.left, crop.top,
-                           crop.right, crop.bottom, config.blending, !drew_any, layout.screen);
+                           crop.right, crop.bottom, config.blending, !drew_any, layout.screen,
+                           /*apply_post_processing=*/true,
+                           config.transform_flags);
         drew_any = true;
     }
     if (!drew_any) {
@@ -399,7 +403,8 @@ void RendererMetal::RenderCaptureLayerLocked(
             guest_height != 0 ? guest_height : static_cast<uint32_t>(source->height()));
         m_blit_screen.Draw(source, m_capture_texture.get(), LinearWidth, LinearHeight, crop.left,
                            crop.top, crop.right, crop.bottom, config.blending, !drew_any, {},
-                           /*apply_post_processing=*/false);
+                           /*apply_post_processing=*/false,
+                           config.transform_flags);
         drew_any = true;
     }
 }

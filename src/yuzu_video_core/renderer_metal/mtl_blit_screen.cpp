@@ -888,7 +888,8 @@ MTL::Texture* BlitScreen::Resample(Owned<MTL::Texture>& target, const char* labe
     pass.render_area_width = width;
     pass.render_area_height = height;
 
-    VideoCore::SetPresentRect(constants, width, height, {0, 0, width, height}, crop);
+    VideoCore::SetPresentRect(constants, width, height, {0, 0, width, height},
+                              Tegra::ScreenTexCoords(crop, {}));
     RecordFilter(pass, pipeline, source, sampler_linear.get(), constants);
     return target.get();
 }
@@ -960,7 +961,8 @@ MTL::Texture* BlitScreen::FxaaAntiAlias(MTL::Texture* source) {
 void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, uint32_t target_width,
                       uint32_t target_height, float crop_left, float crop_top, float crop_right,
                       float crop_bottom, Tegra::BlendMode blending, bool is_base_layer,
-                      const Common::Rectangle<uint32_t>& screen, bool apply_post_processing) {
+                      const Common::Rectangle<uint32_t>& screen, bool apply_post_processing,
+                      Service::android::BufferTransformFlags transform_flags) {
     if (source == nullptr || target == nullptr) {
         return;
     }
@@ -1130,7 +1132,8 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, uint32_t targe
     pass.render_area_height = target_height;
 
     VideoCore::PresentPushConstants constants = constants_of(filter);
-    VideoCore::SetPresentRect(constants, target_width, target_height, place, crop);
+    VideoCore::SetPresentRect(constants, target_width, target_height, place,
+                              Tegra::ScreenTexCoords(crop, transform_flags));
     RecordFilter(pass, pipeline, source, nearest ? sampler_nearest.get() : sampler_linear.get(),
                  constants);
 }

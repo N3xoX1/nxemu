@@ -60,7 +60,7 @@ private:
     void CreateRawImages(const Tegra::FramebufferConfig& framebuffer);
     void CreateFSR(VkExtent2D output_size, bool easu_only);
 
-    void RefreshResources(const Tegra::FramebufferConfig& framebuffer);
+    void RefreshResources(const Tegra::FramebufferConfig& framebuffer, bool needs_upload);
     void SetAntiAliasPass(VkExtent2D source_extent);
     void ReleaseRawImages();
 
@@ -87,6 +87,7 @@ private:
     std::vector<vk::ImageView> raw_image_views{};
     uint32_t raw_width{};
     uint32_t raw_height{};
+    uint32_t raw_stride{};
     Service::android::PixelFormat pixel_format{};
 
     AntiAliasing anti_alias_setting{};

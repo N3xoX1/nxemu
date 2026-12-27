@@ -109,6 +109,10 @@ class HLE_DrawArraysIndirect final : public HLEMacroImpl {
 public:
     explicit HLE_DrawArraysIndirect(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    uint32_t ParameterCount() const override {
+        return 5;
+    }
+
     bool FrontMemoryWrites(const std::vector<uint32_t>&, bool) override {
         return true;
     }
@@ -174,6 +178,10 @@ class HLE_DrawIndexedIndirect final : public HLEMacroImpl {
 public:
     explicit HLE_DrawIndexedIndirect(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    uint32_t ParameterCount() const override {
+        return 6;
+    }
+
     bool FrontMemoryWrites(const std::vector<uint32_t>&, bool) override {
         return true;
     }
@@ -231,6 +239,10 @@ public:
 class HLE_MultiDrawIndexedIndirectCount final : public HLEMacroImpl {
 public:
     explicit HLE_MultiDrawIndexedIndirectCount(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    uint32_t ParameterCount() const override {
+        return 5;
+    }
 
     bool FrontMemoryWrites(const std::vector<uint32_t>&, bool) override {
         maxwell3d.FrontMemoryWrite(maxwell3d.front_regs.const_buffer.Address() + DrawIndexOffset,
@@ -359,6 +371,11 @@ private:
         const Maxwell3D::MacroRegisters& registers = maxwell3d.GetMacroRegisters();
         for (std::size_t index = first_draw; index < last_draw; index++) {
             const std::size_t base = index * indirect_words + 5;
+            if (base + 4 >= parameters.size()) {
+                LOG_ERROR(HW_GPU, "Indirect draw {} is past the {} macro parameters", index,
+                          parameters.size());
+                break;
+            }
             const uint32_t draw_index = static_cast<uint32_t>(index);
             maxwell3d.BackConstBufferData(registers.const_buffer + DrawIndexOffset,
                                           {&draw_index, 1});
@@ -373,6 +390,10 @@ private:
 class HLE_DrawIndirectByteCount final : public HLEMacroImpl {
 public:
     explicit HLE_DrawIndirectByteCount(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    uint32_t ParameterCount() const override {
+        return 3;
+    }
 
     bool FrontMemoryWrites(const std::vector<uint32_t>&, bool) override {
         return true;
@@ -429,6 +450,10 @@ class HLE_MultiLayerClear final : public HLEWriteMacro {
 public:
     using HLEWriteMacro::HLEWriteMacro;
 
+    uint32_t ParameterCount() const override {
+        return 1;
+    }
+
     void Execute(const std::vector<uint32_t>& parameters, [[maybe_unused]] uint32_t method) override {
         ASSERT(parameters.size() == 1);
         const Maxwell3D::Regs::ClearSurface clear_params{parameters[0]};
@@ -441,6 +466,10 @@ public:
 class HLE_C713C83D8F63CCF3 final : public HLEWriteMacro {
 public:
     using HLEWriteMacro::HLEWriteMacro;
+
+    uint32_t ParameterCount() const override {
+        return 1;
+    }
 
     void Execute(const std::vector<uint32_t>& parameters, [[maybe_unused]] uint32_t method) override {
         const uint32_t address = maxwell3d.front_regs.shadow_scratch[24];
@@ -458,12 +487,19 @@ class HLE_D7333D26E0A93EDE final : public HLEWriteMacro {
 public:
     using HLEWriteMacro::HLEWriteMacro;
 
+    uint32_t ParameterCount() const override {
+        return 1;
+    }
+
     void Execute(const std::vector<uint32_t>& parameters, [[maybe_unused]] uint32_t method) override {
         const Maxwell3D::Regs& regs = maxwell3d.front_regs;
         const size_t index = parameters[0];
-        const uint32_t address = regs.shadow_scratch[42 + index];
+        const auto scratch = [&regs, index](size_t base) {
+            return index < regs.shadow_scratch.size() - base ? regs.shadow_scratch[base + index] : 0;
+        };
+        const uint32_t address = scratch(42);
         const std::array<RegisterWrite, 3> writes{{
-            {MAXWELL3D_REG_INDEX(const_buffer.size), regs.shadow_scratch[47 + index]},
+            {MAXWELL3D_REG_INDEX(const_buffer.size), scratch(47)},
             {MAXWELL3D_REG_INDEX(const_buffer.address_high), (address >> 24) & 0xFF},
             {MAXWELL3D_REG_INDEX(const_buffer.address_low), address << 8},
         }};
@@ -474,6 +510,10 @@ public:
 class HLE_BindShader final : public HLEWriteMacro {
 public:
     using HLEWriteMacro::HLEWriteMacro;
+
+    uint32_t ParameterCount() const override {
+        return 5;
+    }
 
     void Execute(const std::vector<uint32_t>& parameters, [[maybe_unused]] uint32_t method) override {
         const uint32_t index = parameters[0];
@@ -511,6 +551,10 @@ class HLE_SetRasterBoundingBox final : public HLEWriteMacro {
 public:
     using HLEWriteMacro::HLEWriteMacro;
 
+    uint32_t ParameterCount() const override {
+        return 1;
+    }
+
     void Execute(const std::vector<uint32_t>& parameters, [[maybe_unused]] uint32_t method) override {
         const Maxwell3D::Regs& regs = maxwell3d.front_regs;
         auto bounding_box = regs.raster_bounding_box;
@@ -524,6 +568,10 @@ template <size_t base_size>
 class HLE_ClearConstBuffer final : public HLEWriteMacro {
 public:
     using HLEWriteMacro::HLEWriteMacro;
+
+    uint32_t ParameterCount() const override {
+        return 3;
+    }
 
     void Execute(const std::vector<uint32_t>& parameters, [[maybe_unused]] uint32_t method) override {
         static constexpr std::array<uint32_t, base_size> zeroes{};
@@ -543,6 +591,10 @@ class HLE_ClearMemory final : public HLEWriteMacro {
 public:
     using HLEWriteMacro::HLEWriteMacro;
 
+    uint32_t ParameterCount() const override {
+        return 3;
+    }
+
     void Execute(const std::vector<uint32_t>& parameters, [[maybe_unused]] uint32_t method) override {
         maxwell3d.FrontInlineUpload(ParameterAddress(parameters), parameters[2], nullptr);
     }
@@ -551,6 +603,10 @@ public:
 class HLE_TransformFeedbackSetup final : public HLEWriteMacro {
 public:
     using HLEWriteMacro::HLEWriteMacro;
+
+    uint32_t ParameterCount() const override {
+        return 2;
+    }
 
     void Execute(const std::vector<uint32_t>& parameters, [[maybe_unused]] uint32_t method) override {
         using Buffer = Maxwell3D::Regs::TransformFeedback::Buffer;

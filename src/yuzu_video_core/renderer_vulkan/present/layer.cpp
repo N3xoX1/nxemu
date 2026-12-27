@@ -42,7 +42,8 @@ uint32_t GetBytesPerPixel(const Tegra::FramebufferConfig& framebuffer) {
 }
 
 std::size_t GetSizeInBytes(const Tegra::FramebufferConfig& framebuffer) {
-    return static_cast<std::size_t>(framebuffer.stride) *
+    // The upload writes rows of the image's width, even when the guest gives a smaller stride
+    return static_cast<std::size_t>(std::max(framebuffer.stride, framebuffer.width)) *
            static_cast<std::size_t>(framebuffer.height) * GetBytesPerPixel(framebuffer);
 }
 
@@ -92,7 +93,7 @@ PresentScaleSelection Layer::ConfigureDraw(VideoCore::PresentPushConstants* out_
     const uint32_t scaled_height = texture_info ? texture_info->scaled_height : texture_height;
     const bool use_accelerated = texture_info.has_value();
 
-    RefreshResources(framebuffer);
+    RefreshResources(framebuffer, !use_accelerated);
     SetAntiAliasPass({scaled_width, scaled_height});
 
     // Finish any pending renderpass
@@ -193,7 +194,7 @@ PresentScaleSelection Layer::ConfigureDraw(VideoCore::PresentPushConstants* out_
     }
 
     VideoCore::SetPresentRect(*out_push_constants, layout.width, layout.height, layout.screen,
-                              crop_rect);
+                              Tegra::ScreenTexCoords(crop_rect, framebuffer.transform_flags));
     if (scaling_filter == ScalingFilter::CatmullRom || scaling_filter == ScalingFilter::CasCatmullRom ||
         scaling_filter == ScalingFilter::CatmullRomFast || scaling_filter == ScalingFilter::CasCatmullRomFast) {
         VideoCore::SetCatmullRomConstants(*out_push_constants, scaling_filter, scaled_width,
@@ -255,9 +256,17 @@ void Layer::CreateFSR(VkExtent2D output_size, bool easu_only) {
     fsr = std::make_unique<FSR>(device, memory_allocator, image_count, output_size, easu_only);
 }
 
-void Layer::RefreshResources(const Tegra::FramebufferConfig& framebuffer) {
+void Layer::RefreshResources(const Tegra::FramebufferConfig& framebuffer, bool needs_upload) {
     if (framebuffer.width == raw_width && framebuffer.height == raw_height &&
         framebuffer.pixel_format == pixel_format && !raw_images.empty()) {
+        // The staging buffer is sized from stride * height, only an upload uses it
+        if (needs_upload && framebuffer.stride != raw_stride) {
+            for (const uint64_t tick : resource_ticks) {
+                scheduler.Wait(tick);
+            }
+            raw_stride = framebuffer.stride;
+            CreateStagingBuffer(framebuffer);
+        }
         return;
     }
 
@@ -267,6 +276,7 @@ void Layer::RefreshResources(const Tegra::FramebufferConfig& framebuffer) {
 
     raw_width = framebuffer.width;
     raw_height = framebuffer.height;
+    raw_stride = framebuffer.stride;
     pixel_format = framebuffer.pixel_format;
     ReleaseRawImages();
     CreateStagingBuffer(framebuffer);
