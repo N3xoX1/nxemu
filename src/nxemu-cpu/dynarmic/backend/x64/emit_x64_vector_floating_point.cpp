@@ -1424,22 +1424,36 @@ static void EmitFPVectorMinMaxNumeric(BlockOfCode& code, EmitContext& ctx, IR::I
             const Xbyak::Xmm eq_mask = tmp1;
             const Xbyak::Xmm eq = tmp2;
 
-            code.movaps(eq_mask, xmm_a);
-            FCODE(cmpneqp)(eq_mask, xmm_b);
-
-            code.movaps(eq, xmm_a);
+            // As above, keep NaNs out of max/min and give op2 in their lanes
+            const Xbyak::Xmm ordered = ctx.reg_alloc.ScratchXmm();
+            const Xbyak::Xmm b = ctx.reg_alloc.ScratchXmm();
+            code.movaps(ordered, xmm_a);
+            FCODE(cmpordp)(ordered, xmm_b);
             code.movaps(intermediate_result, xmm_a);
+            code.andps(intermediate_result, ordered);
+            code.movaps(b, xmm_b);
+            code.andps(b, ordered);
+
+            code.movaps(eq_mask, intermediate_result);
+            FCODE(cmpneqp)(eq_mask, b);
+
+            code.movaps(eq, intermediate_result);
             if constexpr (is_max) {
-                code.andps(eq, xmm_b);
-                FCODE(maxp)(intermediate_result, xmm_b);
+                code.andps(eq, b);
+                FCODE(maxp)(intermediate_result, b);
             } else {
-                code.orps(eq, xmm_b);
-                FCODE(minp)(intermediate_result, xmm_b);
+                code.orps(eq, b);
+                FCODE(minp)(intermediate_result, b);
             }
 
             code.andps(intermediate_result, eq_mask);
             code.andnps(eq_mask, eq);
             code.orps(intermediate_result, eq_mask);
+
+            code.andnps(ordered, xmm_b);
+            code.orps(intermediate_result, ordered);
+            ctx.reg_alloc.Release(b);
+            ctx.reg_alloc.Release(ordered);
         }
 
         {

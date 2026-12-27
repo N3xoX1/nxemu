@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Vector FADD, FSUB, FMUL, FDIV, FMAX, FMIN and compares of the A64 JIT against the rules of the
-// Arm ARM: which NaN comes out, signed zeros, denormals under FPCR.FZ and the invalid flag.
+// Vector FADD, FSUB, FMUL, FDIV, FMAX, FMIN, FMAXNM, FMINNM and compares of the A64 JIT against the
+// rules of the Arm ARM: which NaN comes out, signed zeros, denormals under FPCR.FZ and the invalid
+// flag. On x64 with the extensions of the host, and with SSE2 only.
 
 #include "dynarmic/interface/A64/a64.h"
 
@@ -22,20 +23,23 @@ constexpr std::uint32_t SVC_0 = 0xD4000001;
 constexpr std::uint32_t FPCR_FZ = 1U << 24;
 constexpr std::uint32_t FPCR_DN = 1U << 25;
 constexpr std::uint32_t FPSR_IOC = 1;
+constexpr std::uint32_t SSE2_ONLY = 524288;  // UserConfig::test_variant
 
-enum class Op { Add, Sub, Mul, Div, Max, Min, Equal, GreaterEqual, Greater };
+enum class Op { Add, Sub, Mul, Div, Max, Min, MaxNumber, MinNumber, Equal, GreaterEqual, Greater };
 struct Encoding {
     Op op;
     const char* name;
     std::uint32_t code;  // 4S
 };
-constexpr std::array<Encoding, 9> OPS{{
+constexpr std::array<Encoding, 11> OPS{{
     {Op::Add, "fadd", 0x4E20D400},
     {Op::Sub, "fsub", 0x4EA0D400},
     {Op::Mul, "fmul", 0x6E20DC00},
     {Op::Div, "fdiv", 0x6E20FC00},
     {Op::Max, "fmax", 0x4E20F400},
     {Op::Min, "fmin", 0x4EA0F400},
+    {Op::MaxNumber, "fmaxnm", 0x4E20C400},
+    {Op::MinNumber, "fminnm", 0x4EA0C400},
     {Op::Equal, "fcmeq", 0x4E20E400},
     {Op::GreaterEqual, "fcmge", 0x6E20E400},
     {Op::Greater, "fcmgt", 0x6EA0E400},
@@ -89,6 +93,12 @@ struct Lane {
     /// The result of one lane. Sets `invalid` as the FPSR.IOC of the operation.
     static Bits Compute(Op op, Bits a, Bits b, std::uint32_t fpcr, bool& invalid) {
         const bool is_compare = op == Op::Equal || op == Op::GreaterEqual || op == Op::Greater;
+        const bool is_number = op == Op::MaxNumber || op == Op::MinNumber;
+        if (is_number && IsNaN(a) != IsNaN(b) && !IsSignaling(a) && !IsSignaling(b)) {
+            // A number goes before a quiet NaN
+            const Bits number = IsNaN(a) ? b : a;
+            return (fpcr & FPCR_FZ) != 0 ? Flush(number) : number;
+        }
         if (IsNaN(a) || IsNaN(b)) {
             invalid |= IsSignaling(a) || IsSignaling(b) || op == Op::GreaterEqual || op == Op::Greater;
             if (is_compare) {
@@ -113,8 +123,10 @@ struct Lane {
         case Op::Equal: return mask(x == y);
         case Op::GreaterEqual: return mask(x >= y);
         case Op::Greater: return mask(x > y);
-        case Op::Max: return x == y ? a & b : x > y ? a : b;
-        case Op::Min: return x == y ? a | b : x < y ? a : b;
+        case Op::Max:
+        case Op::MaxNumber: return x == y ? a & b : x > y ? a : b;
+        case Op::Min:
+        case Op::MinNumber: return x == y ? a | b : x < y ? a : b;
         case Op::Add: result = x + y; break;
         case Op::Sub: result = x - y; break;
         case Op::Mul: result = x * y; break;
@@ -149,7 +161,7 @@ Vector Pack(const std::array<Bits, 16 / sizeof(Bits)>& lanes) {
 }
 
 template <typename Bits>
-int Test(const Encoding& encoding, std::uint32_t fpcr, OptimizationFlag optimizations) {
+int Test(const Encoding& encoding, std::uint32_t fpcr, OptimizationFlag optimizations, std::uint32_t variant) {
     constexpr std::size_t LANES = 16 / sizeof(Bits);
     constexpr bool SINGLES = sizeof(Bits) == 4;
     const std::uint32_t op = encoding.code | (SINGLES ? 0 : DOUBLES);
@@ -165,6 +177,7 @@ int Test(const Encoding& encoding, std::uint32_t fpcr, OptimizationFlag optimiza
     UserConfig config{};
     config.callbacks = &env;
     config.optimizations = optimizations;
+    config.test_variant = variant;
     config.code_cache_size = 64 * 1024 * 1024;
     Jit jit{config};
     env.jit = &jit;
@@ -215,8 +228,8 @@ int Test(const Encoding& encoding, std::uint32_t fpcr, OptimizationFlag optimiza
             }
             if (!ok && ++failures <= 3) {
                 const Vector got = jit.GetVector(0), want = Pack<Bits>(expected), in_a = Pack<Bits>(a), in_b = Pack<Bits>(b);
-                std::fprintf(stderr, "FAIL: %s %s fpcr %08x: %016llx%016llx, %016llx%016llx gives %016llx%016llx, not %016llx%016llx, IOC %u, not %u\n",
-                             encoding.name, SINGLES ? "4s" : "2d", fpcr, static_cast<unsigned long long>(in_a[1]), static_cast<unsigned long long>(in_a[0]),
+                std::fprintf(stderr, "FAIL: %s %s%s fpcr %08x: %016llx%016llx, %016llx%016llx gives %016llx%016llx, not %016llx%016llx, IOC %u, not %u\n",
+                             encoding.name, SINGLES ? "4s" : "2d", variant == SSE2_ONLY ? " sse2" : "", fpcr, static_cast<unsigned long long>(in_a[1]), static_cast<unsigned long long>(in_a[0]),
                              static_cast<unsigned long long>(in_b[1]), static_cast<unsigned long long>(in_b[0]), static_cast<unsigned long long>(got[1]),
                              static_cast<unsigned long long>(got[0]), static_cast<unsigned long long>(want[1]), static_cast<unsigned long long>(want[0]),
                              jit.GetFpsr() & FPSR_IOC, invalid ? 1U : 0U);
@@ -229,11 +242,14 @@ int Test(const Encoding& encoding, std::uint32_t fpcr, OptimizationFlag optimiza
 
 int main() {
     int failures = 0;
-    for (const OptimizationFlag optimizations : {all_safe_optimizations, no_optimizations}) {
-        for (const Encoding& encoding : OPS) {
-            for (const std::uint32_t fpcr : {0U, FPCR_FZ, FPCR_DN, FPCR_FZ | FPCR_DN}) {
-                failures += Test<std::uint32_t>(encoding, fpcr, optimizations);
-                failures += Test<std::uint64_t>(encoding, fpcr, optimizations);
+    // The ARM64 backend has no SSE2 variant: there the second one is the first again
+    for (const std::uint32_t variant : {0U, SSE2_ONLY}) {
+        for (const OptimizationFlag optimizations : {all_safe_optimizations, no_optimizations}) {
+            for (const Encoding& encoding : OPS) {
+                for (const std::uint32_t fpcr : {0U, FPCR_FZ, FPCR_DN, FPCR_FZ | FPCR_DN}) {
+                    failures += Test<std::uint32_t>(encoding, fpcr, optimizations, variant);
+                    failures += Test<std::uint64_t>(encoding, fpcr, optimizations, variant);
+                }
             }
         }
     }
