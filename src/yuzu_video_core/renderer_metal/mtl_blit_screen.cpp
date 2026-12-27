@@ -17,6 +17,14 @@
 #include "yuzu_video_core/host_shaders/present_bicubic_frag_spv.h"
 #include "yuzu_video_core/host_shaders/present_catmull_rom_frag_spv.h"
 #include "yuzu_video_core/host_shaders/present_gaussian_frag_spv.h"
+#include "yuzu_video_core/host_shaders/smaa_blending_weight_calculation_frag_spv.h"
+#include "yuzu_video_core/host_shaders/smaa_blending_weight_calculation_vert_spv.h"
+#include "yuzu_video_core/host_shaders/smaa_edge_detection_frag_spv.h"
+#include "yuzu_video_core/host_shaders/smaa_edge_detection_vert_spv.h"
+#include "yuzu_video_core/host_shaders/smaa_high_blending_weight_calculation_frag_spv.h"
+#include "yuzu_video_core/host_shaders/smaa_high_edge_detection_frag_spv.h"
+#include "yuzu_video_core/host_shaders/smaa_neighborhood_blending_frag_spv.h"
+#include "yuzu_video_core/host_shaders/smaa_neighborhood_blending_vert_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_present_cas_catmull_frag_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_present_cas_frag_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_present_easu_fp16_frag_spv.h"
@@ -45,406 +53,6 @@ namespace Metal {
 namespace {
 // Buffer slot of the host shaders' push constants, in both stages.
 constexpr uint32_t PUSH_CONSTANTS_INDEX = 1;
-// Fragment-side constant, SMAA's edge threshold or search steps.
-constexpr uint32_t SMAA_PARAMS_INDEX = 2;
-
-// SMAA. Not shared with Vulkan: host_shaders/smaa.glsl translated to MSL gives the same
-// image but takes 12 to 17% longer on an M4 Pro. Every pass draws one oversized triangle,
-// no diagonal seam, no vertex buffer, positions come from the vertex id.
-constexpr const char* SMAA_MSL = R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-
-struct VertexOut {
-    float4 position [[position]];
-    float2 uv;
-};
-
-vertex VertexOut smaa_vertex(uint vid [[vertex_id]]) {
-    // Clip-space triangle covering [-1,1] with UVs covering [0,1].
-    const float2 positions[3] = { float2(-1.0, -3.0), float2(-1.0, 1.0), float2(3.0, 1.0) };
-    const float2 uvs[3]       = { float2( 0.0,  2.0), float2( 0.0, 0.0), float2(2.0, 0.0) };
-
-    VertexOut out;
-    out.position = float4(positions[vid], 0.0, 1.0);
-    out.uv = uvs[vid];
-    return out;
-}
-
-// ---------------------------------------------------------------------------
-// SMAA 1x, ULTRA preset. Ported from host_shaders/smaa.glsl, which is
-// Jorge Jimenez et al.'s reference implementation.
-//
-// Three passes, each with its own entry point below: colour edge detection into
-// an RG target, blending-weight calculation into an RGBA target (this is the
-// pass that needs the two precomputed lookup textures), then neighbourhood
-// blending back into the frame.
-//
-// The offsets the reference computes in its vertex shaders are computed in the
-// fragment shaders here instead, so the three passes share one vertex function.
-// ---------------------------------------------------------------------------
-
-constant float SMAA_THRESHOLD = 0.05f;
-constant int SMAA_MAX_SEARCH_STEPS = 32;
-constant int SMAA_MAX_SEARCH_STEPS_DIAG = 16;
-constant float SMAA_CORNER_ROUNDING_NORM = 25.0f / 100.0f;
-constant float SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR = 2.0f;
-constant float SMAA_AREATEX_MAX_DISTANCE = 16.0f;
-constant float SMAA_AREATEX_MAX_DISTANCE_DIAG = 20.0f;
-constant float2 SMAA_AREATEX_PIXEL_SIZE = float2(1.0f / 160.0f, 1.0f / 560.0f);
-constant float SMAA_AREATEX_SUBTEX_SIZE = 1.0f / 7.0f;
-constant float2 SMAA_SEARCHTEX_SIZE = float2(66.0f, 33.0f);
-constant float2 SMAA_SEARCHTEX_PACKED_SIZE = float2(64.0f, 16.0f);
-
-inline void smaa_movc2(bool2 cond, thread float2& variable, float2 value) {
-    if (cond.x) variable.x = value.x;
-    if (cond.y) variable.y = value.y;
-}
-
-inline void smaa_movc4(bool4 cond, thread float4& variable, float4 value) {
-    if (cond.x) variable.x = value.x;
-    if (cond.y) variable.y = value.y;
-    if (cond.z) variable.z = value.z;
-    if (cond.w) variable.w = value.w;
-}
-
-/// Pass 1: colour edge detection. Writes RG - a horizontal and a vertical edge
-/// flag - and returns zero where the reference discards, since this pass owns
-/// its target and clears it to zero anyway.
-fragment float2 smaa_edges(VertexOut in [[stage_in]],
-                           texture2d<float> source [[texture(0)]],
-                           sampler source_sampler [[sampler(0)]],
-                           constant float4& params [[buffer(2)]]) {
-    const float2 rt = 1.0f / float2(source.get_width(), source.get_height());
-    const float2 uv = in.uv;
-    const float4 offset0 = fma(rt.xyxy, float4(-1.0f, 0.0f, 0.0f, -1.0f), uv.xyxy);
-    const float4 offset1 = fma(rt.xyxy, float4(1.0f, 0.0f, 0.0f, 1.0f), uv.xyxy);
-    const float4 offset2 = fma(rt.xyxy, float4(-2.0f, 0.0f, 0.0f, -2.0f), uv.xyxy);
-
-    const float2 threshold = float2(params.x > 0.0f ? params.x : SMAA_THRESHOLD);
-    float4 delta;
-    const float3 C = source.sample(source_sampler, uv, level(0.0f)).rgb;
-
-    float3 t = abs(C - source.sample(source_sampler, offset0.xy, level(0.0f)).rgb);
-    delta.x = max(max(t.r, t.g), t.b);
-    t = abs(C - source.sample(source_sampler, offset0.zw, level(0.0f)).rgb);
-    delta.y = max(max(t.r, t.g), t.b);
-
-    float2 edges = step(threshold, delta.xy);
-    if (dot(edges, float2(1.0f)) == 0.0f) {
-        return float2(0.0f);
-    }
-
-    t = abs(C - source.sample(source_sampler, offset1.xy, level(0.0f)).rgb);
-    delta.z = max(max(t.r, t.g), t.b);
-    t = abs(C - source.sample(source_sampler, offset1.zw, level(0.0f)).rgb);
-    delta.w = max(max(t.r, t.g), t.b);
-
-    float2 max_delta = max(delta.xy, delta.zw);
-
-    t = abs(C - source.sample(source_sampler, offset2.xy, level(0.0f)).rgb);
-    delta.z = max(max(t.r, t.g), t.b);
-    t = abs(C - source.sample(source_sampler, offset2.zw, level(0.0f)).rgb);
-    delta.w = max(max(t.r, t.g), t.b);
-
-    max_delta = max(max_delta.xy, delta.zw);
-    const float final_delta = max(max_delta.x, max_delta.y);
-
-    edges.xy *= step(final_delta, SMAA_LOCAL_CONTRAST_ADAPTATION_FACTOR * delta.xy);
-    return edges;
-}
-
-inline float2 smaa_decode_diag2(float2 e) {
-    e.r = e.r * abs(5.0f * e.r - 5.0f * 0.75f);
-    return round(e);
-}
-
-inline float4 smaa_decode_diag4(float4 e) {
-    e.rb = e.rb * abs(5.0f * e.rb - 5.0f * 0.75f);
-    return round(e);
-}
-
-inline float2 smaa_search_diag1(texture2d<float> edges, sampler s, float2 rt, float2 uv,
-                                float2 dir, float max_diag_steps, thread float2& e) {
-    float4 coord = float4(uv, -1.0f, 1.0f);
-    const float3 t = float3(rt, 1.0f);
-    while (coord.z < (max_diag_steps - 1.0f) && coord.w > 0.9f) {
-        coord.xyz = fma(t, float3(dir, 1.0f), coord.xyz);
-        e = edges.sample(s, coord.xy, level(0.0f)).rg;
-        coord.w = dot(e, float2(0.5f));
-    }
-    return coord.zw;
-}
-
-inline float2 smaa_search_diag2(texture2d<float> edges, sampler s, float2 rt, float2 uv,
-                                float2 dir, float max_diag_steps, thread float2& e) {
-    float4 coord = float4(uv, -1.0f, 1.0f);
-    coord.x += 0.25f * rt.x;
-    const float3 t = float3(rt, 1.0f);
-    while (coord.z < (max_diag_steps - 1.0f) && coord.w > 0.9f) {
-        coord.xyz = fma(t, float3(dir, 1.0f), coord.xyz);
-        e = edges.sample(s, coord.xy, level(0.0f)).rg;
-        e = smaa_decode_diag2(e);
-        coord.w = dot(e, float2(0.5f));
-    }
-    return coord.zw;
-}
-
-inline float2 smaa_area_diag(texture2d<float> area_tex, sampler s, float2 dist, float2 e,
-                             float offset) {
-    float2 uv = fma(float2(SMAA_AREATEX_MAX_DISTANCE_DIAG), e, dist);
-    uv = fma(SMAA_AREATEX_PIXEL_SIZE, uv, 0.5f * SMAA_AREATEX_PIXEL_SIZE);
-    uv.x += 0.5f;
-    uv.y += SMAA_AREATEX_SUBTEX_SIZE * offset;
-    return area_tex.sample(s, uv, level(0.0f)).rg;
-}
-
-inline float2 smaa_calculate_diag_weights(texture2d<float> edges, texture2d<float> area_tex,
-                                          sampler s, float2 rt, float2 uv, float2 e,
-                                          float4 subsample, float max_diag_steps) {
-    float2 weights = float2(0.0f);
-    float4 d;
-    float2 end;
-
-    if (e.r > 0.0f) {
-        d.xz = smaa_search_diag1(edges, s, rt, uv, float2(-1.0f, 1.0f), max_diag_steps, end);
-        d.x += float(end.y > 0.9f);
-    } else {
-        d.xz = float2(0.0f);
-    }
-    d.yw = smaa_search_diag1(edges, s, rt, uv, float2(1.0f, -1.0f), max_diag_steps, end);
-
-    if (d.x + d.y > 2.0f) {
-        const float4 coords = fma(float4(-d.x + 0.25f, d.x, d.y, -d.y - 0.25f), rt.xyxy, uv.xyxy);
-        float4 c;
-        c.xy = edges.sample(s, coords.xy, level(0.0f), int2(-1, 0)).rg;
-        c.zw = edges.sample(s, coords.zw, level(0.0f), int2(1, 0)).rg;
-        const float4 decoded = smaa_decode_diag4(c);
-        c = float4(decoded.y, decoded.x, decoded.w, decoded.z);
-        float2 cc = fma(float2(2.0f), c.xz, c.yw);
-        smaa_movc2(bool2(step(0.9f, d.zw)), cc, float2(0.0f));
-        weights += smaa_area_diag(area_tex, s, d.xy, cc, subsample.z);
-    }
-
-    d.xz = smaa_search_diag2(edges, s, rt, uv, float2(-1.0f, -1.0f), max_diag_steps, end);
-    if (edges.sample(s, uv, level(0.0f), int2(1, 0)).r > 0.0f) {
-        d.yw = smaa_search_diag2(edges, s, rt, uv, float2(1.0f, 1.0f), max_diag_steps, end);
-        d.y += float(end.y > 0.9f);
-    } else {
-        d.yw = float2(0.0f);
-    }
-
-    if (d.x + d.y > 2.0f) {
-        const float4 coords = fma(float4(-d.x, -d.x, d.y, d.y), rt.xyxy, uv.xyxy);
-        float4 c;
-        c.x = edges.sample(s, coords.xy, level(0.0f), int2(-1, 0)).g;
-        c.y = edges.sample(s, coords.xy, level(0.0f), int2(0, -1)).r;
-        c.zw = edges.sample(s, coords.zw, level(0.0f), int2(1, 0)).gr;
-        float2 cc = fma(float2(2.0f), c.xz, c.yw);
-        smaa_movc2(bool2(step(0.9f, d.zw)), cc, float2(0.0f));
-        weights += smaa_area_diag(area_tex, s, d.xy, cc, subsample.w).gr;
-    }
-    return weights;
-}
-
-inline float smaa_search_length(texture2d<float> search_tex, sampler s, float2 e, float offset) {
-    float2 scale = SMAA_SEARCHTEX_SIZE * float2(0.5f, -1.0f);
-    float2 bias = SMAA_SEARCHTEX_SIZE * float2(offset, 1.0f);
-    scale += float2(-1.0f, 1.0f);
-    bias += float2(0.5f, -0.5f);
-    scale *= 1.0f / SMAA_SEARCHTEX_PACKED_SIZE;
-    bias *= 1.0f / SMAA_SEARCHTEX_PACKED_SIZE;
-    return search_tex.sample(s, fma(scale, e, bias), level(0.0f)).r;
-}
-
-inline float smaa_search_x_left(texture2d<float> edges, texture2d<float> search_tex, sampler s,
-                                float2 rt, float2 uv, float end) {
-    float2 e = float2(0.0f, 1.0f);
-    while (uv.x > end && e.g > 0.8281f && e.r == 0.0f) {
-        e = edges.sample(s, uv, level(0.0f)).rg;
-        uv = fma(-float2(2.0f, 0.0f), rt, uv);
-    }
-    const float offset = fma(-(255.0f / 127.0f), smaa_search_length(search_tex, s, e, 0.0f), 3.25f);
-    return fma(rt.x, offset, uv.x);
-}
-
-inline float smaa_search_x_right(texture2d<float> edges, texture2d<float> search_tex, sampler s,
-                                 float2 rt, float2 uv, float end) {
-    float2 e = float2(0.0f, 1.0f);
-    while (uv.x < end && e.g > 0.8281f && e.r == 0.0f) {
-        e = edges.sample(s, uv, level(0.0f)).rg;
-        uv = fma(float2(2.0f, 0.0f), rt, uv);
-    }
-    const float offset = fma(-(255.0f / 127.0f), smaa_search_length(search_tex, s, e, 0.5f), 3.25f);
-    return fma(-rt.x, offset, uv.x);
-}
-
-inline float smaa_search_y_up(texture2d<float> edges, texture2d<float> search_tex, sampler s,
-                              float2 rt, float2 uv, float end) {
-    float2 e = float2(1.0f, 0.0f);
-    while (uv.y > end && e.r > 0.8281f && e.g == 0.0f) {
-        e = edges.sample(s, uv, level(0.0f)).rg;
-        uv = fma(-float2(0.0f, 2.0f), rt, uv);
-    }
-    const float offset =
-        fma(-(255.0f / 127.0f), smaa_search_length(search_tex, s, e.gr, 0.0f), 3.25f);
-    return fma(rt.y, offset, uv.y);
-}
-
-inline float smaa_search_y_down(texture2d<float> edges, texture2d<float> search_tex, sampler s,
-                                float2 rt, float2 uv, float end) {
-    float2 e = float2(1.0f, 0.0f);
-    while (uv.y < end && e.r > 0.8281f && e.g == 0.0f) {
-        e = edges.sample(s, uv, level(0.0f)).rg;
-        uv = fma(float2(0.0f, 2.0f), rt, uv);
-    }
-    const float offset =
-        fma(-(255.0f / 127.0f), smaa_search_length(search_tex, s, e.gr, 0.5f), 3.25f);
-    return fma(-rt.y, offset, uv.y);
-}
-
-inline float2 smaa_area(texture2d<float> area_tex, sampler s, float2 dist, float e1, float e2,
-                        float offset) {
-    float2 uv = fma(float2(SMAA_AREATEX_MAX_DISTANCE), round(4.0f * float2(e1, e2)), dist);
-    uv = fma(SMAA_AREATEX_PIXEL_SIZE, uv, 0.5f * SMAA_AREATEX_PIXEL_SIZE);
-    uv.y = fma(SMAA_AREATEX_SUBTEX_SIZE, offset, uv.y);
-    return area_tex.sample(s, uv, level(0.0f)).rg;
-}
-
-inline void smaa_corner_horizontal(texture2d<float> edges, sampler s, thread float2& weights,
-                                   float4 uv, float2 d) {
-    const float2 left_right = step(d.xy, d.yx);
-    float2 rounding = (1.0f - SMAA_CORNER_ROUNDING_NORM) * left_right;
-    rounding /= left_right.x + left_right.y;
-    float2 factor = float2(1.0f);
-    factor.x -= rounding.x * edges.sample(s, uv.xy, level(0.0f), int2(0, 1)).r;
-    factor.x -= rounding.y * edges.sample(s, uv.zw, level(0.0f), int2(1, 1)).r;
-    factor.y -= rounding.x * edges.sample(s, uv.xy, level(0.0f), int2(0, -2)).r;
-    factor.y -= rounding.y * edges.sample(s, uv.zw, level(0.0f), int2(1, -2)).r;
-    weights *= saturate(factor);
-}
-
-inline void smaa_corner_vertical(texture2d<float> edges, sampler s, thread float2& weights,
-                                 float4 uv, float2 d) {
-    const float2 left_right = step(d.xy, d.yx);
-    float2 rounding = (1.0f - SMAA_CORNER_ROUNDING_NORM) * left_right;
-    rounding /= left_right.x + left_right.y;
-    float2 factor = float2(1.0f);
-    factor.x -= rounding.x * edges.sample(s, uv.xy, level(0.0f), int2(1, 0)).g;
-    factor.x -= rounding.y * edges.sample(s, uv.zw, level(0.0f), int2(1, 1)).g;
-    factor.y -= rounding.x * edges.sample(s, uv.xy, level(0.0f), int2(-2, 0)).g;
-    factor.y -= rounding.y * edges.sample(s, uv.zw, level(0.0f), int2(-2, 1)).g;
-    weights *= saturate(factor);
-}
-
-/// Pass 2: blending weights. edges at texture(0), the area LUT at texture(1),
-/// the search LUT at texture(2).
-fragment float4 smaa_weights(VertexOut in [[stage_in]],
-                             texture2d<float> edges [[texture(0)]],
-                             texture2d<float> area_tex [[texture(1)]],
-                             texture2d<float> search_tex [[texture(2)]],
-                             sampler s [[sampler(0)]],
-                             constant float4& params [[buffer(2)]]) {
-    const float2 size = float2(edges.get_width(), edges.get_height());
-    const float2 rt = 1.0f / size;
-    const float2 uv = in.uv;
-    const float2 pixcoord = uv * size;
-    const float4 subsample = float4(0.0f); // SMAA 1x
-    const float max_steps = params.x > 0.0f ? params.x : float(SMAA_MAX_SEARCH_STEPS);
-    const float max_diag_steps = params.y > 0.0f ? params.y : float(SMAA_MAX_SEARCH_STEPS_DIAG);
-
-    const float4 offset0 = fma(rt.xyxy, float4(-0.25f, -0.125f, 1.25f, -0.125f), uv.xyxy);
-    const float4 offset1 = fma(rt.xyxy, float4(-0.125f, -0.25f, -0.125f, 1.25f), uv.xyxy);
-    const float4 offset2 =
-        fma(float4(rt.x, rt.x, rt.y, rt.y),
-            float4(-2.0f, 2.0f, -2.0f, 2.0f) * max_steps,
-            float4(offset0.x, offset0.z, offset1.y, offset1.w));
-
-    float4 weights = float4(0.0f);
-    float2 e = edges.sample(s, uv).rg;
-
-    if (e.g > 0.0f) {
-        weights.rg = smaa_calculate_diag_weights(edges, area_tex, s, rt, uv, e, subsample,
-                                                 max_diag_steps);
-        if (weights.r == -weights.g) {
-            float2 d;
-            float3 coords;
-            coords.x = smaa_search_x_left(edges, search_tex, s, rt, offset0.xy, offset2.x);
-            coords.y = offset1.y;
-            d.x = coords.x;
-            const float e1 = edges.sample(s, coords.xy, level(0.0f)).r;
-            coords.z = smaa_search_x_right(edges, search_tex, s, rt, offset0.zw, offset2.y);
-            d.y = coords.z;
-            d = abs(round(fma(float2(size.x), d, -pixcoord.xx)));
-            const float2 sqrt_d = sqrt(d);
-            const float e2 = edges.sample(s, coords.zy, level(0.0f), int2(1, 0)).r;
-            weights.rg = smaa_area(area_tex, s, sqrt_d, e1, e2, subsample.y);
-            coords.y = uv.y;
-            float2 w = weights.rg;
-            smaa_corner_horizontal(edges, s, w, float4(coords.x, coords.y, coords.z, coords.y), d);
-            weights.rg = w;
-        } else {
-            e.r = 0.0f;
-        }
-    }
-
-    if (e.r > 0.0f) {
-        float2 d;
-        float3 coords;
-        coords.y = smaa_search_y_up(edges, search_tex, s, rt, offset1.xy, offset2.z);
-        coords.x = offset0.x;
-        d.x = coords.y;
-        const float e1 = edges.sample(s, coords.xy, level(0.0f)).g;
-        coords.z = smaa_search_y_down(edges, search_tex, s, rt, offset1.zw, offset2.w);
-        d.y = coords.z;
-        d = abs(round(fma(float2(size.y), d, -pixcoord.yy)));
-        const float2 sqrt_d = sqrt(d);
-        const float e2 = edges.sample(s, coords.xz, level(0.0f), int2(0, 1)).g;
-        weights.ba = smaa_area(area_tex, s, sqrt_d, e1, e2, subsample.x);
-        coords.x = uv.x;
-        float2 w = weights.ba;
-        smaa_corner_vertical(edges, s, w, float4(coords.x, coords.y, coords.x, coords.z), d);
-        weights.ba = w;
-    }
-
-    return weights;
-}
-
-/// Pass 3: neighbourhood blending. The frame at texture(0), the weights at
-/// texture(1).
-fragment float4 smaa_blend(VertexOut in [[stage_in]],
-                           texture2d<float> source [[texture(0)]],
-                           texture2d<float> blend_tex [[texture(1)]],
-                           sampler s [[sampler(0)]]) {
-    const float2 rt = 1.0f / float2(source.get_width(), source.get_height());
-    const float2 uv = in.uv;
-    const float4 offset = fma(rt.xyxy, float4(1.0f, 0.0f, 0.0f, 1.0f), uv.xyxy);
-
-    float4 a;
-    a.x = blend_tex.sample(s, offset.xy).a;
-    a.y = blend_tex.sample(s, offset.zw).g;
-    a.wz = blend_tex.sample(s, uv).xz;
-
-    float4 colour;
-    if (dot(a, float4(1.0f)) < 1e-5f) {
-        colour = source.sample(s, uv, level(0.0f));
-    } else {
-        const bool h = max(a.x, a.z) > max(a.y, a.w);
-        float4 blending_offset = float4(0.0f, a.y, 0.0f, a.w);
-        float2 blending_weight = a.yw;
-        smaa_movc4(bool4(h), blending_offset, float4(a.x, 0.0f, a.z, 0.0f));
-        smaa_movc2(bool2(h), blending_weight, a.xz);
-        blending_weight /= dot(blending_weight, float2(1.0f));
-
-        const float4 coord = fma(blending_offset, float4(rt.x, rt.y, -rt.x, -rt.y), uv.xyxy);
-        colour = blending_weight.x * source.sample(s, coord.xy, level(0.0f));
-        colour += blending_weight.y * source.sample(s, coord.zw, level(0.0f));
-    }
-
-    return colour;
-}
-)MSL";
-
 Owned<MTL::SamplerState> MakeSampler(const Device& device, MTL::SamplerMinMagFilter filter) {
     ScopedAutoreleasePool pool;
 
@@ -463,8 +71,8 @@ Owned<MTL::SamplerState> MakeSampler(const Device& device, MTL::SamplerMinMagFil
 
 using HostShader = std::span<const uint32_t>;
 
-// What a filter runs: an entry point of SMAA_MSL, or the shaders the Vulkan renderer
-// presents with, so a setting gives the same image on both.
+// The shaders of a filter, the ones the Vulkan renderer presents with, so a setting gives
+// the same image on both.
 struct FilterProgram {
     const char* name;
     HostShader vertex{};
@@ -502,11 +110,18 @@ FilterProgram ProgramOf(BlitScreen::Filter filter) {
         return {"cmaa2 apply", INTEL_CMAA2_APPLY_VERT_SPV, INTEL_CMAA2_APPLY_FRAG_SPV};
 #endif
     case Filter::SmaaEdges:
-        return {"smaa_edges"};
+        return {"smaa edges", SMAA_EDGE_DETECTION_VERT_SPV, SMAA_EDGE_DETECTION_FRAG_SPV};
+    case Filter::SmaaHighEdges:
+        return {"smaa high edges", SMAA_EDGE_DETECTION_VERT_SPV, SMAA_HIGH_EDGE_DETECTION_FRAG_SPV};
     case Filter::SmaaWeights:
-        return {"smaa_weights"};
+        return {"smaa weights", SMAA_BLENDING_WEIGHT_CALCULATION_VERT_SPV,
+                SMAA_BLENDING_WEIGHT_CALCULATION_FRAG_SPV};
+    case Filter::SmaaHighWeights:
+        return {"smaa high weights", SMAA_BLENDING_WEIGHT_CALCULATION_VERT_SPV,
+                SMAA_HIGH_BLENDING_WEIGHT_CALCULATION_FRAG_SPV};
     case Filter::SmaaBlend:
-        return {"smaa_blend"};
+        return {"smaa blend", SMAA_NEIGHBORHOOD_BLENDING_VERT_SPV,
+                SMAA_NEIGHBORHOOD_BLENDING_FRAG_SPV};
     case Filter::Standard:
         break;
     }
@@ -571,22 +186,6 @@ MTL::Library* BlitScreen::HostLibrary(std::span<const uint32_t> spirv, const cha
     return it->second.get();
 }
 
-MTL::Library* BlitScreen::SmaaLibrary() {
-    if (!smaa_library) {
-        ScopedAutoreleasePool pool;
-        NS::Error* error = nullptr;
-        MTL::CompileOptions* options = MTL::CompileOptions::alloc()->init();
-        smaa_library =
-            Adopt(device.GetDevice()->newLibrary(ToNSString(SMAA_MSL), options, &error));
-        options->release();
-        if (!smaa_library) {
-            LOG_ERROR(Render_Metal, "Failed to compile the SMAA shader library: {}",
-                      DescribeError(error));
-        }
-    }
-    return smaa_library.get();
-}
-
 MTL::RenderPipelineState* BlitScreen::GetPipeline(MTL::PixelFormat target_format, Filter filter,
                                                   Tegra::BlendMode blending) {
     const uint64_t key = (static_cast<uint64_t>(target_format) << 32) |
@@ -597,20 +196,16 @@ MTL::RenderPipelineState* BlitScreen::GetPipeline(MTL::PixelFormat target_format
         return it->second.get();
     }
     const FilterProgram program = ProgramOf(filter);
-    const bool is_host = !program.fragment.empty();
-    MTL::Library* const vertex =
-        is_host ? HostLibrary(program.vertex, program.name) : SmaaLibrary();
-    MTL::Library* const fragment = is_host ? HostLibrary(program.fragment, program.name) : vertex;
+    MTL::Library* const vertex = HostLibrary(program.vertex, program.name);
+    MTL::Library* const fragment = HostLibrary(program.fragment, program.name);
     if (vertex == nullptr || fragment == nullptr) {
         return pipelines.emplace(key, Owned<MTL::RenderPipelineState>{}).first->second.get();
     }
     ScopedAutoreleasePool pool;
 
     MTL4::RenderPipelineDescriptor* descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
-    descriptor->setVertexFunctionDescriptor(
-        MakeFunctionDescriptor(vertex, is_host ? "main0" : "smaa_vertex"));
-    descriptor->setFragmentFunctionDescriptor(
-        MakeFunctionDescriptor(fragment, is_host ? "main0" : program.name));
+    descriptor->setVertexFunctionDescriptor(MakeFunctionDescriptor(vertex, "main0"));
+    descriptor->setFragmentFunctionDescriptor(MakeFunctionDescriptor(fragment, "main0"));
 
     MTL4::RenderPipelineColorAttachmentDescriptor* attachment =
         MTL4::RenderPipelineColorAttachmentDescriptor::alloc()->init();
@@ -767,9 +362,10 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
     }
 
     MTL::RenderPipelineState* edge_pipeline =
-        GetPipeline(MTL::PixelFormatRG8Unorm, Filter::SmaaEdges);
+        GetPipeline(MTL::PixelFormatRG8Unorm, ultra ? Filter::SmaaEdges : Filter::SmaaHighEdges);
     MTL::RenderPipelineState* weight_pipeline =
-        GetPipeline(MTL::PixelFormatRGBA8Unorm, Filter::SmaaWeights);
+        GetPipeline(MTL::PixelFormatRGBA8Unorm,
+                    ultra ? Filter::SmaaWeights : Filter::SmaaHighWeights);
     MTL::RenderPipelineState* blend_pipeline =
         GetPipeline(source->pixelFormat(), Filter::SmaaBlend);
     if (edge_pipeline == nullptr || weight_pipeline == nullptr || blend_pipeline == nullptr) {
@@ -780,7 +376,7 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
 
     const auto run_pass = [&](MTL::Texture* target, MTL::RenderPipelineState* pipeline,
                               MTL::Texture* tex0, MTL::Texture* tex1, MTL::Texture* tex2,
-                              bool clear, const std::array<float, 4>* params) {
+                              bool clear) {
         RenderPassState pass{};
         pass.num_color = 1;
         pass.color[0].texture = target;
@@ -793,12 +389,9 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
         pass.render_area_width = width;
         pass.render_area_height = height;
 
-        const std::array<float, 4> params_value = params != nullptr ? *params : std::array<float, 4>{};
-        const bool has_params = params != nullptr;
-
         scheduler.RequestRenderPass(pass);
-        scheduler.Record([pipeline, tex0, tex1, tex2, sampler, width, height, params_value,
-                          has_params](CommandContext& context) {
+        scheduler.Record([pipeline, tex0, tex1, tex2, sampler, width,
+                          height](CommandContext& context) {
             RenderEncoder encoder = context.CurrentRender();
             if (encoder == nullptr) {
                 return;
@@ -813,31 +406,23 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
             viewport.zfar = 1.0;
             encoder->setViewport(viewport);
             encoder->setRenderPipelineState(pipeline);
-            encoder->setFragmentSamplerState(sampler, 0);
-            encoder->setFragmentTexture(tex0, 0);
-            if (tex1 != nullptr) {
-                encoder->setFragmentTexture(tex1, 1);
-            }
-            if (tex2 != nullptr) {
-                encoder->setFragmentTexture(tex2, 2);
-            }
-            if (has_params) {
-                encoder->setFragmentBytes(params_value.data(), params_value.size() * sizeof(float),
-                                          SMAA_PARAMS_INDEX);
+            uint32_t binding = 0;
+            for (MTL::Texture* const texture : {tex0, tex1, tex2}) {
+                if (texture != nullptr) {
+                    encoder->setFragmentTexture(texture, binding);
+                    encoder->setFragmentSamplerState(sampler, binding);
+                }
+                ++binding;
             }
             encoder->drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger{0}, NS::UInteger{3});
         });
         scheduler.RequestOutsideRenderPassOperationContext();
     };
 
-    const std::array<float, 4> edge_params{ultra ? 0.05f : 0.1f, 0.0f, 0.0f, 0.0f};
-    const std::array<float, 4> weight_params{ultra ? 32.0f : 16.0f, ultra ? 16.0f : 8.0f, 0.0f, 0.0f};
-    run_pass(smaa_edges.get(), edge_pipeline, source, nullptr, nullptr, true,
-             &edge_params);
+    run_pass(smaa_edges.get(), edge_pipeline, source, nullptr, nullptr, true);
     run_pass(smaa_weights.get(), weight_pipeline, smaa_edges.get(), smaa_area_lut.get(),
-             smaa_search_lut.get(), true, &weight_params);
-    run_pass(smaa_output.get(), blend_pipeline, source, smaa_weights.get(), nullptr, false,
-             nullptr);
+             smaa_search_lut.get(), true);
+    run_pass(smaa_output.get(), blend_pipeline, source, smaa_weights.get(), nullptr, false);
 
     return smaa_output.get();
 }

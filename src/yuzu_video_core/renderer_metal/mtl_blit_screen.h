@@ -68,7 +68,9 @@ public:
         /// SMAA is three passes, edge detection, blending weights (needs the two
         /// precomputed lookup textures), then neighbourhood blending.
         SmaaEdges,
+        SmaaHighEdges,
         SmaaWeights,
+        SmaaHighWeights,
         SmaaBlend,
         Fxaa,
         /// FidelityFX CAS sharpening over sampled or Catmull-Rom reconstruction.
@@ -134,9 +136,8 @@ private:
         MTL::PixelFormat target_format, Filter filter,
         Tegra::BlendMode blending = Tegra::BlendMode::Opaque);
 
-    /// The library of a host shader or of SMAA, compiled once. Null if that failed.
+    /// The library of a host shader, compiled once. Null if that failed.
     [[nodiscard]] MTL::Library* HostLibrary(std::span<const uint32_t> spirv, const char* name);
-    [[nodiscard]] MTL::Library* SmaaLibrary();
 
     const Device& device;
     Scheduler& scheduler;
@@ -144,7 +145,6 @@ private:
     bool is_valid{};
     /// Keyed by the SPIR-V they come from.
     std::unordered_map<const uint32_t*, Owned<MTL::Library>> host_libraries;
-    Owned<MTL::Library> smaa_library;
     /// Keyed by target format, blend mode and filter. The user can change the
     /// filter at any time and changing it back shouldn't recompile.
     std::unordered_map<uint64_t, Owned<MTL::RenderPipelineState>> pipelines;
