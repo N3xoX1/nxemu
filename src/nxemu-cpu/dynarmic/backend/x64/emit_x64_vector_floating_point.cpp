@@ -1163,19 +1163,26 @@ static void EmitFPVectorMinMax(BlockOfCode& code, EmitContext& ctx, IR::Inst* in
                 FCODE(blendvp)(result, eq);
                 FCODE(vblendvp)(result, result, GetNaNVector<fsize>(code), nan_mask);
             } else {
+                // As above, keep NaNs out of max/min: nan_mask holds the lanes without one
+                const Xbyak::Xmm b = ctx.reg_alloc.ScratchXmm();
+                code.movaps(nan_mask, result);
+                FCODE(cmpordp)(nan_mask, xmm_b);
+                code.movaps(b, xmm_b);
+                code.andps(b, nan_mask);
+                code.andps(result, nan_mask);
+
                 code.movaps(mask, result);
                 code.movaps(eq, result);
-                code.movaps(nan_mask, result);
-                FCODE(cmpneqp)(mask, xmm_b);
-                FCODE(cmpordp)(nan_mask, xmm_b);
+                FCODE(cmpneqp)(mask, b);
 
                 if constexpr (is_max) {
-                    code.andps(eq, xmm_b);
-                    FCODE(maxp)(result, xmm_b);
+                    code.andps(eq, b);
+                    FCODE(maxp)(result, b);
                 } else {
-                    code.orps(eq, xmm_b);
-                    FCODE(minp)(result, xmm_b);
+                    code.orps(eq, b);
+                    FCODE(minp)(result, b);
                 }
+                ctx.reg_alloc.Release(b);
 
                 code.andps(result, mask);
                 code.andnps(mask, eq);
@@ -1232,21 +1239,35 @@ static void EmitFPVectorMinMax(BlockOfCode& code, EmitContext& ctx, IR::Inst* in
                 ctx.reg_alloc.Release(nan);
                 ctx.reg_alloc.Release(b);
             } else {
+                // As above, keep NaNs out of max/min and give operand b in their lanes
+                const Xbyak::Xmm b = ctx.reg_alloc.ScratchXmm();
+                const Xbyak::Xmm ordered = ctx.reg_alloc.ScratchXmm();
+                code.movaps(ordered, result);
+                FCODE(cmpordp)(ordered, xmm_b);
+                code.movaps(b, xmm_b);
+                code.andps(b, ordered);
+                code.andps(result, ordered);
+
                 code.movaps(mask, result);
                 code.movaps(eq, result);
-                FCODE(cmpneqp)(mask, xmm_b);
+                FCODE(cmpneqp)(mask, b);
 
                 if constexpr (is_max) {
-                    code.andps(eq, xmm_b);
-                    FCODE(maxp)(result, xmm_b);
+                    code.andps(eq, b);
+                    FCODE(maxp)(result, b);
                 } else {
-                    code.orps(eq, xmm_b);
-                    FCODE(minp)(result, xmm_b);
+                    code.orps(eq, b);
+                    FCODE(minp)(result, b);
                 }
 
                 code.andps(result, mask);
                 code.andnps(mask, eq);
                 code.orps(result, mask);
+
+                code.andnps(ordered, xmm_b);
+                code.orps(result, ordered);
+                ctx.reg_alloc.Release(ordered);
+                ctx.reg_alloc.Release(b);
             }
         },
         CheckInputNaN::Yes);
