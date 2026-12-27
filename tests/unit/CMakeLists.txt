@@ -350,7 +350,8 @@ add_executable(test_guest_service_inputs guest_service_inputs/inputs.cpp "${_ava
     "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/service/psc/time/time_zone.cpp"
     "${CMAKE_SOURCE_DIR}/src/3rd_party/tz/tz.cpp" "${_loader_files}/savedata_factory.cpp"
     "${_loader_files}/save_journal.cpp" "${_loader_files}/save_transaction.cpp"
-    "${_loader_files}/vfs/vfs.cpp" "${_loader_files}/vfs/vfs_real.cpp")
+    "${_loader_files}/vfs/vfs.cpp" "${_loader_files}/vfs/vfs_real.cpp"
+    "${_loader_files}/vfs/vfs_types.cpp")
 target_include_directories(test_guest_service_inputs PRIVATE "${_avatar_generated}"
     $<TARGET_PROPERTY:nxemu-os,INCLUDE_DIRECTORIES> "${CMAKE_SOURCE_DIR}/src/nxemu-loader")
 target_link_libraries(test_guest_service_inputs PRIVATE nxemu_test_support yuzu_common common fmt::fmt Threads::Threads)
