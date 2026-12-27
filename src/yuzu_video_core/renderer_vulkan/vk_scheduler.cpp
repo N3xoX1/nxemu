@@ -145,6 +145,7 @@ void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, uint32_t color
         return;
     }
     RequestOutsideRenderPassOperationContext();
+    framebuffer->LoadMixedSamplesColor();
     state.renderpass = renderpass;
     state.framebuffer = framebuffer_handle;
     state.render_area = render_area;

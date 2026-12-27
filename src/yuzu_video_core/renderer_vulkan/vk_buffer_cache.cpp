@@ -237,11 +237,11 @@ const Buffer::BufferView* Buffer::FindOrCreateView(uint32_t offset, uint32_t siz
 class QuadIndexBuffer {
 public:
     QuadIndexBuffer(const Device& device_, MemoryAllocator& memory_allocator_,
-                    Scheduler& scheduler_, StagingBufferPool& staging_pool_)
+                    Scheduler& scheduler_, StagingBufferPool& staging_pool_, bool is_strip_,
+                    bool provoking_last)
         : device{device_}, memory_allocator{memory_allocator_}, scheduler{scheduler_},
-          staging_pool{staging_pool_} {}
-
-    virtual ~QuadIndexBuffer() = default;
+          staging_pool{staging_pool_}, is_strip{is_strip_},
+          corners{QuadCorners(is_strip_, provoking_last)} {}
 
     void UpdateBuffer(uint32_t num_indices_) {
         while (!retired_buffers.empty() && scheduler.IsFree(retired_buffers.front().first)) {
@@ -261,7 +261,7 @@ public:
         num_indices = (std::max)(num_indices_, num_indices + num_indices / 2);
         index_type = IndexTypeFromNumElements(device, num_indices);
 
-        const uint32_t num_quads = QuadCount(num_indices, IsStrip());
+        const uint32_t num_quads = QuadCount(num_indices, is_strip);
         const uint32_t num_triangle_indices = num_quads * 6;
         const uint32_t num_first_offset_copies = 4;
         const size_t bytes_per_index = BytesPerIndex(index_type);
@@ -331,108 +331,52 @@ public:
     void BindBuffer(uint32_t first) {
         const VkIndexType index_type_ = index_type;
         const size_t offset =
-            QuadTableStart(num_indices, first, IsStrip()) * 6ULL * BytesPerIndex(index_type);
+            QuadTableStart(num_indices, first, is_strip) * 6ULL * BytesPerIndex(index_type);
         scheduler.InvalidateIndexBinding();
         scheduler.Record([buffer_ = *buffer, index_type_, offset](vk::CommandBuffer cmdbuf) {
             cmdbuf.BindIndexBuffer(buffer_, offset, index_type_);
         });
     }
 
-protected:
-    virtual bool IsStrip() const = 0;
+private:
+    template <typename T>
+    std::array<T, 6> MakeIndices(uint32_t quad, uint32_t first) const {
+        std::array<T, 6> indices;
+        for (size_t i = 0; i < indices.size(); ++i) {
+            indices[i] = static_cast<T>(first + corners[i] + quad * QuadStep(is_strip));
+        }
+        return indices;
+    }
 
-    virtual void MakeAndUpdateIndices(uint8_t* staging_data, size_t quad_size, uint32_t quad, uint32_t first) = 0;
+    void MakeAndUpdateIndices(uint8_t* staging_data, size_t quad_size, uint32_t quad, uint32_t first) const {
+        switch (index_type) {
+        case VK_INDEX_TYPE_UINT8_EXT:
+            std::memcpy(staging_data, MakeIndices<uint8_t>(quad, first).data(), quad_size);
+            break;
+        case VK_INDEX_TYPE_UINT16:
+            std::memcpy(staging_data, MakeIndices<uint16_t>(quad, first).data(), quad_size);
+            break;
+        case VK_INDEX_TYPE_UINT32:
+            std::memcpy(staging_data, MakeIndices<uint32_t>(quad, first).data(), quad_size);
+            break;
+        default:
+            ASSERT(false);
+            break;
+        }
+    }
 
     const Device& device;
     MemoryAllocator& memory_allocator;
     Scheduler& scheduler;
     StagingBufferPool& staging_pool;
+    const bool is_strip;
+    const std::array<uint32_t, 6> corners;
 
     vk::Buffer buffer{};
     std::vector<std::pair<uint64_t, vk::Buffer>> retired_buffers; ///< GPU tick that frees each one
     MemoryCommit memory_commit{};
     VkIndexType index_type{};
     uint32_t num_indices = 0;
-};
-
-class QuadArrayIndexBuffer : public QuadIndexBuffer {
-public:
-    QuadArrayIndexBuffer(const Device& device_, MemoryAllocator& memory_allocator_,
-                         Scheduler& scheduler_, StagingBufferPool& staging_pool_)
-        : QuadIndexBuffer(device_, memory_allocator_, scheduler_, staging_pool_) {}
-
-    ~QuadArrayIndexBuffer() = default;
-
-private:
-    bool IsStrip() const override {
-        return false;
-    }
-
-    template <typename T>
-    static std::array<T, 6> MakeIndices(uint32_t quad, uint32_t first) {
-        std::array<T, 6> indices{0, 1, 2, 0, 2, 3};
-        for (T& index : indices) {
-            index = static_cast<T>(first + index + quad * 4);
-        }
-        return indices;
-    }
-
-    void MakeAndUpdateIndices(uint8_t* staging_data, size_t quad_size, uint32_t quad, uint32_t first) override {
-        switch (index_type) {
-        case VK_INDEX_TYPE_UINT8_EXT:
-            std::memcpy(staging_data, MakeIndices<uint8_t>(quad, first).data(), quad_size);
-            break;
-        case VK_INDEX_TYPE_UINT16:
-            std::memcpy(staging_data, MakeIndices<uint16_t>(quad, first).data(), quad_size);
-            break;
-        case VK_INDEX_TYPE_UINT32:
-            std::memcpy(staging_data, MakeIndices<uint32_t>(quad, first).data(), quad_size);
-            break;
-        default:
-            ASSERT(false);
-            break;
-        }
-    }
-};
-
-class QuadStripIndexBuffer : public QuadIndexBuffer {
-public:
-    QuadStripIndexBuffer(const Device& device_, MemoryAllocator& memory_allocator_,
-                         Scheduler& scheduler_, StagingBufferPool& staging_pool_)
-        : QuadIndexBuffer(device_, memory_allocator_, scheduler_, staging_pool_) {}
-
-    ~QuadStripIndexBuffer() = default;
-
-private:
-    bool IsStrip() const override {
-        return true;
-    }
-
-    template <typename T>
-    static std::array<T, 6> MakeIndices(uint32_t quad, uint32_t first) {
-        std::array<T, 6> indices{0, 3, 1, 0, 2, 3};
-        for (T& index : indices) {
-            index = static_cast<T>(first + index + quad * 2);
-        }
-        return indices;
-    }
-
-    void MakeAndUpdateIndices(uint8_t* staging_data, size_t quad_size, uint32_t quad, uint32_t first) override {
-        switch (index_type) {
-        case VK_INDEX_TYPE_UINT8_EXT:
-            std::memcpy(staging_data, MakeIndices<uint8_t>(quad, first).data(), quad_size);
-            break;
-        case VK_INDEX_TYPE_UINT16:
-            std::memcpy(staging_data, MakeIndices<uint16_t>(quad, first).data(), quad_size);
-            break;
-        case VK_INDEX_TYPE_UINT32:
-            std::memcpy(staging_data, MakeIndices<uint32_t>(quad, first).data(), quad_size);
-            break;
-        default:
-            ASSERT(false);
-            break;
-        }
-    }
 };
 
 void BufferCacheRuntime::NotifyVertexBufferStride(
@@ -490,10 +434,12 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& m
         prefetch_span = prefetch_buffer.Mapped();
     }
     prefetch_alignment = std::max<uint64_t>(64, device.GetUniformBufferAlignment());
-    quad_array_index_buffer = std::make_shared<QuadArrayIndexBuffer>(device_, memory_allocator_,
-                                                                     scheduler_, staging_pool_);
-    quad_strip_index_buffer = std::make_shared<QuadStripIndexBuffer>(device_, memory_allocator_,
-                                                                     scheduler_, staging_pool_);
+    for (const bool is_strip : {false, true}) {
+        for (const bool provoking_last : {false, true}) {
+            quad_index_buffers[is_strip][provoking_last] = std::make_shared<QuadIndexBuffer>(
+                device_, memory_allocator_, scheduler_, staging_pool_, is_strip, provoking_last);
+        }
+    }
 }
 
 StagingBufferRef BufferCacheRuntime::UploadStagingBuffer(size_t size) {
@@ -1203,7 +1149,7 @@ bool BufferCacheRuntime::ClearNewBuffer(Buffer& buffer, uint32_t offset, size_t 
 }
 
 void BufferCacheRuntime::BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format,
-                                         uint32_t base_vertex, uint32_t num_indices, VkBuffer buffer,
+                                         uint32_t first_index, uint32_t num_indices, VkBuffer buffer,
                                          uint32_t offset, uint32_t size) {
     VkIndexType vk_index_type = MaxwellToVK::IndexFormat(index_format);
     VkDeviceSize vk_offset = offset;
@@ -1212,8 +1158,8 @@ void BufferCacheRuntime::BindIndexBuffer(PrimitiveTopology topology, IndexFormat
     if (topology == PrimitiveTopology::Quads || topology == PrimitiveTopology::QuadStrip) {
         vk_index_type = VK_INDEX_TYPE_UINT32;
         std::tie(vk_buffer, vk_offset) =
-            quad_index_pass.Assemble(index_format, num_indices, base_vertex, buffer, offset,
-                                     topology == PrimitiveTopology::QuadStrip);
+            quad_index_pass.Assemble(index_format, num_indices, first_index, buffer, offset, size,
+                                     topology == PrimitiveTopology::QuadStrip, quads_provoke_last);
     } else if (vk_index_type == VK_INDEX_TYPE_UINT8_EXT && !device.IsExtIndexTypeUint8Supported()) {
         vk_index_type = VK_INDEX_TYPE_UINT16;
         if (uint8_pass && size != 0 && buffer != VK_NULL_HANDLE) {
@@ -1227,7 +1173,7 @@ void BufferCacheRuntime::BindIndexBuffer(PrimitiveTopology topology, IndexFormat
         topology != PrimitiveTopology::Quads && topology != PrimitiveTopology::QuadStrip &&
         (vk_index_type == VK_INDEX_TYPE_UINT16 || vk_index_type == VK_INDEX_TYPE_UINT32)) {
         const uint32_t stride = vk_index_type == VK_INDEX_TYPE_UINT16 ? 2 : 4;
-        if (offset % stride == 0 && uint64_t{base_vertex} + num_indices <= size / stride &&
+        if (offset % stride == 0 && uint64_t{first_index} + num_indices <= size / stride &&
             uint64_t{offset} + size <= std::numeric_limits<uint32_t>::max()) {
             first_index_bias = offset / stride;
             vk_offset = 0;
@@ -1276,20 +1222,15 @@ void BufferCacheRuntime::BindHostUint8IndexBuffer(std::span<const uint8_t> indic
 }
 
 void BufferCacheRuntime::BindHostQuadIndexBuffer(std::span<const uint8_t> indices,
-                                                 IndexFormat index_format, uint32_t base_vertex,
-                                                 uint32_t num_indices, bool is_strip) {
-    // Mirrors vulkan_quad_indexed.comp exactly, corner order included: reversing it
-    // flips the facing and the quad is culled.
-    static constexpr std::array<uint32_t, 6> QUAD_CORNERS{0, 1, 2, 0, 2, 3};
-    static constexpr std::array<uint32_t, 6> STRIP_CORNERS{0, 3, 1, 0, 2, 3};
+                                                 IndexFormat index_format, uint32_t num_indices,
+                                                 bool is_strip) {
     const uint32_t index_size = index_format == IndexFormat::UnsignedByte    ? 1
                            : index_format == IndexFormat::UnsignedShort ? 2
                                                                         : 4;
     const size_t available_indices = indices.size() / index_size;
-    const size_t bounded_indices = std::min<size_t>(num_indices, available_indices);
-    const size_t primitives =
-        bounded_indices < 4 ? 0 : (is_strip ? (bounded_indices - 2) / 2 : bounded_indices / 4);
-    if (primitives == 0) {
+    const uint32_t quads =
+        QuadCount(static_cast<uint32_t>(std::min<size_t>(num_indices, available_indices)), is_strip);
+    if (quads == 0) {
         ReserveNullBuffer();
         scheduler.InvalidateIndexBinding();
         scheduler.Record([this](vk::CommandBuffer cmdbuf) {
@@ -1297,46 +1238,20 @@ void BufferCacheRuntime::BindHostQuadIndexBuffer(std::span<const uint8_t> indice
         });
         return;
     }
-    const size_t num_tri_vertices = primitives * 6;
-    StagingBufferRef staging = staging_pool.Request(num_tri_vertices * sizeof(uint32_t), MemoryUsage::Upload);
+    StagingBufferRef staging = staging_pool.Request(size_t{quads} * 6 * sizeof(uint32_t), MemoryUsage::Upload);
     uint32_t* const out = reinterpret_cast<uint32_t*>(staging.mapped_span.data());
-    const uint8_t* const src = indices.data();
-    const auto read = [src, index_size](size_t at) -> uint32_t {
-        switch (index_size) {
-        case 1:
-            return src[at];
-        case 2: {
-            uint16_t value;
-            std::memcpy(&value, src + at * 2, sizeof(value));
-            return value;
-        }
-        default: {
-            uint32_t value;
-            std::memcpy(&value, src + at * 4, sizeof(value));
-            return value;
-        }
-        }
-    };
-    const std::array<uint32_t, 6>& corners = is_strip ? STRIP_CORNERS : QUAD_CORNERS;
-    const size_t stride = is_strip ? 2 : 4;
-    if (!is_strip && index_size == 4) {
-        for (size_t id = 0; id < primitives; ++id) {
-            uint32_t q[4];
-            std::memcpy(q, src + id * 16, sizeof(q));
-            uint32_t* const tri = out + id * 6;
-            tri[0] = q[0] + base_vertex;
-            tri[1] = q[1] + base_vertex;
-            tri[2] = q[2] + base_vertex;
-            tri[3] = q[0] + base_vertex;
-            tri[4] = q[2] + base_vertex;
-            tri[5] = q[3] + base_vertex;
-        }
-    } else {
-        for (size_t id = 0; id < primitives; ++id) {
-            for (size_t k = 0; k < 6; ++k) {
-                out[id * 6 + k] = read(id * stride + corners[k]) + base_vertex;
-            }
-        }
+    const std::array<uint32_t, 6> corners = QuadCorners(is_strip, quads_provoke_last);
+    const uint32_t step = QuadStep(is_strip);
+    switch (index_size) {
+    case 1:
+        ExpandQuadIndices<uint8_t>(indices.data(), quads, step, corners, out);
+        break;
+    case 2:
+        ExpandQuadIndices<uint16_t>(indices.data(), quads, step, corners, out);
+        break;
+    default:
+        ExpandQuadIndices<uint32_t>(indices.data(), quads, step, corners, out);
+        break;
     }
     scheduler.InvalidateIndexBinding();
     scheduler.Record([buffer = staging.buffer, offset = staging.offset](vk::CommandBuffer cmdbuf) {
@@ -1367,13 +1282,9 @@ void BufferCacheRuntime::BindQuadIndexBuffer(PrimitiveTopology topology, uint32_
         return;
     }
 
-    if (topology == PrimitiveTopology::Quads) {
-        quad_array_index_buffer->UpdateBuffer(static_cast<uint32_t>(required_vertices));
-        quad_array_index_buffer->BindBuffer(first);
-    } else if (topology == PrimitiveTopology::QuadStrip) {
-        quad_strip_index_buffer->UpdateBuffer(static_cast<uint32_t>(required_vertices));
-        quad_strip_index_buffer->BindBuffer(first);
-    }
+    QuadIndexBuffer& quads = *quad_index_buffers[is_strip][quads_provoke_last];
+    quads.UpdateBuffer(static_cast<uint32_t>(required_vertices));
+    quads.BindBuffer(first);
 }
 
 void BufferCacheRuntime::BindVertexBuffer(uint32_t index, VkBuffer buffer, uint32_t offset, uint32_t size,

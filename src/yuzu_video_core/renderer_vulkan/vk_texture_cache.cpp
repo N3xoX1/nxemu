@@ -1901,21 +1901,18 @@ VkImage TextureCacheRuntime::AcquireMsaaScratchImage(const VkImageCreateInfo& im
     return handle;
 }
 
-VkImageView TextureCacheRuntime::GetOrCreateTirColorScratch(VkImage color_image, VkFormat format,
-                                                            VkExtent2D extent, uint32_t layers,
-                                                            VkSampleCountFlagBits samples) {
-    TirColorScratch& scratch = tir_color_scratch[color_image];
-    if (scratch.image && scratch.format == format && scratch.samples == samples &&
-        scratch.layers == layers && scratch.extent.width >= extent.width &&
-        scratch.extent.height >= extent.height) {
-        return *scratch.view;
+const TextureCacheRuntime::TirColorScratch& TextureCacheRuntime::GetOrCreateTirColorScratch(
+    VkImage color_image, VkFormat format, VkExtent2D extent, uint32_t layers,
+    VkSampleCountFlagBits samples) {
+    std::vector<TirColorScratch>& scratches = tir_color_scratch[color_image];
+    for (const TirColorScratch& scratch : scratches) {
+        if (scratch.format == format && scratch.samples == samples && scratch.layers == layers &&
+            scratch.extent.width >= extent.width && scratch.extent.height >= extent.height) {
+            return scratch;
+        }
     }
-    if (scratch.image) {
-        // Older framebuffers may still reference the previous image.
-        scheduler.Finish();
-        extent.width = (std::max)(extent.width, scratch.extent.width);
-        extent.height = (std::max)(extent.height, scratch.extent.height);
-    }
+    // Older framebuffers may still draw to the others
+    TirColorScratch& scratch = scratches.emplace_back();
     scratch.image = memory_allocator.CreateImage(VkImageCreateInfo{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .pNext = nullptr,
@@ -1989,7 +1986,7 @@ VkImageView TextureCacheRuntime::GetOrCreateTirColorScratch(VkImage color_image,
         cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
                                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, to_attachment);
     });
-    return *scratch.view;
+    return scratch;
 }
 
 void TextureCacheRuntime::ReleaseTirColorScratch(VkImage color_image) {
@@ -3141,7 +3138,10 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
         std::ranges::all_of(color_buffers, [](const ImageView* color) {
             return !color || color->Samples() == VK_SAMPLE_COUNT_1_BIT;
         });
-    renderpass_key.resolve_color = mixed_samples;
+    // Without device support, draw to multisampled stand-ins that are resolved into the targets
+    const bool resolve_color = mixed_samples && !runtime.device.SupportsMixedSamples();
+    renderpass_key.resolve_color = resolve_color;
+    renderpass_key.mixed_samples = mixed_samples && !resolve_color;
     renderpass_key.samples = samples;
 
     renderpass = runtime.render_pass_cache.Get(renderpass_key);
@@ -3157,7 +3157,7 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
     render_area.width = std::clamp(render_area.width, 1U, limits.maxFramebufferWidth);
     render_area.height = std::clamp(render_area.height, 1U, limits.maxFramebufferHeight);
     framebuffer_layers = std::clamp(framebuffer_layers, 1U, limits.maxFramebufferLayers);
-    if (mixed_samples) {
+    if (resolve_color) {
         // Same order as RenderPassCache: MSAA color, depth, single-sample resolve color.
         size_t attachment_index{};
         for (size_t slot = 0; slot < NUM_RT; ++slot) {
@@ -3166,9 +3166,31 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
             }
             const VkFormat format = MaxwellToVK::SurfaceFormat(
                 runtime.device, FormatType::Optimal, true, color_buffers[slot]->format).format;
-            framebuffer_attachments[attachment_index++] = runtime.GetOrCreateTirColorScratch(
-                color_buffers[slot]->ImageHandle(), format, render_area, framebuffer_layers,
-                samples);
+            const TextureCacheRuntime::TirColorScratch& scratch =
+                runtime.GetOrCreateTirColorScratch(color_images[slot], format, render_area,
+                                                   framebuffer_layers, samples);
+            framebuffer_attachments[attachment_index++] = *scratch.view;
+            // The copy can not read a slice of a 3D image
+            if (True(color_buffers[slot]->flags & VideoCommon::ImageViewFlagBits::Slice)) {
+                continue;
+            }
+            const VideoCommon::SubresourceRange& range = color_buffers[slot]->range;
+            const int32_t layers =
+                std::min(range.extent.layers, static_cast<int32_t>(framebuffer_layers));
+            mixed_samples_color.push_back({
+                .target = color_images[slot],
+                .scratch = *scratch.image,
+                .format = color_buffers[slot]->format,
+                .copy{
+                    .src_subresource{.base_level = range.base.level,
+                                     .base_layer = range.base.layer,
+                                     .num_layers = layers},
+                    .dst_subresource{.base_level = 0, .base_layer = 0, .num_layers = layers},
+                    .src_offset{},
+                    .dst_offset{},
+                    .extent{render_area.width, render_area.height, 1},
+                },
+            });
         }
         framebuffer_attachments[attachment_index++] = attachments[num_colors];
         std::copy_n(attachments.begin(), num_colors,
@@ -3177,7 +3199,7 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
         std::copy(attachments.begin(), attachments.end(), framebuffer_attachments.begin());
     }
     const uint32_t attachment_count = static_cast<uint32_t>(attachments.size() +
-                                                  (mixed_samples ? num_colors : 0));
+                                                  (resolve_color ? num_colors : 0));
     framebuffer = runtime.device.GetLogical().CreateFramebuffer({
         .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
         .pNext = nullptr,
@@ -3189,6 +3211,14 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
         .height = render_area.height,
         .layers = framebuffer_layers,
     });
+}
+
+void Framebuffer::LoadMixedSamplesColor() const {
+    for (const MixedSamplesColor& color : mixed_samples_color) {
+        runtime_ptr->blit_image_helper.BroadcastToMSAA(runtime_ptr->render_pass_cache,
+                                                       color.scratch, color.format, color.target,
+                                                       samples, color.copy);
+    }
 }
 
 uint32_t Framebuffer::ColorScratchMask(uint32_t color_write_mask) const {
@@ -3275,7 +3305,9 @@ void Framebuffer::EnsureScratchColorAttachment(size_t slot) const {
         });
     };
 
-    scratch.image = create_image(render_pass_key.resolve_color ? VK_SAMPLE_COUNT_1_BIT : samples);
+    scratch.image = create_image(render_pass_key.resolve_color || render_pass_key.mixed_samples
+                                     ? VK_SAMPLE_COUNT_1_BIT
+                                     : samples);
     scratch.view = create_view(*scratch.image);
 }
 

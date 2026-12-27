@@ -512,6 +512,13 @@ void Lower(const MaxwellRegs& regs, RasterBlock& block) {
                                 clip != GeometryClip::FrustumZ
                             ? 1
                             : 0;
+    // The rasterizer clips the pixels it does not clamp, whatever the geometry clip is
+    const bool clamps_pixels = regs.viewport_clip_control.pixel_min_z != 0 ||
+                               regs.viewport_clip_control.pixel_max_z != 0;
+    block.clip_depth = block.depth_clamp == 0 || !clamps_pixels ? 1 : 0;
+    // With depth_0_to_1 they are clamped to that range instead of the viewport's
+    block.clamp_pixel_depth =
+        clamps_pixels && regs.viewport_clip_control.depth_0_to_1 == 0 ? 1 : 0;
     block.discard = regs.rasterize_enable == 0 ? 1 : 0;
     block.primitive_restart = ToFlag(regs.primitive_restart.enabled);
     block.restart_index = block.primitive_restart != 0 ? regs.primitive_restart.index : 0;
@@ -529,6 +536,11 @@ void Lower(const MaxwellRegs& regs, RasterBlock& block) {
                           regs.zeta_enable != 0 &&
                           regs.anti_alias_samples_mode == MsaaMode::Msaa1x1;
     block.resolve_color = resolves ? 1 : 0;
+    // The table that can replace the covered share is not read
+    block.coverage_modulation =
+        resolves ? static_cast<CoverageModulation>(
+                       static_cast<std::uint32_t>(regs.tir_modulation.component) & 3)
+                 : CoverageModulation::None;
     block.samples = static_cast<SamplePattern>(
         resolves ? static_cast<std::uint32_t>(regs.anti_alias_raster)
                  : static_cast<std::uint32_t>(regs.anti_alias_samples_mode));
@@ -752,6 +764,7 @@ std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses() {
     mark(IR_FIELD(zpass_pixel_count_enable), BlockKind::Raster);
     mark(IR_FIELD(tir_mode), BlockKind::Raster);
     mark(IR_FIELD(anti_alias_raster), BlockKind::Raster);
+    mark(IR_FIELD(tir_modulation), BlockKind::Raster);
     mark(IR_FIELD(anti_alias_samples_mode), BlockKind::Raster);
     mark(IR_FIELD(zeta_enable), BlockKind::Raster);
     mark(IR_FIELD(anti_alias_alpha_control), BlockKind::Raster);

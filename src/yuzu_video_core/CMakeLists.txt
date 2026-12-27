@@ -312,6 +312,7 @@ add_library(video_core STATIC
     renderer_vulkan/descriptor_copy_cache.h
     renderer_vulkan/descriptor_payload.h
     renderer_vulkan/cbuf_size_dependencies.h
+    renderer_vulkan/draw_params.h
     renderer_vulkan/fixed_pipeline_state.cpp
     renderer_vulkan/fixed_pipeline_state.h
     renderer_vulkan/ir_to_vk.h

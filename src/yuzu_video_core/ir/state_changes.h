@@ -42,6 +42,7 @@ enum class StateGroup : std::uint8_t {
     PrimitiveRestart,
     RestartIndex,
     SampleCounter,
+    CoverageModulation,
     RasterPipeline, ///< the rest of the block, part of the pipeline everywhere
     // Depth stencil
     StencilValues, ///< references and masks

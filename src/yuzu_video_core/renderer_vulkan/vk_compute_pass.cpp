@@ -595,15 +595,15 @@ QuadIndexedPass::QuadIndexedPass(const Device& device_, Scheduler& scheduler_,
                                  ComputePassDescriptorQueue& compute_pass_descriptor_queue_)
     : ComputePass(device_, descriptor_pool_, INPUT_OUTPUT_DESCRIPTOR_SET_BINDINGS,
                   INPUT_OUTPUT_DESCRIPTOR_UPDATE_TEMPLATE, INPUT_OUTPUT_BANK_INFO,
-                  COMPUTE_PUSH_CONSTANT_RANGE<sizeof(uint32_t) * 3>, VULKAN_QUAD_INDEXED_COMP_SPV),
+                  COMPUTE_PUSH_CONSTANT_RANGE<sizeof(uint32_t) * 4>, VULKAN_QUAD_INDEXED_COMP_SPV),
       scheduler{scheduler_}, staging_buffer_pool{staging_buffer_pool_},
       compute_pass_descriptor_queue{compute_pass_descriptor_queue_} {}
 
 QuadIndexedPass::~QuadIndexedPass() = default;
 
 std::pair<VkBuffer, VkDeviceSize> QuadIndexedPass::Assemble(
-    Tegra::Engines::Maxwell3D::Regs::IndexFormat index_format, uint32_t num_vertices, uint32_t base_vertex,
-    VkBuffer src_buffer, uint32_t src_offset, bool is_strip) {
+    Tegra::Engines::Maxwell3D::Regs::IndexFormat index_format, uint32_t num_vertices, uint32_t first_index,
+    VkBuffer src_buffer, uint32_t src_offset, uint32_t src_size, bool is_strip, bool provoking_last) {
     const uint32_t index_shift = [index_format] {
         switch (index_format) {
         case Tegra::Engines::Maxwell3D::Regs::IndexFormat::UnsignedByte:
@@ -616,9 +616,13 @@ std::pair<VkBuffer, VkDeviceSize> QuadIndexedPass::Assemble(
         ASSERT(false);
         return 2;
     }();
-    const uint32_t input_size = num_vertices << index_shift;
+    // The shader reads whole words
+    const uint32_t input_size = Common::AlignUp(
+        static_cast<uint32_t>(std::min<uint64_t>(
+            (uint64_t{first_index} + num_vertices) << index_shift, src_size)),
+        static_cast<uint32_t>(sizeof(uint32_t)));
     const uint32_t num_tri_vertices = QuadCount(num_vertices, is_strip) * 6;
-    if (num_tri_vertices == 0) {
+    if (num_tri_vertices == 0 || input_size == 0) {
         return {VK_NULL_HANDLE, 0};
     }
 
@@ -631,8 +635,11 @@ std::pair<VkBuffer, VkDeviceSize> QuadIndexedPass::Assemble(
     const void* const descriptor_data{compute_pass_descriptor_queue.UpdateData()};
 
     scheduler.RequestOutsideRenderPassOperationContext();
-    scheduler.Record([this, descriptor_data, num_tri_vertices, base_vertex, index_shift,
-                      is_strip](vk::CommandBuffer cmdbuf) {
+    const std::array<uint32_t, 4> push_constants{
+        first_index, index_shift, QuadStep(is_strip),
+        PackQuadCorners(QuadCorners(is_strip, provoking_last))};
+    scheduler.Record([this, descriptor_data, num_tri_vertices,
+                      push_constants](vk::CommandBuffer cmdbuf) {
         static constexpr uint32_t DISPATCH_SIZE = 1024;
         static constexpr VkMemoryBarrier WRITE_BARRIER{
             .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
@@ -640,7 +647,6 @@ std::pair<VkBuffer, VkDeviceSize> QuadIndexedPass::Assemble(
             .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
             .dstAccessMask = VK_ACCESS_INDEX_READ_BIT,
         };
-        const std::array<uint32_t, 3> push_constants{base_vertex, index_shift, is_strip ? 1u : 0u};
         const VkDescriptorSet set = descriptor_allocator.Commit();
         device.GetLogical().UpdateDescriptorSet(set, *descriptor_template, descriptor_data);
         cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, *pipeline);

@@ -24,9 +24,11 @@
 #include "yuzu_video_core/host1x/codecs/vp9.h"
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/renderer_vulkan/draw_params.h"
 #include "yuzu_video_core/renderer_vulkan/quad_index_table.h"
 
 IModuleSettings* g_settings{}; // read by video_settings.cpp
+IModuleNotification* g_notify{}; // read by vulkan_device.cpp
 
 // Only some of the files are built with the sanitizer: the others grow a vector without telling it
 #ifndef _MSC_VER
@@ -337,6 +339,85 @@ void TestQuadTable() {
     }
 }
 
+// The two triangles of a quad cover it once, face as it does and take their flat values from the
+// vertex the guest asks for
+void TestQuadCorners() {
+    // Around a unit square, in the order of a list and of a strip
+    constexpr std::array<std::array<int, 2>, 4> list{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
+    constexpr std::array<std::array<int, 2>, 4> strip{{{0, 0}, {1, 0}, {0, 1}, {1, 1}}};
+    for (const bool is_strip : {false, true}) {
+        const auto& square = is_strip ? strip : list;
+        for (const bool last : {false, true}) {
+            const std::array<std::uint32_t, 6> corners = Vulkan::QuadCorners(is_strip, last);
+            std::uint32_t used = 0;
+            for (const std::size_t triangle : {0, 3}) {
+                const auto& a = square[corners[triangle]];
+                const auto& b = square[corners[triangle + 1]];
+                const auto& c = square[corners[triangle + 2]];
+                const int doubled_area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+                Check(doubled_area == 1, "each triangle is half of the quad and faces as it does");
+                Check(corners[triangle + (last ? 2 : 0)] == (last ? 3u : 0u), "provoking vertex of the quad");
+                used |= 1u << corners[triangle] | 1u << corners[triangle + 1] | 1u << corners[triangle + 2];
+            }
+            Check(used == 0xF, "all four vertices are drawn");
+            const std::uint32_t packed = Vulkan::PackQuadCorners(corners);
+            for (std::size_t i = 0; i < corners.size(); ++i) {
+                Check(((packed >> (i * 2)) & 3) == corners[i], "corners given to the shader");
+            }
+        }
+    }
+}
+
+template <typename T>
+void TestQuadIndices() {
+    const std::array<T, 9> indices{90, 91, 92, 93, 94, 95, 96, 97, 98};
+    const auto* const bytes = reinterpret_cast<const std::uint8_t*>(indices.data());
+    for (const bool is_strip : {false, true}) {
+        const std::uint32_t step = Vulkan::QuadStep(is_strip);
+        const std::uint32_t quads = Vulkan::QuadCount(8, is_strip);
+        const std::array<std::uint32_t, 6> corners = Vulkan::QuadCorners(is_strip, false);
+        std::vector<std::uint32_t> out(quads * 6 + 1, 0xDEAD);
+        // One index in: not aligned for the wider types either
+        Vulkan::ExpandQuadIndices<T>(bytes + sizeof(T), quads, step, corners, out.data());
+        for (std::uint32_t i = 0; i < quads * 6; ++i) {
+            Check(out[i] == 91 + i / 6 * step + corners[i % 6], "the values of the guest, from the first index");
+        }
+        Check(out.back() == 0xDEAD, "nothing is written past the last quad");
+    }
+}
+
+void TestQuadDraws() {
+    using VideoCommon::IR::Topology;
+    VideoCommon::IR::DrawArgs args{};
+    args.first = 6;
+    args.count = 11;
+    args.base_vertex = -3;
+    args.base_instance = 5;
+    args.instance_count = 2;
+    for (const Topology topology : {Topology::Quads, Topology::QuadStrip}) {
+        args.topology = topology;
+        const std::uint32_t indices = topology == Topology::QuadStrip ? 24 : 12;
+        args.indexed = 1;
+        Vulkan::DrawParams draw = Vulkan::MakeDrawParams(args);
+        Check(draw.is_indexed && draw.num_vertices == indices && draw.first_index == 0,
+              "the generated indices begin at the first index of the draw");
+        Check(static_cast<std::int32_t>(draw.base_vertex) == -3, "the base vertex of indexed quads is kept");
+        Check(draw.base_instance == 5 && draw.num_instances == 2, "instances of quads");
+        args.indexed = 0;
+        draw = Vulkan::MakeDrawParams(args);
+        Check(draw.is_indexed && draw.num_vertices == indices && draw.first_index == 0 && draw.base_vertex == 0,
+              "the quad table holds the first vertex");
+    }
+    args.topology = Topology::Triangles;
+    args.indexed = 1;
+    Vulkan::DrawParams draw = Vulkan::MakeDrawParams(args);
+    Check(draw.is_indexed && draw.num_vertices == 11 && draw.first_index == 6 &&
+              static_cast<std::int32_t>(draw.base_vertex) == -3, "indexed triangles");
+    args.indexed = 0;
+    draw = Vulkan::MakeDrawParams(args);
+    Check(!draw.is_indexed && draw.num_vertices == 11 && draw.base_vertex == 6, "triangles");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -346,6 +427,13 @@ int main(int argc, char** argv) {
     if (selected("cdma")) TestCdmaBounds();
     if (selected("vp9")) TestVp9Carries();
     if (selected("blit")) TestSoftwareBlitter();
-    if (selected("quads")) TestQuadTable();
+    if (selected("quads")) {
+        TestQuadTable();
+        TestQuadCorners();
+        TestQuadIndices<std::uint8_t>();
+        TestQuadIndices<std::uint16_t>();
+        TestQuadIndices<std::uint32_t>();
+        TestQuadDraws();
+    }
     std::puts("engine commands: OK");
 }

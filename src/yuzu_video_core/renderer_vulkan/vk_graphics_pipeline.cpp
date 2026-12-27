@@ -197,7 +197,8 @@ RenderPassKey MakeRenderPassKey(const Device& device, const FixedPipelineState& 
         key.depth_format = PixelFormat::Invalid;
     }
     key.samples = device.SupportedSampleCount(MaxwellToVK::MsaaMode(state.msaa_mode));
-    key.resolve_color = state.tir_resolve_color != 0;
+    key.resolve_color = state.tir_resolve_color != 0 && !device.SupportsMixedSamples();
+    key.mixed_samples = state.tir_resolve_color != 0 && device.SupportsMixedSamples();
     return key;
 }
 
@@ -4070,8 +4071,9 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         .pAttachments = cb_attachments.data(),
         .blendConstants = {},
     };
-    const boost::container::static_vector<VkDynamicState, 29> dynamic_states = BuildGraphicsDynamicStates(
-        key.state, device.CanUseDepthBoundsDynamicState(), dynamic_topology);
+    const boost::container::static_vector<VkDynamicState, 31> dynamic_states = BuildGraphicsDynamicStates(
+        key.state, device.CanUseDepthBoundsDynamicState(), dynamic_topology,
+        device.SupportsDynamicDepthClip(), device.SupportsMixedSamples());
     const VkPipelineDynamicStateCreateInfo dynamic_state_ci{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
         .pNext = nullptr,

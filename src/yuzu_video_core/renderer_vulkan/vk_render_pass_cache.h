@@ -24,6 +24,8 @@ struct RenderPassKey {
     static constexpr uint32_t CLEAR_STENCIL = 1U << 9;
     // TIR: render to multisample colors, resolve into single-sample targets.
     bool resolve_color{};
+    // TIR on devices with mixed samples: draw to the single-sample targets themselves.
+    bool mixed_samples{};
 };
 
 } // namespace Vulkan
@@ -39,6 +41,7 @@ struct hash<Vulkan::RenderPassKey> {
         }
         value ^= static_cast<size_t>(key.color_scratch_mask) << 56;
         value ^= static_cast<size_t>(key.resolve_color) << 55;
+        value ^= static_cast<size_t>(key.mixed_samples) << 54;
         value ^= static_cast<size_t>(key.clear_mask) * 0x9E3779B97F4A7C15ULL;
         return value;
     }

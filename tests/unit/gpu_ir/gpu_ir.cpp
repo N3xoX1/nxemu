@@ -501,6 +501,72 @@ void TestRaster() {
     Check(block.discard == 1, "no rasterization");
 }
 
+// Every value of the depth bits of SET_VIEWPORT_CLIP_CONTROL (class clb197)
+void TestDepthClip() {
+    using Clip = Regs::ViewportClipControl::GeometryClip;
+    std::unique_ptr<Regs> regs = EmptyRegs();
+    const RasterBlock zero = Lowered<RasterBlock>(*regs);
+    for (std::uint32_t bits = 0; bits < 7 * 8; ++bits) {
+        const Clip geometry = static_cast<Clip>(bits >> 3);
+        const bool zero_to_one = (bits & 1) != 0;
+        const bool clamp_near = (bits & 2) != 0;
+        const bool clamp_far = (bits & 4) != 0;
+        regs->viewport_clip_control.geometry_clip.Assign(geometry);
+        regs->viewport_clip_control.depth_0_to_1.Assign(zero_to_one ? 1 : 0);
+        regs->viewport_clip_control.pixel_min_z.Assign(clamp_near ? 1 : 0);
+        regs->viewport_clip_control.pixel_max_z.Assign(clamp_far ? 1 : 0);
+        const RasterBlock block = Lowered<RasterBlock>(*regs);
+        const bool geometry_clips =
+            geometry == Clip::Passthrough || geometry == Clip::FrustumXYZ || geometry == Clip::FrustumZ;
+        Check((block.depth_clamp != 0) == !geometry_clips, "hosts with one setting clamp or clip");
+        if (geometry_clips) {
+            Check(block.clip_depth == 1, "the geometry clip holds with any pixel clamp");
+        }
+        if (!clamp_near && !clamp_far) {
+            Check(block.clip_depth == 1 && block.clamp_pixel_depth == 0,
+                  "pixels that are not clamped are clipped");
+        }
+        if (clamp_near && clamp_far) {
+            Check((block.clip_depth != 0) == geometry_clips, "clamped pixels are not clipped");
+            Check((block.clamp_pixel_depth != 0) == !zero_to_one,
+                  "only the range of the viewport is clamped to");
+        }
+        const bool moved = block.depth_clamp != zero.depth_clamp ||
+                           block.clip_depth != zero.clip_depth ||
+                           block.clamp_pixel_depth != zero.clamp_pixel_depth;
+        Check(((ChangesBetween(zero, block).groups & GroupBit(StateGroup::DepthClamp)) != 0) == moved,
+              "either setting records the state again");
+    }
+}
+
+// SET_TIR_MODULATION (class clb197) only holds for single-sample colors with multisampled depth
+void TestCoverageModulation() {
+    using VideoCommon::IR::CoverageModulation;
+    using Component = Regs::TIRModulation::Component;
+    std::unique_ptr<Regs> regs = EmptyRegs();
+    regs->zeta_enable = 1;
+    regs->anti_alias_raster = Regs::AntiAliasRaster::Mode2x2;
+    for (const auto& [component, expected] :
+         {std::pair{Component::None, CoverageModulation::None},
+          std::pair{Component::RGB, CoverageModulation::Color},
+          std::pair{Component::AlphaOnly, CoverageModulation::Alpha},
+          std::pair{Component::RGBA, CoverageModulation::ColorAndAlpha}}) {
+        regs->tir_mode = Regs::TIRMode::RasterNTargetM;
+        regs->tir_modulation.component = Component::None;
+        const RasterBlock none = Lowered<RasterBlock>(*regs);
+        regs->tir_modulation.component = component;
+        const RasterBlock block = Lowered<RasterBlock>(*regs);
+        Check(block.resolve_color == 1 && block.coverage_modulation == expected,
+              "the covered share weighs the components of the register");
+        Check(((ChangesBetween(none, block).groups & GroupBit(StateGroup::CoverageModulation)) != 0) ==
+                  (component != Component::None),
+              "another modulation records the state again");
+        regs->tir_mode = Regs::TIRMode::Disabled;
+        Check(Lowered<RasterBlock>(*regs).coverage_modulation == CoverageModulation::None,
+              "no modulation when colors have the samples of the raster");
+    }
+}
+
 void TestDepthStencil() {
     std::unique_ptr<Regs> regs = EmptyRegs();
     regs->stencil_enable = 1;
@@ -778,7 +844,7 @@ void TestStateChanges() {
     TestBytes<ViewportsBlock>(BlockKind::Viewports, 0);
     TestBytes<VertexBuffersBlock>(BlockKind::VertexBuffers, VertexBuffersBlock::Count * 4);
     TestBytes<ProgramsBlock>(BlockKind::Programs, 0);
-    TestBytes<RasterBlock>(BlockKind::Raster, 3);
+    TestBytes<RasterBlock>(BlockKind::Raster, 0);
     TestBytes<DepthStencilBlock>(BlockKind::DepthStencil, 2);
     TestBytes<BlendBlock>(BlockKind::Blend, 1);
     TestBytes<VertexInputBlock>(BlockKind::VertexInput, 0);
@@ -1501,6 +1567,8 @@ int main() {
     TestVertexBuffers();
     TestPrograms();
     TestRaster();
+    TestDepthClip();
+    TestCoverageModulation();
     TestDepthStencil();
     TestBlend();
     TestVertexInput();
