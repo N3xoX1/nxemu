@@ -114,6 +114,11 @@ public:
     /// Metal has no image layouts; nothing to transition.
     void TransitionImageLayout(Image&) {}
 
+    /// Widest and tallest 2D texture of every Apple silicon GPU
+    [[nodiscard]] uint32_t MaxImageDimension() const noexcept {
+        return 16384;
+    }
+
     [[nodiscard]] bool HasBrokenTextureViewFormats() const noexcept {
         // Metal texture views need the source texture created with a compatible
         // pixel format list, which we always do.

@@ -130,6 +130,10 @@ bool ImageBase::IsSafeDownload() const noexcept {
     if (True(flags & ImageFlagBits::CpuModified)) {
         return false;
     }
+    // The rows of the guest are no longer in the host image
+    if (True(flags & ImageFlagBits::MergedRows)) {
+        return false;
+    }
     if (info.num_samples > 1) {
         LOG_WARNING(HW_GPU, "MSAA image downloads are not implemented");
         return false;

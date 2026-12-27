@@ -168,7 +168,8 @@ std::vector<uint32_t> Decode(const Shader::VtgVertexAttribute& attribute,
     inputs[0] = attribute;
     const Shader::VtgVaryingLayout layout{program.info.stores};
     Shader::VtgVertexBindings bindings;
-    if (!Shader::Optimization::VtgVertexToCompute(program, inputs, layout, bindings)) {
+    if (!Shader::Optimization::VtgVertexToCompute(inst_pool, block_pool, program, inputs, layout,
+                                                  bindings)) {
         throw std::logic_error("the vertex stage was not converted");
     }
     stride = layout.stride;

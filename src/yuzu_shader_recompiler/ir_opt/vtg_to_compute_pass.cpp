@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 NxEmu Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <array>
 #include <optional>
 
@@ -200,6 +201,53 @@ IR::U32 GlobalInvocation(Emitter& ir) {
     return ir.Add(ir.IMul(ir.WorkgroupIdX(), ir.Imm32(VTG_LOCAL_SIZE)), ir.LocalInvocationIdX());
 }
 
+/// True when the guest writes memory other than the outputs of the stage
+bool WritesGuestMemory(const Info& info) {
+    const auto is_written{[](const auto& desc) { return desc.is_written; }};
+    return info.stores_global_memory ||
+           std::ranges::any_of(info.storage_buffers_descriptors, is_written) ||
+           std::ranges::any_of(info.image_buffer_descriptors, is_written) ||
+           std::ranges::any_of(info.image_descriptors, is_written);
+}
+
+/// Returns before anything else runs in the invocations the last workgroup has past the end of the
+/// draw. They repeat primitives, so a guest write would happen more times than on the guest: a
+/// geometry shader appending the indices it keeps would run past their end, over the arguments of
+/// the next indirect draw.
+void SkipInvocationsPastDraw(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Block>& block_pool,
+                             IR::Program& program, uint32_t draw_info, uint32_t count_word,
+                             bool per_instance = true) {
+    IR::Block* const entry{program.blocks.front()};
+    IR::Block* const guard{block_pool.Create(inst_pool)};
+    IR::Block* const skip{block_pool.Create(inst_pool)};
+    Emitter ir{*guard, guard->end()};
+    IR::U32 count{ir.LoadWord(draw_info, count_word)};
+    if (per_instance) {
+        count = ir.IMul(count, ir.LoadWord(draw_info, VtgDrawInfo::INSTANCE_COUNT));
+    }
+    const IR::U1 past_draw{
+        ir.ConditionRef(ir.IGreaterThanEqual(GlobalInvocation(ir), count, false))};
+    guard->AddBranch(skip);
+    guard->AddBranch(entry);
+
+    std::array<IR::AbstractSyntaxNode, 5> nodes{};
+    nodes[0].type = IR::AbstractSyntaxNode::Type::Block;
+    nodes[0].data.block = guard;
+    nodes[1].type = IR::AbstractSyntaxNode::Type::If;
+    nodes[1].data.if_node = {.cond = past_draw, .body = skip, .merge = entry};
+    nodes[2].type = IR::AbstractSyntaxNode::Type::Block;
+    nodes[2].data.block = skip;
+    nodes[3].type = IR::AbstractSyntaxNode::Type::Return;
+    nodes[4].type = IR::AbstractSyntaxNode::Type::EndIf;
+    nodes[4].data.end_if.merge = entry;
+    program.syntax_list.insert(program.syntax_list.begin(), nodes.begin(), nodes.end());
+    const std::array<IR::Block*, 2> blocks{guard, skip};
+    program.blocks.insert(program.blocks.begin(), blocks.begin(), blocks.end());
+    program.post_order_blocks.push_back(skip);
+    program.post_order_blocks.push_back(guard);
+    program.InvalidateCFG();
+}
+
 IR::U32 PrimitiveVertex(Emitter& ir, VtgTopology topology, const IR::U32& primitive, uint32_t vertex,
                         const IR::U32& vertex_count) {
     const auto offset{[&](const IR::U32& base, uint32_t value) {
@@ -257,7 +305,8 @@ IR::U32 PrimitiveVertex(Emitter& ir, VtgTopology topology, const IR::U32& primit
 
 /// Converts a vertex shader into a compute shader, writing its outputs to the varying layout of
 /// the stages running as compute or, given a transform feedback, to the buffers capturing them
-bool VertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
+bool VertexToCompute(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Block>& block_pool,
+                     IR::Program& program, const VtgVertexInputs& inputs,
                      const VtgVaryingLayout* layout, const VtgTransformFeedback* xfb,
                      VtgVertexBindings& bindings) {
     Info& info{program.info};
@@ -286,6 +335,7 @@ bool VertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
         Info::MAX_SSBOS) {
         return false;
     }
+    const bool writes_guest_memory{WritesGuestMemory(info)};
     bindings.base = static_cast<uint32_t>(info.storage_buffers_descriptors.size());
     bindings.draw_info = ReserveStorageBuffer(info, false);
     bindings.output = ReserveStorageBuffer(info, true);
@@ -468,22 +518,31 @@ bool VertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
             }
         }
     }
+    if (writes_guest_memory) {
+        // The total of a capture already counts every instance
+        SkipInvocationsPastDraw(inst_pool, block_pool, program, bindings.draw_info,
+                                xfb ? VtgDrawInfo::XFB_TOTAL : VtgDrawInfo::VERTEX_COUNT, !xfb);
+    }
     FinishComputeProgram(program);
     return true;
 }
 } // Anonymous namespace
 
-bool VtgVertexToCompute(IR::Program& program, const VtgVertexInputs& inputs,
+bool VtgVertexToCompute(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Block>& block_pool,
+                        IR::Program& program, const VtgVertexInputs& inputs,
                         const VtgVaryingLayout& layout, VtgVertexBindings& bindings) {
-    return VertexToCompute(program, inputs, &layout, nullptr, bindings);
+    return VertexToCompute(inst_pool, block_pool, program, inputs, &layout, nullptr, bindings);
 }
 
-bool VtgVertexToTransformFeedback(IR::Program& program, const VtgVertexInputs& inputs,
+bool VtgVertexToTransformFeedback(ObjectPool<IR::Inst>& inst_pool,
+                                  ObjectPool<IR::Block>& block_pool, IR::Program& program,
+                                  const VtgVertexInputs& inputs,
                                   const VtgTransformFeedback& xfb, VtgVertexBindings& bindings) {
-    return VertexToCompute(program, inputs, nullptr, &xfb, bindings);
+    return VertexToCompute(inst_pool, block_pool, program, inputs, nullptr, &xfb, bindings);
 }
 
-bool VtgGeometryToCompute(IR::Program& program, VtgTopology topology, uint32_t input_vertices,
+bool VtgGeometryToCompute(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Block>& block_pool,
+                          IR::Program& program, VtgTopology topology, uint32_t input_vertices,
                           const VtgVaryingLayout& input_layout,
                           const VtgVaryingLayout& output_layout, VtgGeometryBindings& bindings) {
     Info& info{program.info};
@@ -497,6 +556,7 @@ bool VtgGeometryToCompute(IR::Program& program, VtgTopology topology, uint32_t i
     if (info.storage_buffers_descriptors.size() + 4 > Info::MAX_SSBOS) {
         return false;
     }
+    const bool writes_guest_memory{WritesGuestMemory(info)};
     bindings.base = static_cast<uint32_t>(info.storage_buffers_descriptors.size());
     bindings.draw_info = ReserveStorageBuffer(info, false);
     bindings.input = ReserveStorageBuffer(info, false);
@@ -629,6 +689,10 @@ bool VtgGeometryToCompute(IR::Program& program, VtgTopology topology, uint32_t i
                 break;
             }
         }
+    }
+    if (writes_guest_memory) {
+        SkipInvocationsPastDraw(inst_pool, block_pool, program, bindings.draw_info,
+                                VtgDrawInfo::PRIMITIVE_COUNT);
     }
     FinishComputeProgram(program);
     return true;
