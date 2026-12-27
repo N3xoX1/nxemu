@@ -59,7 +59,7 @@ void OwnCompiler::PrepareBlock(size_t bi) {
         int& at = last[v - base];
         if (pos < at) return;
         // A value that a NaN check was to release now lives on
-        if (const auto check = nan_checks.find(static_cast<u32>(at - 1)); check != nan_checks.end()) std::erase(check->second.dying, v);
+        if (const std::map<u32, NanCheck>::iterator check = nan_checks.find(static_cast<u32>(at - 1)); check != nan_checks.end()) std::erase(check->second.dying, v);
         at = pos;
     };
     test_only.assign(n, false);

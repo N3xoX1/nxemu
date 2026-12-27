@@ -34,6 +34,7 @@ enum HostIsaFlags : uint32_t {
     IsaAes = 1u << 8,
     IsaSha = 1u << 9,
     IsaGfni = 1u << 10,
+    IsaF16c = 1u << 11,
 };
 
 enum class CodegenId : uint16_t {

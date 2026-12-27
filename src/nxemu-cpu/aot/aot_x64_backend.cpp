@@ -2554,7 +2554,7 @@ void OwnCompiler::EmitHleTicksToNs(Label& generic) {
         c.jb(generic, CodeGenerator::T_NEAR);
     }
     for (u8 g = 0; g < hle_os_clock.num_got_checks; ++g) {
-        const auto& gc = hle_os_clock.got_checks[g];
+        const NxCpu::Aot::IrInterp::OsClockInfo::GotCheck& gc = hle_os_clock.got_checks[g];
         if (gc.addr <= UINT32_MAX) c.mov(eax, static_cast<u32>(gc.addr));
         else c.mov(rax, gc.addr);
         access(); c.mov(rax, qword[r14 + rax]);
@@ -2594,7 +2594,7 @@ void OwnCompiler::EmitHleTickSeconds(Label& generic) {
         c.jnz(generic, CodeGenerator::T_NEAR);
     }
     for (u8 g = 0; g < hle_os_clock.num_got_checks; ++g) {
-        const auto& gc = hle_os_clock.got_checks[g];
+        const NxCpu::Aot::IrInterp::OsClockInfo::GotCheck& gc = hle_os_clock.got_checks[g];
         if (gc.addr <= UINT32_MAX) c.mov(eax, static_cast<u32>(gc.addr));
         else c.mov(rax, gc.addr);
         access(); c.mov(rax, qword[r14 + rax]);
@@ -2709,7 +2709,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
                 const int t = block_of_pc_index[bi * 2 + s];
                 if (t >= 0) preds[static_cast<size_t>(t)].push_back(bi);
             }
-            if (const auto it = fn.indirect_targets.find(fn.blocks[bi].end_pc); it != fn.indirect_targets.end()) {
+            if (const std::map<u64, std::vector<u64>>::const_iterator it = fn.indirect_targets.find(fn.blocks[bi].end_pc); it != fn.indirect_targets.end()) {
                 for (u64 tgt : it->second) {
                     const int t = BlockIndex(tgt);
                     if (t >= 0) preds[static_cast<size_t>(t)].push_back(bi);

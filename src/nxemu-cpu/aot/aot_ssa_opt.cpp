@@ -968,7 +968,7 @@ void SimplifyAlgebraic(FunctionIR& fn) {
                 r = fwd_ref[r - base];
             }
             arg.ref = r;
-            if (const auto it = fwd_imm.find(r); it != fwd_imm.end()) {
+            if (const std::map<u32, u64>::iterator it = fwd_imm.find(r); it != fwd_imm.end()) {
                 arg = ArgRec{};
                 arg.kind = 2;
                 arg.imm = it->second;
@@ -1310,6 +1310,7 @@ bool ReadsWhileReserved(const FunctionIR& fn) {
     struct State {
         bool open = false, read = false;
         u64 from_load = 0;  // registers whose value comes from the exclusive load
+        bool x29_other = false;  // X29 may not be the frame pointer (code built without one uses it for anything)
         bool operator==(const State&) const = default;
     };
     if (std::none_of(fn.insts.begin(), fn.insts.end(), [](const InstRec& i) { return ExclusiveLoadBytes(i.opcode) != 0; })) return false;
@@ -1318,6 +1319,7 @@ bool ReadsWhileReserved(const FunctionIR& fn) {
     std::vector<bool> reachable;
     BuildCFG(fn, succs, preds, reachable);
     std::vector<State> in(nb);
+    in[0].x29_other = true;
     std::vector<bool> from_load(fn.insts.size()), frame(fn.insts.size());
     std::vector<size_t> work;
     for (size_t bi = nb; bi-- > 0;) {
@@ -1345,21 +1347,22 @@ bool ReadsWhileReserved(const FunctionIR& fn) {
                 const u64 bit = reg == 31 ? 0 : reg >= 0 ? u64{1} << reg : kOtherRegisters;
                 if (IsGuestGprWrite(o)) {
                     s.from_load = loaded ? s.from_load | bit : s.from_load & ~bit;
+                    if (reg == 29) s.x29_other = !address(frame);
                 } else if (IsGuestQWrite(o)) {
                     s.from_load |= loaded ? bit : 0;
                 } else {
                     loaded = (s.from_load & bit) != 0;
-                    frame[g] = (reg == 29 || reg == 31) && !loaded;
+                    frame[g] = (reg == 31 || (reg == 29 && !s.x29_other)) && !loaded;
                 }
             } else if (ExclusiveLoadBytes(o) || o == O(Op::A64ExclusiveReadMemory128)) {
-                s = {.open = true};
+                s = {.open = true, .x29_other = s.x29_other};
                 loaded = true;
             } else if (ExclusiveStoreBytes(o) || o == O(Op::A64ExclusiveWriteMemory128)) {
                 if (s.open && s.read) return true;
-                s = {};
+                s = {.x29_other = s.x29_other};
                 loaded = false;
             } else if (o == O(Op::A64ClearExclusive)) {
-                s = {};
+                s = {.x29_other = s.x29_other};
             } else if (o == O(Op::A64ReadMemory8) || o == O(Op::A64ReadMemory16) || o == O(Op::A64ReadMemory32) ||
                        o == O(Op::A64ReadMemory64) || o == O(Op::A64ReadMemory128)) {
                 if (address(from_load) || !address(frame)) s.read = s.open;
@@ -1373,9 +1376,10 @@ bool ReadsWhileReserved(const FunctionIR& fn) {
         }
         const BlockKind kind = static_cast<BlockKind>(b.kind);
         if (kind == BlockKind::Call || kind == BlockKind::CallIndirect) s.read = s.open;
-        if (!s.open) s = {};
+        if (!s.open) s = {.x29_other = s.x29_other};
         for (size_t next : succs[bi]) {
-            const State merged{in[next].open || s.open, in[next].read || s.read, in[next].from_load | s.from_load};
+            const State merged{in[next].open || s.open, in[next].read || s.read, in[next].from_load | s.from_load,
+                               in[next].x29_other || s.x29_other};
             if (merged == in[next]) continue;
             in[next] = merged;
             work.push_back(next);

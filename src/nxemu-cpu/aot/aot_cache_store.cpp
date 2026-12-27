@@ -436,6 +436,7 @@ uint32_t DetectHostIsaFlags() {
         if ((xcr0 & 6) == 6 && (regs[2] & (1 << 28))) {
             flags |= IsaAvx;
             if (regs[2] & (1 << 12)) flags |= IsaFma;
+            if (regs[2] & (1 << 29)) flags |= IsaF16c;
         }
     }
     if (max_leaf >= 7) {

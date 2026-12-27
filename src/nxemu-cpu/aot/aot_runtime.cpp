@@ -502,7 +502,7 @@ uint32_t AotSlotTable::NewTargetSlot() {
 
 uint32_t AotSlotTable::GetOrAllocTargetCell(uint64_t site, uint64_t owner) {
     std::lock_guard lock(m_mutex);
-    if (const auto it = m_cell_by_site.find(site); it != m_cell_by_site.end()) {
+    if (const std::unordered_map<uint64_t, uint32_t>::iterator it = m_cell_by_site.find(site); it != m_cell_by_site.end()) {
         TargetCell& cell = m_cells[it->second];
         if (std::find(cell.owners.begin(), cell.owners.end(), owner) == cell.owners.end()) cell.owners.push_back(owner);
         return cell.slot;
@@ -753,20 +753,20 @@ void AotBackgroundTier::DropResumes(const PlacedCode& owner) {
 
 AotCalleeSummary AotBackgroundTier::LookupSummary(uint64_t guest_pc) const {
     std::lock_guard lock(m_summary_mutex);
-    const auto it = m_summaries.find(guest_pc);
+    const std::unordered_map<uint64_t, AotCalleeSummary>::const_iterator it = m_summaries.find(guest_pc);
     return it != m_summaries.end() ? it->second : AotCalleeSummary{};
 }
 
 bool AotBackgroundTier::IsHotPgo(uint64_t guest_pc) const {
     std::lock_guard lock(m_placed_mutex);
-    const auto it = m_live.find(guest_pc);
+    const std::unordered_map<uint64_t, const PlacedCode*>::const_iterator it = m_live.find(guest_pc);
     return it != m_live.end() && it->second->hot_pgo;
 }
 
 bool AotBackgroundTier::SummariesHoldLocked(const AotEntry& entry) const {
     std::lock_guard slock(m_summary_mutex);
     return std::all_of(entry.summary_deps.begin(), entry.summary_deps.end(), [&](const auto& dep) {
-        const auto it = m_summaries.find(dep.first);
+        const std::unordered_map<uint64_t, AotCalleeSummary>::const_iterator it = m_summaries.find(dep.first);
         // Nothing published there: the slot waits for code that keeps to it
         return it == m_summaries.end() || it->second.Preserves(dep.second);
     });
@@ -803,13 +803,13 @@ void AotBackgroundTier::RecordSummaryLocked(uint64_t guest_pc, const AotEntry& e
         std::vector<uint64_t>& callers = m_summary_dependents[callee];
         if (std::find(callers.begin(), callers.end(), guest_pc) == callers.end()) callers.push_back(guest_pc);
     }
-    if (const auto it = m_summary_dependents.find(guest_pc); it != m_summary_dependents.end()) {
+    if (const std::unordered_map<uint64_t, std::vector<uint64_t>>::iterator it = m_summary_dependents.find(guest_pc); it != m_summary_dependents.end()) {
         std::vector<uint64_t> broken;
         std::erase_if(it->second, [&](uint64_t caller) {
-            const auto live = m_live.find(caller);
+            const std::unordered_map<uint64_t, const PlacedCode*>::iterator live = m_live.find(caller);
             if (live == m_live.end()) return true;
-            const auto& deps = live->second->entry->summary_deps;
-            const auto dep = std::find_if(deps.begin(), deps.end(), [&](const auto& d) { return d.first == guest_pc; });
+            const std::vector<std::pair<uint64_t, AotCalleeSummary>>& deps = live->second->entry->summary_deps;
+            const std::vector<std::pair<uint64_t, AotCalleeSummary>>::const_iterator dep = std::find_if(deps.begin(), deps.end(), [&](const auto& d) { return d.first == guest_pc; });
             if (dep == deps.end()) return true;
             if (!entry.summary.Preserves(dep->second)) broken.push_back(caller);
             return false;
@@ -818,7 +818,7 @@ void AotBackgroundTier::RecordSummaryLocked(uint64_t guest_pc, const AotEntry& e
     }
     static constexpr uint8_t kMaxWaits = 2;
     if (valid) {
-        if (auto waiting = m_summary_waiters.extract(guest_pc)) {
+        if (std::unordered_map<uint64_t, std::vector<uint64_t>>::node_type waiting = m_summary_waiters.extract(guest_pc)) {
             for (const uint64_t caller : waiting.mapped()) {
                 if (m_live.contains(caller) && m_summary_recompiles[caller] < kMaxWaits) QueueForSummaryLocked(caller);
             }
@@ -894,7 +894,7 @@ bool AotBackgroundTier::PublishEntry(uint64_t guest_pc, uint64_t module_base, st
         if (slot.kind == SlotKind::TargetCell) {
             global = m_slot_table.GetOrAllocTargetCell(target_pc, guest_pc);
         } else {
-            const auto dep = std::find_if(entry.summary_deps.begin(), entry.summary_deps.end(),
+            const std::vector<std::pair<uint64_t, AotCalleeSummary>>::iterator dep = std::find_if(entry.summary_deps.begin(), entry.summary_deps.end(),
                                           [&](const auto& d) { return d.first == target_pc; });
             const AotCalleeSummary assumed = dep != entry.summary_deps.end() ? dep->second : AotCalleeSummary{};
             global = m_slot_table.GetOrAllocDirectSlot(target_pc, m_arena, m_dispatch, assumed,
@@ -1029,13 +1029,13 @@ void AotBackgroundTier::RecordHotOffset(const AotModuleKey& key, uint64_t offset
     std::lock_guard lock(m_hot_mutex);
     std::vector<uint64_t>& vec = m_hot_offsets[key];
     if (vec.size() >= kMaxHotOffsetsPerModule) return;
-    const auto it = std::lower_bound(vec.begin(), vec.end(), offset);
+    const std::vector<uint64_t>::iterator it = std::lower_bound(vec.begin(), vec.end(), offset);
     if (it == vec.end() || *it != offset) vec.insert(it, offset);
 }
 
 bool AotBackgroundTier::IsHotOffset(const AotModuleKey& key, uint64_t offset) const {
     std::lock_guard lock(m_hot_mutex);
-    const auto it = m_hot_offsets.find(key);
+    const std::unordered_map<AotModuleKey, std::vector<uint64_t>, DirtyModuleKeyHash>::const_iterator it = m_hot_offsets.find(key);
     if (it == m_hot_offsets.end()) return false;
     return std::binary_search(it->second.begin(), it->second.end(), offset);
 }
@@ -1057,7 +1057,7 @@ void AotBackgroundTier::QueueRecipe(uint64_t base_addr, uint64_t size, const Aot
         std::vector<uint64_t>& vec = m_hot_offsets[key];
         for (uint64_t off : recipe.hot_offsets) {
             if (off < size && !(off & 3) && vec.size() < kMaxHotOffsetsPerModule) {
-                const auto it = std::lower_bound(vec.begin(), vec.end(), off);
+                const std::vector<uint64_t>::iterator it = std::lower_bound(vec.begin(), vec.end(), off);
                 if (it == vec.end() || *it != off) vec.insert(it, off);
             }
         }
@@ -1192,7 +1192,7 @@ bool AotBackgroundTier::SaveRecipe(const AotModuleKey& key) {
               [](const AotRecipeEntry& a, const AotRecipeEntry& b) { return a.module_offset < b.module_offset; });
     {
         std::lock_guard lock(m_learned_mutex);
-        if (const auto learned = m_learned.find(key); learned != m_learned.end()) recipe.targets = learned->second;
+        if (const std::unordered_map<AotModuleKey, std::vector<AotRecipeTarget>, DirtyModuleKeyHash>::iterator learned = m_learned.find(key); learned != m_learned.end()) recipe.targets = learned->second;
     }
     std::sort(recipe.targets.begin(), recipe.targets.end(),
               [](const AotRecipeTarget& a, const AotRecipeTarget& b) { return a.site_offset < b.site_offset; });
@@ -1201,7 +1201,7 @@ bool AotBackgroundTier::SaveRecipe(const AotModuleKey& key) {
                          recipe.targets.end());
     {
         std::lock_guard lock(m_hot_mutex);
-        if (const auto hot = m_hot_offsets.find(key); hot != m_hot_offsets.end()) recipe.hot_offsets = hot->second;
+        if (const std::unordered_map<AotModuleKey, std::vector<uint64_t>, DirtyModuleKeyHash>::iterator hot = m_hot_offsets.find(key); hot != m_hot_offsets.end()) recipe.hot_offsets = hot->second;
     }
     std::sort(recipe.hot_offsets.begin(), recipe.hot_offsets.end());
     recipe.hot_offsets.erase(std::unique(recipe.hot_offsets.begin(), recipe.hot_offsets.end()), recipe.hot_offsets.end());
@@ -1226,6 +1226,7 @@ void AotBackgroundTier::UnregisterModule(uint64_t base_addr, uint64_t size) {
     // Leave the profiler first: the invalidation then finds no module to erase from the cache.
     m_profiler.UnregisterModule(base_addr);
     (void)InvalidateLocked(base_addr, size);
+    std::erase_if(m_deferred, [&](const DeferredEntry& d) { return d.module.base_addr == base_addr; });
     std::lock_guard qlock(m_queue_mutex);
     std::erase_if(m_recipe_queue, [&](const RecipeWork& w) { return w.guest_pc - base_addr < size; });
     if (m_queue.empty() && m_recipe_queue.empty() && !m_active_workers) m_idle_cv.notify_all();

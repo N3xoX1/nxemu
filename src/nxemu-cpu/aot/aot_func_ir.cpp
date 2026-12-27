@@ -284,8 +284,10 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
         A64::IREmitter ir{block, A64::LocationDescriptor{site, FP::FPCR{fpcr}, false}};
         ir.SetCheckBit(ir.IsZero(ir.Sub(IR::U64{to}, ir.Imm64(target))));
         rec.kind = static_cast<u32>(BlockKind::CheckBit);
-        rec.succ[0] = copy_function(target, back);
-        if (!rec.succ[0]) rec.succ[0] = add_copy(target, back, {});
+        // A BR leaves X30 as the copy has it, a BLR sets it
+        const bool inherit_writes_x30 = (*word & 0x200000) == 0 && copies[copy].writes_x30;
+        rec.succ[0] = copy_function(target, back, false, inherit_writes_x30);
+        if (!rec.succ[0]) rec.succ[0] = add_copy(target, back, {}, inherit_writes_x30);
         work.push_back(rec.succ[0]);
         if (bimorphic) {
             // Second polymorphic guard: test Xn against pt.secondary before falling back to cold indirect BLR/BR.
@@ -301,8 +303,8 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
                 grec.end_pc = CopyName(site + 4, CopyOf(guard2_name));
                 grec.guest_insts = 0;
                 grec.kind = static_cast<u32>(BlockKind::CheckBit);
-                grec.succ[0] = copy_function(pt.secondary, back);
-                if (!grec.succ[0]) grec.succ[0] = add_copy(pt.secondary, back, {});
+                grec.succ[0] = copy_function(pt.secondary, back, false, inherit_writes_x30);
+                if (!grec.succ[0]) grec.succ[0] = add_copy(pt.secondary, back, {}, inherit_writes_x30);
                 grec.succ[1] = add_copy(site, back, {site});
                 copies.back().cold = true;
                 rec.succ[1] = guard2_name;
@@ -424,8 +426,9 @@ FunctionIR BuildFunction(u64 entry, u32 fpcr, const CodeReader& read, SlotTable&
         rec.call_slot = ~0u;
         if (import) {
             rec.kind = static_cast<u32>(BlockKind::CheckBit);
-            rec.succ[0] = copy_function(*import, resume);
-            if (!rec.succ[0]) rec.succ[0] = add_copy(*import, resume, {});
+            const bool inherit_writes_x30 = copies[copy].writes_x30;
+            rec.succ[0] = copy_function(*import, resume, false, inherit_writes_x30);
+            if (!rec.succ[0]) rec.succ[0] = add_copy(*import, resume, {}, inherit_writes_x30);
             rec.succ[1] = add_copy(pc + 12, resume, {pc + 12});
             copies.back().cold = true;
             work.push_back(rec.succ[0]);

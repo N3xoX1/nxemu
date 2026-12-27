@@ -454,7 +454,7 @@ void SetupAdler(Input& in) {
 
 void SetupInflate(Input& in) {
     Rng rng(22);
-    const auto made = std::make_unique<InflateInput>();
+    const std::unique_ptr<InflateInput> made = std::make_unique<InflateInput>();
     for (int k = 0; k < 128;) {
         const std::vector<u8> data = Text(rng, 1500 + rng() % 2500);
         std::vector<u8> packed(8192);
@@ -1005,7 +1005,7 @@ int RunCase(const Case& c, const Args& args, Row& row) {
             std::atomic<int> rounds{0};
             std::thread sampler([&] {  // at any moment of the runs, like the workers of the emulator
                 for (std::minstd_rand rng; rounds < 200; ++rounds) {
-                    const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(20 + rng() % 200);
+                    const std::chrono::steady_clock::time_point until = std::chrono::steady_clock::now() + std::chrono::microseconds(20 + rng() % 200);
                     while (std::chrono::steady_clock::now() < until) std::this_thread::yield();
                     first.SampleTargets();
                 }
@@ -1108,7 +1108,7 @@ int RunCase(const Case& c, const Args& args, Row& row) {
             f << std::hex << code.pc << ' ' << std::dec << code.guest_insts << ' ' << (code.pc == p.driver) << ' ';
             for (u8 b : code.bytes) f << "0123456789abcdef"[b >> 4] << "0123456789abcdef"[b & 15];
             for (size_t i = 0; i < code.bytes.size(); ++i) {
-                if (const auto it = ours.find(start + i); it != ours.end()) f << ' ' << i << ':' << it->second;
+                if (const std::unordered_map<u64, u64>::const_iterator it = ours.find(start + i); it != ours.end()) f << ' ' << i << ':' << it->second;
             }
             f << '\n';
         }

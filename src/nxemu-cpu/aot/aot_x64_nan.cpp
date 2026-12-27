@@ -431,7 +431,7 @@ void OwnCompiler::PlanNanChecks(std::vector<std::vector<u32>>& users) {
 
 // Where the operands of the chain checked at g are now. Null without one, or when another check has it.
 std::shared_ptr<OwnCompiler::NanReplay> OwnCompiler::PrepareNanReplay(u32 g, std::function<void()> again) {
-    const auto it = nan_checks.find(Pos(g));
+    const std::map<u32, NanCheck>::iterator it = nan_checks.find(Pos(g));
     if (it == nan_checks.end() || it->second.leaves.empty() != static_cast<bool>(again)) return nullptr;
     const std::shared_ptr<NanReplay> out = std::make_shared<NanReplay>();
     out->again = std::move(again);
@@ -777,7 +777,7 @@ void OwnCompiler::EmitFloatTestEnd() {
 
 // After the operation g: the check that its block plans there, then the values that it kept
 void OwnCompiler::FinishNanCheck(u32 g) {
-    const auto it = nan_checks.find(Pos(g));
+    const std::map<u32, NanCheck>::iterator it = nan_checks.find(Pos(g));
     if (it == nan_checks.end()) return;
     const NanCheck& check = it->second;
     if (!check.leaves.empty()) {

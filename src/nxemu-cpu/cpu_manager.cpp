@@ -48,7 +48,7 @@ namespace
 bool CanUseAot()
 {
     using namespace NxCpu::Aot;
-    constexpr uint32_t required = IsaSse42 | IsaAvx2 | IsaFma | IsaBmi1 | IsaBmi2 | IsaLzcnt;
+    constexpr uint32_t required = IsaSse42 | IsaAvx2 | IsaFma | IsaBmi1 | IsaBmi2 | IsaLzcnt | IsaF16c;
     static const bool supported = (DetectHostIsaFlags() & required) == required;
     const bool config_compatible =
         !cpuSettings.cpu_debug_mode &&

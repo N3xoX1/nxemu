@@ -498,7 +498,7 @@ bool Run(const FunctionIR& fn, State& st, u64 max_steps) {
                     }
                     if (st.trace_ro && st.ro_accesses.size() < 16) {
                         bool seen_ro = false;
-                        for (const auto& ra : st.ro_accesses) {
+                        for (const State::RoAccess& ra : st.ro_accesses) {
                             if (ra.addr == addr && ra.size == static_cast<u8>(n)) {
                                 seen_ro = true;
                                 break;
@@ -1824,7 +1824,7 @@ bool ProbeOsMutex(const FunctionIR& fn, bool is_unlock, OsMutexInfo& out) {
     std::int32_t tls_off = -1, handle_off = -1;
     u64 mutex_addr = ~0ull;
     bool saw_excl_read = false;
-    for (const auto& r : st.mem_reads) {
+    for (const State::MemTrace& r : st.mem_reads) {
         if (r.addr >= kStack && r.addr < kStack + kStackSize) continue;
         if (r.addr >= kTls && r.addr + r.size <= kTls + kTlsSize) {
             if (r.size != 8 || tls_off >= 0) return false;
@@ -1844,7 +1844,7 @@ bool ProbeOsMutex(const FunctionIR& fn, bool is_unlock, OsMutexInfo& out) {
     if (tls_off < 0 || handle_off < 0 || mutex_addr == ~0ull || !saw_excl_read) return false;
 
     int mutex_writes = 0;
-    for (const auto& w : st.mem_writes) {
+    for (const State::MemTrace& w : st.mem_writes) {
         if (w.addr >= kStack && w.addr < kStack + kStackSize) continue;
         if (w.addr != mutex_addr || w.size != 4 || !w.is_excl) return false;
         ++mutex_writes;
@@ -1923,13 +1923,13 @@ void ExtractGotGuardHints(const FunctionIR& fn, std::vector<std::pair<u64, u64>>
     std::vector<u64> cval(ni, 0);
     std::vector<u8> is_const(ni, 0);
     std::vector<u64> raddr(ni, 0);
-    for (const auto& b : fn.blocks) {
+    for (const typename decltype(fn.blocks)::value_type& b : fn.blocks) {
         u64 x_cval[31]{};
         u8 x_is_const[31]{};
         u64 x_raddr[31]{};
         const u32 end = b.first_inst + b.num_insts;
         for (u32 k = b.first_inst; k < end; ++k) {
-            const auto& i = fn.insts[k];
+            const typename decltype(fn.insts)::value_type& i = fn.insts[k];
             const auto arg_const = [&](int idx, u64& v) -> bool {
                 if (i.args[idx].kind == 2) { v = i.args[idx].imm; return true; }
                 if (i.args[idx].kind == 1 && is_const[i.args[idx].ref]) { v = cval[i.args[idx].ref]; return true; }
@@ -1976,7 +1976,7 @@ void ExtractGotGuardHints(const FunctionIR& fn, std::vector<std::pair<u64, u64>>
                 else if (ra1 != 0 && arg_const(0, exp) && exp != 0) gaddr = ra1;
                 if (gaddr != 0 && out_hints.size() < 8) {
                     bool dup = false;
-                    for (const auto& h : out_hints) {
+                    for (const std::pair<u64, u64>& h : out_hints) {
                         if (h.first == gaddr) { dup = true; break; }
                     }
                     if (!dup) out_hints.push_back({gaddr, exp});
@@ -1984,6 +1984,47 @@ void ExtractGotGuardHints(const FunctionIR& fn, std::vector<std::pair<u64, u64>>
             }
         }
     }
+}
+
+// Is the branch at the end of the block made of constants and of the pointers in got_checks only? It then goes
+// the way it went in the probe as long as they hold, which the native code tests. A branch on the ticks may not.
+template <typename FunctionIR, typename BlockKindT>
+bool BranchTestsOnlyGot(const FunctionIR& fn, const typename std::remove_cvref_t<decltype(fn.blocks)>::value_type& b, const OsClockInfo& info) {
+    using Inst = typename std::remove_cvref_t<decltype(fn.insts)>::value_type;
+    std::vector<u32> work;
+    if (static_cast<BlockKindT>(b.kind) == BlockKindT::CheckBit) {
+        if (b.term_value == ~0u) return false;
+        work.push_back(b.term_value);
+    } else if (static_cast<BlockKindT>(b.kind) == BlockKindT::Cond) {
+        for (u32 k = b.first_inst + b.num_insts; k-- > b.first_inst && work.empty();) {
+            const Op op = static_cast<Op>(fn.insts[k].opcode);
+            if (op == Op::A64SetNZCV || op == Op::A64SetNZCVRaw) work.push_back(k);
+        }
+    }
+    if (work.empty()) return false;  // flags of another block
+    for (u32 steps = 0; !work.empty(); ++steps) {
+        if (steps == 64) return false;
+        const Inst& i = fn.insts[work.back()];
+        work.pop_back();
+        switch (static_cast<Op>(i.opcode)) {
+        case Op::A64ReadMemory64: {
+            const OsClockInfo::GotCheck* const end = info.got_checks + info.num_got_checks;
+            if (i.args[1].kind != 2 || std::none_of(info.got_checks, end, [&](const OsClockInfo::GotCheck& g) { return g.addr == i.args[1].imm; })) {
+                return false;
+            }
+            break;
+        }
+        case Op::A64SetCheckBit: case Op::A64SetNZCV: case Op::A64SetNZCVRaw: case Op::GetNZCVFromOp: case Op::Identity:
+        case Op::IsZero64: case Op::Sub64: case Op::Add64: case Op::Eor64: case Op::Or64: case Op::And64:
+            for (int a = 0; a < i.nargs; ++a) {
+                if (i.args[a].kind == 1) work.push_back(i.args[a].ref);
+            }
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
 }
 
 template <typename FunctionIR, typename BlockKindT>
@@ -2047,15 +2088,15 @@ bool ProbeOsClock(const FunctionIR& fn, RoReader ro, bool is_seconds, OsClockInf
     // Determine which RO/GOT reads are semantically decisive and must be guarded at runtime.
     OsClockInfo info{};
     info.ticks_in_x1 = ticks_in_x1;
-    for (const auto& ra : accesses) {
+    for (const State::RoAccess& ra : accesses) {
         st.ro_overrides = got_hints;
         bool replaced = false;
-        for (auto& ov : st.ro_overrides) {
+        for (std::pair<u64, u64>& ov : st.ro_overrides) {
             if (ov.first == ra.addr) { ov.second = ra.val ^ 0x10000ull; replaced = true; break; }
         }
         if (!replaced) st.ro_overrides.push_back({ra.addr, ra.val ^ 0x10000ull});
         const bool same1 = eval(ticks_in_x1, kProbe0, 2u);
-        for (auto& ov : st.ro_overrides) {
+        for (std::pair<u64, u64>& ov : st.ro_overrides) {
             if (ov.first == ra.addr) { ov.second = 0ull; break; }
         }
         const bool same2 = eval(ticks_in_x1, kProbe0, 3u);
@@ -2078,8 +2119,8 @@ bool ProbeOsClock(const FunctionIR& fn, RoReader ro, bool is_seconds, OsClockInf
         if (!eval(ticks_in_x1, ticks, seed_var++)) return false;
     }
 
-    // Reject functions with an untested conditional branch on the fast path (other than
-    // GOT mismatch guards or out-of-range saturation branches).
+    // Reject functions with an untested conditional branch on the fast path, other than the GOT
+    // guards that the native code tests too and the out-of-range saturation branches.
     st.coverage.clear();
     for (std::int64_t ticks : kSamples) {
         if (!eval(ticks_in_x1, ticks, seed_var++)) return false;
@@ -2091,6 +2132,7 @@ bool ProbeOsClock(const FunctionIR& fn, RoReader ro, bool is_seconds, OsClockInf
         const u8 m = st.coverage[bi];
         if (m == 0 || m == 3) continue;
         const typename std::remove_cvref_t<decltype(fn.blocks)>::value_type& b = fn.blocks[bi];
+        if (!BranchTestsOnlyGot<FunctionIR, BlockKindT>(fn, b, info)) return false;
         const unsigned untaken = (m == 1) ? 1u : 0u;
         // Find untaken successor and ensure it leads to a Call/CallIndirect/TailCall/Exit (e.g. GOT fallback).
         int dst = -1;

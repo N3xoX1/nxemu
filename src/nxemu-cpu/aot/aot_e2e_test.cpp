@@ -817,6 +817,14 @@ AOT_TEST_NOINLINE void TestImports(const std::filesystem::path& dir) {
         run(*tier, kCall, kSelect, 0), run(*tier, kTail, kSelect, 5);
         tier->Shutdown();
     }
+    {
+        // The callers do not outlive their module, though its code can still be read
+        std::unique_ptr<AotBackgroundTier> tier = make();
+        add_module(*tier, kGame, true);
+        tier->UnregisterModule(kGame, kSize);
+        CHECK(add_module(*tier, kSdk) == 0 && !tier->Lookup(kCall) && !tier->Lookup(kTail));
+        tier->Shutdown();
+    }
     WriteU32(mem, kSelect + 4, 0x91005400);  // x0 + 21
     step = 21;
     {
@@ -1103,7 +1111,7 @@ AOT_TEST_NOINLINE void TestLateLaneRead(const std::filesystem::path& dir) {
         const uint8_t* entry = tier.Lookup(base + n * kStep);
         CHECK(entry);
         AotGuestState st{};
-        for (auto& v : st.v) v[0] = 0x3F8000003F800000, v[1] = 0x4228000040000000;
+        for (uint64_t (&v)[2] : st.v) v[0] = 0x3F8000003F800000, v[1] = 0x4228000040000000;
         alignas(64) std::array<uint8_t, 0x1000> data{};
         st.x[30] = 0x1234, st.pc = base + n * kStep, st.sp = 0x800;
         CHECK(AotCompiler::Execute(tier, st, data.data(), entry, 1000) == 0x1234);
@@ -2151,7 +2159,7 @@ AOT_TEST_NOINLINE void TestVectorOps(const std::filesystem::path& dir) {
             AotGuestState st{};
             const uint32_t lane = 8u << rng() % 4;
             const uint64_t mask = lane == 64 ? ~0ull : (1ull << lane) - 1;
-            for (auto& v : st.v) {
+            for (uint64_t (&v)[2] : st.v) {
                 for (uint32_t i = 0; i < 128 / lane; ++i) {
                     const uint64_t top = 1ull << (lane - 1);
                     const uint64_t edges[] = {0, 1, top, top - 1, ~0ull, rng(), rng(), rng() % 70, ~(rng() % 70), 0x7c00, 0xfc01, 0x7e00,
@@ -2690,6 +2698,116 @@ AOT_TEST_NOINLINE void TestExclusiveList(const std::filesystem::path& dir) {
     CHECK(left == kEntries && shared == 0);
 }
 
+// x9 = constant op x9, in the register of x9: the constant must not take the place of the old value
+AOT_TEST_NOINLINE void TestConstantFirst(const std::filesystem::path& dir) {
+    constexpr uint64_t base = 0x85000000, kReturn = 0x5678, kConstant = 0x3F800000;
+    struct Case { uint32_t word; uint64_t (*op)(uint64_t, uint64_t); };
+    const Case cases[] = {
+        {0x8B090109, [](uint64_t a, uint64_t b) { return a + b; }},   // add x9, x8, x9
+        {0x8A090109, [](uint64_t a, uint64_t b) { return a & b; }},   // and
+        {0xAA090109, [](uint64_t a, uint64_t b) { return a | b; }},   // orr
+        {0xCA090109, [](uint64_t a, uint64_t b) { return a ^ b; }},   // eor
+        {0x9B097D09, [](uint64_t a, uint64_t b) { return a * b; }}};  // mul
+    std::vector<uint8_t> mem(0x4000);
+    for (size_t k = 0; k < std::size(cases); ++k) {
+        // A loop of one round: the constant is known only once the loop is gone
+        const uint32_t words[] = {0x52800033,     // mov w19, #1
+                                  0x531A7D29,     // lsr w9, w9, #26
+                                  0x1E2E1000,     // loop: fmov s0, #1.0
+                                  0x9E660008,     // fmov x8, d0
+                                  0x71000673,     // subs w19, w19, #1
+                                  0x54FFFFA1,     // b.ne loop
+                                  cases[k].word,  // x9 = x8 op x9
+                                  0xD65F03C0};    // ret
+        for (size_t w = 0; w < std::size(words); ++w) WriteU32(mem, 0x100 * k + 4 * w, words[w]);
+    }
+    const auto read = [&](uint64_t pc) -> std::optional<uint32_t> {
+        if (pc < base || pc - base > mem.size() - 4) return std::nullopt;
+        uint32_t w;
+        std::memcpy(&w, mem.data() + (pc - base), 4);
+        return w;
+    };
+    const AotCompilerOptions prod = AotCompilerOptions::Production(true);
+    BackgroundTierOptions settings;
+    settings.worker_threads = 1;
+    settings.cache_dir = dir / "constant-first";
+    settings.hot_threshold = 1;
+    settings.cache_config.ir_options = prod.ToIrOptionFlags();
+    AotBackgroundTier tier(settings, AotCompiler(prod).MakeCompileCallback(read, {}));
+    CHECK(AotCompiler::InstallTrampoline(tier));
+    tier.RegisterModule(base, 0x1000, MakeKey(0x96), {});
+    for (size_t k = 0; k < std::size(cases); ++k) {
+        const uint64_t function = base + 0x100 * k;
+        tier.LookupOrProfile(function);
+        tier.WaitIdle();
+        const uint8_t* entry = tier.Lookup(function);
+        CHECK(entry);
+        AotGuestState st{};
+        constexpr uint32_t value = 0x9ABCDEF1;
+        st.x[9] = value, st.x[30] = kReturn, st.sp = 0x3000, st.pc = function;
+        CHECK(AotCompiler::Execute(tier, st, mem.data(), entry) == kReturn);
+        CHECK(st.x[9] == cases[k].op(kConstant, value >> 26));
+    }
+    std::printf("PASS TestConstantFirst\n");
+}
+
+// A read through X29 between LDAXR and STLXR: only the frame of the function when X29 is its frame pointer. Code
+// built without one keeps any address there, and the reservation then has to be in the slot of the core.
+AOT_TEST_NOINLINE void TestExclusiveFramePointer(const std::filesystem::path& dir) {
+    constexpr uint64_t base = 0x85000000, kFrame = 0, kPointer = 0x100, kWord = 0x2000, kReturn = 0x5678;
+    std::vector<uint8_t> mem(0x4000);
+    const auto put = [&](uint64_t at, std::initializer_list<uint32_t> words) {
+        for (uint32_t w : words) WriteU32(mem, at, w), at += 4;
+    };
+    const auto update = [&](uint64_t at) {
+        // In other blocks than the write of X29
+        put(at, {0xB4000042,    // cbz x2, retry
+                 0x91000463,    // add x3, x3, #1
+                 0xC85FFC08,    // retry: ldaxr x8, [x0]
+                 0xF94003A9,    // ldr x9, [x29]
+                 0xB4000068,    // cbz x8, out
+                 0xC80AFC09,    // stlxr w10, x9, [x0]
+                 0x35FFFF8A});  // cbnz w10, retry
+        return at + 28;
+    };
+    put(kFrame, {0xA9BF7BFD, 0x910003FD});                         // stp x29,x30,[sp,#-16]!; mov x29,sp
+    put(update(kFrame + 8), {0xA8C17BFD, 0xD65F03C0});             // out: ldp x29,x30,[sp],#16; ret
+    put(kPointer, {0xA9BF7BFD, 0xF940003D});                       // stp x29,x30,[sp,#-16]!; ldr x29,[x1]
+    put(update(kPointer + 8), {0xA8C17BFD, 0xD65F03C0});
+    WriteU64(mem, kWord + 0x100, kWord + 0x200);
+    const auto read = [&](uint64_t pc) -> std::optional<uint32_t> {
+        if (pc < base || pc - base > mem.size() - 4) return std::nullopt;
+        uint32_t w;
+        std::memcpy(&w, mem.data() + (pc - base), 4);
+        return w;
+    };
+    const AotCompilerOptions prod = AotCompilerOptions::Production(true);
+    BackgroundTierOptions settings;
+    settings.worker_threads = 1;
+    settings.cache_dir = dir / "exclusive-x29";
+    settings.hot_threshold = 1;
+    settings.cache_config.ir_options = prod.ToIrOptionFlags();
+    AotBackgroundTier tier(settings, AotCompiler(prod).MakeCompileCallback(read, {}));
+    CHECK(AotCompiler::InstallTrampoline(tier));
+    tier.RegisterModule(base, 0x1000, MakeKey(0x95), {});
+    for (const uint64_t function : {kFrame, kPointer}) {
+        tier.LookupOrProfile(base + function);
+        tier.WaitIdle();
+        const uint8_t* entry = tier.Lookup(base + function);
+        CHECK(entry);
+        alignas(64) uint64_t slots[kExclusiveSlots];
+        std::fill(std::begin(slots), std::end(slots), ~uint64_t{0});
+        volatile int lock = 0;
+        AotGuestState st{};
+        st.x[0] = kWord, st.x[1] = kWord + 0x100, st.x[30] = kReturn, st.sp = 0x3000, st.pc = base + function;
+        st.excl_slots = slots, st.excl_own = slots + 1, st.excl_lock = &lock;
+        // The word is 0: the function returns with its reservation open
+        CHECK(AotCompiler::Execute(tier, st, mem.data(), entry) == kReturn && st.sp == 0x3000);
+        CHECK(slots[1] == (function == kPointer ? kWord : ~uint64_t{0}));
+    }
+    std::printf("PASS TestExclusiveFramePointer\n");
+}
+
 AOT_TEST_NOINLINE void TestZstdTrampolineCall(const std::filesystem::path& dir) {
     constexpr uint64_t base = 0x81000000;
     BackgroundTierOptions cfg;
@@ -2756,7 +2874,7 @@ AOT_TEST_NOINLINE void TestZstdTrampolineCall(const std::filesystem::path& dir) 
             state.sp = 0x3d00;
             state.x[30] = 0x5678;
             state.x[16] = 0xdead;
-            state.halt = round == 3 ? 1 : 0;
+            state.halt = round == 3 ? kAotHalt : 0;
             // Drive the core like RunThread: dispatcher hops until the SVC exit
             uint64_t next = AotCompiler::Execute(zt, state, zmem.data(), zt.Lookup(base + 0x3e20));
             for (int hop = 0; state.exit != AotExitSvc && hop < 8; ++hop) {
@@ -4407,6 +4525,8 @@ AOT_TEST_NOINLINE void RunAllTests(const std::filesystem::path& dir) {
     TestPageMarks(dir);
     TestExclusiveContention(dir);
     TestExclusiveList(dir);
+    TestConstantFirst(dir);
+    TestExclusiveFramePointer(dir);
     TestDispatch(dir);
     TestCheckedAccess(dir);
     TestPairsKeepOrder(dir);
@@ -8094,6 +8214,8 @@ static void TestOsSdkHle(const std::filesystem::path& dir) {
     constexpr uint64_t kAltGotFn = kBase + 0x600;
     constexpr uint64_t kLockResultFn = kBase + 0x700;
     constexpr uint64_t kLockFlagFn = kBase + 0x780;
+    constexpr uint64_t kTicksCaseFn = kBase + 0x800;
+    constexpr uint64_t kCaseHelper = kBase + 0x900;
     constexpr uint64_t kGotSlot = 0x20080;
     constexpr uint64_t kGotExpected = kBase + 0x680;
     constexpr uint64_t kTls = 0x21000;
@@ -8198,8 +8320,8 @@ static void TestOsSdkHle(const std::filesystem::path& dir) {
 
     // Helper to build TicksToNs body (input x0 -> output x0) with stack frame and saturation
     const auto emit_ticks_to_ns_body = [&](std::vector<uint32_t>& w) {
-        auto max_t = mov_imm64(9, 0x0275254609ABE000ull);
-        auto min_t = mov_imm64(10, static_cast<uint64_t>(-0x0275254609ABE000LL));
+        const std::array<uint32_t, 4> max_t = mov_imm64(9, 0x0275254609ABE000ull);
+        const std::array<uint32_t, 4> min_t = mov_imm64(10, static_cast<uint64_t>(-0x0275254609ABE000LL));
         for (uint32_t x : max_t) w.push_back(x);
         w.push_back(0xEB09001Fu);  // cmp x0, x9
         const size_t b_gt = w.size(); w.push_back(0x5400000Cu);  // b.gt sat_max
@@ -8237,6 +8359,18 @@ static void TestOsSdkHle(const std::filesystem::path& dir) {
         w.push_back(0xD65F03C0u);  // ret
         for (size_t k = 0; k < w.size(); ++k) std::memcpy(mem + kTicksNsFn + 4 * k, &w[k], 4);
     }
+
+    // The same with a call for 42 ticks, which is not that function
+    {
+        std::vector<uint32_t> w{0xA9BF7BFDu, 0xF100A81Fu, 0x54000001u, 0u, 0xA8C17BFDu, 0xD65F03C0u};  // stp; cmp x0, #42; b.ne; bl; ldp; ret
+        w[2] |= static_cast<uint32_t>(w.size() - 2) << 5;
+        w[3] = bl_enc(kTicksCaseFn + 12, kCaseHelper);
+        emit_ticks_to_ns_body(w);
+        w.push_back(0xA8C17BFDu);  // ldp x29, x30, [sp], #16
+        w.push_back(0xD65F03C0u);  // ret
+        for (size_t k = 0; k < w.size(); ++k) std::memcpy(mem + kTicksCaseFn + 4 * k, &w[k], 4);
+    }
+    put(kCaseHelper, {0xD2800049u, 0xF1000529u, 0x54FFFFE1u, 0xD28000E0u, 0xD65F03C0u});  // a loop, so not copied; movz x0, #7; ret
 
     // Alt GOT fallback function: returns 42.0f in s0 (0x42280000)
     put(kAltGotFn, {
@@ -8338,7 +8472,7 @@ static void TestOsSdkHle(const std::filesystem::path& dir) {
     AotBackgroundTier tier(topts, compiler.MakeCompileCallback(read, {}, 0, read_block));
     CHECK(AotCompiler::InstallTrampoline(tier));
     tier.RegisterModule(kBase, 0x1000, MakeKey(0xA3));
-    for (uint64_t pc : {kLockFn, kUnlockFn, kSlowHelper, kTicksNsFn, kTickSecFn, kAltGotFn, kLockResultFn, kLockFlagFn}) {
+    for (uint64_t pc : {kLockFn, kUnlockFn, kSlowHelper, kTicksNsFn, kTickSecFn, kAltGotFn, kLockResultFn, kLockFlagFn, kTicksCaseFn, kCaseHelper}) {
         (void)tier.LookupOrProfile(pc, true);
     }
     tier.WaitIdle();
@@ -8479,6 +8613,15 @@ static void TestOsSdkHle(const std::filesystem::path& dir) {
         if (t >= -(int64_t{1} << 52) && t < (int64_t{1} << 52)) {
             for (int k = 0; k < 32; ++k) CHECK(mem[kStackTop - 32 + k] == 0xCCu);
         }
+    }
+
+    for (const uint64_t t : {uint64_t{41}, uint64_t{42}, uint64_t{19200000}}) {
+        const uint8_t* entry = tier.Lookup(kTicksCaseFn);
+        CHECK(entry);
+        AotGuestState st = make_state(kTicksCaseFn);
+        st.x[0] = t;
+        CHECK(AotCompiler::Execute(tier, st, mem, entry) == 0xDEAD5000ull && st.exit == AotExitNone);
+        CHECK(st.x[0] == (t == 42 ? 7u : static_cast<uint64_t>(IrInterp::Detail::RefTicksToNs(static_cast<int64_t>(t)))));
     }
 
     // Test F: OsTickSeconds fast path + out-of-range fallback + mutated GOT fallback
@@ -8631,6 +8774,78 @@ AOT_TEST_NOINLINE void TestPgoMultiLevelInlining(const std::filesystem::path& di
 }
 
 // Pairs of fused operations, and chains of them under FPCR == 0 which leave when a game sets FZ.
+// A function that changes X30 and goes on in another one, through an import or a register: when all of them are
+// copied into the caller, the return still goes where X30 says.
+AOT_TEST_NOINLINE void TestCopiedReturnAddress(const std::filesystem::path& dir) {
+#if defined(_M_X64) || defined(__x86_64__)
+    constexpr uint64_t kBase = 0x10000, kReturn = 0x5678, kPointer = kBase + 0x800;
+    constexpr uint64_t kByImport = kBase, kByRegister = kBase + 0x40, kWrapImport = kBase + 0x80, kWrapRegister = kBase + 0xC0;
+    constexpr uint64_t kPlt = kBase + 0x400, kJump = kBase + 0x440, kLeaf = kBase + 0x480, kOther = kBase + 0x4C0;
+    std::vector<uint8_t> mem(0x20000);
+    const auto put = [&](uint64_t at, std::initializer_list<uint32_t> words) {
+        for (uint32_t w : words) WriteU32(mem, at, w), at += 4;
+    };
+    const auto branch = [](uint32_t op, uint64_t from, uint64_t to) { return op | (static_cast<uint32_t>((to - from) >> 2) & 0x3FFFFFF); };
+    for (const auto& [caller, wrapper, next] : {std::array{kByImport, kWrapImport, kPlt}, std::array{kByRegister, kWrapRegister, kJump}}) {
+        // mov x20,x30; bl wrapper; add x0,x0,#7; ret x20
+        put(caller, {0xAA1E03F4, branch(0x94000000, caller + 4, wrapper), 0x91001C00, 0xD65F0280});
+        put(wrapper, {0xAA0903FE, branch(0x14000000, wrapper + 4, next)});  // mov x30,x9; b next
+    }
+    put(kPlt, {0x90000010, 0xF9400211 | (kPointer & 0xFFF) / 8 << 10, 0x91000210 | (kPointer & 0xFFF) << 10, 0xD61F0220});
+    put(kJump, {0xD61F0140});               // br x10
+    put(kLeaf, {0x91002800, 0xD65F03C0});   // add x0,x0,#10; ret
+    put(kOther, {0x91019000, 0xD65F0280});  // add x0,x0,#100; ret x20
+    std::memcpy(mem.data() + kPointer, &kLeaf, 8);
+    const auto read = [&](uint64_t pc) -> std::optional<uint32_t> {
+        if (pc > mem.size() - 4) return std::nullopt;
+        uint32_t w;
+        std::memcpy(&w, mem.data() + pc, 4);
+        return w;
+    };
+    const auto read_block = [&](uint64_t pc, void* dst, size_t size) {
+        if (pc > mem.size() || size > mem.size() - pc) return false;
+        std::memcpy(dst, mem.data() + pc, size);
+        return true;
+    };
+    const AotCompilerOptions prod = AotCompilerOptions::Production(true);
+    BackgroundTierOptions settings;
+    settings.worker_threads = 1;
+    settings.cache_dir = dir / "copied-return";
+    settings.hot_threshold = 1;
+    settings.cache_config.ir_options = prod.ToIrOptionFlags();
+    settings.read_code_block = read_block;
+    for (int start = 0; start < 3; ++start) {
+        AotBackgroundTier tier(settings, AotCompiler(prod).MakeCompileCallback(read, {}, 0, read_block));
+        CHECK(AotCompiler::InstallTrampoline(tier));
+        tier.RegisterModule(kBase, 0x1000, MakeKey(0x8F), IndexCallTargets(mem.data() + kBase, 0x500));
+        for (uint64_t pc : {kByImport, kByRegister, kWrapImport, kWrapRegister, kJump, kLeaf, kOther}) tier.LookupOrProfile(pc);
+        tier.WaitIdle();
+        for (uint64_t caller : {kByImport, kByRegister}) {
+            tier.MarkHot(caller);
+            CHECK(tier.IsHotPgo(caller) == (start != 0));
+            for (int round = 0; round < 100; ++round) {
+                const bool away = round % 8 == 7;
+                AotGuestState st{};
+                st.x[0] = 1000, st.x[9] = away ? kOther : caller + 8, st.x[10] = kLeaf, st.x[30] = kReturn, st.sp = 0x1F000;
+                uint64_t next = caller;
+                for (int hops = 0; next != kReturn && hops < 10; ++hops) {
+                    const uint8_t* entry = tier.LookupOrProfile(next);
+                    for (; !entry; entry = tier.Lookup(next)) tier.WaitIdle();
+                    st.pc = next, st.exit = AotExitNone;
+                    next = AotCompiler::Execute(tier, st, mem.data(), entry, 1000);
+                    if (st.exit != AotExitNone || !next) next = st.pc;
+                }
+                CHECK(next == kReturn && st.x[0] == (away ? 1110u : 1017u) && st.x[30] == st.x[9]);
+                tier.SampleTargets();
+            }
+        }
+        tier.WaitIdle();
+        tier.Shutdown();
+    }
+    std::printf("PASS TestCopiedReturnAddress\n");
+#endif
+}
+
 AOT_TEST_NOINLINE void TestFmaPairsAndChains(const std::filesystem::path& dir) {
 #if defined(_M_X64) || defined(__x86_64__)
     constexpr uint64_t base = 0x85000000, kReturn = 0x5678;
@@ -9013,6 +9228,7 @@ int main() {
     TestVectorPairs(dir);
     TestOsSdkHle(dir);
     TestPgoMultiLevelInlining(dir);
+    TestCopiedReturnAddress(dir);
     TestFmaPairsAndChains(dir);
     TestSelectFromSharedRegister(dir);
     TestHotLoop(dir);

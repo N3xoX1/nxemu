@@ -310,7 +310,7 @@ private:
 
     const AotCalleeSummary* QueryCalleeSummary(u64 target) {
         if (!summaries || host_entry || target == fn.entry) return nullptr;
-        auto it = queried_summaries.find(target);
+        std::unordered_map<u64, AotCalleeSummary>::iterator it = queried_summaries.find(target);
         if (it == queried_summaries.end()) {
             const AotCalleeSummary s = (*summaries)(target);
             it = queried_summaries.emplace(target, s).first;
@@ -1152,12 +1152,12 @@ private:
             return false;
         }
         const u32 k = Pos(g);
-        if (i.args[0].kind != 1 || i.args[1].kind != 1 || alu_mem_rhs[k] >= 0 || inplace_pin[k] >= 0 || lea_pin[k] >= 0 ||
+        if (i.args[0].kind == 0 || i.args[1].kind != 1 || alu_mem_rhs[k] >= 0 || inplace_pin[k] >= 0 || lea_pin[k] >= 0 ||
             rmw_mem_gpr[k] >= 0) {
             return false;
         }
-        if (def_pin[k] >= 0) return L(Ref(i, 1)).gpr == def_pin[k] && L(Ref(i, 0)).gpr != def_pin[k];
-        return !DiesInGpr(g, 0) && DiesInGpr(g, 1);
+        if (def_pin[k] >= 0) return L(Ref(i, 1)).gpr == def_pin[k] && (IsImm(i, 0) || L(Ref(i, 0)).gpr != def_pin[k]);
+        return !IsImm(i, 0) && !DiesInGpr(g, 0) && DiesInGpr(g, 1);
     }
 
     void TestImm(const Reg64& a, u32 imm, bool wide) {
@@ -1387,26 +1387,26 @@ private:
 
     void EmitSkippedCallFlush(const SkippedCallFlush& skipped) {
         // Phase 1: store all skipped dirty guest registers to AotGuestState (never touches rax).
-        for (const auto& g : skipped.gprs) {
+        for (const SkippedCallFlush::GprItem& g : skipped.gprs) {
             if (g.store_guest && g.guest >= 0) {
                 c.mov(qword[r15 + GprOffset(g.guest)], R(g.host));
             }
         }
-        for (const auto& q : skipped.qs) {
+        for (const SkippedCallFlush::QItem& q : skipped.qs) {
             if (q.store_guest && q.guest >= 0) {
                 c.vmovups(ptr[r15 + kStV + 16 * q.guest], X(q.host));
             }
         }
-        for (const auto& x : skipped.xmm_gprs) {
+        for (const SkippedCallFlush::XmmGprItem& x : skipped.xmm_gprs) {
             EmitFlushXmmPin(x.pin, x.flush_lo, x.flush_hi);
         }
         // Phase 2: restore borrowed global pins from AotGuestState so host trampoline flushes exact state.
-        for (const auto& g : skipped.gprs) {
+        for (const SkippedCallFlush::GprItem& g : skipped.gprs) {
             if (g.restore_global >= 0) {
                 c.mov(R(g.host), qword[r15 + GprOffset(g.restore_global)]);
             }
         }
-        for (const auto& q : skipped.qs) {
+        for (const SkippedCallFlush::QItem& q : skipped.qs) {
             if (q.restore_global >= 0) {
                 c.vmovups(X(q.host), ptr[r15 + kStV + 16 * q.restore_global]);
             }

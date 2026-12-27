@@ -1091,7 +1091,7 @@ void OwnCompiler::ChoosePins() {
             for (int g = 0; g < 32; ++g) {
                 if (!taken(g) && score[g] >= least_score) scores.push_back(score[g]);
             }
-            const auto idle = std::count_if(std::begin(pins), std::end(pins), [&](const auto& pin) { return !used[pin.first]; });
+            const std::ptrdiff_t idle = std::count_if(std::begin(pins), std::end(pins), [&](const auto& pin) { return !used[pin.first]; });
             return SpareRegisters(least, most, spills, std::move(scores), static_cast<int>(idle), worth);
         };
         min_free_gpr_needed = choose(min_free_gpr_needed, 6, gpr_spills, gpr_score,
@@ -1315,8 +1315,8 @@ void OwnCompiler::ChoosePins() {
         if (pi < host_pool.size()) {
             // The register that costs least at the calls. A borrowed one is saved and restored: four accesses
             const auto cost = [&](const std::pair<int, int>& at) { return lost_in[g][at.first] + (at.second >= 0 ? 4 : 0); };
-            const auto first = host_pool.begin() + static_cast<std::ptrdiff_t>(pi);
-            const auto best = std::min_element(first, host_pool.end(), [&](const auto& a, const auto& b) { return cost(a) < cost(b); });
+            const std::vector<std::pair<int, int>>::iterator first = host_pool.begin() + static_cast<std::ptrdiff_t>(pi);
+            const std::vector<std::pair<int, int>>::iterator best = std::min_element(first, host_pool.end(), [&](const auto& a, const auto& b) { return cost(a) < cost(b); });
             if (gpr_score[g] - cost(*best) < min_score) continue;
             std::rotate(first, best, best + 1);
         }

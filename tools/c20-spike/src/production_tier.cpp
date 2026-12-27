@@ -44,7 +44,7 @@ ProductionTier::ProductionTier(GuestMemory& mem, const Options& options) : m_mem
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         if (ok) {
             const Code rec{job.guest_pc, entry.code, entry.entry_offset, entry.guest_inst_count, ms};
-            auto it = std::find_if(m_code.begin(), m_code.end(), [&](const Code& c) { return c.pc == job.guest_pc; });
+            std::vector<Code>::iterator it = std::find_if(m_code.begin(), m_code.end(), [&](const Code& c) { return c.pc == job.guest_pc; });
             if (it != m_code.end()) *it = rec;
             else m_code.push_back(rec);
         }
