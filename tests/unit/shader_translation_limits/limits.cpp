@@ -58,91 +58,91 @@ bool Check(bool ok, const std::string& label) {
 
 class Environment final : public Shader::Environment {
 public:
-    explicit Environment(Stage stage_, const std::vector<u64>& program = {}) {
+    explicit Environment(Stage stage_, const std::vector<uint64_t>& program = {}) {
         stage = stage_;
         start_address = 0;
         Location pc{0};
-        for (const u64 word : program) {
+        for (const uint64_t word : program) {
             words.emplace(pc.Offset(), word);
             ++pc;
         }
     }
-    u64 ReadInstruction(u32 address) override {
+    uint64_t ReadInstruction(uint32_t address) override {
         const auto it{words.find(address)};
         return it != words.end() ? it->second : 0;
     }
-    u32 ReadCbufValue(u32 index, u32) override {
+    uint32_t ReadCbufValue(uint32_t index, uint32_t) override {
         highest_cbuf = std::max(highest_cbuf, index);
         return 0;
     }
-    Shader::TextureType ReadTextureType(u32) override {
+    Shader::TextureType ReadTextureType(uint32_t) override {
         return Shader::TextureType::Color2D;
     }
-    Shader::TexturePixelFormat ReadTexturePixelFormat(u32) override {
+    Shader::TexturePixelFormat ReadTexturePixelFormat(uint32_t) override {
         return {};
     }
-    bool IsTexturePixelFormatInteger(u32) override {
+    bool IsTexturePixelFormatInteger(uint32_t) override {
         return false;
     }
-    u32 ReadViewportTransformState() override {
+    uint32_t ReadViewportTransformState() override {
         return 1;
     }
-    u32 TextureBoundBuffer() const override {
+    uint32_t TextureBoundBuffer() const override {
         return bound_buffer;
     }
-    u32 LocalMemorySize() const override {
+    uint32_t LocalMemorySize() const override {
         return 0;
     }
-    u32 SharedMemorySize() const override {
+    uint32_t SharedMemorySize() const override {
         return 0;
     }
-    std::array<u32, 3> WorkgroupSize() const override {
+    std::array<uint32_t, 3> WorkgroupSize() const override {
         return {1, 1, 1};
     }
     bool HasHLEMacroState() const override {
         return false;
     }
-    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(u32, u32) override {
+    std::optional<Shader::ReplaceConstant> GetReplaceConstBuffer(uint32_t, uint32_t) override {
         return std::nullopt;
     }
-    void Dump(u64, u64) override {}
+    void Dump(uint64_t, uint64_t) override {}
 
-    u32 bound_buffer{2};
-    u32 highest_cbuf{};
+    uint32_t bound_buffer{2};
+    uint32_t highest_cbuf{};
 
 private:
-    std::map<u32, u64> words;
+    std::map<uint32_t, uint64_t> words;
 };
 
-constexpr u64 Pred(u64 index, bool negated = false) {
+constexpr uint64_t Pred(uint64_t index, bool negated = false) {
     return (index | (negated ? 8 : 0)) << 16;
 }
-constexpr u64 PT{Pred(7)};
+constexpr uint64_t PT{Pred(7)};
 
 // ISETP.EQ P[pred], PT, R[a], R[b], PT
-constexpr u64 IsetpEq(u64 pred, u64 a, u64 b) {
-    return 0x5B60000000000000ULL | PT | 7 | pred << 3 | a << 8 | b << 20 | u64{7} << 39 |
-           u64{2} << 49;
+constexpr uint64_t IsetpEq(uint64_t pred, uint64_t a, uint64_t b) {
+    return 0x5B60000000000000ULL | PT | 7 | pred << 3 | a << 8 | b << 20 | uint64_t{7} << 39 |
+           uint64_t{2} << 49;
 }
-constexpr u64 Iadd32i(u64 dest, u64 src, u32 imm, u64 pred = PT) {
-    return 0x1C00000000000000ULL | pred | dest | src << 8 | u64{imm} << 20;
+constexpr uint64_t Iadd32i(uint64_t dest, uint64_t src, uint32_t imm, uint64_t pred = PT) {
+    return 0x1C00000000000000ULL | pred | dest | src << 8 | uint64_t{imm} << 20;
 }
-constexpr u64 Kil(u64 pred) {
+constexpr uint64_t Kil(uint64_t pred) {
     return 0xE330000000000000ULL | pred | 0xF;
 }
-constexpr u64 EXIT{0xE300000000000000ULL | PT | 0xF};
-u64 Bra(size_t from, size_t to, u64 pred) {
-    const s64 offset{s64{(Location{0} + static_cast<int>(to)).Offset()} -
-                     s64{(Location{0} + static_cast<int>(from)).Offset()} - 8};
-    return 0xE240000000000000ULL | pred | 0xF | (static_cast<u64>(offset) & 0xFFFFFF) << 20;
+constexpr uint64_t EXIT{0xE300000000000000ULL | PT | 0xF};
+uint64_t Bra(size_t from, size_t to, uint64_t pred) {
+    const int64_t offset{int64_t{(Location{0} + static_cast<int>(to)).Offset()} -
+                     int64_t{(Location{0} + static_cast<int>(from)).Offset()} - 8};
+    return 0xE240000000000000ULL | pred | 0xF | (static_cast<uint64_t>(offset) & 0xFFFFFF) << 20;
 }
 
 /// Runs a syntax list on the registers, with the operations the programs below use
 class Machine {
 public:
-    explicit Machine(const std::array<u32, 8>& registers) : regs{registers} {}
+    explicit Machine(const std::array<uint32_t, 8>& registers) : regs{registers} {}
 
-    std::array<u32, 8> regs;
+    std::array<uint32_t, 8> regs;
     bool demoted{};
 
     /// False when the program doesn't end within the step limit
@@ -206,7 +206,7 @@ private:
         return static_cast<size_t>(std::distance(list.begin(), it));
     }
 
-    u32 Get(const IR::Value& value) {
+    uint32_t Get(const IR::Value& value) {
         const IR::Value v{value.Resolve()};
         if (v.IsImmediate()) {
             return v.Type() == IR::Type::U1 ? (v.U1() ? 1 : 0) : v.U32();
@@ -220,7 +220,7 @@ private:
 
     void Execute(const IR::Inst& inst) {
         const auto arg{[&](size_t index) { return Get(inst.Arg(index)); }};
-        u32 result{};
+        uint32_t result{};
         switch (inst.GetOpcode()) {
         case IR::Opcode::Prologue:
         case IR::Opcode::Epilogue:
@@ -272,9 +272,9 @@ private:
         values[&inst] = result;
     }
 
-    std::array<u32, 8> preds{};
-    std::map<u32, u32> gotos;
-    std::unordered_map<const IR::Inst*, u32> values;
+    std::array<uint32_t, 8> preds{};
+    std::map<uint32_t, uint32_t> gotos;
+    std::unordered_map<const IR::Inst*, uint32_t> values;
 };
 
 struct Structured {
@@ -284,7 +284,7 @@ struct Structured {
     Environment env;
     IR::AbstractSyntaxList list;
 
-    Structured(const std::vector<u64>& program, bool reorder) : env{Stage::Fragment, program} {
+    Structured(const std::vector<uint64_t>& program, bool reorder) : env{Stage::Fragment, program} {
         Shader::Maxwell::Flow::CFG cfg{env, flow_blocks, env.StartAddress()};
         Shader::HostTranslateInfo host{};
         host.needs_demote_reorder = reorder;
@@ -309,7 +309,7 @@ struct Structured {
 };
 
 /// Compares both builds of a program; the registers of a demoted fragment are never seen
-void Compare(const std::vector<u64>& program, std::mt19937& rng, const std::string& name) {
+void Compare(const std::vector<uint64_t>& program, std::mt19937& rng, const std::string& name) {
     std::optional<Structured> plain, moved;
     try {
         plain.emplace(program, false);
@@ -323,8 +323,8 @@ void Compare(const std::vector<u64>& program, std::mt19937& rng, const std::stri
         return;
     }
     for (int run = 0; run < 24; ++run) {
-        std::array<u32, 8> registers;
-        for (u32& value : registers) {
+        std::array<uint32_t, 8> registers;
+        for (uint32_t& value : registers) {
             value = rng() % 3;
         }
         Machine expected{registers}, result{registers};
@@ -350,7 +350,7 @@ void Demote() {
     std::mt19937 rng{1};
     // A demote alone in its branch still moves after the code that follows it
     {
-        const std::vector<u64> program{IsetpEq(0, 1, 2), Kil(Pred(0)), Iadd32i(3, 3, 5), EXIT};
+        const std::vector<uint64_t> program{IsetpEq(0, 1, 2), Kil(Pred(0)), Iadd32i(3, 3, 5), EXIT};
         Compare(program, rng, "simple demote");
         const Structured plain{program, false}, moved{program, true};
         const auto writes_after{[](const Structured& s) {
@@ -380,9 +380,9 @@ void Demote() {
 
     for (int index = 0; index < 4000; ++index) {
         const size_t length{4 + rng() % 12};
-        std::vector<u64> program;
+        std::vector<uint64_t> program;
         for (size_t at = 0; at < length; ++at) {
-            const u64 pred{rng() % 4 == 0 ? PT : Pred(rng() % 3, (rng() & 1) != 0)};
+            const uint64_t pred{rng() % 4 == 0 ? PT : Pred(rng() % 3, (rng() & 1) != 0)};
             switch (rng() % 7) {
             case 0:
             case 1:
@@ -409,30 +409,30 @@ void Demote() {
 }
 
 struct Module {
-    std::vector<std::vector<u32>> instructions;
+    std::vector<std::vector<uint32_t>> instructions;
 
-    explicit Module(const std::vector<u32>& code) {
+    explicit Module(const std::vector<uint32_t>& code) {
         for (size_t i = 5; i < code.size(); i += code[i] >> 16) {
             instructions.emplace_back(code.begin() + static_cast<std::ptrdiff_t>(i),
                                       code.begin() +
                                           static_cast<std::ptrdiff_t>(i + (code[i] >> 16)));
         }
     }
-    static spv::Op Opcode(const std::vector<u32>& inst) {
+    static spv::Op Opcode(const std::vector<uint32_t>& inst) {
         return static_cast<spv::Op>(inst[0] & 0xFFFF);
     }
     /// The variable decorated with a built-in, zero when there is none
-    u32 BuiltIn(spv::BuiltIn built_in) const {
+    uint32_t BuiltIn(spv::BuiltIn built_in) const {
         for (const auto& inst : instructions) {
             if (Opcode(inst) == spv::Op::OpDecorate &&
-                inst[2] == static_cast<u32>(spv::Decoration::BuiltIn) &&
-                inst[3] == static_cast<u32>(built_in)) {
+                inst[2] == static_cast<uint32_t>(spv::Decoration::BuiltIn) &&
+                inst[3] == static_cast<uint32_t>(built_in)) {
                 return inst[1];
             }
         }
         return 0;
     }
-    bool IsLoaded(u32 variable) const {
+    bool IsLoaded(uint32_t variable) const {
         return variable != 0 && std::ranges::any_of(instructions, [&](const auto& inst) {
                    const spv::Op op{Opcode(inst)};
                    return (op == spv::Op::OpLoad || op == spv::Op::OpAccessChain) &&
@@ -469,11 +469,11 @@ struct Builder {
 
 /// The condition of the module's last 32-bit select, all its operands being constants
 bool EvaluateLastSelect(const Module& module) {
-    std::unordered_map<u32, u32> values;
-    u32 condition{};
+    std::unordered_map<uint32_t, uint32_t> values;
+    uint32_t condition{};
     for (const auto& inst : module.instructions) {
         const auto arg{[&](size_t index) { return values[inst.at(index)]; }};
-        const auto signed_arg{[&](size_t index) { return static_cast<s32>(arg(index)); }};
+        const auto signed_arg{[&](size_t index) { return static_cast<int32_t>(arg(index)); }};
         switch (Module::Opcode(inst)) {
         case spv::Op::OpConstant:
             values[inst[2]] = inst[3];
@@ -511,21 +511,21 @@ bool EvaluateLastSelect(const Module& module) {
 }
 
 void Overflow() {
-    constexpr std::array<s32, 11> operands{
-        std::numeric_limits<s32>::min(),
-        std::numeric_limits<s32>::min() + 1,
-        std::numeric_limits<s32>::min() + 2,
+    constexpr std::array<int32_t, 11> operands{
+        std::numeric_limits<int32_t>::min(),
+        std::numeric_limits<int32_t>::min() + 1,
+        std::numeric_limits<int32_t>::min() + 2,
         -2,
         -1,
         0,
         1,
         2,
-        std::numeric_limits<s32>::max() - 2,
-        std::numeric_limits<s32>::max() - 1,
-        std::numeric_limits<s32>::max(),
+        std::numeric_limits<int32_t>::max() - 2,
+        std::numeric_limits<int32_t>::max() - 1,
+        std::numeric_limits<int32_t>::max(),
     };
-    for (const s32 a : operands) {
-        for (const s32 b : operands) {
+    for (const int32_t a : operands) {
+        for (const int32_t b : operands) {
             Builder s{Stage::Fragment};
             IR::IREmitter ir{*s.block};
             ir.Prologue();
@@ -534,8 +534,8 @@ void Overflow() {
             const IR::U32 value{ir.Select(overflow, ir.Imm32(3U), ir.Imm32(5U))};
             ir.SetFragColor(0, 0, ir.BitCast<IR::F32>(value));
             ir.Epilogue();
-            const s64 exact{s64{a} + s64{b}};
-            const bool expected{exact != static_cast<s32>(exact)};
+            const int64_t exact{int64_t{a} + int64_t{b}};
+            const bool expected{exact != static_cast<int32_t>(exact)};
             Check(EvaluateLastSelect(s.Emit()) == expected,
                   "overflow of " + std::to_string(a) + " + " + std::to_string(b));
         }
@@ -565,7 +565,7 @@ struct Translation {
         program.blocks = {&block};
         program.post_order_blocks = {&block};
     }
-    void Run(void (TranslatorVisitor::*handler)(u64), u64 word) {
+    void Run(void (TranslatorVisitor::*handler)(uint64_t), uint64_t word) {
         TranslatorVisitor visitor{env, block};
         (visitor.*handler)(word);
     }
@@ -589,8 +589,8 @@ std::string Refusal(Func&& func) {
 
 void Coverage() {
     // PIXLD.COVMASK R3, RZ
-    constexpr u64 word{0xEFE8000000000000ULL | PT | 3 | u64{0xFF} << 8 | u64{1} << 31 |
-                       u64{7} << 45};
+    constexpr uint64_t word{0xEFE8000000000000ULL | PT | 3 | uint64_t{0xFF} << 8 | uint64_t{1} << 31 |
+                       uint64_t{7} << 45};
     Translation t{Stage::Fragment};
     const std::string refusal{Refusal([&] { t.Run(&TranslatorVisitor::PIXLD, word); })};
     Check(refusal.empty() && t.Count(IR::Opcode::SampleMaskIn) == 1,
@@ -608,8 +608,8 @@ void Coverage() {
 
 void Lod() {
     // TMML.LOD R0, R4, 0x8, 2D, 0x3
-    constexpr u64 word{0xDF58000000000000ULL | PT | u64{4} << 8 | u64{0xFF} << 20 | u64{2} << 28 |
-                       u64{3} << 31 | u64{8} << 36};
+    constexpr uint64_t word{0xDF58000000000000ULL | PT | uint64_t{4} << 8 | uint64_t{0xFF} << 20 | uint64_t{2} << 28 |
+                       uint64_t{3} << 31 | uint64_t{8} << 36};
     Translation fragment{Stage::Fragment};
     fragment.Run(&TranslatorVisitor::TMML, word);
     Check(fragment.Count(IR::Opcode::BindlessImageQueryLod) +
@@ -631,15 +631,15 @@ void Lod() {
     }
 }
 
-constexpr u64 LDC{0xEF90000000000000ULL};
-constexpr u64 ConstantLoad(u64 dest, u64 src, u64 index, u64 offset, bool segmented = false) {
+constexpr uint64_t LDC{0xEF90000000000000ULL};
+constexpr uint64_t ConstantLoad(uint64_t dest, uint64_t src, uint64_t index, uint64_t offset, bool segmented = false) {
     return LDC | PT | dest | src << 8 | offset << 20 | index << 36 |
-           (segmented ? u64{2} << 44 : 0) | u64{4} << 48;
+           (segmented ? uint64_t{2} << 44 : 0) | uint64_t{4} << 48;
 }
 
 void ConstantBuffers() {
-    constexpr u32 limit{Shader::Info::MAX_CBUFS};
-    for (const u32 index : {0U, limit - 1, limit, 31U}) {
+    constexpr uint32_t limit{Shader::Info::MAX_CBUFS};
+    for (const uint32_t index : {0U, limit - 1, limit, 31U}) {
         Translation t{Stage::Compute};
         const bool refused{!Refusal([&] {
                                 t.Run(&TranslatorVisitor::LDC, ConstantLoad(1, 0xFF, index, 16));
@@ -647,7 +647,7 @@ void ConstantBuffers() {
         Check(refused == (index >= limit), "LDC from buffer " + std::to_string(index));
     }
     // In segmented mode the index comes from the register, known after constant propagation
-    for (const u32 index : {limit - 1, limit, 0xFFFFU}) {
+    for (const uint32_t index : {limit - 1, limit, 0xFFFFU}) {
         Translation t{Stage::Compute};
         const bool refused{!Refusal([&] {
                                 {
@@ -669,13 +669,13 @@ void ConstantBuffers() {
         Check(refused == (index >= limit), "segmented LDC from buffer " + std::to_string(index));
     }
     // An indirect branch table
-    for (const u32 index : {limit - 1, 31U}) {
+    for (const uint32_t index : {limit - 1, 31U}) {
         // IMNMX R3, R4, 5; SHL R2, R3, 2; LDC R1, c[index][R2 + 0x20]; BRX R1
-        const std::vector<u64> program{
-            0x3820000000000000ULL | PT | 3 | u64{4} << 8 | u64{5} << 20 | u64{7} << 39,
-            0x3848000000000000ULL | PT | 2 | u64{3} << 8 | u64{2} << 20,
+        const std::vector<uint64_t> program{
+            0x3820000000000000ULL | PT | 3 | uint64_t{4} << 8 | uint64_t{5} << 20 | uint64_t{7} << 39,
+            0x3848000000000000ULL | PT | 2 | uint64_t{3} << 8 | uint64_t{2} << 20,
             ConstantLoad(1, 2, index, 0x20),
-            0xE250000000000000ULL | PT | u64{1} << 8 | 0xF,
+            0xE250000000000000ULL | PT | uint64_t{1} << 8 | 0xF,
         };
         Environment env{Stage::Compute, program};
         (void)Refusal([&] {
@@ -687,7 +687,7 @@ void ConstantBuffers() {
                   std::to_string(env.highest_cbuf));
     }
     // The buffer with the texture handles is a guest register
-    for (const u32 index : {2U, limit, 0xFFFFFFFFU}) {
+    for (const uint32_t index : {2U, limit, 0xFFFFFFFFU}) {
         Translation t{Stage::Fragment};
         t.env.bound_buffer = index;
         IR::IREmitter ir{t.block};
