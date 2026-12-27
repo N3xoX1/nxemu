@@ -92,6 +92,7 @@ public:
     explicit FenceManager(VideoCore::RasterizerInterface& rasterizer, Tegra::GPU& gpu,
                           TextureCache& texture_cache, BufferCache& buffer_cache,
                           NullQueryCache& query_cache, Scheduler& scheduler);
+    ~FenceManager() override;
 
 protected:
     Fence CreateFence(bool is_stubbed) override;

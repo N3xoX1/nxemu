@@ -835,12 +835,15 @@ VpxBitStreamWriter VP9::ComposeUncompressedHeader() {
     const int32_t min_tile_cols_log2 = CalcMinLog2TileCols(current_frame_info.frame_size.width);
     const int32_t max_tile_cols_log2 = CalcMaxLog2TileCols(current_frame_info.frame_size.width);
 
-    const int32_t tile_cols_log2_diff = current_frame_info.log2_tile_cols - min_tile_cols_log2;
+    // Section 6.2.14 of the VP9 specification
+    const int32_t log2_tile_cols = std::clamp(static_cast<int32_t>(current_frame_info.log2_tile_cols),
+                                          min_tile_cols_log2, max_tile_cols_log2);
+    const int32_t tile_cols_log2_diff = log2_tile_cols - min_tile_cols_log2;
     const int32_t tile_cols_log2_inc_mask = (1 << tile_cols_log2_diff) - 1;
 
     // If it's less than the maximum, we need to add an extra 0 on the bitstream
     // to indicate that it should stop reading.
-    if (current_frame_info.log2_tile_cols < max_tile_cols_log2) {
+    if (log2_tile_cols < max_tile_cols_log2) {
         uncomp_writer.WriteU(tile_cols_log2_inc_mask << 1, tile_cols_log2_diff + 1);
     } else {
         uncomp_writer.WriteU(tile_cols_log2_inc_mask, tile_cols_log2_diff);

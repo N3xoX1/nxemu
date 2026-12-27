@@ -49,11 +49,11 @@ VkShaderStageFlagBits ShaderStage(Shader::Stage stage);
 VkPrimitiveTopology PrimitiveTopology(const Device& device, Maxwell::PrimitiveTopology topology);
 
 VkFormat VertexFormat(const Device& device, Maxwell::VertexAttribute::Type type,
-                      Maxwell::VertexAttribute::Size size);
+                      Maxwell::VertexAttribute::Size size, bool bgra);
 
 VkFormat VertexFormat(const Device& device, Maxwell::VertexAttribute::Type type,
                       Maxwell::VertexAttribute::Size size, uint32_t offset, uint32_t stride,
-                      uint32_t used_components);
+                      uint32_t used_components, bool bgra);
 
 [[nodiscard]] uint32_t VertexFormatSize(VkFormat format) noexcept;
 

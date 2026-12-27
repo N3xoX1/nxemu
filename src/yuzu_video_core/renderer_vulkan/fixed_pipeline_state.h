@@ -119,6 +119,7 @@ struct FixedPipelineState {
         BitField<6, 14, uint32_t> offset;
         BitField<20, 3, uint32_t> type;
         BitField<23, 6, uint32_t> size;
+        BitField<29, 1, uint32_t> bgra;
 
         Maxwell::VertexAttribute::Type Type() const noexcept {
             return static_cast<Maxwell::VertexAttribute::Type>(type.Value());

@@ -35,6 +35,17 @@ void MacroEngine::ClearCode(uint32_t method) {
     uploaded_macro_code.erase(method);
 }
 
+const std::vector<uint32_t>& MacroEngine::CompleteParameters(const std::vector<uint32_t>& parameters,
+                                                        uint32_t count) {
+    if (parameters.size() >= count) [[likely]] {
+        return parameters;
+    }
+    LOG_ERROR(HW_GPU, "Macro called with {} parameters instead of {}", parameters.size(), count);
+    completed_parameters.assign(parameters.begin(), parameters.end());
+    completed_parameters.resize(count, 0);
+    return completed_parameters;
+}
+
 void MacroEngine::Execute(uint32_t method, const std::vector<uint32_t>& parameters) {
     if (method < fast_lookup.size()) {
         const FastEntry entry = fast_lookup[method];
@@ -43,7 +54,8 @@ void MacroEngine::Execute(uint32_t method, const std::vector<uint32_t>& paramete
                 maxwell3d.FrontRefreshParameters();
                 entry.program->Execute(parameters, method);
             } else {
-                maxwell3d.FrontHLEMacro(entry.program, parameters, method);
+                maxwell3d.FrontHLEMacro(
+                    entry.program, CompleteParameters(parameters, entry.parameter_count), method);
             }
             return;
         }
@@ -52,7 +64,9 @@ void MacroEngine::Execute(uint32_t method, const std::vector<uint32_t>& paramete
     if (compiled_macro != macro_cache.end()) {
         const CacheInfo& cache_info = compiled_macro->second;
         if (cache_info.has_hle_program) {
-            maxwell3d.FrontHLEMacro(cache_info.hle_program.get(), parameters, method);
+            maxwell3d.FrontHLEMacro(cache_info.hle_program.get(),
+                                    CompleteParameters(parameters, cache_info.parameter_count),
+                                    method);
         } else {
             maxwell3d.FrontRefreshParameters();
             cache_info.lle_program->Execute(parameters, method);
@@ -92,6 +106,7 @@ void MacroEngine::Execute(uint32_t method, const std::vector<uint32_t>& paramete
         std::unique_ptr<CachedMacro> hle_program = hle_macros->GetHLEProgram(cache_info.hash);
         if (hle_program) {
             cache_info.has_hle_program = true;
+            cache_info.parameter_count = hle_program->ParameterCount();
             cache_info.hle_program = std::move(hle_program);
         }
         if (method < FAST_LOOKUP_SIZE) {
@@ -99,11 +114,14 @@ void MacroEngine::Execute(uint32_t method, const std::vector<uint32_t>& paramete
                 fast_lookup.resize(method + 1);
             }
             fast_lookup[method] = cache_info.has_hle_program
-                                      ? FastEntry{cache_info.hle_program.get(), false}
+                                      ? FastEntry{cache_info.hle_program.get(), false,
+                                                  cache_info.parameter_count}
                                       : FastEntry{cache_info.lle_program.get(), true};
         }
         if (cache_info.has_hle_program) {
-            maxwell3d.FrontHLEMacro(cache_info.hle_program.get(), parameters, method);
+            maxwell3d.FrontHLEMacro(cache_info.hle_program.get(),
+                                    CompleteParameters(parameters, cache_info.parameter_count),
+                                    method);
         } else {
             maxwell3d.FrontRefreshParameters();
             cache_info.lle_program->Execute(parameters, method);

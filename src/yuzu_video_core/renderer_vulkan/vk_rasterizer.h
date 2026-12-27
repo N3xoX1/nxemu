@@ -240,7 +240,7 @@ private:
     void HandleTransformFeedback(const VideoCommon::IR::DrawBlocks& blocks);
 
     /// Host format of each guest vertex attribute type and size, VK_FORMAT_UNDEFINED until first used
-    std::array<VkFormat, 512> vertex_format_cache{};
+    std::array<VkFormat, 1024> vertex_format_cache{};
 
     Tegra::GPU& gpu;
     Tegra::MaxwellDeviceMemoryManager& device_memory;
