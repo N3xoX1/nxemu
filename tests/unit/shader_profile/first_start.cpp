@@ -73,6 +73,22 @@ void CheckOrder() {
     Require(order(played) == "ecb|da", "order of the sets");
 }
 
+// A program far larger than any a game draws waits for the game to draw it.
+void CheckHugeProgram() {
+    std::string bytes = Code(0);
+    LooseFiles files;
+    files.romfs.push_back({"/game.bin", bytes.size(), [&](uint64_t offset, uint64_t size) { return bytes.substr(static_cast<size_t>(offset), static_cast<size_t>(size)); }});
+    StaticPipelines found = MakeStaticPipelines(HarvestPrograms(files));
+    Require(StaticRecipes(found).size() == 1, "a program of a common size is made ready");
+    StaticShader & shader = found.shaders.begin()->second;
+    std::string code = *shader.code;
+    code.resize(MaxPreparedProgram + 1024);
+    shader.environment["guest_read_highest"] = shader.environment["guest_read_lowest"].asUInt64() + code.size() - 8;
+    shader.code = std::make_shared<const std::string>(std::move(code));
+    size_t foreground{1};
+    Require(StaticRecipes(found, {}, &foreground).empty() && foreground == 0, "a huge program is left to the game");
+}
+
 // A fetch from a 1D texture is taken as one from a buffer, which is what games use it for.
 void CheckFetches() {
     std::string bytes = Code(0);
@@ -301,6 +317,7 @@ int main(int argc, char ** argv) try {
     const std::filesystem::path root = std::filesystem::u8path(argv[1]) / std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     std::filesystem::create_directories(root);
     CheckOrder();
+    CheckHugeProgram();
     CheckFetches();
     CheckStarts(root);
     CheckBadEnds(root);
