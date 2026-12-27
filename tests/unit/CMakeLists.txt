@@ -775,6 +775,24 @@ target_include_directories(test_rasterizer_write_threads PRIVATE
     "${_rasterizer_write_threads_generated}" "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_rasterizer_write_threads PRIVATE Threads::Threads)
 nxemu_unit_test(test_rasterizer_write_threads)
+
+# The production check for uploads that run early, against copies that submit halfway
+set(_upload_reorder_dir "${CMAKE_CURRENT_BINARY_DIR}/upload_reorder")
+set(_upload_reorder_vulkan "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan")
+file(MAKE_DIRECTORY "${_upload_reorder_dir}")
+add_custom_command(OUTPUT "${_upload_reorder_dir}/upload_reorder.inc"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/upload_reorder/extract.py"
+        "${CMAKE_SOURCE_DIR}" "${_upload_reorder_dir}/upload_reorder.inc"
+    DEPENDS upload_reorder/extract.py "${_upload_reorder_vulkan}/vk_buffer_cache.cpp"
+        "${_upload_reorder_vulkan}/vk_rasterizer.cpp" "${_upload_reorder_vulkan}/vk_query_cache.cpp"
+    VERBATIM)
+add_executable(test_upload_reorder upload_reorder/upload_reorder.cpp
+    "${_upload_reorder_dir}/upload_reorder.inc")
+target_include_directories(test_upload_reorder PRIVATE "${_upload_reorder_dir}"
+    "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_upload_reorder PRIVATE nxemu_test_support Vulkan::Headers)
+nxemu_unit_test(test_upload_reorder)
+
 set(_conditional_generated "${CMAKE_CURRENT_BINARY_DIR}/conditional_rendering")
 add_custom_command(
     OUTPUT "${_conditional_generated}/engine.inc" "${_conditional_generated}/runtime.inc"

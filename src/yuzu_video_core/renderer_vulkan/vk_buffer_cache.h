@@ -211,8 +211,8 @@ public:
 
     bool CanReorderUpload(const Buffer& buffer, std::span<const VideoCommon::BufferCopy> copies);
 
-    /// Called once a draw or dispatch is recorded. When the scheduler submitted since start_tick,
-    /// the buffers it marked before that are used by a later tick than the one they hold.
+    /// Called once a command is recorded. When the scheduler submitted since start_tick, the
+    /// buffers it marked before that are used by a later tick than the one they hold.
     void NotifyRecorded(uint64_t start_tick) noexcept;
 
     void FreeDeferredStagingBuffer(StagingBufferRef& ref);
