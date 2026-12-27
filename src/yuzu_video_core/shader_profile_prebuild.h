@@ -8,6 +8,7 @@
 #include "yuzu_video_core/shader_profile_discovery.h"
 #include "yuzu_video_core/shader_profile_static.h"
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <filesystem>
 #include <functional>
@@ -39,6 +40,9 @@ public:
         std::string build;  // version of what makes the shaders in NXEmu
         std::filesystem::path receipt; // tells a later start what is already done
         size_t threads{1};
+        // How long the loading screen waits for the next shader. A driver may take minutes over one,
+        // or never end, and the game may not even draw it.
+        std::chrono::milliseconds stall_limit{std::chrono::seconds{20}};
         StaticOrderOptions priority;
         // Compiles a recipe and drops the result. Called from several threads.
         std::function<Built(const Recipe &)> compile;
@@ -52,8 +56,8 @@ public:
     static std::unique_ptr<StaticPrebuild> Start(const std::function<ActiveGameFiles()> & open, VideoCore::ShaderNotify & notify, Options options);
     ~StaticPrebuild();
     // Holds the loading screen until all likely shaders are ready, the player chooses to play now, or
-    // the search takes too long. A new version of NXEmu changes few shaders: that case does not wait
-    // at all, nor does a start after the likely ones were ready.
+    // the search or a single shader takes too long. A new version of NXEmu changes few shaders: that
+    // case does not wait at all, nor does a start after the likely ones were ready.
     void WaitWhileLoading(std::stop_token stop, const VideoCore::DiskResourceLoadCallback & callback);
     // The game starts: the rest goes on with few threads, at low priority.
     void ContinueInBackground();

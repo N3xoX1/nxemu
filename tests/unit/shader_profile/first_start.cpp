@@ -257,6 +257,33 @@ void CheckStarts(const std::filesystem::path & root) {
         std::this_thread::sleep_for(200ms);
     }
 }
+// A shader that never ends does not hold the loading screen, and the others still get ready.
+void CheckStall(const std::filesystem::path & root) {
+    constexpr size_t Sets = 12;
+    const std::filesystem::path receipt = root / "game-shaders.json";
+    std::filesystem::remove(receipt);
+    std::atomic<size_t> compiled{};
+    std::atomic<bool> released{};
+    StaticPrebuild::Options options;
+    options.title_id = 0x1000;
+    options.game = "game"; options.driver = "driver"; options.build = "stall"; options.receipt = receipt;
+    options.threads = 2;
+    options.stall_limit = 300ms;
+    options.compile = [&](const Recipe &) {
+        if (compiled++ == 0) while (!released) std::this_thread::sleep_for(5ms);
+        return Built::Ready;
+    };
+    VideoCore::ShaderNotify notify;
+    const std::unique_ptr<StaticPrebuild> prebuild = StaticPrebuild::Start([&] { ActiveGameFiles files; files.base.reset(new OpenNca(Game(Sets))); return files; }, notify, std::move(options));
+    const std::chrono::steady_clock::time_point begin = std::chrono::steady_clock::now();
+    prebuild->WaitWhileLoading({}, [](VideoCore::LoadCallbackStage, size_t, size_t) {});
+    const std::chrono::steady_clock::duration waited = std::chrono::steady_clock::now() - begin;
+    const bool ready = ReadVersionFile(receipt)["ready"].asBool();
+    prebuild->ContinueInBackground();
+    released = true;
+    Require(waited >= 300ms && waited < 10s, "a shader that never ends does not hold the game");
+    Require(compiled >= Sets && !ready, "the others are ready, and that one is not promised");
+}
 // Starts that do not end well: what is left is tried again, but not for ever.
 void CheckBadEnds(const std::filesystem::path & root) {
     const std::filesystem::path receipt = root / "game-shaders.json", copy = root / "copy.json";
@@ -320,6 +347,7 @@ int main(int argc, char ** argv) try {
     CheckHugeProgram();
     CheckFetches();
     CheckStarts(root);
+    CheckStall(root);
     CheckBadEnds(root);
     CheckGentleReads();
     std::filesystem::remove_all(root);
