@@ -26,7 +26,7 @@
 #include "yuzu_video_core/completed_keys.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/ir/state_changes.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/async_pipeline_build.h"
 #include "yuzu_video_core/renderer_vulkan/native_pipeline_build_queue.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
@@ -51,7 +51,14 @@ namespace VideoCore {
 class ShaderNotify;
 }
 
+namespace VideoCommon {
+class GuestPipelineRecorder;
+}
+
 namespace Vulkan {
+
+using VideoCommon::DynamicFeatures;
+using VideoCommon::FixedPipelineState;
 
 using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
@@ -92,7 +99,6 @@ namespace Vulkan {
 
 class ComputePipeline;
 class GuestPipelineRecipeProbe;
-class GuestPipelineRecorder;
 class DescriptorPool;
 class Device;
 class PipelineStatistics;
@@ -352,7 +358,7 @@ private:
     DynamicFeatures dynamic_features;
     VideoCommon::IR::GroupMask dynamic_groups{};
     std::unique_ptr<GuestPipelineRecipeProbe> guest_recipe_probe;
-    std::unique_ptr<GuestPipelineRecorder> guest_recipe_recorder;
+    std::unique_ptr<VideoCommon::GuestPipelineRecorder> guest_recipe_recorder;
     VideoCommon::GraphicsEnvironment::SnapshotCache snapshot_cache;
     using PendingGraphicsMap = std::unordered_map<GraphicsPipelineCacheKey, std::shared_ptr<PendingGraphicsPipeline>>;
     PendingGraphicsMap pending_graphics;

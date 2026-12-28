@@ -13,7 +13,7 @@
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/surface.h"
 
-namespace Vulkan {
+namespace VideoCommon {
 
 struct NumericTypeBinding {
     uint32_t view_index{};
@@ -149,4 +149,4 @@ struct NumericTypeVariantCache {
     }
 };
 
-} // namespace Vulkan
+} // namespace VideoCommon

@@ -46,7 +46,7 @@
 #include "yuzu_video_core/ir/maxwell_lowering.h"
 #include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
 #include "yuzu_video_core/renderer_metal/maxwell_to_mtl.h"
-#include "yuzu_video_core/renderer_vulkan/guest_pipeline_recorder.h"
+#include "yuzu_video_core/guest_pipeline_recorder.h"
 #include "yuzu_video_core/shader_profile.h"
 #include "yuzu_video_core/shader_profile_codec.h"
 #include "yuzu_video_core/shader_profile_context.h"
@@ -1024,7 +1024,7 @@ namespace Profile = VideoCommon::ShaderProfile;
 // Dynamic-state projection matching Metal's baked vs dynamic pipeline state.
 // Recipes in recipes.nxr still keep all 278 full guest words; these bits only
 // select which dynamic fields are masked when pairing recipes with vulkan.nxc.
-constexpr Vulkan::DynamicFeatures METAL_RECORDING_FEATURES{
+constexpr VideoCommon::DynamicFeatures METAL_RECORDING_FEATURES{
     .has_extended_dynamic_state = true,
     .has_extended_dynamic_state_2 = true,
     .has_extended_dynamic_state_2_extra = true,
@@ -1045,7 +1045,7 @@ struct PortableGraphicsKey {
     std::array<uint64_t, 6> unique_hashes{};
     std::array<std::array<uint32_t, 18>, 5> cbuf_sizes{};
     std::array<uint32_t, 2> texture_pool{};
-    Vulkan::FixedPipelineState state{};
+    VideoCommon::FixedPipelineState state{};
 };
 static_assert(sizeof(PortableGraphicsKey) == 1400);
 static_assert(std::has_unique_object_representations_v<PortableGraphicsKey>);
@@ -1383,7 +1383,7 @@ std::string PipelineCache::CapturePortableGraphicsKey(const GraphicsPipelineCach
     if (!recording_enabled || ir_draw == nullptr) {
         return {};
     }
-    const Vulkan::GuestPipelineState guest = Vulkan::GuestPipelineState::Capture(*ir_draw);
+    const VideoCommon::GuestPipelineState guest = VideoCommon::GuestPipelineState::Capture(*ir_draw);
     PortableGraphicsKey portable{
         .unique_hashes = key.unique_hashes,
         .cbuf_sizes = key.cbuf_sizes,
@@ -1476,7 +1476,7 @@ void PipelineCache::ImportProfile(const std::filesystem::path& store,
                                  }, &report, context, nullptr, nullptr, true, find_missing, true);
 
     using JournalEntry = Profile::Journal::Entry;
-    const uint32_t feature_bits = Vulkan::GuestPipelineRecorder::FeatureBits(METAL_RECORDING_FEATURES);
+    const uint32_t feature_bits = VideoCommon::GuestPipelineRecorder::FeatureBits(METAL_RECORDING_FEATURES);
     std::map<std::string, std::vector<JournalEntry>> imported_entries;
 
     struct PendingImport {
@@ -1539,7 +1539,7 @@ void PipelineCache::ImportProfile(const std::filesystem::path& store,
             }
             if ((!item.metal_record.key.empty() || key.state.xfb_enabled) &&
                 !recipe.guest_words.empty()) {
-                if (const std::optional<Vulkan::GuestPipelineState> guest = Vulkan::GuestPipelineState::FromWords(recipe.guest_words)) {
+                if (const std::optional<VideoCommon::GuestPipelineState> guest = VideoCommon::GuestPipelineState::FromWords(recipe.guest_words)) {
                     const PortableGraphicsKey portable_key{
                         .unique_hashes = recipe.shader_hashes,
                         .cbuf_sizes = recipe.cbuf_sizes,
@@ -1550,9 +1550,9 @@ void PipelineCache::ImportProfile(const std::filesystem::path& store,
                                                     sizeof(portable_key));
                     const std::vector<uint32_t> words = guest->Words();
                     journal_entry[0] = feature_bits;
-                    std::copy_n(words.begin(), Vulkan::GuestPipelineState::WordCount,
+                    std::copy_n(words.begin(), VideoCommon::GuestPipelineState::WordCount,
                                 journal_entry.begin() + 1);
-                    std::memcpy(journal_entry.data() + 1 + Vulkan::GuestPipelineState::WordCount,
+                    std::memcpy(journal_entry.data() + 1 + VideoCommon::GuestPipelineState::WordCount,
                                 &portable_key, sizeof(PortableGraphicsPrefix));
                     have_journal_entry = true;
                 }
@@ -1676,10 +1676,10 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
     }
     if (recording_enabled) {
         try {
-            guest_recipe_recorder = std::make_unique<Vulkan::GuestPipelineRecorder>(
+            guest_recipe_recorder = std::make_unique<VideoCommon::GuestPipelineRecorder>(
                 Profile::RecordingPath(base_dir, capture_context), serialization_thread);
         } catch (const std::exception& error) {
-            Vulkan::GuestPipelineRecorder::MarkFailed(
+            VideoCommon::GuestPipelineRecorder::MarkFailed(
                 Profile::RecordingPath(base_dir, capture_context));
             LOG_WARNING(Render_Metal, "Automatic guest recipe recorder disabled: {}", error.what());
             recording_enabled = false;
@@ -2404,7 +2404,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         if (!guest_recipe_recorder) {
             return;
         }
-        Vulkan::FixedPipelineState recorded_state{};
+        VideoCommon::FixedPipelineState recorded_state{};
         const bool recorded = guest_recipe_recorder->ObservePrefix(
             maxwell3d, *ir_draw, maxwell3d->dirty.recipe_changes,
             [&](std::array<uint32_t, 104>& out) {

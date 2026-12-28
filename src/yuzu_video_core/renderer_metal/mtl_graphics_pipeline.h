@@ -25,7 +25,7 @@
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
-#include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
+#include "yuzu_video_core/numeric_type_variants.h"
 
 namespace VideoCore {
 class ShaderNotify;
@@ -285,7 +285,7 @@ public:
             if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
                 return expected;
             }
-            return Vulkan::PixelFormatNumericType(format_at(id));
+            return VideoCommon::PixelFormatNumericType(format_at(id));
         };
         if (numeric_variants->Matches(type_at)) {
             numeric_variants->active = nullptr;
@@ -446,7 +446,7 @@ private:
     uint32_t enabled_vertex_slots{};
     VideoCommon::Bindings::WatchedSlotTable watched_slots;
     mutable std::unique_ptr<PublishedHandles> published_handles;
-    struct NumericVariants : Vulkan::NumericTypeVariantCache<GraphicsPipeline> {
+    struct NumericVariants : VideoCommon::NumericTypeVariantCache<GraphicsPipeline> {
         NumericVariantBuilder builder;
     };
     std::unique_ptr<NumericVariants> numeric_variants;

@@ -4,7 +4,7 @@
 #include "yuzu_video_core/shader_profile_limits.h"
 #include "yuzu_video_core/shader_profile_provenance.h"
 #include "yuzu_video_core/pipeline_cache_store.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/shader_profile_codec.h"
 #include "yuzu_video_core/shader_profile_compact.h"
 #include "yuzu_video_core/shader_profile_discovery.h"
@@ -232,7 +232,7 @@ std::string Normalize(std::string key, const Masks & dependencies, const VertexI
     for (size_t i = 0; i < 6; ++i)
         pool |= (DependencyMask(dependencies, At(key, i * 8, 8)) & (1U << 31)) != 0;
     if (!pool) Put(key, 408, 0, 8);
-    Vulkan::FixedPipelineState state;
+    VideoCommon::FixedPipelineState state;
     std::memcpy(&state, key.data() + 416, sizeof(state));
     // Match old cache records and journals using the same inactive-field rules
     // as live keys, before looking up their shader environments.
@@ -432,7 +432,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
         }
         const uint64_t source_bits = observation.isMember("source_feature_bits") ? Number(observation["source_feature_bits"]) : bits;
         Require(source_bits <= 127, "Unsupported source feature bits");
-        const Vulkan::DynamicFeatures observation_features{bool(source_bits & 1), bool(source_bits & 2), bool(source_bits & 4), bool(source_bits & 8), bool(source_bits & 16), bool(source_bits & 32), bool(source_bits & 64)};
+        const VideoCommon::DynamicFeatures observation_features{bool(source_bits & 1), bool(source_bits & 2), bool(source_bits & 4), bool(source_bits & 8), bool(source_bits & 16), bool(source_bits & 32), bool(source_bits & 64)};
         const JsonValue & w = observation["words"];
         Require(w.isArray() && w.size() == 382, "Guest observation width");
         std::vector<uint32_t> words;
@@ -443,9 +443,9 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
             Require(n.asUInt64() <= UINT32_MAX, "Guest word overflow");
             words.push_back(static_cast<uint32_t>(n.asUInt64()));
         }
-        std::optional<Vulkan::GuestPipelineState> guest = Vulkan::GuestPipelineState::FromWords(std::span(words.data(), 278));
+        std::optional<VideoCommon::GuestPipelineState> guest = VideoCommon::GuestPipelineState::FromWords(std::span(words.data(), 278));
         Require(guest.has_value(), "Invalid guest state");
-        const Vulkan::FixedPipelineState projected = guest->Project(observation_features);
+        const VideoCommon::FixedPipelineState projected = guest->Project(observation_features);
         std::string key(1400, '\0');
         for (size_t i = 0; i < 104; ++i)
             Put(key, i * 4, words[278 + i], 4);
@@ -477,7 +477,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
             // Runtime already permits a plain draw to share a replacement-free
             // HLE pipeline. Recover the same directed alias at export, keeping
             // every other normalized byte (programs, sizes, pool and state).
-            Vulkan::FixedPipelineState state{};
+            VideoCommon::FixedPipelineState state{};
             state.raw2 = static_cast<uint32_t>(At(key, 420, 4));
             using Hint = Tegra::Engines::Maxwell3D::EngineHint;
             if (state.app_stage == Hint::None)

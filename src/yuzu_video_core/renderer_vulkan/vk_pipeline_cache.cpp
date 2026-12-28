@@ -43,7 +43,7 @@
 #include "yuzu_video_core/native_compile.h"
 #include "yuzu_video_core/program_match.h"
 #include "yuzu_video_core/shader_profile_limits.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/driver_pipeline_cache_io.h"
 #include "yuzu_video_core/renderer_vulkan/driver_pipeline_cache_probe.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
@@ -54,7 +54,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "yuzu_video_core/renderer_vulkan/progressive_pipeline_warmup.h"
 #include "yuzu_video_core/renderer_vulkan/guest_pipeline_recipe_probe.h"
-#include "yuzu_video_core/renderer_vulkan/guest_pipeline_recorder.h"
+#include "yuzu_video_core/guest_pipeline_recorder.h"
 #include "yuzu_shader_recompiler/scale_trace.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_shader_util.h"
@@ -442,6 +442,22 @@ std::string WarmupId(char kind, const Key& key, std::string_view inputs) {
     bytes.append(reinterpret_cast<const char*>(&key),sizeof(key));
     bytes.append(inputs);
     return VideoCommon::ShaderProfile::ResourceSha256(bytes);
+}
+
+/// Follows the dirty flags of the Vulkan state tracker
+void RefreshState(FixedPipelineState& state, Tegra::Engines::Maxwell3D& maxwell3d,
+                  const VideoCommon::IR::DrawBlocks& blocks, const DynamicFeatures& features) {
+    FixedPipelineState::RefreshFlags dirty{
+        maxwell3d.dirty.flags[Dirty::VertexInput],
+        maxwell3d.dirty.flags[Dirty::ViewportSwizzles],
+        maxwell3d.dirty.flags[Dirty::Blending],
+        maxwell3d.dirty.flags[Dirty::BlendEnable],
+    };
+    state.RefreshFromBlocks(blocks, features, dirty);
+    maxwell3d.dirty.flags[Dirty::VertexInput] = dirty.vertex_input;
+    maxwell3d.dirty.flags[Dirty::ViewportSwizzles] = dirty.viewport_swizzles;
+    maxwell3d.dirty.flags[Dirty::Blending] = dirty.blending;
+    maxwell3d.dirty.flags[Dirty::BlendEnable] = dirty.blend_enable;
 }
 
 std::string ReadLimitedFile(const std::filesystem::path& file,size_t limit) {
@@ -1092,7 +1108,7 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
     }
     graphics_key.state.RestoreMaskedFields(unmasked_fields);
     if (fixed_state_engine == nullptr) {
-        graphics_key.state.Refresh(*maxwell3d, *ir_draw, dynamic_features);
+        RefreshState(graphics_key.state, *maxwell3d, *ir_draw, dynamic_features);
         graphics_key.state.SaveMaskedFields(unmasked_fields);
         const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
         fixed_state_engine = maxwell3d;
@@ -1223,7 +1239,7 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
         const char* disable_recording = std::getenv("NXEMU_RECIPE_RECORD_DISABLE");
         if (!capture_context.empty() && !modded && videoSettings.record_shader_recipes &&
             (!disable_recording || std::string_view(disable_recording) != "1"))
-            guest_recipe_recorder = std::make_unique<GuestPipelineRecorder>(VideoCommon::ShaderProfile::RecordingPath(base_dir,capture_context), serialization_thread);
+            guest_recipe_recorder = std::make_unique<VideoCommon::GuestPipelineRecorder>(VideoCommon::ShaderProfile::RecordingPath(base_dir,capture_context), serialization_thread);
     } catch (const std::exception& e) {
         LOG_ERROR(Render_Vulkan, "Cannot initialize automatic guest recipes: {}", e.what());
     }
@@ -1773,7 +1789,7 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
             // this GPU, and export rebuilds recipes from guest state. Only identified versions export.
             using JournalEntry = VideoCommon::ShaderProfile::Journal::Entry;
             std::map<std::string,std::vector<JournalEntry>> imported_entries;
-            const uint32_t feature_bits=GuestPipelineRecorder::FeatureBits(dynamic_features);
+            const uint32_t feature_bits=VideoCommon::GuestPipelineRecorder::FeatureBits(dynamic_features);
             // Imports describe the game's own files: with ExeFS patches or cheats, recipes trusted by
             // their key belong to the game's version, so they export and load without the mods too.
             const std::string import_context=!capture_context.empty() && VideoCommon::ShaderProfile::ValidContext(game_context)

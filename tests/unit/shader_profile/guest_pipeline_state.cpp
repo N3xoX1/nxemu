@@ -12,7 +12,7 @@
 #include "common/bit_cast.h"
 #include "common/cityhash.h"
 #include "video_settings.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/vertex_input_mapping.h"
 #include "yuzu_video_core/shader_profile_guest_state.h"
 
@@ -26,6 +26,8 @@ void assert_fail_impl(const char *, uint32_t, const char *, const char *) { thro
 [[noreturn]] void unreachable_impl(const char *, uint32_t, const char *, const char *) { throw std::runtime_error("renderer unreachable"); }
 
 using namespace Vulkan;
+using namespace VideoCommon;
+using Maxwell = FixedPipelineState::Maxwell;
 static constexpr size_t RECORDED_STATE_BYTES = 984;
 static constexpr uint64_t RECORDED_FORMAT_HASH = 0xe67fb9bbcc6031baull;
 using VideoCommon::FindUnreplacedPipelineAlias;

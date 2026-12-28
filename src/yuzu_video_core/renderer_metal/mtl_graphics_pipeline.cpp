@@ -119,14 +119,14 @@ GraphicsPipeline::GraphicsPipeline(
     bool uses_direct_table = false;
     bool uses_attachment_reads = false;
     bool has_large_texture_array = false;
-    boost::container::small_vector<Vulkan::NumericTypeBinding, 4> numeric_bindings;
+    boost::container::small_vector<VideoCommon::NumericTypeBinding, 4> numeric_bindings;
     uint32_t numeric_view_index{};
     for (size_t stage_index = 0; stage_index < stage_infos.size(); ++stage_index) {
         const std::optional<CompactStageInfo>& info = stage_infos[stage_index];
         if (!info) {
             continue;
         }
-        Vulkan::CollectNumericTypeBindings(*info, true, numeric_view_index, numeric_bindings);
+        VideoCommon::CollectNumericTypeBindings(*info, true, numeric_view_index, numeric_bindings);
         binds_only_uniform_buffers &= VideoCommon::Bindings::BindsOnlyUniformBuffers(*info);
         uses_pointer_windows |= info->uses_pointer_windows;
         uses_direct_table |= info->runtime_sampler_count != 0;

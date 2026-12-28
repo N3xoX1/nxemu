@@ -108,7 +108,10 @@ add_library(video_core STATIC
     shader_profile_codec.cpp
     shader_profile_codec.h
     renderer_vulkan/guest_pipeline_recipe_probe.h
-    renderer_vulkan/guest_pipeline_recorder.h
+    guest_pipeline_recorder.h
+    guest_pipeline_state.cpp
+    guest_pipeline_state.h
+    numeric_type_variants.h
     android/performance_hint.cpp
     android/performance_hint.h
     buffer_cache/buffer_base.h
@@ -323,13 +326,10 @@ add_library(video_core STATIC
     renderer_vulkan/blit_image.cpp
     renderer_vulkan/blit_image.h
     descriptor_lookup.h
-    renderer_vulkan/numeric_type_variants.h
     renderer_vulkan/descriptor_limits.h
     renderer_vulkan/descriptor_copy_cache.h
     renderer_vulkan/descriptor_payload.h
     renderer_vulkan/draw_params.h
-    renderer_vulkan/fixed_pipeline_state.cpp
-    renderer_vulkan/fixed_pipeline_state.h
     renderer_vulkan/ir_to_vk.h
     renderer_vulkan/maxwell_to_vk.cpp
     renderer_vulkan/maxwell_to_vk.h

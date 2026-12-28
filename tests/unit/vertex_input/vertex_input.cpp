@@ -190,7 +190,7 @@ void PipelineStates() {
     for (bool extended : {false, true}) {
         for (bool dynamic : {false, true}) {
             for (bool depth : {false, true}) {
-                Vulkan::FixedPipelineState state{};
+                VideoCommon::FixedPipelineState state{};
                 state.extended_dynamic_state.Assign(extended);
                 state.extended_dynamic_state_2.Assign(extended);
                 state.extended_dynamic_state_2_extra.Assign(extended);

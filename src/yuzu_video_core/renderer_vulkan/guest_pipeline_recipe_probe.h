@@ -8,9 +8,14 @@
 #include <set>
 #include <string>
 
-#include "yuzu_video_core/renderer_vulkan/guest_pipeline_recorder.h"
+#include "yuzu_video_core/guest_pipeline_recorder.h"
 
 namespace Vulkan {
+
+using VideoCommon::DynamicFeatures;
+using VideoCommon::FixedPipelineState;
+using VideoCommon::GuestPipelineRecorder;
+using VideoCommon::GuestPipelineState;
 
 // Diagnostic only. A full capture is deliberately not the production recorder.
 // This probe never substitutes a key, dispatches compilation, or reads shader instructions.

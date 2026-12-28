@@ -18,9 +18,7 @@
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/transform_feedback.h"
 
-namespace Vulkan {
-
-using Maxwell = Tegra::Engines::Maxwell3D::Regs;
+namespace VideoCommon {
 
 struct DynamicFeatures {
     bool has_extended_dynamic_state;
@@ -33,6 +31,8 @@ struct DynamicFeatures {
 };
 
 struct FixedPipelineState {
+    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
+
     static uint32_t PackComparisonOp(Maxwell::ComparisonOp op) noexcept;
 
     /// Single-sample targets cannot represent the 2x2 alpha-to-coverage dither: the fragment
@@ -270,9 +270,6 @@ struct FixedPipelineState {
     void RefreshFromBlocks(const VideoCommon::IR::DrawBlocks& blocks,
                            const DynamicFeatures& features, RefreshFlags& dirty);
 
-    void Refresh(Tegra::Engines::Maxwell3D& maxwell3d, const VideoCommon::IR::DrawBlocks& blocks,
-                 const DynamicFeatures& features);
-
     // No depth attachment is created while depth is disabled. Its stale format must
     // not distinguish otherwise identical local pipelines, including legacy records.
     void NormalizeInactiveFields() noexcept {
@@ -348,6 +345,8 @@ static_assert(std::is_trivially_constructible_v<FixedPipelineState>);
 // `complete` always uses the all-static guest representation, with no host flags.
 // This is an in-memory model, NOT a serialized C++ struct or a frozen public V2 ABI.
 struct GuestPipelineState {
+    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
+
     static constexpr size_t WordCount = 278;
     FixedPipelineState complete{};
     uint32_t enabled_vertex_streams{};
@@ -365,13 +364,13 @@ struct GuestPipelineState {
     [[nodiscard]] static std::optional<GuestPipelineState> FromWords(std::span<const uint32_t> words);
 };
 
-} // namespace Vulkan
+} // namespace VideoCommon
 
 namespace std {
 
 template <>
-struct hash<Vulkan::FixedPipelineState> {
-    size_t operator()(const Vulkan::FixedPipelineState& k) const noexcept {
+struct hash<VideoCommon::FixedPipelineState> {
+    size_t operator()(const VideoCommon::FixedPipelineState& k) const noexcept {
         return k.Hash();
     }
 };

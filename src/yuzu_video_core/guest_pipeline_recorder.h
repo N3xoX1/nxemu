@@ -4,7 +4,7 @@
 #include "common/cityhash.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/ir/state_changes.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/shader_profile_journal.h"
 #include "yuzu_video_core/shader_profile_runtime.h"
 #include <algorithm>
@@ -16,7 +16,7 @@
 #include <unordered_set>
 #include <utility>
 
-namespace Vulkan
+namespace VideoCommon
 {
 // Records the state each pipeline of a game is drawn with, from the GPU IR blocks. The state is
 // kept from draw to draw and only the groups that changed are read again. Draws with inputs seen
@@ -103,7 +103,7 @@ public:
                       [&key](Prefix& words) { std::memcpy(words.data(), &key, sizeof(words)); },
                       &key.state, features, prefix_memo, vertex_inputs);
     }
-    // The same without a Vulkan FixedPipelineState to compare with. fill_prefix writes the portable
+    // The same without a FixedPipelineState to compare with. fill_prefix writes the portable
     // prefix words (unique_hashes + cbuf_sizes + texture_pool), and only runs when they are needed.
     // Returns true only when a new recipe was recorded, with its projected state in recorded_state.
     template <typename FillPrefix>
@@ -132,7 +132,7 @@ public:
         {
             failed = true;
             writer.QueueWork([target = path] { MarkFailed(target); });
-            LOG_ERROR(Render_Vulkan, "Automatic guest recipe recorder stopped: {}", e.what());
+            LOG_ERROR(HW_GPU, "Automatic guest recipe recorder stopped: {}", e.what());
         }
     }
     // Word 0 of a graphics entry: the dynamic features its key was projected with.
@@ -225,7 +225,7 @@ private:
         {
             failed = true;
             writer.QueueWork([target = path] { MarkFailed(target); });
-            LOG_ERROR(Render_Vulkan, "Automatic guest recipe recorder stopped: {}", e.what());
+            LOG_ERROR(HW_GPU, "Automatic guest recipe recorder stopped: {}", e.what());
             return false;
         }
     }
@@ -325,13 +325,13 @@ public:
                 {
                     write_failed->store(true, std::memory_order_relaxed);
                     MarkFailed(target);
-                    LOG_ERROR(Render_Vulkan, "Guest recipe journal: {}", e.what());
+                    LOG_ERROR(HW_GPU, "Guest recipe journal: {}", e.what());
                 }
             });
         } catch (const std::exception& error) {
             failed = true;
             MarkFailed(path);
-            LOG_ERROR(Render_Vulkan, "Guest recipe batch stopped: {}", error.what());
+            LOG_ERROR(HW_GPU, "Guest recipe batch stopped: {}", error.what());
         }
     }
     ~GuestPipelineRecorder()
@@ -339,7 +339,7 @@ public:
         Flush();
         writer.WaitForRequests();
         failed = failed || writer_failed->load(std::memory_order_relaxed);
-        LOG_INFO(Render_Vulkan, "Automatic guest recipes: total_unique={} loaded={} new={} failed={} measured_observations={} observer_wall_ns={} frames={} skipped_frames={} wakes={} new_transitions={}", recorded.size(), loaded_recipes, recorded.size()-loaded_recipes, failed, calls, elapsed_ns, frames, skipped_frames, wakes, new_transitions);
+        LOG_INFO(HW_GPU, "Automatic guest recipes: total_unique={} loaded={} new={} failed={} measured_observations={} observer_wall_ns={} frames={} skipped_frames={} wakes={} new_transitions={}", recorded.size(), loaded_recipes, recorded.size()-loaded_recipes, failed, calls, elapsed_ns, frames, skipped_frames, wakes, new_transitions);
         // All writer work is drained before this recorder is destroyed. Observer
         // time is elapsed steady-clock time, not per-thread CPU accounting.
         if (!report_path.empty() && write_metrics) try
@@ -357,11 +357,11 @@ public:
                     << ",\"worker_cpu_ns\":" << m.cpu_ns << ",\"worker_cpu_samples\":" << m.cpu_samples
                     << ",\"worker_cpu_cycles\":" << m.cpu_cycles << ",\"worker_cycle_samples\":" << m.cycle_samples << "}";
                 out.flush();
-                if (!out) LOG_WARNING(Render_Vulkan, "Cannot write guest recording cost report");
+                if (!out) LOG_WARNING(HW_GPU, "Cannot write guest recording cost report");
             }
             catch (const std::exception & e)
             {
-                LOG_WARNING(Render_Vulkan, "Guest recording cost report: {}", e.what());
+                LOG_WARNING(HW_GPU, "Guest recording cost report: {}", e.what());
             }
     }
 
@@ -393,4 +393,4 @@ private:
     std::filesystem::path report_path;
     std::shared_ptr<VideoCommon::ShaderProfile::Journal::WriteMetrics> write_metrics;
 };
-} // namespace Vulkan
+} // namespace VideoCommon

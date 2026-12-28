@@ -37,7 +37,7 @@ namespace VideoCore {
 class ShaderNotify;
 }
 
-namespace Vulkan {
+namespace VideoCommon {
 class GuestPipelineRecorder;
 }
 
@@ -411,7 +411,7 @@ private:
     uint32_t compute_pipelines_since_archive_flush{};
     std::chrono::steady_clock::time_point last_archive_flush{};
     /// Declared after serialization_thread so its destructor flushes before the worker exits.
-    std::unique_ptr<Vulkan::GuestPipelineRecorder> guest_recipe_recorder;
+    std::unique_ptr<VideoCommon::GuestPipelineRecorder> guest_recipe_recorder;
 };
 
 } // namespace Metal

@@ -17,6 +17,10 @@ struct ChannelState;
 }
 } // namespace Tegra
 
+namespace VideoCommon {
+struct DynamicFeatures;
+}
+
 namespace Vulkan {
 
 namespace Dirty {
@@ -66,7 +70,7 @@ static_assert(Last <= std::numeric_limits<uint8_t>::max());
 
 } // namespace Dirty
 
-struct DynamicFeatures;
+using VideoCommon::DynamicFeatures;
 
 class StateTracker {
     using Maxwell = Tegra::Engines::Maxwell3D::Regs;
