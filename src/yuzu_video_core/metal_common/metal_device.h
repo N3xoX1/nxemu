@@ -166,6 +166,12 @@ public:
         return shader_stencil_export;
     }
 
+    /// Vertex `[[render_target_array_index]]` and `[[viewport_array_index]]`,
+    /// supported on Apple5+ and Mac2 GPU families.
+    [[nodiscard]] bool SupportsViewportIndexLayer() const noexcept {
+        return viewport_index_layer;
+    }
+
     /// Min/max sampler reduction. Where it is absent `setReductionMode` does not
     /// degrade to an average, newSamplerState returns nothing at all. A null
     /// sampler is never bound, so the shader keeps sampling through the stale
@@ -279,6 +285,7 @@ private:
     bool stage_boundary_counters{};
     bool raster_order_groups{};
     bool shader_stencil_export{};
+    bool viewport_index_layer{};
     bool sampler_reduction{};
 
     uint32_t max_sample_count{1};

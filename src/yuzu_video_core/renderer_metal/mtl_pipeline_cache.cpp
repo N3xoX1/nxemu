@@ -516,10 +516,11 @@ Shader::Profile MakeProfile(const Device& device) {
     // 64. The recompiler masks ballot results down only when told to.
     profile.warp_size_potentially_larger_than_guest = device.GetSubgroupSize() > 32;
 
-    // [[render_target_array_index]] is writable from a vertex shader on Apple
-    // GPUs, so layered rendering doesn't need a geometry stage.
-    profile.support_viewport_index_layer_non_geometry = true;
-    profile.support_multi_viewport = true;
+    // [[render_target_array_index]] and [[viewport_array_index]] are writable from
+    // a vertex shader on Apple5+ and Mac2 GPUs, so layered rendering doesn't need
+    // a geometry stage.
+    profile.support_viewport_index_layer_non_geometry = device.SupportsViewportIndexLayer();
+    profile.support_multi_viewport = device.SupportsViewportIndexLayer();
 
     // Apple Silicon (Read-Write Texture Tier 2) supports reading storage textures
     // without an explicit format qualifier in MSL (matching Vulkan's
@@ -591,7 +592,7 @@ Shader::HostTranslateInfo MakeHostTranslateInfo(const Device& device) {
         .support_int64 = device.SupportsMetal3(),
         .needs_demote_reorder = false,
         .support_snorm_render_buffer = true,
-        .support_viewport_index_layer = true,
+        .support_viewport_index_layer = device.SupportsViewportIndexLayer(),
         .min_ssbo_alignment = 16,
         .support_geometry_shader_passthrough = false,
         // Apple Silicon / Metal supports threadgroup_barrier inside loops and uniform
@@ -661,6 +662,11 @@ Shader::VtgVertexInputs MakeVtgVertexInputs(const FixedPipelineState& state) {
         case MTL::VertexFormatUChar2Normalized: set(Shader::VtgComponentType::UNorm, 2, 8); break;
         case MTL::VertexFormatUChar3Normalized: set(Shader::VtgComponentType::UNorm, 3, 8); break;
         case MTL::VertexFormatUChar4Normalized: set(Shader::VtgComponentType::UNorm, 4, 8); break;
+        case MTL::VertexFormatUChar4Normalized_BGRA:
+            set(Shader::VtgComponentType::UNorm, 4, 0);
+            input.packed_offsets = {16, 8, 0, 24};
+            input.packed_bits = {8, 8, 8, 8};
+            break;
         case MTL::VertexFormatCharNormalized: set(Shader::VtgComponentType::SNorm, 1, 8); break;
         case MTL::VertexFormatChar2Normalized: set(Shader::VtgComponentType::SNorm, 2, 8); break;
         case MTL::VertexFormatChar3Normalized: set(Shader::VtgComponentType::SNorm, 3, 8); break;
@@ -3082,22 +3088,17 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         }
     }
 
-    // The xfb capture kernel binds no push constants, so its stages do without the pointer
-    // windows, as on Vulkan
-    if (key.state.xfb_enabled) {
-        for (Shader::IR::Program& program : programs) {
-            Shader::DropPointerWindows(program.info);
-        }
-    }
-
     // --- IR -> SPIR-V -> MSL ---------------------------------------------
 
     // Maxwell program index of the geometry stage. Not the index the buffer cache
     // or our own per-stage arrays use for it.
     constexpr size_t GEOMETRY_PROGRAM = 4;
 
-    const std::optional<Shader::IR::Attribute> forwarded_layer = VideoCommon::FoldLayerGeometry(
-        programs, key.unique_hashes, static_cast<Maxwell::PrimitiveTopology>(key.state.topology));
+    std::optional<Shader::IR::Attribute> forwarded_layer;
+    if (device.SupportsViewportIndexLayer()) {
+        forwarded_layer = VideoCommon::FoldLayerGeometry(
+            programs, key.unique_hashes, static_cast<Maxwell::PrimitiveTopology>(key.state.topology));
+    }
 
     // Metal has no stream-out stage so transform feedback rides the capture
     // kernel. The guest vertex program runs as compute and a gather kernel moves
@@ -3142,6 +3143,9 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         key.unique_hashes[3] == 0 && uses_vertex_b) {
         Shader::IR::Program& vertex = programs[1];
         Shader::IR::Program& geometry = programs[GEOMETRY_PROGRAM];
+        // The stages run as compute shaders, whose layouts have no pointer windows
+        Shader::DropPointerWindows(vertex.info);
+        Shader::DropPointerWindows(geometry.info);
         const Shader::RuntimeInfo vertex_runtime =
             MakeRuntimeInfo(key.state, vertex, nullptr, /*has_geometry=*/true);
         Shader::Maxwell::ConvertLegacyToGeneric(vertex, vertex_runtime);
@@ -3153,7 +3157,11 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         geometry_runtime.y_negate = false;
         Shader::Maxwell::ConvertLegacyToGeneric(geometry, geometry_runtime);
 
-        const Shader::VaryingState geometry_stores = geometry.info.stores;
+        Shader::VaryingState geometry_stores = geometry.info.stores;
+        if (!device.SupportsViewportIndexLayer()) {
+            geometry_stores.Set(Shader::IR::Attribute::Layer, false);
+            geometry_stores.Set(Shader::IR::Attribute::ViewportIndex, false);
+        }
         const Shader::VtgVaryingLayout vertex_layout{vertex.info.stores};
         const Shader::VtgVaryingLayout geometry_layout{geometry_stores};
         const uint32_t input_vertices =
@@ -3164,81 +3172,81 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         if (Shader::Optimization::VtgVertexToCompute(
                 pools.inst, pools.block, vertex, MakeVtgVertexInputs(key.state), vertex_layout,
                 vtg->vertex_bindings)) {
-            if (Shader::Optimization::VtgGeometryToCompute(
+            if (!Shader::Optimization::VtgGeometryToCompute(
                     pools.inst, pools.block, geometry, *vtg_topology, input_vertices, vertex_layout,
                     geometry_layout, vtg->geometry_bindings)) {
-                Shader::Backend::Bindings vertex_compute_binding{};
-                const std::vector<uint32_t> vertex_spv = Shader::Backend::SPIRV::EmitSPIRV(
-                    graphics_profile, vertex_runtime, vertex, vertex_compute_binding);
-                vtg->vertex_kernel = RunOnLargeStack([&]() {
-                    return TranslateSpirvToMsl(device, vertex_spv, Shader::Stage::Compute,
-                                               vertex.info, binding_map, false);
-                });
+                LOG_ERROR(Render_Metal, "Geometry shader {:016x} cannot run as compute",
+                          key.unique_hashes[GEOMETRY_PROGRAM]);
+                return nullptr;
+            }
+            Shader::Backend::Bindings vertex_compute_binding{};
+            const std::vector<uint32_t> vertex_spv = Shader::Backend::SPIRV::EmitSPIRV(
+                graphics_profile, vertex_runtime, vertex, vertex_compute_binding);
+            vtg->vertex_kernel = RunOnLargeStack([&]() {
+                return TranslateSpirvToMsl(device, vertex_spv, Shader::Stage::Compute,
+                                           vertex.info, binding_map, false);
+            });
 
-                Shader::Backend::Bindings geometry_compute_binding{};
-                const std::vector<uint32_t> geometry_spv = Shader::Backend::SPIRV::EmitSPIRV(
-                    graphics_profile, geometry_runtime, geometry, geometry_compute_binding);
-                vtg->geometry_kernel = RunOnLargeStack([&]() {
-                    return TranslateSpirvToMsl(device, geometry_spv, Shader::Stage::Compute,
-                                               geometry.info, binding_map, false);
-                });
+            Shader::Backend::Bindings geometry_compute_binding{};
+            const std::vector<uint32_t> geometry_spv = Shader::Backend::SPIRV::EmitSPIRV(
+                graphics_profile, geometry_runtime, geometry, geometry_compute_binding);
+            vtg->geometry_kernel = RunOnLargeStack([&]() {
+                return TranslateSpirvToMsl(device, geometry_spv, Shader::Stage::Compute,
+                                           geometry.info, binding_map, false);
+            });
 
-                vtg_vertex_guest_info = vertex.info;
-                vtg_vertex_guest_info.storage_buffers_descriptors.resize(
-                    vtg->vertex_bindings.base);
-                vtg_geometry_guest_info = geometry.info;
-                vtg_geometry_guest_info.storage_buffers_descriptors.resize(
-                    vtg->geometry_bindings.base);
+            vtg_vertex_guest_info = vertex.info;
+            vtg_vertex_guest_info.storage_buffers_descriptors.resize(
+                vtg->vertex_bindings.base);
+            vtg_geometry_guest_info = geometry.info;
+            vtg_geometry_guest_info.storage_buffers_descriptors.resize(
+                vtg->geometry_bindings.base);
 
-                vtg->topology = *vtg_topology;
-                vtg->vertex_stride = vertex_layout.stride;
-                vtg->geometry_stride = geometry_layout.stride;
-                vtg->uses_constant_attributes = key.state.uses_constant_attributes;
-                vtg->constant_binding = key.state.constant_binding;
-                if (want_xfb_capture) {
-                    vtg->xfb_enabled = true;
-                    vtg->geometry_layout = geometry_layout;
-                }
+            vtg->topology = *vtg_topology;
+            vtg->vertex_stride = vertex_layout.stride;
+            vtg->geometry_stride = geometry_layout.stride;
+            vtg->uses_constant_attributes = key.state.uses_constant_attributes;
+            vtg->constant_binding = key.state.constant_binding;
+            if (want_xfb_capture) {
+                vtg->xfb_enabled = true;
+                vtg->geometry_layout = geometry_layout;
+            }
 
-                vtg_passthrough = Shader::Maxwell::GenerateVtgPassthroughVertex(
-                    pools.inst, pools.block, geometry, geometry_stores, geometry_layout);
-                Shader::RuntimeInfo passthrough_runtime =
-                    MakeRuntimeInfo(key.state, vtg_passthrough, nullptr, /*has_geometry=*/false);
-                passthrough_runtime.convert_depth_mode = key.state.ndc_minus_one_to_one;
-                passthrough_runtime.y_negate = key.state.y_direction_negate;
-                if (geometry_topology == Shader::OutputTopology::PointList) {
-                    passthrough_runtime.fixed_state_point_size =
-                        std::bit_cast<float>(key.state.point_size);
-                }
-                const std::vector<uint32_t> passthrough_spv = Shader::Backend::SPIRV::EmitSPIRV(
-                    graphics_profile, passthrough_runtime, vtg_passthrough, binding);
-                const bool rasterizes_points =
-                    geometry_topology == Shader::OutputTopology::PointList;
-                constexpr size_t VERTEX_SLOT = static_cast<size_t>(PipelineStage::Vertex);
-                constexpr size_t GEOMETRY_SLOT = static_cast<size_t>(PipelineStage::Geometry);
-                shaders[VERTEX_SLOT] = RunOnLargeStack([&]() {
-                    return TranslateSpirvToMsl(device, passthrough_spv, Shader::Stage::VertexB,
-                                               vtg_passthrough.info, binding_map,
-                                               rasterizes_points);
-                });
-                shader_ptrs[VERTEX_SLOT] = &shaders[VERTEX_SLOT];
-                infos[VERTEX_SLOT] = &vtg_vertex_guest_info;
-                infos[GEOMETRY_SLOT] = &vtg_geometry_guest_info;
-                previous_stage = &vtg_passthrough;
-                vtg_emulation = std::move(vtg);
-                if (vtg_emulation->xfb_enabled) {
-                    LOG_INFO(Render_Metal,
-                             "Running vertex shader {:016x} and geometry shader {:016x} as "
-                             "compute (with XFB)",
-                             key.unique_hashes[1], key.unique_hashes[GEOMETRY_PROGRAM]);
-                } else {
-                    LOG_INFO(Render_Metal,
-                             "Running vertex shader {:016x} and geometry shader {:016x} as compute",
-                             key.unique_hashes[1], key.unique_hashes[GEOMETRY_PROGRAM]);
-                }
+            vtg_passthrough = Shader::Maxwell::GenerateVtgPassthroughVertex(
+                pools.inst, pools.block, geometry, geometry_stores, geometry_layout);
+            Shader::RuntimeInfo passthrough_runtime =
+                MakeRuntimeInfo(key.state, vtg_passthrough, nullptr, /*has_geometry=*/false);
+            passthrough_runtime.convert_depth_mode = key.state.ndc_minus_one_to_one;
+            passthrough_runtime.y_negate = key.state.y_direction_negate;
+            if (geometry_topology == Shader::OutputTopology::PointList) {
+                passthrough_runtime.fixed_state_point_size =
+                    std::bit_cast<float>(key.state.point_size);
+            }
+            const std::vector<uint32_t> passthrough_spv = Shader::Backend::SPIRV::EmitSPIRV(
+                graphics_profile, passthrough_runtime, vtg_passthrough, binding);
+            const bool rasterizes_points =
+                geometry_topology == Shader::OutputTopology::PointList;
+            constexpr size_t VERTEX_SLOT = static_cast<size_t>(PipelineStage::Vertex);
+            constexpr size_t GEOMETRY_SLOT = static_cast<size_t>(PipelineStage::Geometry);
+            shaders[VERTEX_SLOT] = RunOnLargeStack([&]() {
+                return TranslateSpirvToMsl(device, passthrough_spv, Shader::Stage::VertexB,
+                                           vtg_passthrough.info, binding_map,
+                                           rasterizes_points);
+            });
+            shader_ptrs[VERTEX_SLOT] = &shaders[VERTEX_SLOT];
+            infos[VERTEX_SLOT] = &vtg_vertex_guest_info;
+            infos[GEOMETRY_SLOT] = &vtg_geometry_guest_info;
+            previous_stage = &vtg_passthrough;
+            vtg_emulation = std::move(vtg);
+            if (vtg_emulation->xfb_enabled) {
+                LOG_INFO(Render_Metal,
+                         "Running vertex shader {:016x} and geometry shader {:016x} as "
+                         "compute (with XFB)",
+                         key.unique_hashes[1], key.unique_hashes[GEOMETRY_PROGRAM]);
             } else {
-                LOG_WARNING(Render_Metal, "Geometry shader {:016x} cannot run as compute",
-                            key.unique_hashes[GEOMETRY_PROGRAM]);
+                LOG_INFO(Render_Metal,
+                         "Running vertex shader {:016x} and geometry shader {:016x} as compute",
+                         key.unique_hashes[1], key.unique_hashes[GEOMETRY_PROGRAM]);
             }
         }
     }
@@ -3249,6 +3257,14 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     // When VTG compute emulation handles both VS+GS and XFB, no separate VS capture kernel is
     // needed.
     const bool want_vs_xfb_capture = want_xfb_capture && !vtg_emulation;
+    if (want_vs_xfb_capture) {
+        // The compute capture kernel reuses the vertex stage's argument buffer and binds no
+        // push constants, so the vertex stage drops pointer windows while fragment keeps them.
+        const size_t vertex_program = uses_vertex_b ? 1 : 0;
+        if (key.unique_hashes[vertex_program] != 0) {
+            Shader::DropPointerWindows(programs[vertex_program].info);
+        }
+    }
     std::unique_ptr<GeometryEmulation> geometry_emulation = want_vs_xfb_capture ? std::make_unique<GeometryEmulation>()
                                                   : std::unique_ptr<GeometryEmulation>{};
 
