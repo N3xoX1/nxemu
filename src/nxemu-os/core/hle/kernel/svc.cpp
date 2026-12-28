@@ -6,10 +6,11 @@
 #include <type_traits>
 
 #include "core/core.h"
-#include "core/hle/kernel/hle_zstd.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/kernel/svc.h"
 #include "module_common/log.h"
+#include <nxemu-module-spec/operating_system.h>
+#include <nxemu-module-spec/system_loader.h>
 
 namespace Kernel::Svc {
 
@@ -4169,9 +4170,6 @@ static void Call32(Core::System& system, uint32_t imm, std::span<uint64_t, 8> ar
 }
 
 static void Call64(Core::System& system, uint32_t imm, std::span<uint64_t, 8> args) {
-    if (Kernel::HleZstd::HandleSvc(system, imm, args)) {
-        return;
-    }
     switch (static_cast<SvcId>(imm)) {
     case SvcId::SetHeapSize:
         return SvcWrap_SetHeapSize64(system, args);
@@ -4420,6 +4418,9 @@ static void Call64(Core::System& system, uint32_t imm, std::span<uint64_t, 8> ar
     case SvcId::UnmapInsecureMemory:
         return SvcWrap_UnmapInsecureMemory64(system, args);
     default:
+        if (imm >= FUNCTION_HOOK_SVC_FIRST && imm <= FUNCTION_HOOK_SVC_LAST) {
+            return system.GetSystemModules().Systemloader().OnHookedCall(imm - FUNCTION_HOOK_SVC_FIRST, args.data());
+        }
         LOG_CRITICAL(Kernel_SVC, "Unknown SVC {:x}!", imm);
         break;
     }

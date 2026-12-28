@@ -6,6 +6,7 @@
 
 #include <nxemu-module-spec/cpu.h>
 #include "module_common/log.h"
+#include <nxemu-module-spec/operating_system.h>
 #include "nce/decode.h"
 #include "nce/guest_context.h"
 #include "nce/instructions.h"
@@ -353,10 +354,13 @@ void Patcher::PatchCaves(const uint8_t * program_image, uint64_t code_offset, ui
                                       cave_size / sizeof(uint32_t)};
     const uint64_t caves_from_text = cave_offset - code_offset;
     for (size_t i = 0; i < cave_words.size(); i++) {
-        if (SVC svc{cave_words[i]}; svc.Verify() && svc.GetValue() <= m_max_svc_id) {
+        SVC svc{cave_words[i]};
+        const uint32_t svc_id = svc.GetValue();
+        const bool is_function_hook = svc_id >= FUNCTION_HOOK_SVC_FIRST && svc_id <= FUNCTION_HOOK_SVC_LAST;
+        if (svc.Verify() && (svc_id <= m_max_svc_id || is_function_hook)) {
             const uintptr_t this_offset = caves_from_text + i * sizeof(uint32_t);
             this->BranchToPatch(this_offset);
-            WriteSvcTrampoline(this_offset + sizeof(uint32_t), svc.GetValue());
+            WriteSvcTrampoline(this_offset + sizeof(uint32_t), svc_id);
         }
     }
     curr_patch->m_patched_size = caves_from_text + cave_size;
