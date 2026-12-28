@@ -144,7 +144,6 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
     static constexpr size_t UNSET_CHANNEL{std::numeric_limits<size_t>::max()};
 
     static constexpr MemoryBudget::Floor MEMORY_FLOOR{.expected = 1_GiB + 125_MiB, .critical = 1_GiB + 625_MiB};
-    static constexpr size_t GC_EMERGENCY_COUNTS = 2;
     static constexpr uint64_t COSTLY_KEEP_TICKS = 300;
 
     using Runtime = typename P::Runtime;
@@ -204,6 +203,26 @@ public:
                              Coherence::ManagerMode mode = Coherence::ManagerMode::Off) noexcept {
         coherence_manager = manager;
         coherence_mode = mode;
+    }
+
+    void SetMemoryUsageAccount(MemoryUsageAccount* account) noexcept {
+        memory_usage = account;
+    }
+
+    [[nodiscard]] uint64_t GetDeviceLocalMemory() const noexcept {
+        if constexpr (HAS_DEVICE_MEMORY_INFO) {
+            return runtime.GetDeviceLocalMemory();
+        } else {
+            return 0;
+        }
+    }
+
+    [[nodiscard]] bool CanReportMemoryUsage() const noexcept {
+        return runtime.CanReportMemoryUsage();
+    }
+
+    [[nodiscard]] EvictionReuploadCounter::Stats EvictionStats() const noexcept {
+        return eviction_reuploads.GetStats();
     }
 
     void TickFrame();
@@ -764,7 +783,7 @@ private:
     void OnChannelErase(size_t storage_id) final override;
 
     /// Runs the Garbage Collector.
-    void RunGarbageCollector();
+    uint64_t RunGarbageCollector();
 
     void PrepareRenderTargets(bool is_clear, const VideoCommon::IR::ClearCommand* clear);
 
@@ -988,7 +1007,8 @@ private:
     bool QueueGCReadback(ImageId id);
     /// Images the GPU wrote later cover all the guest memory of the image
     [[nodiscard]] bool IsCoveredByNewerWrites(ImageId id, const ImageBase& image);
-    void PollGCReadbacks();
+    uint64_t PollGCReadbacks();
+    [[nodiscard]] uint64_t ImageTrackedBytes(const ImageBase& image) noexcept;
     void CancelPendingDownloads(ImageId id);
     /// CancelPendingDownloads for several images, in one walk of the queued downloads
     void CancelPendingDownloads(std::span<const ImageId> ids);
@@ -1315,6 +1335,10 @@ private:
         uint64_t gpu_modified_clears{};
     };
     RenderTargetMark rt_mark{};
+
+    MemoryUsageAccount* memory_usage = nullptr;
+    uint64_t tracked_texture_bytes = 0;
+    EvictionReuploadCounter eviction_reuploads{};
 };
 
 } // namespace VideoCommon

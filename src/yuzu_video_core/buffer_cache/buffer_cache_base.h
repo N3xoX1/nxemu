@@ -281,6 +281,14 @@ public:
         delayed_destruction_ring.Attach(manager);
     }
 
+    void SetMemoryUsageAccount(MemoryUsageAccount* account) noexcept {
+        memory_usage = account;
+    }
+
+    [[nodiscard]] EvictionReuploadCounter::Stats EvictionStats() const noexcept {
+        return eviction_reuploads.GetStats();
+    }
+
     void TickFrame();
 
     void WriteMemory(DAddr device_addr, uint64_t size);
@@ -864,7 +872,7 @@ private:
         }
     }
 
-    void RunGarbageCollector();
+    uint64_t RunGarbageCollector();
 
     void BindHostIndexBuffer();
 
@@ -1316,5 +1324,9 @@ private:
     /// Raised each time a buffer is registered in or unregistered from page_table
     uint64_t page_table_generation = 1;
     Common::ScratchBuffer<uint8_t> tmp_buffer;
+
+    MemoryUsageAccount* memory_usage = nullptr;
+    uint64_t tracked_buffer_bytes = 0;
+    EvictionReuploadCounter eviction_reuploads{};
 };
 } // namespace VideoCommon

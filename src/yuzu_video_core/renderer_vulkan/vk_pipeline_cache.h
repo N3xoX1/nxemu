@@ -53,6 +53,7 @@ class ShaderNotify;
 
 namespace VideoCommon {
 class GuestPipelineRecorder;
+class MemoryUsageAccount;
 }
 
 namespace Vulkan {
@@ -138,6 +139,10 @@ public:
 
     void SetBeforeBlockingLookup(std::function<void()>&& callback) {
         before_blocking_lookup = std::move(callback);
+    }
+
+    void SetMemoryUsageAccount(VideoCommon::MemoryUsageAccount* account) noexcept {
+        memory_usage = account;
     }
 
     /// Waits for the pipeline of the current draw when CurrentGraphicsPipeline skipped it only
@@ -377,6 +382,7 @@ private:
     /// Compiles a recipe for what the driver keeps of it, and drops the pipeline.
     VideoCommon::ShaderProfile::Built BuildAndDrop(const VideoCommon::ShaderProfile::Recipe& recipe);
     std::unique_ptr<VideoCommon::ShaderProfile::StaticPrebuild> game_shaders;
+    VideoCommon::MemoryUsageAccount* memory_usage = nullptr;
 };
 
 } // namespace Vulkan

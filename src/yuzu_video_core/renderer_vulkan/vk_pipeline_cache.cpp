@@ -567,7 +567,7 @@ struct PipelineCache::ProgressiveWarmup {
         scheduler = std::make_unique<ProgressivePipelineWarmup>(
             cache.runtime_builds, jobs.size(), [this](size_t index) { return Build(index); },
             [this] { cache.shader_notify.MarkBackgroundWarmupDone(); },
-            MemoryPressurePolicy(cache.device));
+            MemoryPressurePolicy(cache.device, cache.memory_usage));
     }
 
     void Stop() {
@@ -658,12 +658,27 @@ struct PipelineCache::ProgressiveWarmup {
     }
 
 private:
-    static WarmupPressurePolicy MemoryPressurePolicy(const Device& device) {
+    static WarmupPressurePolicy MemoryPressurePolicy(
+        const Device& device, VideoCommon::MemoryUsageAccount* memory_usage) {
         WarmupPressurePolicy policy;
+        if (memory_usage != nullptr) {
+            if (device.CanReportMemoryUsage()) {
+                policy.under_pressure = [&device, memory_usage] {
+                    memory_usage->RecordDriverUsage(device.GetDeviceMemoryUsage());
+                    return memory_usage->HoldsBackSpeculation();
+                };
+            } else if (memory_usage->DeviceLimit() != 0) {
+                policy.under_pressure = [memory_usage] {
+                    return memory_usage->HoldsBackSpeculation();
+                };
+            }
+            return policy;
+        }
         // Without VK_EXT_memory_budget the usage is unknown: never wait.
         if (device.CanReportMemoryUsage()) {
             policy.under_pressure = [&device] {
-                return VideoCommon::MemoryBudget::HoldsBackSpeculation(device.GetDeviceMemoryUsage(), device.GetDeviceLocalMemory());
+                return VideoCommon::MemoryBudget::HoldsBackSpeculation(
+                    device.GetDeviceMemoryUsage(), device.GetDeviceLocalMemory());
             };
         }
         return policy;

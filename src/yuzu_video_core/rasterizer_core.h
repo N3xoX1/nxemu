@@ -20,6 +20,7 @@
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/memory_manager.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/recursive_mutex.h"
 #include "yuzu_video_core/texture_cache/types.h"
@@ -566,6 +567,7 @@ protected:
     const IR::DrawBlocks* ir_draw{};
     uint32_t frame_draws{};
     uint32_t frame_skipped_draws{};
+    MemoryUsageAccount memory_usage{};
 
     /// Ties the caches to the ticks of the GPU and to the coherence manager. For the end of the
     /// constructor of Derived, once its objects exist.
@@ -579,6 +581,11 @@ protected:
                                            });
         Self().Textures().SetLifetimeManager(&Self().Lifetime());
         Self().Buffers().SetLifetimeManager(&Self().Lifetime());
+        memory_usage.Configure(Self().Textures().GetDeviceLocalMemory(),
+                               Self().Textures().CanReportMemoryUsage());
+        Self().Textures().SetMemoryUsageAccount(&memory_usage);
+        Self().Buffers().SetMemoryUsageAccount(&memory_usage);
+        Self().Pipelines().SetMemoryUsageAccount(&memory_usage);
         Self().Textures().SetCoherenceManager(&Self().CoherenceManager(), Self().CoherenceMode());
         if (Self().CoherenceMode() != Coherence::ManagerMode::Off ||
             Self().CoherenceManager().DependenciesEnabled()) {
@@ -589,6 +596,9 @@ protected:
     /// Undoes it, for the start of the destructor of Derived, while the caches and the scheduler are
     /// all still there. The fence worker uses them until it joins.
     void DisconnectCaches() {
+        Self().Pipelines().SetMemoryUsageAccount(nullptr);
+        Self().Buffers().SetMemoryUsageAccount(nullptr);
+        Self().Textures().SetMemoryUsageAccount(nullptr);
         Self().DeviceMemory().SetCoherenceManager(nullptr);
         if (Self().CoherenceMode() != Coherence::ManagerMode::Off) {
             Self().CoherenceManager().OnFrame(1);

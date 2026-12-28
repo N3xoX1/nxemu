@@ -74,21 +74,26 @@ BufferCache<P>::~BufferCache() {
 }
 
 template <class P>
-void BufferCache<P>::RunGarbageCollector() {
+uint64_t BufferCache<P>::RunGarbageCollector() {
     const bool aggressive_gc = total_used_memory >= memory_levels.critical;
     const uint64_t ticks_to_destroy = aggressive_gc ? 60 : 120;
     int num_iterations = aggressive_gc ? 64 : 32;
-    const auto clean_up = [this, &num_iterations](BufferId buffer_id) {
+    uint64_t evicted_bytes = 0;
+    const auto clean_up = [this, &num_iterations, &evicted_bytes](BufferId buffer_id) {
         if (num_iterations == 0) {
             return true;
         }
         --num_iterations;
         Buffer& buffer = slot_buffers[buffer_id];
+        const uint64_t size = buffer.SizeBytes();
+        evicted_bytes += Common::AlignUp(size, 1024);
+        eviction_reuploads.RecordEviction(buffer.CpuAddr(), size);
         DownloadBufferMemory(buffer);
         DeleteBuffer(buffer_id);
         return false;
     };
     lru_cache.ForEachItemBelow(frame_tick - ticks_to_destroy, clean_up);
+    return evicted_bytes;
 }
 
 template <class P>
@@ -125,18 +130,54 @@ void BufferCache<P>::TickFrame() {
     channel_state->uniform_buffer_skip_cache_size = skip_preferred ? DEFAULT_SKIP_CACHE_SIZE : 0;
 
     // Reclaim GPU-completed retired buffers before checking GC pressure so dead VRAM is freed first.
-    const bool near_memory_limit = total_used_memory >= memory_levels.expected;
+    const bool reports_usage = runtime.CanReportMemoryUsage();
+    const uint64_t usage_before = memory_usage ? memory_usage->CurrentUsage() : total_used_memory;
+    const bool near_memory_limit = usage_before >= memory_levels.expected;
     delayed_destruction_ring.Tick(near_memory_limit);
 
-    // If we can obtain the memory info, use it instead of the estimate.
-    if (runtime.CanReportMemoryUsage()) {
+    // If we can obtain the memory info, use the shared account updated after texture eviction.
+    if (memory_usage) {
+        if (reports_usage) {
+            if (near_memory_limit) {
+                total_used_memory = memory_usage->RecordDriverUsage(runtime.GetDeviceMemoryUsage());
+            } else {
+                total_used_memory = memory_usage->CurrentUsage();
+            }
+        } else {
+            total_used_memory = memory_usage->SetBufferBytes(tracked_buffer_bytes);
+        }
+    } else if (reports_usage) {
         total_used_memory = runtime.GetDeviceMemoryUsage();
+    } else {
+        total_used_memory = tracked_buffer_bytes;
     }
     if (total_used_memory >= memory_levels.expected) {
-        RunGarbageCollector();
+        const uint64_t driver_before = memory_usage ? memory_usage->RawDriverUsage() : 0;
+        const uint64_t evicted_bytes = RunGarbageCollector();
+        if (memory_usage && evicted_bytes != 0) {
+            if (reports_usage) {
+                total_used_memory = memory_usage->FinishEvictionPass(
+                    driver_before, runtime.GetDeviceMemoryUsage(), evicted_bytes);
+            } else {
+                total_used_memory = memory_usage->SetBufferBytes(tracked_buffer_bytes);
+            }
+        }
     }
     ++frame_tick;
     RemoveUnusedSparseBuffers();
+
+    static const bool profile_memory = [] {
+        const char* const value = std::getenv("NXEMU_MEMORY_PROFILE");
+        return value != nullptr && value[0] == '1';
+    }();
+    if (profile_memory && frame_tick % 300 == 0) {
+        const EvictionReuploadCounter::Stats gc_stats = eviction_reuploads.GetStats();
+        LOG_INFO(HW_GPU,
+                 "Buffer memory: device_used_mib={} tracked_mib={} evictions={} reuploads={} "
+                 "reupload_mib={}",
+                 total_used_memory / 1_MiB, tracked_buffer_bytes / 1_MiB, gc_stats.evictions,
+                 gc_stats.reuploads, gc_stats.reuploaded_bytes / 1_MiB);
+    }
 
     for (Async_Buffer& buffer : async_buffers_death_ring) {
         runtime.FreeDeferredStagingBuffer(buffer);
@@ -2989,11 +3030,16 @@ void BufferCache<P>::ChangeRegister(BufferId buffer_id) {
     const size_t size = buffer.SizeBytes();
     if (insert) {
         device_memory.RegisterFlushCacheRegion(buffer.CpuAddr(), size, CacheType::BufferCache);
-        total_used_memory += Common::AlignUp(size, 1024);
+        const uint64_t aligned = Common::AlignUp(size, 1024);
+        tracked_buffer_bytes += aligned;
+        total_used_memory += aligned;
         buffer.setLRUID(lru_cache.Insert(buffer_id, frame_tick));
         buffer.SetLRUTick(frame_tick);
     } else {
-        total_used_memory -= Common::AlignUp(size, 1024);
+        const uint64_t aligned = Common::AlignUp(size, 1024);
+        tracked_buffer_bytes =
+            tracked_buffer_bytes > aligned ? tracked_buffer_bytes - aligned : 0;
+        total_used_memory = total_used_memory > aligned ? total_used_memory - aligned : 0;
         lru_cache.Free(buffer.getLRUID());
     }
     ++page_table_generation;
@@ -3091,6 +3137,11 @@ bool BufferCache<P>::SynchronizeBuffer(Buffer& buffer, DAddr device_addr, uint32
 template <class P>
 void BufferCache<P>::UploadMemory(Buffer& buffer, uint64_t total_size_bytes,
                                   std::span<BufferCopy> copies) {
+    if (eviction_reuploads.HasEvictions()) [[unlikely]] {
+        for (const BufferCopy& copy : copies) {
+            eviction_reuploads.NoteRangeUpload(buffer.CpuAddr() + copy.dst_offset, copy.size);
+        }
+    }
     if (runtime.HasReadbackReferences()) {
         for (const BufferCopy& copy : copies) {
             VideoCommon::InvalidateReadbackReference(buffer, copy.dst_offset, copy.size);
@@ -3610,7 +3661,10 @@ void BufferCache<P>::RetireReplacedBuffers(std::span<const BufferId> replaced_id
     });
     for (const BufferId buffer_id : replaced_ids) {
         Buffer& buffer = slot_buffers[buffer_id];
-        total_used_memory -= Common::AlignUp(buffer.SizeBytes(), 1024);
+        const uint64_t aligned = Common::AlignUp(buffer.SizeBytes(), 1024);
+        tracked_buffer_bytes =
+            tracked_buffer_bytes > aligned ? tracked_buffer_bytes - aligned : 0;
+        total_used_memory = total_used_memory > aligned ? total_used_memory - aligned : 0;
         lru_cache.Free(buffer.getLRUID());
         RetireBuffer(buffer_id);
     }
