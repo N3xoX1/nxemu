@@ -203,8 +203,8 @@ kernel void convert_indices(device const uchar* src [[buffer(0)]],
         return;
     }
 
-    // Quads and quad strips. The corner order matches the Vulkan backend's
-    // generated buffers. Reverse it and the facing flips and the quad is culled.
+    // Quads and quad strips, with the corners of index_expansion.h: reverse them and the facing flips
+    // and the quad is culled.
     uint corners[6];
     uint stride;
     if (p.mode == 0u) {
@@ -213,8 +213,8 @@ kernel void convert_indices(device const uchar* src [[buffer(0)]],
         corners[3] = 0u; corners[4] = 2u; corners[5] = 3u;
     } else {
         stride = 2u;
-        corners[0] = 0u; corners[1] = 3u; corners[2] = 1u;
-        corners[3] = 0u; corners[4] = 2u; corners[5] = 3u;
+        corners[0] = 0u; corners[1] = 1u; corners[2] = 3u;
+        corners[3] = 0u; corners[4] = 3u; corners[5] = 2u;
     }
 
     const uint base = id * stride;

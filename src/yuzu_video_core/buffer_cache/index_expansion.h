@@ -23,7 +23,7 @@ enum class IndexExpansion : uint8_t {
 /// Corners of the two triangles of a quad. The order decides which side faces the camera, and has to
 /// be the one of the index conversion shaders of both backends.
 inline constexpr std::array<uint32_t, 6> QUAD_CORNERS{0, 1, 2, 0, 2, 3};
-inline constexpr std::array<uint32_t, 6> QUAD_STRIP_CORNERS{0, 3, 1, 0, 2, 3};
+inline constexpr std::array<uint32_t, 6> QUAD_STRIP_CORNERS{0, 1, 3, 0, 3, 2};
 
 /// Indices that @p count vertices give. Computed on 64 bits: the count comes from the guest.
 [[nodiscard]] constexpr uint64_t ExpandedIndexCount(IndexExpansion expansion,

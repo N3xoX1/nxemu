@@ -128,7 +128,7 @@ void TestMoveAhead() {
 /// The conversion as the shaders of both backends write it, one output index at a time.
 uint32_t Reference(IndexExpansion expansion, uint32_t at, uint32_t count) {
     static constexpr uint32_t quads[]{0, 1, 2, 0, 2, 3};
-    static constexpr uint32_t strips[]{0, 3, 1, 0, 2, 3};
+    static constexpr uint32_t strips[]{0, 1, 3, 0, 3, 2};
     switch (expansion) {
     case IndexExpansion::Quads:
         return at / 6 * 4 + quads[at % 6];
