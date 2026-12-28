@@ -158,6 +158,29 @@ public:
     BlitImageHelper& blit_image_helper;
     const ::Settings::ResolutionScalingInfo& resolution;
 
+    struct DimensionsStorage {
+        Owned<MTL::Texture> texture;
+        uint64_t resource_id{};
+        uint64_t bytes{};
+        Scheduler* scheduler{};
+
+        ~DimensionsStorage();
+    };
+
+    [[nodiscard]] uint64_t DimensionsMemoryUsage() const {
+        uint64_t bytes{};
+        for (const std::pair<const uint64_t, std::weak_ptr<DimensionsStorage>>& entry :
+             dimensions_by_extent) {
+            if (const std::shared_ptr<DimensionsStorage> storage = entry.second.lock()) {
+                bytes += storage->bytes;
+            }
+        }
+        return bytes;
+    }
+
+    // Only the owning views retain storage, including views awaiting GPU retirement.
+    std::unordered_map<uint64_t, std::weak_ptr<DimensionsStorage>> dimensions_by_extent;
+
 private:
     // The encoder copies resource IDs out of these tables into immutable argument buffers.
     VideoCommon::Bindless::ImageSlots image_slots{VideoCommon::Bindless::MAX_SLOTS};
@@ -392,6 +415,12 @@ public:
     [[nodiscard]] MTL::Texture* StencilView();
     [[nodiscard]] MTL::Texture* ColorView();
 
+    [[nodiscard]] uint64_t DimensionsResourceId(TextureCacheRuntime& runtime);
+
+    [[nodiscard]] bool HasDimensionsStorage() const noexcept {
+        return dimensions_storage != nullptr;
+    }
+
     /// Size in bytes of the guest range a texel-buffer view covers. Only means
     /// anything for a view built by the buffer constructor.
     [[nodiscard]] uint32_t BufferSize() const noexcept {
@@ -495,6 +524,7 @@ private:
     /// Storage views keyed by declared image format, see StorageView.
     std::unordered_map<uint32_t, Owned<MTL::Texture>> storage_views;
     Owned<MTL::Texture> stencil_view;
+    std::shared_ptr<TextureCacheRuntime::DimensionsStorage> dimensions_storage;
     /// Backing 1x1 zero-filled textures for NULL_IMAGE_VIEW_ID (2DArray[6] + 3D + 2DMS).
     std::array<Owned<MTL::Texture>, 3> null_backing_textures;
     MTL::PixelFormat pixel_format{MTL::PixelFormatInvalid};

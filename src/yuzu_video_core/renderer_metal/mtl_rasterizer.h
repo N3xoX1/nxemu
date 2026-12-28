@@ -694,6 +694,7 @@ private:
         uint32_t handle_or_const{};
         Shader::TextureType type{};
         bool is_multisample{};
+        bool dimensions_only{};
         bool via_header_index{};
         bool is_rescaling{};
         bool desc_rescaled{};

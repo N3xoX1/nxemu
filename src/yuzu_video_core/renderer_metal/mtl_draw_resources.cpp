@@ -35,6 +35,16 @@ namespace Metal {
 
 using Tegra::Engines::Maxwell3D;
 
+namespace {
+
+[[nodiscard]] bool UsesDimensionsStorage(const Shader::TextureDescriptor& desc,
+                                         bool vertex_stage) noexcept {
+    return vertex_stage && desc.dimensions_only && !desc.is_bindless && !desc.is_depth &&
+           !desc.is_multisample && desc.type == Shader::TextureType::Color2D;
+}
+
+} // Anonymous namespace
+
 void RasterizerMetal::BindTexelBuffers(
     std::optional<size_t> stage, std::span<const Shader::TextureBufferDescriptor> texture_buffers,
     std::span<const Shader::ImageBufferDescriptor> image_buffers,
@@ -392,6 +402,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                                 entry.handle_or_const != handle_or_const ||
                                 entry.type != desc.type ||
                                 entry.is_multisample != desc.is_multisample ||
+                                entry.dimensions_only != desc.dimensions_only ||
                                 entry.via_header_index != via_header_index ||
                                 entry.is_rescaling != track_stage_rescaling ||
                                 entry.raw_handles.size() != desc.count) {
@@ -471,9 +482,12 @@ void RasterizerMetal::ConfigureGraphicsResources(
                         continue;
                     }
                 }
+                const bool uses_dimensions_storage =
+                    UsesDimensionsStorage(desc, metal_index == VERTEX_STAGE);
                 ForEachTextureHandle(desc, bind, via_header_index, [&](auto handle) {
-                    views.push_back(
-                        {.index = handle.first, .dimensions_only = desc.dimensions_only});
+                    views.push_back({.index = handle.first,
+                                     .dimensions_only = desc.dimensions_only,
+                                     .uses_dimensions_storage = uses_dimensions_storage});
                     samplers.push_back(memoize_samplers
                                            ? m_sampler_cache.Get(handle.second, lookup_sampler)
                                            : lookup_sampler(handle.second));
@@ -707,7 +721,12 @@ void RasterizerMetal::ConfigureGraphicsResources(
             }
             const LargeDescRecord& large_rec = large_desc_records[large_rec_it++];
             const bool use_slots = draw_pipeline.UsesSlotTables() && desc.count >= 64;
-            const auto resolve_image = [&](VideoCommon::ImageViewId id, const ImageView& view) {
+            const bool uses_dims = UsesDimensionsStorage(desc, is_vertex_stage);
+            const auto resolve_image = [&](VideoCommon::ImageViewId id, ImageView& view) -> uint64_t {
+                if (uses_dims && view.image_id &&
+                    m_texture_cache.IsBoundRenderTarget(view.image_id)) {
+                    return view.DimensionsResourceId(m_texture_cache_runtime);
+                }
                 return use_slots ? m_texture_cache_runtime.SampledImageId(id, view, desc)
                                  : view.ResourceId(desc.type, desc.is_multisample);
             };
@@ -774,7 +793,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                     uint64_t texture_id = null_tex_id;
                     uint64_t sampler_id_value = last_default_sampler_res_id;
                     if (view_id) {
-                        const ImageView& view = m_texture_cache.GetImageView(view_id);
+                        ImageView& view = m_texture_cache.GetImageView(view_id);
                         if (track_stage_rescaling) {
                             desc_rescaled |= m_texture_cache.IsRescaling(view);
                         }
@@ -859,8 +878,9 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 uint64_t texture_id = null_tex_id;
                 uint64_t sampler_id_value = last_default_sampler_res_id;
                 if (view_id) {
-                    const ImageView& view = m_texture_cache.GetImageView(view_id);
-                    if (is_vertex_stage && m_texture_cache.IsImageGpuModified(view.image_id)) {
+                    ImageView& view = m_texture_cache.GetImageView(view_id);
+                    if (is_vertex_stage && !desc.dimensions_only &&
+                        m_texture_cache.IsImageGpuModified(view.image_id)) {
                         out[metal_index].reads_gpu_texture = true;
                     }
                     if (track_stage_rescaling) {
@@ -907,6 +927,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                     fill_slot->handle_or_const = large_rec.handle_or_const;
                     fill_slot->type = desc.type;
                     fill_slot->is_multisample = desc.is_multisample;
+                    fill_slot->dimensions_only = desc.dimensions_only;
                     fill_slot->via_header_index = via_header_index;
                     fill_slot->is_rescaling = track_stage_rescaling;
                     fill_slot->desc_rescaled = desc_rescaled;

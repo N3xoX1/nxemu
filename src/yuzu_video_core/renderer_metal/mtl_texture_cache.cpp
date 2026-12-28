@@ -3427,8 +3427,60 @@ MTL::Texture* ImageView::StorageView(Shader::TextureType texture_type,
     return raw;
 }
 
+TextureCacheRuntime::DimensionsStorage::~DimensionsStorage() {
+    if (texture && scheduler != nullptr) {
+        scheduler->KeepAlive(texture.get(), texture.get());
+    }
+}
+
 MTL::Texture* ImageView::ColorView() {
     return render_target.get();
+}
+
+uint64_t ImageView::DimensionsResourceId(TextureCacheRuntime& runtime_) {
+    if (!image_id || type != VideoCommon::ImageViewType::e2D || range.base.level != 0 ||
+        range.extent.levels != 1 || samples != 1 ||
+        True(flags & VideoCommon::ImageViewFlagBits::Slice)) {
+        return ResourceId(Shader::TextureType::Color2D);
+    }
+    if (dimensions_storage != nullptr) {
+        return dimensions_storage->resource_id;
+    }
+    const bool scaled = IsRescaled();
+    const uint32_t width = scaled ? runtime_.resolution.ScaleUp(size.width) : size.width;
+    const uint32_t height = scaled ? runtime_.resolution.ScaleUp(size.height) : size.height;
+    const uint64_t key = (uint64_t{width} << 32) | height;
+    std::weak_ptr<TextureCacheRuntime::DimensionsStorage>& cached =
+        runtime_.dimensions_by_extent[key];
+    if (std::shared_ptr<TextureCacheRuntime::DimensionsStorage> existing = cached.lock()) {
+        dimensions_storage = std::move(existing);
+        return dimensions_storage->resource_id;
+    }
+
+    Owned<MTL::TextureDescriptor> desc =
+        Adopt(MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatR8Unorm, width, height,
+                                                          false));
+    if (!desc) {
+        return ResourceId(Shader::TextureType::Color2D);
+    }
+    desc->setUsage(MTL::TextureUsageShaderRead);
+    desc->setStorageMode(MTL::StorageModePrivate);
+    Owned<MTL::Texture> tex = Adopt(runtime_.device.GetDevice()->newTexture(desc.get()));
+    if (!tex) {
+        return ResourceId(Shader::TextureType::Color2D);
+    }
+    runtime_.device.AddResidentAllocation(tex.get());
+    runtime_.device.CommitResidency();
+
+    std::shared_ptr<TextureCacheRuntime::DimensionsStorage> storage =
+        std::make_shared<TextureCacheRuntime::DimensionsStorage>();
+    storage->resource_id = tex->gpuResourceID()._impl;
+    storage->bytes = tex->allocatedSize();
+    storage->scheduler = &runtime_.scheduler;
+    storage->texture = std::move(tex);
+    cached = storage;
+    dimensions_storage = std::move(storage);
+    return dimensions_storage->resource_id;
 }
 
 MTL::Texture* ImageView::DepthView() {
