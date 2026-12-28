@@ -49,7 +49,7 @@ Result NpadAbstractButtonHandler::UpdateAllButtonWithHomeProtection(uint64_t aru
     const NpadIdType npad_id = properties_handler->GetNpadId();
     auto* data = applet_resource_holder->applet_resource->GetAruidData(aruid);
 
-    if (data == nullptr) {
+    if (data == nullptr || data->shared_memory_format == nullptr) {
         return ResultSuccess;
     }
 
@@ -74,6 +74,9 @@ void NpadAbstractButtonHandler::UpdateAllButtonLifo() {
     NpadIdType npad_id = properties_handler->GetNpadId();
     for (std::size_t i = 0; i < AruidIndexMax; i++) {
         auto* data = applet_resource_holder->applet_resource->GetAruidDataByIndex(i);
+        if (!data->flag.is_assigned || data->shared_memory_format == nullptr) {
+            continue;
+        }
         auto& npad_entry = data->shared_memory_format->npad.npad_entry[NpadIdTypeToIndex(npad_id)];
         UpdateButtonLifo(npad_entry, data->aruid);
     }
@@ -83,6 +86,9 @@ void NpadAbstractButtonHandler::UpdateCoreBatteryState() {
     NpadIdType npad_id = properties_handler->GetNpadId();
     for (std::size_t i = 0; i < AruidIndexMax; i++) {
         auto* data = applet_resource_holder->applet_resource->GetAruidDataByIndex(i);
+        if (!data->flag.is_assigned || data->shared_memory_format == nullptr) {
+            continue;
+        }
         auto& npad_entry = data->shared_memory_format->npad.npad_entry[NpadIdTypeToIndex(npad_id)];
         UpdateButtonLifo(npad_entry, data->aruid);
     }
@@ -91,7 +97,7 @@ void NpadAbstractButtonHandler::UpdateCoreBatteryState() {
 void NpadAbstractButtonHandler::UpdateButtonState(uint64_t aruid) {
     NpadIdType npad_id = properties_handler->GetNpadId();
     auto* data = applet_resource_holder->applet_resource->GetAruidData(aruid);
-    if (data == nullptr) {
+    if (data == nullptr || data->shared_memory_format == nullptr) {
         return;
     }
     auto& npad_entry = data->shared_memory_format->npad.npad_entry[NpadIdTypeToIndex(npad_id)];
@@ -107,7 +113,7 @@ Result NpadAbstractButtonHandler::SetHomeProtection(bool is_enabled, uint64_t ar
     }
 
     auto* data = applet_resource_holder->applet_resource->GetAruidData(aruid);
-    if (data == nullptr) {
+    if (data == nullptr || data->shared_memory_format == nullptr) {
         return ResultSuccess;
     }
 

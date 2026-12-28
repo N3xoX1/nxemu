@@ -213,6 +213,16 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
         target_link_libraries(test_dynarmic_armv8_instructions PRIVATE ${_cpu_x64_libs})
     endif()
     nxemu_unit_test(test_dynarmic_armv8_instructions LINUX)
+
+    # Scalar saturation, half-precision scalars, 32-bit SHA1 and privileged system registers.
+    add_executable(test_dynarmic_missing_instructions dynarmic_missing_instructions/jit.cpp
+        $<TARGET_OBJECTS:nxemu-cpu>)
+    target_include_directories(test_dynarmic_missing_instructions PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_dynarmic_missing_instructions PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl)
+    if(ARCHITECTURE_x86_64)
+        target_link_libraries(test_dynarmic_missing_instructions PRIVATE ${_cpu_x64_libs})
+    endif()
+    nxemu_unit_test(test_dynarmic_missing_instructions LINUX)
 endif()
 
 # Real Fermi2D, software blitter, GPU page tables and device-memory mappings.
@@ -718,6 +728,12 @@ add_executable(test_shader_memory_writes shader_memory_writes/memory_writes.cpp)
 target_include_directories(test_shader_memory_writes PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_shader_memory_writes PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_shader_memory_writes)
+
+# Tessellation control shaders that store their outputs straight to the output buffer.
+add_executable(test_shader_direct_outputs shader_direct_outputs/direct_outputs.cpp)
+target_include_directories(test_shader_direct_outputs PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_shader_direct_outputs PRIVATE nxemu_test_support shader_recompiler yuzu_common)
+nxemu_unit_test(test_shader_direct_outputs)
 
 add_executable(test_shader_lot7_differential shader_lot7_differential/lot7_differential.cpp)
 target_include_directories(test_shader_lot7_differential PRIVATE "${CMAKE_SOURCE_DIR}/src")

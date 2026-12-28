@@ -101,7 +101,10 @@ void nvdisp_disp0::Composite(std::span<const Nvnflinger::HwcLayer> sorted_layers
             .frameIntervalNs = frame_interval_ns,
         });
 
-        for (size_t i = 0; i < layer.acquire_fence.num_fences; i++) {
+        // The count comes from the guest's queued buffer
+        const size_t num_fences =
+            std::min<size_t>(layer.acquire_fence.num_fences, layer.acquire_fence.fences.size());
+        for (size_t i = 0; i < num_fences; i++) {
             const auto& fence = layer.acquire_fence.fences[i];
             if (fence.id < 0) {
                 continue;

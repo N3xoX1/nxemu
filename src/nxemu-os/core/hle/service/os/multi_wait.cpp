@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <boost/container/small_vector.hpp>
+
 #include "core/hle/kernel/k_hardware_timer.h"
 #include "core/hle/kernel/k_synchronization_object.h"
 #include "core/hle/kernel/kernel.h"
@@ -25,21 +27,21 @@ MultiWaitHolder* MultiWait::TimedWaitAny(Kernel::KernelCore& kernel, int64_t tim
 }
 
 MultiWaitHolder* MultiWait::TimedWaitImpl(Kernel::KernelCore& kernel, int64_t timeout_tick) {
-    std::array<MultiWaitHolder*, Kernel::Svc::ArgumentHandleCountMax> holders{};
-    std::array<Kernel::KSynchronizationObject*, Kernel::Svc::ArgumentHandleCountMax> objects{};
+    // A service waits on all its sessions at once, which can be more than a guest wait allows.
+    boost::container::small_vector<MultiWaitHolder*, Kernel::Svc::ArgumentHandleCountMax> holders;
+    boost::container::small_vector<Kernel::KSynchronizationObject*,
+                                   Kernel::Svc::ArgumentHandleCountMax>
+        objects;
 
     int32_t out_index = -1;
-    int32_t num_objects = 0;
 
     for (auto it = m_wait_list.begin(); it != m_wait_list.end(); it++) {
-        ASSERT(num_objects < Kernel::Svc::ArgumentHandleCountMax);
-        holders[num_objects] = std::addressof(*it);
-        objects[num_objects] = it->GetNativeHandle();
-        num_objects++;
+        holders.push_back(std::addressof(*it));
+        objects.push_back(it->GetNativeHandle());
     }
 
     Kernel::KSynchronizationObject::Wait(kernel, std::addressof(out_index), objects.data(),
-                                         num_objects, timeout_tick);
+                                         static_cast<int32_t>(objects.size()), timeout_tick);
 
     if (out_index == -1) {
         return nullptr;

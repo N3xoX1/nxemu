@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/asserts.h"
-#include <array>
 #include <cstdint>
+
+#include <boost/container/small_vector.hpp>
+
 #include "common/scratch_buffer.h"
 #include "core/hle/kernel/k_scheduler.h"
 #include "core/hle/kernel/k_scoped_scheduler_lock_and_sleep.h"
@@ -76,8 +78,9 @@ void KSynchronizationObject::Finalize() {
 Result KSynchronizationObject::Wait(KernelCore& kernel, int32_t* out_index,
                                     KSynchronizationObject** objects, const int32_t num_objects,
                                     int64_t timeout) {
-    // Allocate space on stack for thread nodes.
-    std::array<ThreadListNode, Svc::ArgumentHandleCountMax> thread_nodes;
+    // Allocate space on stack for thread nodes. Only a wait of our own services can need more.
+    boost::container::small_vector<ThreadListNode, Svc::ArgumentHandleCountMax> thread_nodes(
+        static_cast<size_t>(num_objects));
 
     // Prepare for wait.
     KThread* thread = GetCurrentThreadPointer(kernel);

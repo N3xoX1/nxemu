@@ -96,7 +96,8 @@ private:
                             const IR::ImageOperand& image_operand) {
         [[maybe_unused]] const typename Derived::CopyScope scope{scheduler};
         Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
-        const ImageId image_id = texture_cache.DmaImageId(image_operand, IS_IMAGE_UPLOAD);
+        const ImageId image_id =
+            texture_cache.DmaImageId(copy_info, image_operand, IS_IMAGE_UPLOAD);
         if (image_id == NULL_IMAGE_ID) {
             return false;
         }

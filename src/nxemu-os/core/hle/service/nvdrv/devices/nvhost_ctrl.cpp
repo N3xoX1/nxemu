@@ -186,6 +186,8 @@ NvResult nvhost_ctrl::IocCtrlEventWait(IocCtrlEventWaitParams& params, bool is_a
     bool must_unmark_fail = !is_allocation;
     SCOPE_EXIT {
         if (must_unmark_fail) {
+            // The lock taken below is released before this runs
+            auto lock = NvEventsLock();
             events[event_id].fails = 0;
         }
     };
@@ -370,6 +372,10 @@ NvResult nvhost_ctrl::IocCtrlClearEventWait(IocCtrlEventClearParams& params) {
     auto lock = NvEventsLock();
 
     auto& event = events[event_id];
+    if (!event.registered) {
+        // No KEvent to clear
+        return NvResult::BadParameter;
+    }
     const EventState previous =
         event.status.exchange(EventState::Cancelling, std::memory_order_acq_rel);
     // Deregister whatever the state was: a callback that already moved the event to Signalling

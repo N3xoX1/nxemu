@@ -596,7 +596,7 @@ void KPageTableBase::Finalize() {
                                   m_mapped_ipc_server_memory);
     }
 
-    // Close the backing page table, as the destructor is not called for guest objects.
+    // Close the backing page table.
     m_impl.reset();
 }
 

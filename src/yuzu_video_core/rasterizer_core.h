@@ -159,6 +159,14 @@ public:
         };
     }
 
+    bool ReleasePublishedImages(DAddr addr, uint64_t size) override {
+        if (False(Self().DeviceMemory().FilterFlushCaches(addr, size, CacheType::TextureCache))) {
+            return true;
+        }
+        std::scoped_lock lock{Self().Textures().mutex};
+        return Self().Textures().ReleasePublishedImages(addr, size);
+    }
+
     bool MayFlushSharedPage(DAddr addr, uint64_t size) override {
         return Self().Buffers().MayHaveGpuWrites(addr, size) ||
                Self().Textures().MayHaveUnpublishedReadImage(addr, size);

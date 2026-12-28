@@ -126,6 +126,8 @@ private:
     void RequestSetUserWordInfo(const std::vector<uint8_t> & request_data);
     void RequestSetCustomizeDic(const std::vector<uint8_t> & request_data);
     void RequestCalc(const std::vector<uint8_t> & request_data);
+    /// Moves the cursor back inside the text. Called with inline_text_mutex held.
+    void KeepCursorInText();
     void RequestCalcOld();
     void RequestCalcNew();
     void RequestSetCustomizedDictionaries(const std::vector<uint8_t> & request_data);

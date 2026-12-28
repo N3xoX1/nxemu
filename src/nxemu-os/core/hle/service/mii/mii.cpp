@@ -132,7 +132,7 @@ private:
 
     Result BuildDefault(Out<CharInfo> out_char_info, int32_t index) {
         LOG_DEBUG(Service_Mii, "called with index={}", index);
-        R_UNLESS(index < static_cast<int32_t>(RawData::DefaultMii.size()), ResultInvalidArgument);
+        R_UNLESS(index >= 0 && index < static_cast<int32_t>(RawData::DefaultMii.size()), ResultInvalidArgument);
 
         manager->BuildDefault(*out_char_info, index);
 
