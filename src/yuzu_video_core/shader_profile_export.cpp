@@ -22,6 +22,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <unordered_set>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -1038,6 +1039,58 @@ void Publish(const std::filesystem::path & output, std::string_view bytes)
         throw;
     }
 }
+void SaveImportedRecipes(const std::filesystem::path & cache, uint64_t title, const std::filesystem::path & file,
+                         std::string_view current_context, const std::vector<Recipe> & recipes,
+                         const std::map<std::string, std::vector<Journal::Entry>> & entries)
+{
+    for (const auto & [context, imported] : entries)
+    {
+        try
+        {
+            // Each entry once, within the recipe limit of a version.
+            const std::filesystem::path path = ImportedRecordingPath(VersionDirectory(cache, context));
+            const Journal::Contents saved = Journal::Read(path);
+            if (saved.incomplete_tail) std::filesystem::resize_file(path, saved.valid_bytes);
+            std::unordered_set<Journal::Entry, Journal::EntryHash> known(saved.entries.begin(), saved.entries.end());
+            std::vector<Journal::Entry> added;
+            for (const Journal::Entry & entry : imported)
+                if (known.size() < Journal::MaxEntries && known.insert(entry).second) added.push_back(entry);
+            Journal::AppendBatch(path, added);
+        }
+        catch (const std::exception & error)
+        {
+            LOG_WARNING(HW_GPU, "Imported recipes cannot be exported again: {}", error.what());
+        }
+    }
+    if (entries.empty()) return;
+    try
+    {
+        // Where the file found each program, so exporting does not search the game again.
+        const JsonValue decoded = DecodeCompact(Unpack(ReadSmallFile(file, MaxProfileFileBytes)), title);
+        SaveImportedVersions(cache, title, decoded, entries, current_context);
+        const JsonValue & shaders = decoded["shaders"];
+        std::map<std::string, JsonValue> references;
+        std::unordered_set<const void *> seen_programs;
+        for (const Recipe & recipe : recipes)
+        {
+            for (const SharedShaderBytes & env : recipe.environments)
+            {
+                if (!env.ProgramIdentity() || !seen_programs.insert(env.ProgramIdentity()).second) continue;
+                const std::string & code = env.ProgramBytes();
+                const std::string key = ProgramKey(code);
+                if (shaders.isMember(key) && !shaders[key]["references"].empty())
+                    references.emplace(ResourceSha256(code), shaders[key]["references"][int32_t{0}]);
+            }
+        }
+        for (const auto & [context, imported] : entries)
+            SeedDiscoveryIndex(VersionDirectory(cache, context) / "export-index.json", references);
+    }
+    catch (const std::exception & error)
+    {
+        LOG_WARNING(HW_GPU, "Shader locations of the import not kept; export will search the game: {}", error.what());
+    }
+}
+
 ExportReport Export(const ExportOptions & requested)
 {
     const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();

@@ -49,7 +49,6 @@
 #include "yuzu_video_core/renderer_vulkan/guest_pipeline_recorder.h"
 #include "yuzu_video_core/shader_profile.h"
 #include "yuzu_video_core/shader_profile_codec.h"
-#include "yuzu_video_core/shader_profile_compact.h"
 #include "yuzu_video_core/shader_profile_context.h"
 #include "yuzu_video_core/shader_profile_discovery.h"
 #include "yuzu_video_core/shader_profile_guest_state.h"
@@ -1064,23 +1063,6 @@ static_assert(std::has_unique_object_representations_v<PortableComputeKey>);
 
 constexpr size_t PORTABLE_RECORD_ID_BYTES = 32;
 
-std::string ReadSmallFile(const std::filesystem::path& path, size_t max_bytes) {
-    std::ifstream in(path, std::ios::binary | std::ios::ate);
-    if (!in) {
-        throw std::runtime_error("Cannot open NXShader file");
-    }
-    const size_t size = static_cast<size_t>(in.tellg());
-    if (size > max_bytes) {
-        throw std::runtime_error("NXShader file exceeds size limit");
-    }
-    in.seekg(0, std::ios::beg);
-    std::string out(size, '\0');
-    if (size > 0 && !in.read(out.data(), static_cast<std::streamsize>(size))) {
-        throw std::runtime_error("Cannot read NXShader file");
-    }
-    return out;
-}
-
 GraphicsPipelineCacheKey ProjectImportedGraphics(const Device& device, const Profile::Recipe& recipe) {
     using Maxwell = Tegra::Engines::Maxwell3D::Regs;
     using EngineHint = Tegra::Engines::Maxwell3D::EngineHint;
@@ -1646,63 +1628,8 @@ void PipelineCache::ImportProfile(const std::filesystem::path& store,
     if (saved == 0) {
         throw std::runtime_error("No recipes can be used by the Metal renderer");
     }
-    for (const auto& [entry_context, entries] : imported_entries) {
-        try {
-            const std::filesystem::path path = Profile::ImportedRecordingPath(
-                Profile::VersionDirectory(base_dir, entry_context));
-            VideoCommon::ShaderProfile::Journal::Contents saved_journal = Profile::Journal::Read(path);
-            if (saved_journal.incomplete_tail) {
-                std::filesystem::resize_file(path, saved_journal.valid_bytes);
-            }
-            std::unordered_set<JournalEntry, Profile::Journal::EntryHash> known(
-                saved_journal.entries.begin(), saved_journal.entries.end());
-            std::vector<JournalEntry> added;
-            for (const VideoCommon::ShaderProfile::Journal::Entry& entry : entries) {
-                if (known.size() < Profile::Journal::MaxEntries && known.insert(entry).second) {
-                    added.push_back(entry);
-                }
-            }
-            Profile::Journal::AppendBatch(path, added);
-        } catch (const std::exception& error) {
-            LOG_WARNING(Render_Metal, "Imported recipes cannot be exported again: {}", error.what());
-        }
-    }
-    if (!imported_entries.empty()) {
-        try {
-            const JsonValue decoded = Profile::DecodeCompact(
-                Profile::Unpack(ReadSmallFile(std::filesystem::u8path(request.file),
-                                              Profile::MaxProfileFileBytes)),
-                title_id);
-            Profile::SaveImportedVersions(base_dir, title_id, decoded, imported_entries,
-                                          game_context);
-            const JsonValue& shaders = decoded["shaders"];
-            std::map<std::string, JsonValue> references;
-            std::unordered_set<const void*> seen_programs;
-            for (const VideoCommon::ShaderProfile::Recipe& recipe : recipes) {
-                for (const VideoCommon::SharedShaderBytes& env : recipe.environments) {
-                    if (!env.ProgramIdentity() ||
-                        !seen_programs.insert(env.ProgramIdentity()).second) {
-                        continue;
-                    }
-                    const std::string& code = env.ProgramBytes();
-                    const std::string prog_key = Profile::ProgramKey(code);
-                    if (shaders.isMember(prog_key) && !shaders[prog_key]["references"].empty()) {
-                        references.emplace(Profile::ResourceSha256(code),
-                                           shaders[prog_key]["references"][int32_t{0}]);
-                    }
-                }
-            }
-            for (const auto& [entry_context, entries] : imported_entries) {
-                Profile::SeedDiscoveryIndex(
-                    Profile::VersionDirectory(base_dir, entry_context) / "export-index.json",
-                    references);
-            }
-        } catch (const std::exception& error) {
-            LOG_WARNING(Render_Metal,
-                        "Shader locations of the import not kept; export will search the game: {}",
-                        error.what());
-        }
-    }
+    Profile::SaveImportedRecipes(base_dir, title_id, std::filesystem::u8path(request.file),
+                                 game_context, recipes, imported_entries);
     request.imported = !stop_loading.stop_requested();
     LOG_INFO(Render_Metal, "NXShader imported {} recipes ({} graphics, {} compute); skipped={} missing_resources={} incompatible_resources={}",
              saved, saved - saved_compute, saved_compute, recipes.size() - saved + report.skipped, report.missing_resources,

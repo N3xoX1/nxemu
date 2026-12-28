@@ -1877,45 +1877,8 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
                     last_receipt=std::chrono::steady_clock::now();
                 }
             }
-            for (const auto& [context, entries] : imported_entries) {
-                try {
-                    // Each entry once, within the recipe limit of a version.
-                    const std::filesystem::path path = VideoCommon::ShaderProfile::ImportedRecordingPath(
-                        VideoCommon::ShaderProfile::VersionDirectory(base_dir, context));
-                    VideoCommon::ShaderProfile::Journal::Contents saved = VideoCommon::ShaderProfile::Journal::Read(path);
-                    if (saved.incomplete_tail) std::filesystem::resize_file(path, saved.valid_bytes);
-                    std::unordered_set<JournalEntry, VideoCommon::ShaderProfile::Journal::EntryHash> known(saved.entries.begin(), saved.entries.end());
-                    std::vector<JournalEntry> added;
-                    for (const VideoCommon::ShaderProfile::Journal::Entry& entry : entries)
-                        if (known.size() < VideoCommon::ShaderProfile::Journal::MaxEntries && known.insert(entry).second) added.push_back(entry);
-                    VideoCommon::ShaderProfile::Journal::AppendBatch(path, added);
-                } catch (const std::exception& error) {
-                    LOG_WARNING(Render_Vulkan, "Imported recipes cannot be exported again: {}", error.what());
-                }
-            }
-            if (!imported_entries.empty()) {
-                // Where the file found each program, so exporting does not search the game again.
-                try {
-                    const JsonValue decoded = VideoCommon::ShaderProfile::DecodeCompact(VideoCommon::ShaderProfile::Unpack(
-                        ReadLimitedFile(std::filesystem::u8path(import_path), VideoCommon::ShaderProfile::MaxProfileFileBytes)), title_id);
-                    VideoCommon::ShaderProfile::SaveImportedVersions(base_dir, title_id, decoded, imported_entries, game_context);
-                    const JsonValue& shaders = decoded["shaders"];
-                    std::map<std::string, JsonValue> references;
-                    std::unordered_set<const void*> seen_programs;
-                    for (const VideoCommon::ShaderProfile::Recipe& recipe : recipes) for (const VideoCommon::SharedShaderBytes& env : recipe.environments) {
-                        if (!env.ProgramIdentity() || !seen_programs.insert(env.ProgramIdentity()).second) continue;
-                        const std::string& code = env.ProgramBytes();
-                        const std::string key = VideoCommon::ShaderProfile::ProgramKey(code);
-                        if (shaders.isMember(key) && !shaders[key]["references"].empty())
-                            references.emplace(VideoCommon::ShaderProfile::ResourceSha256(code), shaders[key]["references"][int32_t{0}]);
-                    }
-                    for (const auto& [context, entries] : imported_entries)
-                        VideoCommon::ShaderProfile::SeedDiscoveryIndex(
-                            VideoCommon::ShaderProfile::VersionDirectory(base_dir, context) / "export-index.json", references);
-                } catch (const std::exception& error) {
-                    LOG_WARNING(Render_Vulkan, "Shader locations of the import not kept; export will search the game: {}", error.what());
-                }
-            }
+            VideoCommon::ShaderProfile::SaveImportedRecipes(base_dir, title_id, std::filesystem::u8path(import_path),
+                                                            game_context, recipes, imported_entries);
             if (imported==recipes.size() && !stop_loading.stop_requested()) {
                 publish_integration(true);
                 import_records_ready=true;
