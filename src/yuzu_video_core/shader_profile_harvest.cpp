@@ -441,11 +441,16 @@ struct Switch1Control
     static std::optional<Switch1Control> Read(std::string_view data, size_t at)
     {
         constexpr size_t OwnSize = 0x20, Constants = 0x700, CodeStart = 0x708, Minimum = 0x70c, Maximum = 0x2000;
-        if (at % 4 || data.size() - at < Minimum) return {};
+        if (data.size() - at < Minimum) return {};
         const Switch1Control control{at, Load<uint32_t>(data, at + OwnSize), Load<uint32_t>(data, at + Constants), Load<uint32_t>(data, at + Nvn1Allocation), Load<uint32_t>(data, at + CodeStart)};
         if (control.own < Minimum || control.own > Maximum || control.own > data.size() - at) return {};
         if ((control.start != 0 && control.start != CodeHeaderSize && control.start != ComputeHeaderSize) || control.area == 0 || control.area < control.start) return {};
         return control;
+    }
+    // Whether each part has its length before it (uint32_t), wherever it starts, as in MonoGame's effects.
+    bool HasLengths(std::string_view data) const
+    {
+        return at >= 4 && data.size() - at - own >= 4 && Load<uint32_t>(data, at - 4) == own && Load<uint32_t>(data, at + own) == area;
     }
     bool Fits(std::string_view data, size_t code) const
     {
@@ -523,7 +528,12 @@ void BarePrograms(std::string_view data, Ranges & parsed, Scan & out)
         if (version == Nvn1Control)
             if (const std::optional<Switch1Control> control = Switch1Control::Read(data, at))
             {
-                if (const size_t after = at + control->own; control->Fits(data, after))
+                const size_t after = at + control->own;
+                if (control->HasLengths(data) && control->Fits(data, after + 4))
+                    AddBareSwitch1(data, *control, after + 4, found, out);
+                else if (at % 4)
+                    continue;
+                else if (control->Fits(data, after))
                     AddBareSwitch1(data, *control, after, found, out);
                 else
                     apart.push_back(*control);
@@ -1214,7 +1224,7 @@ std::vector<ZipMember> ZipMembers(std::string_view data)
         {
             const uint64_t offset = ZipDataOffset(entry, data.size(), read);
             if (!entry.encrypted && entry.size != 0 && (entry.method == 8 || (entry.method == 0 && entry.stored == entry.size)))
-                members.push_back({offset, entry.stored, entry.size, entry.method == 8});
+                members.push_back({offset, entry.stored, entry.size, entry.method == 8, entry.name});
         }
     }
     catch (const Bad &)

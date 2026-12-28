@@ -13,7 +13,10 @@
 #include <chrono>
 #include <fstream>
 #include <iostream>
+#include <map>
+#include <set>
 #include <source_location>
+#include <span>
 
 VideoSettings videoSettings{};
 namespace Common::Log {
@@ -85,8 +88,8 @@ struct Version {
 };
 std::string Code(char tag) { return std::string(15, tag) + '!'; }
 std::vector<Profile::Recipe> Import(std::string_view payload, const std::filesystem::path& root,
-                                    const std::string& context, Profile::ImportReport& report) {
-    return Profile::ReadCompact(payload, root, Title, nullptr, nullptr, {}, &report, context, nullptr, nullptr, true);
+                                    const std::string& context, Profile::ImportReport& report, bool leave_searched = false) {
+    return Profile::ReadCompact(payload, root, Title, nullptr, nullptr, {}, &report, context, nullptr, nullptr, true, {}, false, leave_searched);
 }
 int main() try {
     Scratch scratch;
@@ -127,6 +130,95 @@ int main() try {
         auto bad=a;bad["environments"]["custom"]["cbuf_values"]=duplicated["cbuf_values"];
         bool rejected{};try{Profile::PackCompact(bad);}catch(const std::exception&){rejected=true;}
         Require(rejected, "Duplicate map key accepted");
+    }
+    {
+        // The searches of both versions in one file: each player gets the recipes of their own version, with
+        // nothing but their own files, and an import leaves them alone when it is told to.
+        Version old=base, latest=update;
+        const auto mark=[](Version& version, std::initializer_list<unsigned> likelihoods) {
+            unsigned i{};
+            for (const unsigned likelihood : likelihoods) {
+                JsonValue& recipe=version.profile["recipes"][i++];
+                recipe["synthetic"]=true;
+                recipe["likelihood"][version.context]=likelihood;
+            }
+        };
+        mark(old,{0,2});
+        mark(latest,{1,2});
+        // Z lies in an archive no place describes: the file only says which file of the game to search.
+        JsonValue in_file(JsonValueType::Object);
+        in_file["encoding"]="game-file";in_file["file"]="/data/all.bundle";in_file["offset"]=0U;in_file["size"]=Num(z.size());
+        latest.profile["shaders"][Profile::ResourceSha256(z)]["references"]=JsonValue(JsonValueType::Array);
+        latest.profile["shaders"][Profile::ResourceSha256(z)]["references"].Append(in_file);
+        auto both=old.Current();
+        Profile::MergeProfiles(latest.Current(),both);
+        both["search_method"]=3U;
+        const auto payload=Profile::Unpack(Profile::PackCompact(both));
+        std::set<std::string> asked;
+        const auto files=[&](const Version& version) {
+            Profile::GameContents game;
+            game.open.push_back({version.file.size(),[&version](uint64_t offset,std::span<char> bytes) {
+                Require(offset<=version.file.size() && bytes.size()<=version.file.size()-offset,"Read outside a content");
+                std::copy_n(version.file.begin()+offset,bytes.size(),bytes.begin());
+            }});
+            game.search=[&](const std::set<std::string>& names,const Profile::ResourceProgress&) {
+                asked=names;
+                Profile::ProgramMap found;
+                if (version.context==latest.context) found.emplace(Profile::ProgramIdentity(z),std::make_shared<const std::string>(z));
+                return found;
+            };
+            return game;
+        };
+        const auto read=[&](const Version& version,const Profile::GameVersion& context,uint32_t method=3) {
+            std::map<std::string,Profile::Likelihood> result;
+            for (const auto& [recipe,likelihood] : Profile::ReadSearched(payload,files(version),Title,context,method)) {
+                Require(recipe.compute && recipe.environments.size()==1 && recipe.source_context==context.context,"Searched recipe");
+                result.emplace(recipe.environments[0].ProgramBytes(),likelihood);
+            }
+            return result;
+        };
+        using enum Profile::Likelihood;
+        const std::map<std::string,Profile::Likelihood> of_old{{x,Stored},{y,Unlikely}}, of_latest{{z,Matched},{x,Unlikely}};
+        Require(read(old,{old.context})==of_old && asked.empty(),"Search of the base alone");
+        Require(read(latest,{latest.context})==of_latest &&
+                asked==std::set<std::string>{"/data/all.bundle"},"Search of the updated game");
+        // Not the files of this version, a version the file does not hold, a newer search: nothing, so the game is searched.
+        Require(read(old,{latest.context}).empty() && read(latest,{old.context}).empty(),"Search with other files");
+        Require(read(old,{std::string(64,'c')}).empty() && read(old,{old.context},4).empty(),"Search of another version or method");
+        Require(Profile::HoldsSearch(payload,Title,{old.context},3) && Profile::HoldsSearch(payload,Title,{latest.context},2) &&
+                !Profile::HoldsSearch(payload,Title,{old.context},4) && !Profile::HoldsSearch(payload,Title,{std::string(64,'c')},3),"Versions searched");
+        {
+            // Another dump of these versions: other headers, so another context and only the version numbers in common.
+            const std::string context(64,'c');
+            Version card=old, eshop=latest;
+            card.file[20]=eshop.file[20]='#';
+            Require(read(card,{context,"1.0.0"})==of_old && read(eshop,{context,"1.0.0","4.0.1"})==of_latest,"Search of another dump");
+            Require(!Profile::HoldsSearch(payload,Title,{context,"1.0.0","4.0.2"},3) && !Profile::HoldsSearch(payload,Title,{context,"","4.0.1"},3) &&
+                    !Profile::HoldsSearch(payload,Title,{context,"1.0.0"},4) && Profile::HoldsSearch(payload,Title,{context,"1.0.0","4.0.1"},3),"Version numbers");
+            // The same numbers with one other shader: the game is searched.
+            card.file[32]='#';
+            Require(read(card,{context,"1.0.0"}).empty(),"Search of another game with the same version");
+        }
+        Profile::ImportReport report;
+        const auto root=scratch.root/"searched";
+        std::filesystem::create_directory(root);
+        Write(root/"game.dnsp",ContainerFixture::Nsp({{"main",old.file}}));
+        Require(Import(payload,root,old.context,report,true).empty() && report.searched==3,"Import left the searched recipes");
+        // Where nothing prepares the shaders of the game's files, they are imported as predictions.
+        const std::vector<Profile::Recipe> predicted=Import(payload,root,old.context,report);
+        Require(report.searched==0 && predicted.size()==2 && predicted[0].synthetic && predicted[1].synthetic,"Import of the searched recipes");
+        // Damaged files: an error or fewer recipes, never anything else.
+        for (size_t at=0;at<payload.size();++at)
+            for (const int bit : {0x01,0x80}) {
+                auto damaged=payload;
+                damaged[at]=static_cast<char>(damaged[at]^bit);
+                try {
+                    for (const auto& [recipe,likelihood] : Profile::ReadSearched(damaged,files(old),Title,{old.context},3))
+                        Require(recipe.environments.size()==1 && (recipe.environments[0].ProgramBytes()==x || recipe.environments[0].ProgramBytes()==y) && likelihood<=Unlikely,"Damaged search");
+                } catch (const std::exception& error) {
+                    Require(std::string_view(error.what()).find("Damaged search")==std::string_view::npos && std::string_view(error.what()).find("Read outside")==std::string_view::npos,"Damaged search accepted");
+                }
+            }
     }
     {
         // A texture sample count is an optional fact (older readers skip it) and survives a round trip.

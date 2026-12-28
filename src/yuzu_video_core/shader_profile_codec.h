@@ -55,4 +55,6 @@ bool HasSeveralZstdFrames(std::string_view bytes);
 std::string DecodeZstd(std::string_view frame, size_t size, const ZstdDictionary* dictionary = nullptr);
 // The same for a frame that may not say its size, as streaming writers leave it; throws past max_size bytes.
 std::string DecodeZstdStream(std::string_view frame, const ZstdDictionary* dictionary, size_t max_size);
+// Decodes a frame of an old zstd, from 0.4 on, which does not tell its size.
+std::string DecodeOldZstd(std::string_view frame, size_t size);
 } // namespace VideoCommon::ShaderProfile

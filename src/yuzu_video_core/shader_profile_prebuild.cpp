@@ -15,8 +15,6 @@ namespace VideoCommon::ShaderProfile
 {
 namespace
 {
-// Changes when the shaders found or the states made up for them do.
-constexpr uint32_t Method = 3;
 // The search cannot be skipped by the player, and the files of a large game on a slow card can take
 // many minutes to read: past this the game starts.
 constexpr std::chrono::seconds SearchLimit{120};
@@ -37,7 +35,7 @@ double Seconds(std::chrono::steady_clock::time_point since)
 std::unique_ptr<StaticPrebuild> StaticPrebuild::Start(const std::function<ActiveGameFiles()> & open, VideoCore::ShaderNotify & notify, Options options)
 {
     if (options.game.empty()) return {};
-    options.driver = std::to_string(Method) + ":" + options.driver;
+    options.driver = std::to_string(SearchMethod) + ":" + options.driver;
     const Receipt receipt = Receipt::Read(options).value_or(Receipt{});
     if (receipt.done) return {};
     if (receipt.tries >= MaxTries)
@@ -182,6 +180,36 @@ void StaticPrebuild::CountInBackground()
     notify.AddBackgroundWarmup(static_cast<uint32_t>(total - done));
 }
 
+std::vector<FoundRecipe> StaticPrebuild::Search(const std::function<bool()> & proceed)
+{
+    const auto show = [&](size_t now, size_t all) {
+        const std::scoped_lock lock{mutex};
+        done = now;
+        total = all;
+        return proceed();
+    };
+    if (options.known)
+    {
+        try
+        {
+            if (std::vector<FoundRecipe> found = options.known(files, show, &background); !found.empty())
+            {
+                LOG_INFO(Render, "Game shaders: {} pipelines from the imported profile, no search", found.size());
+                return found;
+            }
+        }
+        catch (const std::exception & error)
+        {
+            if (!proceed()) throw;
+            LOG_WARNING(Render, "Game shaders: the imported profile cannot replace the search: {}", error.what());
+        }
+    }
+    // The loading screen counts in 32 bits.
+    const HarvestReport harvest = HarvestPrograms(files, options.title_id, [&](size_t bytes, size_t all) { return show(bytes / 1024, all / 1024); }, &background);
+    LOG_INFO(Render, "Game shaders: {} programs found in {} files", harvest.programs.size(), harvest.files);
+    return StaticRecipes(MakeStaticPipelines(harvest, [&](size_t, size_t) { return proceed(); }));
+}
+
 void StaticPrebuild::Run(std::stop_token stop)
 {
     Common::SetCurrentThreadName("GameShaders");
@@ -195,18 +223,11 @@ void StaticPrebuild::Run(std::stop_token stop)
             if (background) LowerPriority();
             return !stop.stop_requested();
         };
-        HarvestReport harvest = HarvestPrograms(files, options.title_id, [&](size_t bytes, size_t all) {
-            const std::scoped_lock lock{mutex};
-            done = bytes / 1024; // the loading screen counts in 32 bits
-            total = all / 1024;
-            return proceed();
-        }, &background);
-        files = {};
         size_t foreground_count{};
-        std::vector<Recipe> recipes = StaticRecipes(MakeStaticPipelines(harvest, [&](size_t, size_t) { return proceed(); }), options.priority, &foreground_count);
-        LOG_INFO(Render, "Game shaders: {} programs and {} pipelines ({} foreground, {} background) found in {} files in {:.1f} s",
-                 harvest.programs.size(), recipes.size(), foreground_count, recipes.size() - foreground_count, harvest.files, Seconds(start));
-        harvest = {};
+        std::vector<Recipe> recipes = OrderRecipes(Search(proceed), options.priority, &foreground_count);
+        files = {};
+        LOG_INFO(Render, "Game shaders: {} pipelines ({} foreground, {} background) ready to compile in {:.1f} s", recipes.size(), foreground_count,
+                 recipes.size() - foreground_count, Seconds(start));
         const size_t failed = Compile(stop, std::move(recipes), foreground_count);
         // What the driver failed to build is tried again at the next starts, during play.
         complete = !stop.stop_requested() && Save() && failed == 0;
