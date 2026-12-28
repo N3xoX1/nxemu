@@ -2849,6 +2849,27 @@ std::optional<RasterizerDownloadArea> TextureCache<P>::GetFlushArea(DAddr cpu_ad
 }
 
 template <class P>
+bool TextureCache<P>::ReleasePublishedImages(DAddr cpu_addr, uint64_t size)
+{
+    bool all_published = true;
+    ForEachImageInRegion(cpu_addr, size, [&](ImageId image_id, ImageBase & image) {
+        if (!image.IsSafeDownload())
+        {
+            return;
+        }
+        if (image.published_tick < image.modification_tick || image.published_observed_pages)
+        {
+            all_published = false;
+            return;
+        }
+        image.flags &= ~ImageFlagBits::GpuModified;
+        ++gpu_modified_clears;
+        UpdateNativeReadTracking(image, image_id);
+    });
+    return all_published;
+}
+
+template <class P>
 void TextureCache<P>::UnmapMemory(DAddr cpu_addr, size_t size)
 {
     if (OverlapsDescriptorTables(cpu_addr, size))
@@ -3822,7 +3843,8 @@ void TextureCache<P>::PopAsyncFlushes()
 }
 
 template <class P>
-ImageId TextureCache<P>::DmaImageId(const VideoCommon::IR::ImageOperand & operand, bool is_upload)
+ImageId TextureCache<P>::DmaImageId(const VideoCommon::IR::ImageCopy & copy_info,
+                                    const VideoCommon::IR::ImageOperand & operand, bool is_upload)
 {
     const ImageInfo dst_info(operand);
     const ImageId dst_id = FindDMAImage(dst_info, operand.address);
@@ -3849,6 +3871,15 @@ ImageId TextureCache<P>::DmaImageId(const VideoCommon::IR::ImageOperand & operan
     }
     const std::optional<SubresourceBase> base = image.TryFindBase(operand.address);
     if (!base)
+    {
+        return NULL_IMAGE_ID;
+    }
+    // The guest can reuse the memory of a smaller image: a host copy must stay inside the image.
+    const uint64_t bpp = BytesPerBlock(image.info.format);
+    const uint64_t right = (uint64_t{operand.params.origin.x} + copy_info.length_x) * operand.bytes_per_pixel;
+    const uint64_t bottom = uint64_t{operand.params.origin.y} + copy_info.length_y;
+    if (right > uint64_t{std::max(image.info.size.width >> base->level, 1U)} * bpp ||
+        bottom > std::max(image.info.size.height >> base->level, 1U))
     {
         return NULL_IMAGE_ID;
     }

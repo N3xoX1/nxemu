@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <fmt/format.h>
 
 #include "yuzu_common/common_funcs.h"
@@ -178,7 +179,8 @@ struct Ssid {
     }
 
     std::string GetStringValue() const {
-        return std::string(raw.data());
+        // It can come from the network, without its terminator.
+        return std::string(raw.begin(), std::find(raw.begin(), raw.end(), '\0'));
     }
 
     bool operator==(const Ssid& b) const {

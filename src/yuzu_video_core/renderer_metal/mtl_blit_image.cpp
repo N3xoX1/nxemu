@@ -318,6 +318,57 @@ kernel void pack_d24s8(device const float* depth [[buffer(0)]],
 }
 )MSL";
 
+// Draws for passes with multisampled stand-ins of 1x targets, one instance for each layer.
+// at = (first layer, level). The functions that load are named after the attachment they write.
+constexpr const char* MIXED_SAMPLES_MSL = R"MSL(
+#include <metal_stdlib>
+using namespace metal;
+
+struct VertexOut {
+    float4 position [[position]];
+    uint layer [[render_target_array_index]];
+};
+
+vertex VertexOut whole_vertex(uint vid [[vertex_id]], uint instance [[instance_id]]) {
+    const float2 positions[3] = { float2(-1.0, -3.0), float2(-1.0, 1.0), float2(3.0, 1.0) };
+    return VertexOut{float4(positions[vid], 0.0, 1.0), instance};
+}
+
+// Without [[sample_id]] a function runs once per pixel and writes all its samples.
+#define LOAD(N, T) \
+struct Out_##T##N { T##4 color [[color(N)]]; }; \
+fragment Out_##T##N load_2d_##T##N(VertexOut in [[stage_in]], \
+                                   texture2d<T> src [[texture(0)]], \
+                                   constant uint2& at [[buffer(0)]]) { \
+    return {src.read(uint2(in.position.xy), at.y)}; \
+} \
+fragment Out_##T##N load_array_##T##N(VertexOut in [[stage_in]], \
+                                      texture2d_array<T> src [[texture(0)]], \
+                                      constant uint2& at [[buffer(0)]]) { \
+    return {src.read(uint2(in.position.xy), at.x + in.layer, at.y)}; \
+} \
+fragment Out_##T##N load_3d_##T##N(VertexOut in [[stage_in]], \
+                                   texture3d<T> src [[texture(0)]], \
+                                   constant uint2& at [[buffer(0)]]) { \
+    return {src.read(uint3(uint2(in.position.xy), at.x + in.layer), at.y)}; \
+}
+#define LOAD_ALL(N) LOAD(N, float) LOAD(N, uint) LOAD(N, int)
+LOAD_ALL(0) LOAD_ALL(1) LOAD_ALL(2) LOAD_ALL(3) LOAD_ALL(4) LOAD_ALL(5) LOAD_ALL(6) LOAD_ALL(7)
+
+// There is no average of integers: keep the first sample.
+#define RESOLVE(T) \
+fragment T##4 resolve_2d_##T(VertexOut in [[stage_in]], \
+                             texture2d_ms<T> src [[texture(0)]]) { \
+    return src.read(uint2(in.position.xy), 0u); \
+} \
+fragment T##4 resolve_array_##T(VertexOut in [[stage_in]], \
+                                texture2d_ms_array<T> src [[texture(0)]], \
+                                constant uint2& at [[buffer(0)]]) { \
+    return src.read(uint2(in.position.xy), at.x + in.layer, 0u); \
+}
+RESOLVE(uint) RESOLVE(int)
+)MSL";
+
 enum class ColorFormatKind { Float, Uint, Sint };
 
 bool IsDepthFormat(MTL::PixelFormat format) noexcept {
@@ -501,6 +552,92 @@ MTL::RenderPipelineState* BlitImageHelper::GetExpandPipeline(MTL::PixelFormat fo
         return nullptr;
     }
     return expand_pipelines.emplace(key, std::move(pipeline)).first->second.get();
+}
+
+bool BlitImageHelper::NeedsShaderResolve(MTL::PixelFormat format) noexcept {
+    return ClassifyColorFormat(format) != ColorFormatKind::Float;
+}
+
+MTL::RenderPipelineState* BlitImageHelper::GetMixedSamplesPipeline(
+    const std::string& fragment_name, std::span<const MTL::PixelFormat> formats, uint32_t index,
+    uint32_t samples) {
+    std::string key = fragment_name + ' ' + std::to_string(samples);
+    for (const MTL::PixelFormat format : formats) {
+        key += ' ' + std::to_string(static_cast<uint32_t>(format));
+    }
+    if (const auto it = mixed_samples_pipelines.find(key); it != mixed_samples_pipelines.end()) {
+        return it->second.get();
+    }
+
+    ScopedAutoreleasePool pool;
+    NS::Error* error = nullptr;
+    if (!mixed_samples_library) {
+        MTL::CompileOptions* options = MTL::CompileOptions::alloc()->init();
+        mixed_samples_library =
+            Adopt(device.GetDevice()->newLibrary(ToNSString(MIXED_SAMPLES_MSL), options, &error));
+        options->release();
+        if (!mixed_samples_library) {
+            LOG_ERROR(Render_Metal, "Failed to compile the mixed samples shaders: {}",
+                      DescribeError(error));
+            return nullptr;
+        }
+        mixed_samples_library->setLabel(MTLSTR("nxemu mixed samples"));
+    }
+
+    MTL4::RenderPipelineDescriptor* descriptor = MTL4::RenderPipelineDescriptor::alloc()->init();
+    descriptor->setVertexFunctionDescriptor(
+        MakeFunctionDescriptor(mixed_samples_library.get(), "whole_vertex"));
+    descriptor->setFragmentFunctionDescriptor(
+        MakeFunctionDescriptor(mixed_samples_library.get(), fragment_name));
+    descriptor->setInputPrimitiveTopology(MTL::PrimitiveTopologyClassTriangle);
+    descriptor->setRasterSampleCount(samples);
+    for (uint32_t i = 0; i < formats.size(); ++i) {
+        if (formats[i] == MTL::PixelFormatInvalid) {
+            continue;
+        }
+        // The others are declared to match the pass
+        MTL4::RenderPipelineColorAttachmentDescriptor* target =
+            MTL4::RenderPipelineColorAttachmentDescriptor::alloc()->init();
+        target->setPixelFormat(formats[i]);
+        target->setWriteMask(i == index ? MTL::ColorWriteMaskAll : MTL::ColorWriteMaskNone);
+        descriptor->colorAttachments()->setObject(target, i);
+        target->release();
+    }
+    Owned<MTL::RenderPipelineState> pipeline = device.NewRenderPipelineState(descriptor, &error);
+    descriptor->release();
+    if (!pipeline) {
+        LOG_ERROR(Render_Metal, "Failed to create the mixed samples pipeline {}: {}", key,
+                  DescribeError(error));
+        return nullptr;
+    }
+    return mixed_samples_pipelines.emplace(std::move(key), std::move(pipeline))
+        .first->second.get();
+}
+
+const MixedSamplesPipelines* BlitImageHelper::GetMixedSamplesPipelines(
+    std::span<const MTL::PixelFormat> formats, uint32_t index, MTL::Texture* scratch,
+    MTL::Texture* target) {
+    const ColorFormatKind kind = ClassifyColorFormat(formats[index]);
+    const std::string type = kind == ColorFormatKind::Uint   ? "uint"
+                             : kind == ColorFormatKind::Sint ? "int"
+                                                             : "float";
+    MixedSamplesPipelines pipelines{};
+    const MTL::TextureType target_type = target->textureType();
+    if (target_type == MTL::TextureType2D || target_type == MTL::TextureType2DArray ||
+        target_type == MTL::TextureType3D) {
+        const std::string load = target_type == MTL::TextureType2D        ? "load_2d_"
+                                 : target_type == MTL::TextureType2DArray ? "load_array_"
+                                                                          : "load_3d_";
+        pipelines.load = GetMixedSamplesPipeline(load + type + std::to_string(index), formats,
+                                                 index, static_cast<uint32_t>(scratch->sampleCount()));
+    }
+    if (NeedsShaderResolve(formats[index])) {
+        const bool is_array = scratch->textureType() == MTL::TextureType2DMultisampleArray;
+        pipelines.resolve = GetMixedSamplesPipeline((is_array ? "resolve_array_" : "resolve_2d_") + type,
+                                                    formats.subspan(index, 1), 0, 1);
+    }
+    return &mixed_samples_sets.try_emplace({pipelines.load, pipelines.resolve}, pipelines)
+                .first->second;
 }
 
 MTL::RenderPipelineState* BlitImageHelper::GetUnpackPipeline(MTL::PixelFormat format) {

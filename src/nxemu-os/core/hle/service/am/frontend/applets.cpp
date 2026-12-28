@@ -61,7 +61,7 @@ void FrontendApplet::Initialize()
     const auto common_data = common->GetData();
 
     ASSERT(common_data.size() >= sizeof(CommonArguments));
-    std::memcpy(&common_args, common_data.data(), sizeof(CommonArguments));
+    ReadArgument(common_args, common_data);
 
     initialized = true;
 }

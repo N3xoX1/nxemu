@@ -190,11 +190,23 @@ bool MergeRecipe(AotRecipe& into, const AotRecipe& from) {
         }
     }
     into.entries = std::move(merged);
+    std::vector<AotRecipeTarget> targets;
+    std::set_union(into.targets.begin(), into.targets.end(), from.targets.begin(), from.targets.end(), std::back_inserter(targets),
+                   [](const AotRecipeTarget& x, const AotRecipeTarget& y) { return x.site_offset < y.site_offset; });
+    changed |= targets.size() != into.targets.size();
+    into.targets = std::move(targets);
+    if (!from.hot_offsets.empty()) {
+        const size_t before = into.hot_offsets.size();
+        into.hot_offsets.insert(into.hot_offsets.end(), from.hot_offsets.begin(), from.hot_offsets.end());
+        std::sort(into.hot_offsets.begin(), into.hot_offsets.end());
+        into.hot_offsets.erase(std::unique(into.hot_offsets.begin(), into.hot_offsets.end()), into.hot_offsets.end());
+        changed |= into.hot_offsets.size() != before;
+    }
     return changed;
 }
 
 bool EncodeRecipe(const AotRecipe& recipe, std::vector<uint8_t>& out) {
-    if (recipe.entries.size() > kMaxRecipeEntries) return false;
+    if (recipe.entries.size() > kMaxRecipeEntries || recipe.targets.size() > kMaxRecipeEntries) return false;
     std::vector<uint8_t> body;
     Io::Writer w(body);
     uint64_t prev = 0;
@@ -213,11 +225,37 @@ bool EncodeRecipe(const AotRecipe& recipe, std::vector<uint8_t>& out) {
             prev_id = id;
         }
     }
+    const bool has_bimorphic = std::any_of(recipe.targets.begin(), recipe.targets.end(),
+                                           [](const AotRecipeTarget& t) { return t.secondary_offset != 0; });
+    const bool needs_v3 = has_bimorphic || !recipe.hot_offsets.empty();
+    const uint32_t fmt_ver = needs_v3 ? 3u : (!recipe.targets.empty() ? 2u : 1u);
+    if (fmt_ver >= 2u) {
+        w.WriteVar(recipe.targets.size());
+        prev = 0;
+        for (const AotRecipeTarget& t : recipe.targets) {
+            if ((t.site_offset & 3) || t.site_offset < prev || (&t != recipe.targets.data() && t.site_offset == prev)) return false;
+            w.WriteVar((t.site_offset - prev) >> 2);
+            w.WriteSigned(t.target_offset);
+            if (fmt_ver >= 3u) w.WriteSigned(t.secondary_offset);
+            prev = t.site_offset;
+        }
+    }
+    if (fmt_ver >= 3u) {
+        if (recipe.hot_offsets.size() > kMaxRecipeEntries) return false;
+        w.WriteVar(recipe.hot_offsets.size());
+        prev = 0;
+        for (size_t i = 0; i < recipe.hot_offsets.size(); ++i) {
+            const uint64_t off = recipe.hot_offsets[i];
+            if ((off & 3) || off < prev || (i && off == prev)) return false;
+            w.WriteVar((off - prev) >> 2);
+            prev = off;
+        }
+    }
     if (body.size() > kMaxBodyBytes) return false;
 
     RecipeHeader hdr{};
     std::memcpy(hdr.magic, kRecipeMagic.data(), sizeof(hdr.magic));
-    hdr.format_version = kRecipeFormatVersion;
+    hdr.format_version = fmt_ver;
     hdr.codegen_id = static_cast<uint16_t>(recipe.codegen_id);
     hdr.codegen_version = recipe.codegen_version;
     std::memcpy(hdr.build_id, recipe.key.build_id.data(), sizeof(hdr.build_id));
@@ -249,7 +287,7 @@ bool DecodeRecipe(const uint8_t* data, size_t size, AotRecipe& out) {
     Io::Reader r(data, data ? size : 0);
     RecipeHeader hdr{};
     if (!r.ReadPod(hdr) || std::memcmp(hdr.magic, kRecipeMagic.data(), sizeof(hdr.magic)) != 0 ||
-        hdr.format_version != kRecipeFormatVersion || hdr.header_checksum != HeaderChecksum(hdr) ||
+        hdr.format_version < 1 || hdr.format_version > kRecipeFormatVersion || hdr.header_checksum != HeaderChecksum(hdr) ||
         hdr.entry_count > kMaxRecipeEntries || hdr.raw_size > kMaxBodyBytes || hdr.stored_size != r.Remaining() ||
         (hdr.flags & ~kBodyZstd) != 0 || (!(hdr.flags & kBodyZstd) && hdr.stored_size != hdr.raw_size)) {
         return false;
@@ -297,6 +335,40 @@ bool DecodeRecipe(const uint8_t* data, size_t size, AotRecipe& out) {
             id += d;
             if (id > std::numeric_limits<uint32_t>::max()) return false;
             site = static_cast<uint32_t>(id);
+        }
+    }
+    if (hdr.format_version >= 2) {
+        uint64_t count = 0;
+        if (!b.ReadVar(count) || count > kMaxRecipeEntries || count * 2 > b.Remaining()) return false;
+        recipe.targets.resize(static_cast<size_t>(count));
+        prev = 0;
+        for (AotRecipeTarget& t : recipe.targets) {
+            uint64_t step = 0;
+            if (!b.ReadVar(step) || step > (std::numeric_limits<uint64_t>::max() >> 2) || (&t != recipe.targets.data() && !step) ||
+                !b.ReadSigned(t.target_offset)) {
+                return false;
+            }
+            t.secondary_offset = 0;
+            if (hdr.format_version >= 3 && !b.ReadSigned(t.secondary_offset)) {
+                return false;
+            }
+            t.site_offset = prev + (step << 2);
+            if (t.site_offset < prev) return false;
+            prev = t.site_offset;
+        }
+    }
+    if (hdr.format_version >= 3) {
+        uint64_t hcount = 0;
+        if (!b.ReadVar(hcount) || hcount > kMaxRecipeEntries || hcount > b.Remaining()) return false;
+        recipe.hot_offsets.resize(static_cast<size_t>(hcount));
+        prev = 0;
+        for (size_t i = 0; i < recipe.hot_offsets.size(); ++i) {
+            uint64_t step = 0;
+            if (!b.ReadVar(step) || step > (std::numeric_limits<uint64_t>::max() >> 2) || (i && !step)) return false;
+            const uint64_t off = prev + (step << 2);
+            if (off < prev) return false;
+            recipe.hot_offsets[i] = off;
+            prev = off;
         }
     }
     if (b.Remaining() != 0) return false;

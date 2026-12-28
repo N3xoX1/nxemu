@@ -85,8 +85,8 @@ bool TranslatorVisitor::DSB(Imm<4> /*CRm*/) {
     return true;
 }
 
-bool TranslatorVisitor::DMB(Imm<4> /*CRm*/) {
-    ir.DataMemoryBarrier();
+bool TranslatorVisitor::DMB(Imm<4> CRm) {
+    ir.DataMemoryBarrier(CRm);
     return true;
 }
 
@@ -109,7 +109,7 @@ bool TranslatorVisitor::MSR_reg(Imm<1> o0, Imm<3> op1, Imm<4> CRn, Imm<4> CRm, I
         ir.SetFPSR(X(32, Rt));
         return true;
     case SystemRegisterEncoding::NZCV:
-        ir.SetNZCVRaw(X(32, Rt));
+        ir.SetNZCVRaw(ir.And(X(32, Rt), ir.Imm32(0xF0000000)));  // MRS reads the other bits as zero
         return true;
     case SystemRegisterEncoding::TPIDR_EL0:
         ir.SetTPIDR(X(64, Rt));
@@ -117,7 +117,8 @@ bool TranslatorVisitor::MSR_reg(Imm<1> o0, Imm<3> op1, Imm<4> CRn, Imm<4> CRm, I
     default:
         break;
     }
-    return InterpretThisInstruction();
+    // A register EL0 cannot write is an undefined instruction
+    return UnallocatedEncoding();
 }
 
 bool TranslatorVisitor::MRS(Imm<1> o0, Imm<3> op1, Imm<4> CRn, Imm<4> CRm, Imm<3> op2, Reg Rt) {
@@ -159,7 +160,8 @@ bool TranslatorVisitor::MRS(Imm<1> o0, Imm<3> op1, Imm<4> CRn, Imm<4> CRm, Imm<3
         X(64, Rt, ir.GetTPIDRRO());
         return true;
     }
-    return InterpretThisInstruction();
+    // A register EL0 cannot read is an undefined instruction
+    return UnallocatedEncoding();
 }
 
 }  // namespace Dynarmic::A64

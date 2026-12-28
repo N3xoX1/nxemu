@@ -128,7 +128,8 @@ bool AccelerateDMA::DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_in
         scheduler.DeferBoundaryFlush(false);
     };
     Common::ScopedLockBoth lock{buffer_cache.mutex, texture_cache.mutex};
-    const VideoCommon::ImageId image_id = texture_cache.DmaImageId(image_operand, IS_IMAGE_UPLOAD);
+    const VideoCommon::ImageId image_id =
+        texture_cache.DmaImageId(copy_info, image_operand, IS_IMAGE_UPLOAD);
     if (image_id == VideoCommon::NULL_IMAGE_ID) {
         return false;
     }
@@ -1017,7 +1018,10 @@ void RasterizerMetal::DrawTexture(const VideoCommon::IR::DrawTextureCommand& sta
                               scale(src_rescaling, state.src_y1)},
     };
 
-    MTL::Texture* const dst = framebuffer->GetRenderPassState().color[0].texture;
+    // Not the multisampled stand-in of a 1x target, which is loaded from the target
+    const ColorAttachment& color = framebuffer->GetRenderPassState().color[0];
+    MTL::Texture* const dst =
+        color.resolve_texture != nullptr ? color.resolve_texture : color.texture;
     MTL::Texture* const src = texture.Handle(Shader::TextureType::Color2D) != nullptr
                                   ? texture.Handle(Shader::TextureType::Color2D)
                                   : texture.RenderTarget();

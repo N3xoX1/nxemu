@@ -20,8 +20,9 @@ namespace C20 {
 
 // ---- GuestMemory ------------------------------------------------------------------------------
 
+constexpr u64 kLowGuard = u64{16} << 20;  // guard below r14 so small negative offsets (e.g. [0 - 8]) fault cleanly
+
 bool GuestMemory::Init() {
-    constexpr u64 kLowGuard = u64{16} << 20;  // guard below r14 so small negative offsets (e.g. [0 - 8]) fault cleanly
 #ifdef _WIN32
     u8* raw = static_cast<u8*>(VirtualAlloc(nullptr, kLowGuard + kGuestSpace, MEM_RESERVE, PAGE_NOACCESS));
     base = raw ? raw + kLowGuard : nullptr;
@@ -31,6 +32,42 @@ bool GuestMemory::Init() {
 #endif
     write_track.assign(kWriteTrackL1 + 64, 1);  // steady state: every page already marked
     return base != nullptr;
+}
+
+// Where the benchmark puts things: data, the driver code, the images (not the page Windows owns at 0x7FFE0000)
+constexpr Region kIdentityWindows[] = {{0x10000000, 0x10000000}, {0x7F000000, 0xFE0000}, {0x80000000, 0x10000000}};
+
+bool GuestMemory::InitIdentity() {
+    base = nullptr;
+    identity = true;
+    write_track.assign(kWriteTrackL1 + 64, 1);
+    for (const Region& w : kIdentityWindows) {
+        void* const want = reinterpret_cast<void*>(w.base);
+#ifdef _WIN32
+        if (VirtualAlloc(want, w.size, MEM_RESERVE, PAGE_NOACCESS) != want) return false;
+#else
+        if (mmap(want, w.size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0) != want) return false;
+#endif
+    }
+    return true;
+}
+
+void GuestMemory::Release() {
+    const auto unmap = [](u8* at, u64 size) {
+#ifdef _WIN32
+        (void)size;
+        VirtualFree(at, 0, MEM_RELEASE);
+#else
+        munmap(at, size);
+#endif
+    };
+    if (identity) {
+        for (const Region& w : kIdentityWindows) unmap(reinterpret_cast<u8*>(w.base), w.size);
+    } else if (base) {
+        unmap(base - kLowGuard, kLowGuard + kGuestSpace);
+    }
+    base = nullptr;
+    regions.clear();
 }
 
 bool GuestMemory::Commit(u64 addr, u64 size) {

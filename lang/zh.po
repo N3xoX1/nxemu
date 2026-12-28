@@ -2457,6 +2457,10 @@ msgid "Compiling the game's shaders"
 msgstr "正在编译游戏的着色器"
 
 #: src/nxemu/ui/views/loading_screen.cpp
+msgid "Compiling shaders"
+msgstr "正在编译着色器"
+
+#: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Preparing shaders"
 msgstr "准备着色器"

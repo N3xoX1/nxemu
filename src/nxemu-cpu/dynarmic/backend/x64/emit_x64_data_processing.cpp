@@ -1399,7 +1399,16 @@ void EmitX64::EmitAnd64(EmitContext& ctx, IR::Inst* inst) {
 
     const Xbyak::Reg64 result = ctx.reg_alloc.UseScratchGpr(args[0]);
 
-    if (args[1].FitsInImmediateS32()) {
+    if (args[1].FitsInImmediateU32() && !BaselineLoadsAndImmediates()) {
+        // Writing the lower half clears the upper one
+        const u32 mask = args[1].GetImmediateU32();
+
+        if (mask == 0xFFFFFFFF) {
+            code.mov(result.cvt32(), result.cvt32());
+        } else {
+            code.and_(result.cvt32(), mask);
+        }
+    } else if (args[1].FitsInImmediateS32()) {
         const u32 op_arg = u32(args[1].GetImmediateS32());
 
         code.and_(result, op_arg);

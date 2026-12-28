@@ -248,7 +248,8 @@ private:
     NvResult AllocGPFIFOEx2(IoctlAllocGpfifoEx& params, DeviceFD fd);
     NvResult AllocateObjectContext(IoctlAllocObjCtx& params);
 
-    NvResult SubmitGPFIFOImpl(IoctlSubmitGpfifo& params, Tegra::CommandList&& entries);
+    NvResult SubmitGPFIFOImpl(IoctlSubmitGpfifo& params,
+                              std::span<const Tegra::CommandListHeader> commands);
     std::shared_ptr<NvCore::Session> GetSessionReference(DeviceFD fd);
     NvResult SubmitGPFIFOBase1(IoctlSubmitGpfifo& params,
                                std::span<Tegra::CommandListHeader> commands, DeviceFD fd,

@@ -156,7 +156,7 @@ void Error::Initialize()
         mode = ErrorAppletMode::Invalid;
         return;
     }
-    std::memcpy(&mode, data.data(), sizeof(ErrorAppletMode));
+    ReadArgument(mode, data);
 
     ErrorCode code{};
     switch (mode)

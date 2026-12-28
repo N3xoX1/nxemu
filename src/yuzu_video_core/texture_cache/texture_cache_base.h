@@ -611,6 +611,10 @@ public:
 
     std::optional<RasterizerDownloadArea> GetFlushArea(DAddr cpu_addr, uint64_t size);
 
+    /// Stop protecting the images of a region that an asynchronous download wrote to guest
+    /// memory since the last GPU write. Returns false when a download is still needed.
+    [[nodiscard]] bool ReleasePublishedImages(DAddr cpu_addr, uint64_t size);
+
     /// Remove images in a region
     void UnmapMemory(DAddr cpu_addr, size_t size);
 
@@ -672,7 +676,8 @@ public:
     /// Pop asynchronous downloads
     void PopAsyncFlushes();
 
-    [[nodiscard]] ImageId DmaImageId(const VideoCommon::IR::ImageOperand& operand, bool is_upload);
+    [[nodiscard]] ImageId DmaImageId(const VideoCommon::IR::ImageCopy& copy_info,
+                                     const VideoCommon::IR::ImageOperand& operand, bool is_upload);
 
     [[nodiscard]] bool DmaImageToImage(const VideoCommon::IR::ImageCopy& copy_info,
                                        const VideoCommon::IR::ImageOperand& src,
