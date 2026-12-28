@@ -215,13 +215,8 @@ struct RenderPassState {
     }
 };
 
-/// Builds a transient MTLRenderPassDescriptor from @p state. The descriptor is
-/// autoreleased, so the caller needs an autorelease pool. Unused right now, the
-/// Metal 4 path calls BuildMTL4RenderPassDescriptor.
-[[nodiscard]] MTL::RenderPassDescriptor* BuildRenderPassDescriptor(const RenderPassState& state);
-
-/// Metal 4 counterpart, same contents. MTL4::RenderPassDescriptor is a separate
-/// class that takes depth and stencil through setters. Also autoreleased.
+/// Builds a transient descriptor from @p state. It is autoreleased, so the caller needs an
+/// autorelease pool.
 [[nodiscard]] MTL4::RenderPassDescriptor* BuildMTL4RenderPassDescriptor(
     const RenderPassState& state);
 
