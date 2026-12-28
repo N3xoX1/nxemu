@@ -248,7 +248,8 @@ public:
     void BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format, uint32_t first_index,
                          uint32_t num_indices, VkBuffer buffer, uint32_t offset, uint32_t size);
 
-    /// Quads of the next draws take their flat values from their last vertex, or from their first
+    /// Quads of the next draws take their flat values from their last vertex, or from their first.
+    /// Only for draws that read flat values: it splits quad lists along the other diagonal.
     void SetQuadProvokingVertex(bool last) noexcept {
         // Without the extension the first vertex of a triangle is always the provoking one
         quads_provoke_last = last && device.IsExtProvokingVertexSupported();

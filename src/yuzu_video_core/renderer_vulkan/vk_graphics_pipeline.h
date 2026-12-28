@@ -577,6 +577,8 @@ private:
     /// Native transform feedback: the capture buffers are resolved at each draw
     bool captures_outputs{};
     bool reads_draw_id{};
+    /// The fragment shader takes values from the provoking vertex
+    bool reads_flat_inputs{};
     bool writes_storage{};
     /// A stage searches storage buffer windows over memory reached through loaded pointers
     bool uses_pointer_windows{};

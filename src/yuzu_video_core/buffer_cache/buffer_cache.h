@@ -777,9 +777,6 @@ template <class P>
 void BufferCache<P>::BindHostGeometryBuffers(bool is_indexed) {
     // Taken before synchronizing: a write meanwhile is seen next draw
     geometry_stamp = CurrentGeometryStamp();
-    if constexpr (requires { runtime.SetQuadProvokingVertex(bool{}); }) {
-        runtime.SetQuadProvokingVertex(ir_draw->raster->provoking_vertex_last != 0);
-    }
     if (is_indexed) {
         BindHostIndexBuffer();
     } else if (current_draw_indirect == nullptr) {

@@ -35,7 +35,8 @@ namespace Vulkan {
 /// Vertices of a quad that its two triangles are made of. Going around a quad of a list takes its
 /// vertices in order, and a quad of a strip 0, 1, 3, 2: both triangles go the same way around, so
 /// they face as the quad does. Flat values come from the first vertex of a quad or from its last,
-/// which starts or ends both triangles.
+/// which starts or ends both triangles. The hardware splits quads from the first vertex to the
+/// opposite one: only a list whose last vertex provokes has to be split along the other diagonal.
 [[nodiscard]] constexpr std::array<uint32_t, 6> QuadCorners(bool is_strip,
                                                             bool provoking_last) noexcept {
     if (is_strip) {
