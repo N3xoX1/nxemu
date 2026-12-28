@@ -1154,8 +1154,9 @@ void RasterizerMetal::OpenDrawPass(DrawContext& draw) {
 void RasterizerMetal::UpdateDynamicState(DrawContext& draw) {
     DynamicState state =
         MakeDynamicState(*ir_draw->raster, *ir_draw->depth_stencil, *ir_draw->blend, draw.topology);
-    if (!m_device.SupportsDepth24Stencil8() && IR::IsD24(ir_draw->targets->depth_format)) {
-        state.depth_bias[0] = IR::D24DepthBiasUnits(state.depth_bias[0], program_id);
+    if (videoSettings.ignore_d24_depth_bias && !m_device.SupportsDepth24Stencil8() &&
+        IR::IsD24(ir_draw->targets->depth_format)) {
+        state.depth_bias[0] = 0.0f;
     }
     draw.dynamic_changed = !m_dynamic_recorded || m_recorded_dynamic != state;
     if (draw.dynamic_changed) {

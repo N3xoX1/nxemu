@@ -1,4 +1,13 @@
 {
+   "01006A800016E000" : {
+      "name" : "Super Smash Bros. Ultimate",
+      "reason" : "Looks wrong with its depth bias where the GPU has no 24-bit depth buffer (Apple, AMD). Found by the yuzu project, what the hardware does is not known",
+      "nxemu-video" : {
+         "video" : {
+            "ignore_d24_depth_bias" : true
+         }
+      }
+   },
    "0100F43008C44000" : {
       "name" : "Pokemon Legends: Z-A",
       "reason" : "Refills its culling job list on the CPU while the GPU uses it; the station roof vanishes. Waits for each frame's fence before building the next, and its culling patch for each frame's GPU work",
