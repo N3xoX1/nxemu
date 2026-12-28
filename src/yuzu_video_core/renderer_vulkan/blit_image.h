@@ -64,6 +64,7 @@ struct MSAACopyPipelineKey {
     VkSampleCountFlagBits samples;
     MSAACopyFormatClass format_class;
     bool packed_depth_stencil{};
+    bool broadcast{}; // one source pixel for all the samples
 };
 
 struct BlitMSAAPipelineKey {
@@ -144,6 +145,12 @@ public:
     void CopyToMSAA(RenderPassCache& render_pass_cache, VkImage dst_image,
                     VideoCore::Surface::PixelFormat format, VkImage src_image, uint32_t num_samples,
                     std::span<const VideoCommon::ImageCopy> copies);
+
+    /// Gives every sample of a pixel of dst_image the pixel of src_image at the same place, ahead
+    /// of a render pass that draws to dst_image
+    void BroadcastToMSAA(RenderPassCache& render_pass_cache, VkImage dst_image,
+                         VideoCore::Surface::PixelFormat format, VkImage src_image,
+                         VkSampleCountFlagBits samples, const VideoCommon::ImageCopy& copy);
 
     void CopyToMSAADepth(RenderPassCache& render_pass_cache, VkImage dst_image,
                          VideoCore::Surface::PixelFormat format, VkImage src_image, uint32_t num_samples,
@@ -255,6 +262,9 @@ private:
     vk::ShaderModule convert_d32f_to_abgr8_frag;
     vk::ShaderModule convert_d24s8_to_abgr8_frag;
     vk::ShaderModule convert_s8d24_to_abgr8_frag;
+    vk::ShaderModule broadcast_to_msaa_frag;
+    vk::ShaderModule broadcast_to_msaa_sint_frag;
+    vk::ShaderModule broadcast_to_msaa_uint_frag;
     vk::ShaderModule convert_non_msaa_to_msaa_frag;
     vk::ShaderModule convert_non_msaa_to_msaa_sint_frag;
     vk::ShaderModule convert_non_msaa_to_msaa_uint_frag;

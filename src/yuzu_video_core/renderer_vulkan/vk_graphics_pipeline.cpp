@@ -198,7 +198,8 @@ RenderPassKey MakeRenderPassKey(const Device& device, const FixedPipelineState& 
         key.depth_format = PixelFormat::Invalid;
     }
     key.samples = device.SupportedSampleCount(MaxwellToVK::MsaaMode(state.msaa_mode));
-    key.resolve_color = state.tir_resolve_color != 0;
+    key.resolve_color = state.tir_resolve_color != 0 && !device.SupportsMixedSamples();
+    key.mixed_samples = state.tir_resolve_color != 0 && device.SupportsMixedSamples();
     return key;
 }
 
@@ -609,6 +610,10 @@ GraphicsPipeline::GraphicsPipeline(
         }
         reads_draw_id |= info->loads[Shader::IR::Attribute::DrawID] ||
                          info->passthrough[Shader::IR::Attribute::DrawID];
+        for (size_t index = 0; stage == NUM_STAGES - 1 && index < info->interpolation.size(); ++index) {
+            reads_flat_inputs |= info->loads.Generic(index) &&
+                                 info->interpolation[index] == Shader::Interpolation::Flat;
+        }
         (*build_stage_infos)[stage] = *info;
         stage_slots[stage] = static_cast<uint8_t>(stage_infos.size());
         stage_infos.emplace_back(*info);
@@ -1022,6 +1027,8 @@ GraphicsPipeline* GraphicsPipeline::Configure(bool is_indexed, bool is_indirect)
 
 GraphicsPipeline* GraphicsPipeline::ConfigureSelf(bool is_indexed, bool is_indirect,
                                                   bool reject_on_mismatch) {
+    buffer_cache.runtime.SetQuadProvokingVertex(reads_flat_inputs &&
+                                                ir_draw->raster->provoking_vertex_last != 0);
     if ((device.GetMaxVertexInputAttributes() < Maxwell::NumVertexAttributes ||
          device.GetMaxVertexInputBindings() < Maxwell::NumVertexArrays) &&
         buffer_cache.runtime.SetVertexBindingMap(vertex_input_mapping.bindings)) {
@@ -3879,8 +3886,9 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         .pAttachments = cb_attachments.data(),
         .blendConstants = {},
     };
-    const boost::container::static_vector<VkDynamicState, 29> dynamic_states = BuildGraphicsDynamicStates(
-        key.state, device.CanUseDepthBoundsDynamicState(), dynamic_topology);
+    const boost::container::static_vector<VkDynamicState, 31> dynamic_states = BuildGraphicsDynamicStates(
+        key.state, device.CanUseDepthBoundsDynamicState(), dynamic_topology,
+        device.SupportsDynamicDepthClip(), device.SupportsMixedSamples());
     const VkPipelineDynamicStateCreateInfo dynamic_state_ci{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
         .pNext = nullptr,

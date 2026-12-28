@@ -264,6 +264,8 @@
     <ClInclude Include="renderer_vulkan\numeric_type_variants.h" />
     <ClInclude Include="renderer_vulkan\descriptor_limits.h" />
     <ClInclude Include="renderer_vulkan\descriptor_payload.h" />
+    <ClInclude Include="renderer_vulkan\draw_params.h" />
+    <ClInclude Include="renderer_vulkan\quad_index_table.h" />
     <ClInclude Include="cbuf_size_dependencies.h" />
     <ClInclude Include="renderer_vulkan\vk_compute_pipeline.h" />
     <ClInclude Include="renderer_vulkan\vk_descriptor_pool.h" />

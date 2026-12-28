@@ -642,6 +642,12 @@
     <ClInclude Include="cbuf_size_dependencies.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="renderer_vulkan\draw_params.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\quad_index_table.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_compute_pipeline.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>

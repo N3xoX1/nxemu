@@ -1396,6 +1396,14 @@ void Device::RemoveUnsuitableExtensions()
     extensions.depth_clip_control = features.depth_clip_control.depthClipControl;
     RemoveExtensionFeatureIfUnsuitable(extensions.depth_clip_control, features.depth_clip_control, VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);
 
+    // VK_EXT_depth_clip_enable, only used as a dynamic state
+    extensions.depth_clip_enable = features.depth_clip_enable.depthClipEnable && features.extended_dynamic_state3.extendedDynamicState3DepthClipEnable;
+    RemoveExtensionFeatureIfUnsuitable(extensions.depth_clip_enable, features.depth_clip_enable, VK_EXT_DEPTH_CLIP_ENABLE_EXTENSION_NAME);
+
+    // VK_NV_framebuffer_mixed_samples, whose coverage modulation is only used as a dynamic state
+    extensions.framebuffer_mixed_samples = extensions.framebuffer_mixed_samples && features.extended_dynamic_state3.extendedDynamicState3CoverageModulationMode;
+    RemoveExtensionIfUnsuitable(extensions.framebuffer_mixed_samples, VK_NV_FRAMEBUFFER_MIXED_SAMPLES_EXTENSION_NAME);
+
     // VK_EXT_extended_dynamic_state
     extensions.extended_dynamic_state = features.extended_dynamic_state.extendedDynamicState;
     RemoveExtensionFeatureIfUnsuitable(extensions.extended_dynamic_state, features.extended_dynamic_state, VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME);

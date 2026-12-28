@@ -52,6 +52,7 @@ enum : uint8_t {
     LogicOp,
     LogicOpEnable,
     DepthClampEnable,
+    CoverageModulation,
 
     Blending,
     BlendEnable,
@@ -216,6 +217,10 @@ public:
 
     bool TouchDepthClampEnable() {
         return Exchange(Dirty::DepthClampEnable, false);
+    }
+
+    bool TouchCoverageModulation() {
+        return Exchange(Dirty::CoverageModulation, false);
     }
 
     bool TouchDepthCompareOp() {

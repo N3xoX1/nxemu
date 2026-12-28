@@ -74,7 +74,8 @@ VkRenderPass RenderPassCache::Get(const RenderPassKey& key) {
             .layout = VK_IMAGE_LAYOUT_GENERAL,
         };
         if (is_valid) {
-            VkAttachmentDescription description = AttachmentDescription(*device, format, key.samples);
+            VkAttachmentDescription description = AttachmentDescription(
+                *device, format, key.mixed_samples ? VK_SAMPLE_COUNT_1_BIT : key.samples);
             if ((key.color_scratch_mask & (1U << index)) != 0) {
                 description.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
                 description.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
