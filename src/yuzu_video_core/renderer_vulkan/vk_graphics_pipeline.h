@@ -362,6 +362,7 @@ private:
     [[nodiscard]] uint32_t ColorWriteMask() const;
 
     void RequestRenderPass();
+    void TraceDraw(std::span<const VideoCommon::ImageViewInOut> views);
 
     void UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextureTable& table);
     void ConfigureDraw(const VideoCommon::Bindings::RescalingMasks& rescaling,

@@ -2762,28 +2762,39 @@ bool PipelineCache::CheckSyntheticCompute(const VideoCommon::IR::ComputeCommand&
     return false;
 }
 
+PipelineCache::PendingGraphicsState PipelineCache::CheckPendingGraphics(
+    const std::shared_ptr<PendingGraphicsPipeline>& job) {
+    if (!job->build.IsComplete() && ShouldWaitForAsyncPipeline()) {
+        if (WithdrawGraphicsPipeline(job)) {
+            return PendingGraphicsState::Withdrawn;
+        }
+        VideoCommon::ShaderProfile::Runtime::Span wait_timer(
+            runtime_report ? runtime_report->Begin(job->key.Hash(), false,
+                                                   quarantined_graphics.Contains(job->key))
+                           : nullptr,
+            VideoCommon::ShaderProfile::Runtime::Work::Wait);
+        job->build.Wait();
+    }
+    if (job->build.IsComplete()) {
+        return PendingGraphicsState::Built;
+    }
+    // Pipelines still drawn go before the ones queued for a draw the game no longer makes
+    runtime_builds.Promote(job->request);
+    skipped_unfinished = true;
+    return PendingGraphicsState::Building;
+}
+
 GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
     if (const PendingGraphicsMap::iterator it = pending_graphics.find(graphics_key); it != pending_graphics.end()) {
         std::shared_ptr<PendingGraphicsPipeline> job = it->second;
-        bool withdrawn{};
-        if (!job->build.IsComplete() && ShouldWaitForAsyncPipeline()) {
-            withdrawn = WithdrawGraphicsPipeline(job);
-            if (!withdrawn) {
-                VideoCommon::ShaderProfile::Runtime::Span wait_timer(
-                    runtime_report ? runtime_report->Begin(job->key.Hash(),false,quarantined_graphics.Contains(job->key)) : nullptr,
-                    VideoCommon::ShaderProfile::Runtime::Work::Wait);
-                job->build.Wait();
-            }
-        }
-        if (!withdrawn) {
-            if (!job->build.IsComplete()) {
-                // Pipelines still drawn go before the ones queued for a draw the game no longer
-                // makes.
-                runtime_builds.Promote(job->request);
-                skipped_unfinished = true;
-                return nullptr;
-            }
+        switch (CheckPendingGraphics(job)) {
+        case PendingGraphicsState::Building:
+            return nullptr;
+        case PendingGraphicsState::Built:
             FinishGraphicsPipeline(graphics_key);
+            break;
+        case PendingGraphicsState::Withdrawn:
+            break;
         }
     }
     if (use_asynchronous_shaders && !pending_unknown_sizes.empty() &&
@@ -2796,24 +2807,13 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
             it != pending_unknown_sizes.end() &&
             (cbuf_size_dependencies.HasUnknown(graphics_key) || Normalized(it->second->key) == graphics_key)) {
             const std::shared_ptr<PendingGraphicsPipeline> job = it->second;
-            bool withdrawn{};
-            if (!job->build.IsComplete() && ShouldWaitForAsyncPipeline()) {
-                // This draw builds its own pipeline below, in parallel with the other draws that
-                // cannot be skipped, unless a compiler is already building the first one.
-                withdrawn = WithdrawGraphicsPipeline(job);
-                if (!withdrawn) {
-                    VideoCommon::ShaderProfile::Runtime::Span wait_timer(
-                    runtime_report ? runtime_report->Begin(job->key.Hash(),false,quarantined_graphics.Contains(job->key)) : nullptr,
-                    VideoCommon::ShaderProfile::Runtime::Work::Wait);
-                job->build.Wait();
-                }
+            // When withdrawn, this draw builds its own pipeline below, in parallel with the other
+            // draws that cannot be skipped.
+            const PendingGraphicsState state = CheckPendingGraphics(job);
+            if (state == PendingGraphicsState::Building) {
+                return nullptr;
             }
-            if (!withdrawn) {
-                if (!job->build.IsComplete()) {
-                    runtime_builds.Promote(job->request);
-                    skipped_unfinished = true;
-                    return nullptr;
-                }
+            if (state == PendingGraphicsState::Built) {
                 FinishGraphicsPipeline(job->key);
                 NormalizeCbufSizes(graphics_key);
                 if (const GraphicsCache::iterator ready = graphics_cache.find(graphics_key);

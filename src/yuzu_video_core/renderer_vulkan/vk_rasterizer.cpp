@@ -88,6 +88,14 @@ struct IndexedDrawBatch {
     }
 };
 
+Region2D ToRegion(const VkRect2D& rect) {
+    return {
+        Offset2D{.x = rect.offset.x, .y = rect.offset.y},
+        Offset2D{.x = rect.offset.x + static_cast<int32_t>(rect.extent.width),
+                 .y = rect.offset.y + static_cast<int32_t>(rect.extent.height)},
+    };
+}
+
 } // Anonymous namespace
 
 RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra::GPU& gpu_,
@@ -671,12 +679,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
             }
         } else {
             const uint8_t color_mask = static_cast<uint8_t>(command.color_mask);
-            Region2D dst_region = {
-                Offset2D{.x = clear_rect.rect.offset.x, .y = clear_rect.rect.offset.y},
-                Offset2D{.x = clear_rect.rect.offset.x +
-                              static_cast<int32_t>(clear_rect.rect.extent.width),
-                         .y = clear_rect.rect.offset.y +
-                              static_cast<int32_t>(clear_rect.rect.extent.height)}};
+            const Region2D dst_region = ToRegion(clear_rect.rect);
             if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
                 for (uint32_t layer = 0; layer < clear_rect.layerCount; ++layer) {
                     const Framebuffer* clear_framebuffer = texture_cache.GetClearFramebuffer(
@@ -709,11 +712,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
     const VideoCommon::IR::DepthStencilBlock::Face& stencil = ir_draw->depth_stencil->front;
     if (use_stencil && framebuffer->HasAspectStencilBit() && stencil.write_mask != 0xFF &&
         stencil.write_mask != 0) {
-        Region2D dst_region = {
-            Offset2D{.x = clear_rect.rect.offset.x, .y = clear_rect.rect.offset.y},
-            Offset2D{.x = clear_rect.rect.offset.x + static_cast<int32_t>(clear_rect.rect.extent.width),
-                     .y = clear_rect.rect.offset.y +
-                          static_cast<int32_t>(clear_rect.rect.extent.height)}};
+        const Region2D dst_region = ToRegion(clear_rect.rect);
         if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
             for (uint32_t layer = 0; layer < clear_rect.layerCount; ++layer) {
                 const Framebuffer* clear_framebuffer = texture_cache.GetClearFramebuffer(

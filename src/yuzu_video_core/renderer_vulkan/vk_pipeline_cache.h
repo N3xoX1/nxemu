@@ -149,6 +149,12 @@ public:
                            const VideoCore::DiskResourceLoadCallback& callback, std::string_view content_identity = {}, std::string_view game_path = {}, std::string_view game_context = {}, VideoCore::ShaderImportRequest* import = nullptr);
 
 private:
+    enum class PendingGraphicsState {
+        Building,  ///< The draw is skipped until it is built
+        Built,
+        Withdrawn, ///< No compiler had started it: the draw builds it itself
+    };
+
     struct PendingGraphicsPipeline {
         GraphicsPipelineCacheKey key;
         GraphicsEnvironments environments;
@@ -188,6 +194,7 @@ private:
     bool QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key);
     void FinishGraphicsPipeline(const GraphicsPipelineCacheKey& key);
     bool WithdrawGraphicsPipeline(const std::shared_ptr<PendingGraphicsPipeline>& job);
+    PendingGraphicsState CheckPendingGraphics(const std::shared_ptr<PendingGraphicsPipeline>& job);
     void FinalizeReadyGraphicsPipelines();
     void SerializeGraphicsEnvironments(const GraphicsPipelineCacheKey& key,
                                        GraphicsEnvironments& environments);
