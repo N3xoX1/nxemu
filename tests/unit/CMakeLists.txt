@@ -876,13 +876,16 @@ set(_upload_reorder_dir "${CMAKE_CURRENT_BINARY_DIR}/upload_reorder")
 set(_upload_reorder_vulkan "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan")
 file(MAKE_DIRECTORY "${_upload_reorder_dir}")
 add_custom_command(OUTPUT "${_upload_reorder_dir}/upload_reorder.inc" "${_upload_reorder_dir}/image_copy.inc"
+        "${_upload_reorder_dir}/metal_usage.inc"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/upload_reorder/extract.py"
         "${CMAKE_SOURCE_DIR}" "${_upload_reorder_dir}/upload_reorder.inc"
     DEPENDS upload_reorder/extract.py "${_upload_reorder_vulkan}/vk_buffer_cache.cpp"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/accelerate_dma.h" "${_upload_reorder_vulkan}/vk_query_cache.cpp"
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_metal/mtl_buffer_cache.cpp"
     VERBATIM)
 add_executable(test_upload_reorder upload_reorder/upload_reorder.cpp
-    "${_upload_reorder_dir}/upload_reorder.inc" "${_upload_reorder_dir}/image_copy.inc")
+    "${_upload_reorder_dir}/upload_reorder.inc" "${_upload_reorder_dir}/image_copy.inc"
+    "${_upload_reorder_dir}/metal_usage.inc")
 target_include_directories(test_upload_reorder PRIVATE "${_upload_reorder_dir}"
     "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_upload_reorder PRIVATE nxemu_test_support Vulkan::Headers)

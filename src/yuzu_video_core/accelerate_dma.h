@@ -149,8 +149,9 @@ private:
             }
             texture_cache.DownloadImageIntoBuffer(image, buffer->Handle(), offset, copy_span);
         }
-        // Running out of memory above submits: the copy is then in a later tick than the mark.
-        buffer->TouchUsageTick();
+        // Running out of memory above submits: the copy is then in a later tick than the mark,
+        // and Metal forgets the marks of an earlier tick.
+        buffer->MarkUsage(offset, buffer_size);
         if (buffer_cache.DependenciesEnabled()) [[unlikely]] {
             texture_cache.RecordImageTransferAccesses(
                 scheduler.CurrentTick(), image_id, *image, copy.image_subresource,
