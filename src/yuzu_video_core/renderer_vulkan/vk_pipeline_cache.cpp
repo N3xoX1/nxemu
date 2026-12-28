@@ -1132,7 +1132,7 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
 
 ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::ComputeCommand& command) {
     if (progressive_warmup) progressive_warmup->PublishReady();
-    const ShaderInfo* const shader{ComputeShader(command)};
+    const std::shared_ptr<const ShaderInfo> shader{ComputeShader(command)};
     if (!shader) {
         return nullptr;
     }
@@ -1156,7 +1156,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
         return pipeline;
     };
     const auto checked = [&] {
-        return synthetic_compute.empty() || CheckSyntheticCompute(command, key, shader);
+        return synthetic_compute.empty() || CheckSyntheticCompute(command, key, shader.get());
     };
     if(const ComputeCache::iterator found=compute_cache.find(key);found!=compute_cache.end() && checked())return recorded(found->second.get());
     if (progressive_warmup) {
@@ -1164,13 +1164,13 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
         if (const ComputeCache::iterator found = compute_cache.find(key); found != compute_cache.end() && checked())
             return recorded(found->second.get());
     }
-    if(ComputePipeline* reused=TryReuseCompute(command, key, shader))return recorded(reused);
+    if(ComputePipeline* reused=TryReuseCompute(command, key, shader.get()))return recorded(reused);
     const auto [pair, is_new]{compute_cache.try_emplace(key)};
     std::unique_ptr<ComputePipeline>& pipeline{pair->second};
     if (!is_new) {
         return recorded(pipeline.get());
     }
-    pipeline = CreateComputePipeline(command, key, shader);
+    pipeline = CreateComputePipeline(command, key, shader.get());
     return recorded(pipeline.get());
 }
 
@@ -3507,7 +3507,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::BuildGraphicsNumericVariant(
 
 std::unique_ptr<ComputePipeline> PipelineCache::BuildComputeNumericVariant(
     const ComputePipelineCacheKey& key, const VideoCommon::IR::ComputeCommand& command) {
-    const ShaderInfo* const shader{ComputeShader(command)};
+    const std::shared_ptr<const ShaderInfo> shader{ComputeShader(command)};
     ComputeEnvironment env{command, *gpu_memory, command.program_base, command.program_start};
     if (shader) {
         env.SetCachedSize(shader->size_bytes);
