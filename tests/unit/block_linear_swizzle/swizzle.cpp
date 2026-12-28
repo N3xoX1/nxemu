@@ -54,6 +54,11 @@ struct Layout {
 
 std::mt19937 rng{1};
 
+// The generator gives 64-bit values with some standard libraries
+uint32_t Random(uint32_t bound) {
+    return static_cast<uint32_t>(rng() % bound);
+}
+
 std::vector<uint8_t> RandomBytes(size_t size) {
     std::vector<uint8_t> bytes(size);
     std::ranges::generate(bytes, [] { return static_cast<uint8_t>(rng()); });
@@ -97,25 +102,25 @@ bool CheckTexture(Layout l, uint32_t alignment) {
 
 bool CheckRectangle(Layout l) {
     l.stride = Common::AlignUpLog2(l.width * l.bytes_per_pixel, GOB_SIZE_X_SHIFT);
-    const uint32_t origin_x = rng() % l.width;
-    const uint32_t origin_y = rng() % l.height;
-    const uint32_t extent_x = 1 + rng() % (l.width - origin_x);
+    const uint32_t origin_x = Random(l.width);
+    const uint32_t origin_y = Random(l.height);
+    const uint32_t extent_x = 1 + Random(l.width - origin_x);
     const uint32_t slice_lines = l.height - origin_y;
-    const uint32_t lines = 1 + rng() % (slice_lines * l.depth);
+    const uint32_t lines = 1 + Random(slice_lines * l.depth);
     const uint32_t row = extent_x * l.bytes_per_pixel;
-    const uint32_t pitch = row + rng() % 40;
+    const uint32_t pitch = row + Random(40);
     const std::vector<uint8_t> tiled = RandomBytes(l.TiledSize());
     const std::vector<uint8_t> linear = RandomBytes(size_t{pitch} * l.height * l.depth);
     std::vector<uint8_t> expected_linear(linear.size(), 0xab);
     std::vector<uint8_t> expected_tiled(tiled.size(), 0xab);
     const uint32_t extent_y = std::min(lines, slice_lines);
-    // The lines go on in the next slices
+    // The lines go on in the next slices, without a gap in linear memory
     for (uint32_t i = 0; i < lines; ++i) {
         const uint32_t z = i / extent_y;
         const uint32_t y = i % extent_y;
         for (uint32_t x = 0; x < row; ++x) {
             const size_t address = l.Address(origin_x * l.bytes_per_pixel + x, origin_y + y, z);
-            const size_t offset = (size_t{z} * l.height + y) * pitch + x;
+            const size_t offset = size_t{i} * pitch + x;
             expected_linear[offset] = tiled[address];
             expected_tiled[address] = linear[offset];
         }
@@ -135,15 +140,15 @@ bool CheckRectangle(Layout l) {
 int main() {
     for (uint32_t i = 0; i < 6000; ++i) {
         const Layout layout{
-            .bytes_per_pixel = 1U << rng() % 5,
-            .width = 1 + rng() % (i % 4 == 0 ? 200 : 40),
-            .height = 1 + rng() % 70,
-            .depth = i % 3 == 0 ? 1 + rng() % 5 : 1,
-            .block_height = rng() % 6,
-            .block_depth = rng() % 3,
+            .bytes_per_pixel = 1U << Random(5),
+            .width = 1 + Random(i % 4 == 0 ? 200 : 40),
+            .height = 1 + Random(70),
+            .depth = i % 3 == 0 ? 1 + Random(5) : 1,
+            .block_height = Random(6),
+            .block_depth = Random(3),
             .stride = 0,
         };
-        if (!CheckTexture(layout, rng() % 7) || !CheckRectangle(layout)) {
+        if (!CheckTexture(layout, Random(7)) || !CheckRectangle(layout)) {
             return 1;
         }
     }

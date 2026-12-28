@@ -139,7 +139,9 @@ struct TextureCache {
     Image image;
     bool out_of_memory{};
     std::mutex mutex;
-    int DmaImageId(const VideoCommon::IR::ImageOperand&, bool) { return 1; }
+    int DmaImageId(const VideoCommon::IR::ImageCopy&, const VideoCommon::IR::ImageOperand&, bool) {
+        return 1;
+    }
     int ImageFormat(int) const { return 0; }
     Image& GetImage(int) { return image; }
     void NotifyUnsafeWrite(DAddr, std::size_t, int, bool) {}

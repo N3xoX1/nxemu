@@ -258,15 +258,15 @@ void SwizzleSubrectImpl(std::span<uint8_t> output, std::span<const uint8_t> inpu
         if constexpr (std::has_single_bit(BYTES_PER_PIXEL)) {
             const uint32_t x_begin = origin_x * BYTES_PER_PIXEL;
             const uint32_t x_end = x_begin + extent_x * BYTES_PER_PIXEL;
-            const uint32_t linear = slice * pitch * height;
             if constexpr (TO_LINEAR) {
-                CopySlice<true>(output.data() + offset_z, input.data() + linear, pitch, x_begin, x_end,
+                CopySlice<true>(output.data() + offset_z, input.data() + slice_linear, pitch, x_begin, x_end,
                                 origin_y, origin_y + lines_in_y, block_height, block_size, x_shift);
             } else {
-                CopySlice<false>(input.data() + offset_z, output.data() + linear, pitch, x_begin, x_end,
+                CopySlice<false>(input.data() + offset_z, output.data() + slice_linear, pitch, x_begin, x_end,
                                  origin_y, origin_y + lines_in_y, block_height, block_size, x_shift);
             }
             unprocessed_lines -= lines_in_y;
+            slice_linear += size_t{lines_in_y} * pitch;
             if (unprocessed_lines == 0) {
                 return;
             }

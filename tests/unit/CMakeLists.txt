@@ -370,6 +370,8 @@ target_include_directories(test_texture_fast_blocks PRIVATE "${CMAKE_SOURCE_DIR}
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
 target_link_libraries(test_texture_fast_blocks PRIVATE nxemu_test_support common yuzu_common stb::headers
     stb_dxt fmt::fmt Threads::Threads)
+# Most random blocks are malformed: the plain decoder must give its error color, not stop
+target_compile_definitions(test_texture_fast_blocks PRIVATE NDEBUG)
 nxemu_unit_test(test_texture_fast_blocks)
 
 add_executable(test_lock_both lock_both/lock_both.cpp)

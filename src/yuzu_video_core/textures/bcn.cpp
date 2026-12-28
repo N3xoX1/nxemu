@@ -23,33 +23,9 @@
 namespace Tegra::Texture::BCN {
 
 #ifdef ARCHITECTURE_x86_64
-#if defined(__clang__)
-#pragma clang attribute push(__attribute__((target("sse4.1"))), apply_to = function)
-#elif defined(__GNUC__)
-#pragma GCC push_options
-#pragma GCC target("sse4.1")
-#endif
-// SSE4.1 form of stb_dxt v1.12 (fabian "ryg" giesen, MIT) at STB_DXT_NORMAL quality, for full
-// blocks without BC1 transparency. The same integer and float steps in the same order, so it
-// gives the same bytes as stb_compress_bc1_block and stb_compress_bc3_block. Where the compiler
-// contracts float operations to FMA, rounding and so some bytes can differ.
 namespace FastBC {
 
-static constexpr float MIDPOINTS5[32] = {
-    0.015686f, 0.047059f, 0.078431f, 0.111765f, 0.145098f, 0.176471f, 0.207843f, 0.241176f,
-    0.274510f, 0.305882f, 0.337255f, 0.370588f, 0.403922f, 0.435294f, 0.466667f, 0.5f,
-    0.533333f, 0.564706f, 0.596078f, 0.629412f, 0.662745f, 0.694118f, 0.725490f, 0.758824f,
-    0.792157f, 0.823529f, 0.854902f, 0.888235f, 0.921569f, 0.952941f, 0.984314f, 1.0f};
-static constexpr float MIDPOINTS6[64] = {
-    0.007843f, 0.023529f, 0.039216f, 0.054902f, 0.070588f, 0.086275f, 0.101961f, 0.117647f,
-    0.133333f, 0.149020f, 0.164706f, 0.180392f, 0.196078f, 0.211765f, 0.227451f, 0.245098f,
-    0.262745f, 0.278431f, 0.294118f, 0.309804f, 0.325490f, 0.341176f, 0.356863f, 0.372549f,
-    0.388235f, 0.403922f, 0.419608f, 0.435294f, 0.450980f, 0.466667f, 0.482353f, 0.500000f,
-    0.517647f, 0.533333f, 0.549020f, 0.564706f, 0.580392f, 0.596078f, 0.611765f, 0.627451f,
-    0.643137f, 0.658824f, 0.674510f, 0.690196f, 0.705882f, 0.721569f, 0.737255f, 0.754902f,
-    0.772549f, 0.788235f, 0.803922f, 0.819608f, 0.835294f, 0.850980f, 0.866667f, 0.882353f,
-    0.898039f, 0.913725f, 0.929412f, 0.945098f, 0.960784f, 0.976471f, 0.992157f, 1.0f};
-
+// Built when the module loads, so outside of the SSE4.1 region: the CPU is not checked yet.
 // Best endpoint pair for a single colour, read back from the encoder's own solid blocks.
 struct SolidColors {
     std::array<std::array<uint16_t, 2>, 256> five;
@@ -77,6 +53,35 @@ static const SolidColors SOLID = [] {
     }
     return table;
 }();
+
+} // namespace FastBC
+
+#if defined(__clang__)
+#pragma clang attribute push(__attribute__((target("sse4.1"))), apply_to = function)
+#elif defined(__GNUC__)
+#pragma GCC push_options
+#pragma GCC target("sse4.1")
+#endif
+// SSE4.1 form of stb_dxt v1.12 (fabian "ryg" giesen, MIT) at STB_DXT_NORMAL quality, for full
+// blocks without BC1 transparency. The same integer and float steps in the same order, so it
+// gives the same bytes as stb_compress_bc1_block and stb_compress_bc3_block. Where the compiler
+// contracts float operations to FMA, rounding and so some bytes can differ.
+namespace FastBC {
+
+static constexpr float MIDPOINTS5[32] = {
+    0.015686f, 0.047059f, 0.078431f, 0.111765f, 0.145098f, 0.176471f, 0.207843f, 0.241176f,
+    0.274510f, 0.305882f, 0.337255f, 0.370588f, 0.403922f, 0.435294f, 0.466667f, 0.5f,
+    0.533333f, 0.564706f, 0.596078f, 0.629412f, 0.662745f, 0.694118f, 0.725490f, 0.758824f,
+    0.792157f, 0.823529f, 0.854902f, 0.888235f, 0.921569f, 0.952941f, 0.984314f, 1.0f};
+static constexpr float MIDPOINTS6[64] = {
+    0.007843f, 0.023529f, 0.039216f, 0.054902f, 0.070588f, 0.086275f, 0.101961f, 0.117647f,
+    0.133333f, 0.149020f, 0.164706f, 0.180392f, 0.196078f, 0.211765f, 0.227451f, 0.245098f,
+    0.262745f, 0.278431f, 0.294118f, 0.309804f, 0.325490f, 0.341176f, 0.356863f, 0.372549f,
+    0.388235f, 0.403922f, 0.419608f, 0.435294f, 0.450980f, 0.466667f, 0.482353f, 0.500000f,
+    0.517647f, 0.533333f, 0.549020f, 0.564706f, 0.580392f, 0.596078f, 0.611765f, 0.627451f,
+    0.643137f, 0.658824f, 0.674510f, 0.690196f, 0.705882f, 0.721569f, 0.737255f, 0.754902f,
+    0.772549f, 0.788235f, 0.803922f, 0.819608f, 0.835294f, 0.850980f, 0.866667f, 0.882353f,
+    0.898039f, 0.913725f, 0.929412f, 0.945098f, 0.960784f, 0.976471f, 0.992157f, 1.0f};
 
 static uint32_t Solid(uint32_t r, uint32_t g, uint32_t b, uint32_t end) {
     return (uint32_t{SOLID.five[r][end]} << 11) | (uint32_t{SOLID.six[g][end]} << 5) | SOLID.five[b][end];

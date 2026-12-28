@@ -1688,15 +1688,6 @@ static void DecompressBlock(std::span<const uint8_t, 16> inBuf, const uint32_t b
 }
 
 #ifdef ARCHITECTURE_x86_64
-#if defined(__clang__)
-#pragma clang attribute push(__attribute__((target("sse4.1"))), apply_to = function)
-#elif defined(__GNUC__)
-#pragma GCC push_options
-#pragma GCC target("sse4.1")
-#endif
-// Fast path for LDR blocks. It returns false for every block it does not cover (void extents,
-// HDR endpoints, reserved or malformed encodings), which then takes DecompressBlock. Both give
-// the same bytes: whole trit and quint groups are read as there, including unused bits.
 namespace FastLDR {
 
 struct Mode {
@@ -1708,6 +1699,7 @@ struct Mode {
     bool dual;
 };
 
+// Built when the module loads, so outside of the SSE4.1 region: the CPU is not checked yet.
 static std::array<Mode, 2048> MakeModes() {
     std::array<Mode, 2048> modes{};
     for (uint32_t i = 0; i < modes.size(); ++i) {
@@ -1732,6 +1724,19 @@ static std::array<Mode, 2048> MakeModes() {
     return modes;
 }
 static const std::array<Mode, 2048> MODES = MakeModes();
+
+} // namespace FastLDR
+
+#if defined(__clang__)
+#pragma clang attribute push(__attribute__((target("sse4.1"))), apply_to = function)
+#elif defined(__GNUC__)
+#pragma GCC push_options
+#pragma GCC target("sse4.1")
+#endif
+// Fast path for LDR blocks. It returns false for every block it does not cover (void extents,
+// HDR endpoints, reserved or malformed encodings), which then takes DecompressBlock. Both give
+// the same bytes: whole trit and quint groups are read as there, including unused bits.
+namespace FastLDR {
 
 // Five trits (two bits each) for every 8-bit group, ASTC C.2.12.
 static constexpr std::array<uint16_t, 256> TRITS = [] {
@@ -1808,7 +1813,7 @@ static constexpr uint32_t EncodingId(IntegerEncoding encoding, uint32_t bits) {
 
 // Encoding of the endpoint values, by value count and available bits. Zero: none fits.
 static constexpr uint32_t MaxColorValues = 18;
-static constexpr auto COLOR_ENCODINGS = [] {
+static constexpr std::array<std::array<uint8_t, 112>, MaxColorValues + 1> COLOR_ENCODINGS = [] {
     std::array<std::array<uint8_t, 112>, MaxColorValues + 1> table{};
     for (uint32_t range = 1; range < 256; ++range) {
         const IntegerEncodedValue val = ASTC_ENCODINGS_VALUES[range];
@@ -1825,7 +1830,7 @@ static constexpr auto COLOR_ENCODINGS = [] {
 }();
 
 // Unquantized endpoint for each encoding, indexed by (trit or quint << bits) | bits, C.2.13.
-static constexpr auto COLOR_VALUES = [] {
+static constexpr std::array<std::array<uint8_t, 256>, 27> COLOR_VALUES = [] {
     std::array<std::array<uint8_t, 256>, 27> table{};
     constexpr uint32_t trit_c[7]{0, 204, 93, 44, 22, 11, 5};
     constexpr uint32_t quint_c[6]{0, 113, 54, 26, 13, 6};
@@ -1885,7 +1890,7 @@ static constexpr auto COLOR_VALUES = [] {
 }();
 
 // Weights 0-64 by maximum weight, same index.
-static constexpr auto WEIGHT_VALUES = [] {
+static constexpr std::array<std::array<uint8_t, 32>, 32> WEIGHT_VALUES = [] {
     std::array<std::array<uint8_t, 32>, 32> table{};
     for (const uint32_t max : {1, 2, 3, 4, 5, 7, 9, 11, 15, 19, 23, 31}) {
         IntegerEncodedValue val = ASTC_ENCODINGS_VALUES[max];
@@ -1908,7 +1913,7 @@ struct Axis {
     alignas(16) std::array<uint8_t, 16> index;
     alignas(16) std::array<uint8_t, 16> fraction;
 };
-static constexpr auto AXES = [] {
+static constexpr std::array<std::array<Axis, 13>, 13> AXES = [] {
     std::array<std::array<Axis, 13>, 13> table{};
     for (const uint32_t size : {4, 5, 6, 8, 10, 12}) {
         const uint32_t D = (1024 + size / 2) / (size - 1);
