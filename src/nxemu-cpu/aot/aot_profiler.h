@@ -8,7 +8,6 @@
 
 #include "aot_cache_format.h"
 
-#include <array>
 #include <atomic>
 #include <cstdint>
 #include <functional>
@@ -16,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace NxCpu::Aot {
@@ -84,22 +84,21 @@ struct HotFunctionJob {
 enum class FuncState : uint8_t {
     Cold = 0,
     Queued = 1,
-    Compiled = 2,
-    Failed = 3,
 };
 
 struct ProfilerStats {
     uint64_t calls_recorded = 0;
-    uint64_t functions_tracked = 0;
+    uint64_t functions_tracked = 0;  // cold or queued
     uint64_t functions_promoted = 0;
-    uint64_t functions_compiled = 0;
+    uint64_t functions_compiled = 0;  // each time one is published
     uint64_t functions_failed = 0;
 };
 
+// Counts the calls of the functions that are not compiled yet. Compiled and failed ones take no place: the
+// limit holds whatever the size of the game or of its cache. When it is reached, a new function replaces a cold one.
 class HotFunctionProfiler {
 public:
-    explicit HotFunctionProfiler(uint32_t hot_threshold = 512, size_t max_tracked = 65536, uint32_t chain_threshold = 2,
-                                 uint32_t late_threshold = 0);
+    explicit HotFunctionProfiler(uint32_t hot_threshold = 512, size_t max_tracked = 65536, uint32_t chain_threshold = 2);
 
     // Registers an executable guest module range [base_addr, base_addr + size).
     void RegisterModule(uint64_t base_addr, uint64_t size, const AotModuleKey& key, CallTargets targets = {});
@@ -137,11 +136,12 @@ private:
     static constexpr size_t kNumShards = 64;
     struct Shard {
         mutable std::mutex mutex;
-        std::unordered_map<uint64_t, Entry> map;
-        struct Candidate { uint64_t pc = 0; uint32_t hits = 0; };
-        std::array<Candidate, 32> candidates{};
+        std::unordered_map<uint64_t, Entry> map;  // cold and queued
+        std::unordered_set<uint64_t> failed;
         size_t cursor = 0;
-        bool AdmitLate(uint64_t pc, uint32_t threshold);
+        static constexpr size_t kMaxProbes = 64;
+        bool EvictCold();  // false when it met no cold PC
+        size_t Forget(uint64_t pc) { return map.erase(pc) + failed.erase(pc); }
     };
 
     static size_t ShardIndex(uint64_t pc) {
@@ -150,13 +150,12 @@ private:
 
     uint32_t m_hot_threshold;
     uint32_t m_chain_threshold;
-    size_t m_max_tracked;
-    uint32_t m_late_threshold;
+    size_t m_shard_capacity;
 
     mutable std::mutex m_mod_mutex;
     std::vector<RegisteredModule> m_modules;  // sorted by base_addr
 
-    // 42 KiB: on the heap, since tests and tools keep their tiers (and this profiler) on the stack
+    // On the heap, since tests and tools keep their tiers (and this profiler) on the stack
     std::vector<Shard> m_shards = std::vector<Shard>(kNumShards);
     std::atomic<uint64_t> m_calls_recorded{0};
     std::atomic<uint64_t> m_promoted{0};

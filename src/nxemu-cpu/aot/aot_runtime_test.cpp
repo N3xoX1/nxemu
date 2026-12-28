@@ -487,6 +487,137 @@ void TestWaiterRaisesWorker() {
 }
 #endif
 
+// The functions of a big disk cache must not use up the tracking: what the cache lacks still has to compile
+void TestBigCacheKeepsPromoting() {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nxemu_aot_big_cache_test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    constexpr uint64_t kBase = 0x80000000;
+    constexpr uint64_t kCached = 1024;
+    constexpr uint32_t kTracked = 640;
+    const CompileCallback compile = [](const HotFunctionJob& job, AotEntry& out) {
+        out.module_offset = job.module_offset;
+        out.guest_inst_count = 4;
+        out.code = EmitAddImmX64(1);
+        out.guest_ranges.push_back(AotCodeRange{job.module_offset, 16, 0, job.module_offset});
+        return true;
+    };
+    BackgroundTierOptions opts;
+    opts.cache_dir = dir;
+    opts.cache_config = MakeDefaultHostConfig(CodegenId::OwnSsaV1, 1, AbiId::OwnRecompAapcs, 0);
+    opts.hot_threshold = 2;
+    {
+        AotBackgroundTier tier(opts, compile);
+        tier.RegisterModule(kBase, 0x100000, MakeKey(0x51));
+        for (uint64_t i = 0; i < 2 * kCached; ++i) (void)tier.LookupOrProfile(kBase + (i / 2) * 16);
+        tier.WaitIdle();
+        assert(tier.GetStats().compiled_ok == kCached);
+    }
+    opts.max_tracked = kTracked;
+    AotBackgroundTier tier(opts, compile);
+    assert(tier.RegisterModule(kBase, 0x100000, MakeKey(0x51)) == kCached);
+    const auto compiles_after = [&](uint64_t pc, uint32_t calls) {
+        for (uint32_t i = 0; i < calls; ++i) (void)tier.LookupOrProfile(pc);
+        tier.WaitIdle();
+        return tier.Lookup(pc) != nullptr;
+    };
+    for (uint64_t i = 0; i < 64; ++i) assert(compiles_after(kBase + 0x40000 + i * 16, 2));
+    // Addresses seen once fill the tracking: a hot one takes the place of one of them
+    for (uint64_t i = 0; i < 16 * kTracked; ++i) (void)tier.LookupOrProfile(kBase + 0x80000 + i * 4);
+    const BackgroundTierStats full = tier.GetStats();
+    assert(full.profiler.functions_tracked == kTracked);
+    for (uint64_t i = 0; i < 64; ++i) assert(compiles_after(kBase + 0x50000 + i * 16, 64));
+    tier.Shutdown();
+    std::filesystem::remove_all(dir, ec);
+    std::puts("PASS TestBigCacheKeepsPromoting");
+}
+
+// A call into another module relies on what the callee keeps. The cache holds the caller too, and the next
+// start checks that against the callee it finds.
+void TestCallerOfOtherModuleIsCached() {
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nxemu_aot_other_module_test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    constexpr uint64_t kLibrary = 0x80000000, kGame = 0x80100000, kSize = 0x10000;  // the callee is below
+    constexpr uint64_t kLeaf = kLibrary + 0x1000, kCaller = kGame + 0x2000;
+    AotCalleeSummary leaf{.gpr_read = 1, .gpr_written = 1, .host_gpr_clobbered = 0xF};
+    leaf.flags = AotCalleeSummary::kValid;
+    int callers = 0, leaves = 0;
+    const CompileCallback compile = [&](const HotFunctionJob& job, AotEntry& out) {
+        out.module_offset = job.module_offset;
+        out.guest_inst_count = 4;
+        out.code = {0x90, 0xC3};
+        out.guest_ranges.push_back(AotCodeRange{job.module_offset, 16, 0, 1});
+        if (job.guest_pc == kLeaf) {
+            out.summary = leaf;
+            ++leaves;
+        } else {
+            out.summary_deps.push_back({kLeaf, job.summary_of(kLeaf)});
+            ++callers;
+        }
+        return true;
+    };
+    BackgroundTierOptions opts;
+    opts.cache_dir = dir;
+    opts.cache_config = MakeDefaultHostConfig(CodegenId::OwnSsaV1, 1, AbiId::OwnRecompAapcs, 0);
+    opts.hot_threshold = 1;
+    opts.worker_threads = 1;
+    const auto start = [&](bool changed) {
+        callers = leaves = 0;
+        if (changed) {
+            leaf.gpr_written |= 2;
+            for (const std::filesystem::directory_entry& file : std::filesystem::directory_iterator(dir)) {
+                if (file.path().filename().string().starts_with("61")) std::filesystem::remove(file.path());
+            }
+        }
+        AotBackgroundTier tier(opts, compile);
+        tier.RegisterModule(kGame, kSize, MakeKey(0x62), {}, true);
+        tier.RegisterModule(kLibrary, kSize, MakeKey(0x61));
+        for (const uint64_t pc : {kLeaf, kCaller}) {
+            (void)tier.LookupOrProfile(pc);
+            tier.WaitIdle();
+        }
+        assert(tier.Lookup(kLeaf) && tier.Lookup(kCaller) && tier.LookupSummary(kLeaf) == leaf);
+    };
+    start(false);
+    assert(leaves == 1 && callers == 1);
+    start(false);
+    assert(leaves == 0 && callers == 0);
+    start(true);  // the library now writes one more register: its caller is compiled again
+    assert(leaves == 1 && callers == 1);
+    start(false);
+    assert(leaves == 0 && callers == 0);
+    std::filesystem::remove_all(dir, ec);
+    std::puts("PASS TestCallerOfOtherModuleIsCached");
+}
+
+// More functions than any game, for a small limit: each hot one is still found, whatever else is called
+void TestProfilerScales() {
+    constexpr uint64_t kBase = 0x80000000, kSize = 0x40000000;
+    constexpr uint32_t kCompiled = 1'000'000, kHot = 20'000, kLimit = 65'536;
+    HotFunctionProfiler profiler(16, kLimit, 2);
+    profiler.RegisterModule(kBase, kSize, MakeKey(0x52));
+    const auto address = [](uint32_t group, uint32_t i) { return kBase + group * 0x10000000ull + i * 16ull; };
+    const std::chrono::steady_clock::time_point begin = std::chrono::steady_clock::now();
+    for (uint32_t i = 0; i < kCompiled; ++i) profiler.MarkCompiled(address(0, i));
+    for (uint32_t i = 0; i < kCompiled; ++i) profiler.MarkFailed(address(1, i));
+    assert(profiler.GetStats().functions_tracked == 0);
+    uint32_t noise = 0, promoted = 0, calls = 0;
+    for (; noise < 4 * kLimit; ++noise) (void)profiler.RecordCall(address(2, noise));
+    assert(profiler.GetStats().functions_tracked == kLimit);
+    // Each hot function is called once per round, with as many calls to addresses never seen again
+    for (uint32_t round = 0; round < 64 && promoted < kHot; ++round) {
+        for (uint32_t i = 0; i < kHot; ++i, ++calls) {
+            promoted += profiler.RecordCall(address(3, i), true).has_value();
+            (void)profiler.RecordCall(address(2, noise++));
+        }
+    }
+    assert(promoted == kHot);
+    assert(!profiler.RecordCall(address(1, 0), true) && profiler.GetStats().functions_tracked == kLimit);
+    const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+    std::printf("PASS TestProfilerScales (%u calls, %.0f ms)\n", calls, seconds * 1000);
+}
+
 int main() {
 #ifdef _WIN32
     TestWaiterRaisesWorker();
@@ -494,16 +625,19 @@ int main() {
     TestReplacedCopyDropsResumes();
     TestPromotionExecuteAndSecondBoot();
     TestRecipeRebuild();
+    TestBigCacheKeepsPromoting();
+    TestCallerOfOtherModuleIsCached();
+    TestProfilerScales();
     {
-        HotFunctionProfiler profiler(4, 64, 2, 8);
+        HotFunctionProfiler profiler(4, 64, 3);
         profiler.RegisterModule(0x80000000, 0x20000, MakeKey(0x79));
         // One slot per shard. Saturate all shards with single-use PCs.
         for (uint64_t pc = 0x80000000; pc < 0x80001000; pc += 4) profiler.RecordCall(pc);
         assert(profiler.GetStats().functions_tracked == 64);
         constexpr uint64_t late = 0x80010000;
-        for (unsigned i = 0; i < 7; ++i) assert(!profiler.RecordCall(late, true));
+        for (unsigned i = 0; i < 2; ++i) assert(!profiler.RecordCall(late, true));
         profiler.InvalidateRange(late, 4);
-        for (unsigned i = 0; i < 7; ++i) assert(!profiler.RecordCall(late, true));
+        for (unsigned i = 0; i < 2; ++i) assert(!profiler.RecordCall(late, true));
         assert(profiler.RecordCall(late, true));
         for (unsigned i = 0; i < 16; ++i) assert(!profiler.RecordCall(late, true));
         assert(profiler.GetStats().functions_tracked == 64);
