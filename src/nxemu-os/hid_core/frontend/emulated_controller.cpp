@@ -5,7 +5,7 @@
 #include <cstring>
 #include <common/scope_exit.h>
 #include <cstdint>
-#include <yuzu_common/logging/log.h>
+#include <module_common/log.h>
 
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_util.h"

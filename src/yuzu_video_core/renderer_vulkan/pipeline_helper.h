@@ -18,9 +18,11 @@
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/shader_info.h"
+#include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/descriptor_limits.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
+#include "yuzu_video_core/shader_resources.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/texture_cache/types.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
@@ -151,7 +153,8 @@ public:
         });
     }
 
-    vk::DescriptorSetLayout CreateDescriptorSetLayout(bool use_push_descriptor) const {
+    /// Throws when the bindings exceed the limits of the device.
+    void CheckDescriptorLimits(bool use_push_descriptor) const {
         boost::container::small_vector<VkDescriptorSetLayoutBinding, 36> all_bindings{
             bindings.begin(), bindings.end()};
         all_bindings.insert(all_bindings.end(), table_bindings.begin(), table_bindings.end());
@@ -170,6 +173,10 @@ public:
                 std::span{all_bindings.data(), all_bindings.size()}, color_attachments)) {
             throw Shader::NotImplementedException("{}", violation);
         }
+    }
+
+    vk::DescriptorSetLayout CreateDescriptorSetLayout(bool use_push_descriptor) const {
+        CheckDescriptorLimits(use_push_descriptor);
         // Set 1 needs a set 0 layout, even when it is empty.
         if (bindings.empty() && table_bindings.empty()) {
             return nullptr;
@@ -271,6 +278,27 @@ public:
         });
     }
 
+    /// The layouts of the pipelines with these bindings, made for the first one.
+    const PipelineLayoutCache::Entry& GetLayouts(
+        PipelineLayoutCache& cache, bool use_push_descriptor,
+        VkDescriptorSetLayout bindless_set_layout = VK_NULL_HANDLE) const {
+        // The limits also depend on the color attachments, which layouts do not hold
+        CheckDescriptorLimits(use_push_descriptor);
+        return cache.Get(PipelineLayoutCache::MakeKey(
+                             use_push_descriptor, is_compute, bindless_set_layout,
+                             std::span{bindings.data(), bindings.size()}, TextureTableBindings()),
+                         [&] {
+                             PipelineLayoutCache::Entry entry;
+                             entry.set = CreateDescriptorSetLayout(use_push_descriptor);
+                             if (HasTextureTable()) {
+                                 entry.texture_table_set = CreateTextureTableSetLayout();
+                             }
+                             entry.pipeline = CreatePipelineLayout(
+                                 *entry.set, *entry.texture_table_set, bindless_set_layout);
+                             return entry;
+                         });
+    }
+
     void Add(const Shader::Info& info, VkShaderStageFlags stage) {
         is_compute |= (stage & VK_SHADER_STAGE_COMPUTE_BIT) != 0;
 
@@ -366,43 +394,7 @@ private:
     size_t offset{};
 };
 
-class RescalingPushConstant {
-public:
-    explicit RescalingPushConstant() noexcept {}
-
-    explicit RescalingPushConstant(
-        const std::array<uint32_t, NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>& data) noexcept
-        : words{data} {}
-
-    void PushTexture(bool is_rescaled) noexcept {
-        *texture_ptr |= is_rescaled ? texture_bit : 0u;
-        texture_bit <<= 1u;
-        if (texture_bit == 0u) {
-            texture_bit = 1u;
-            ++texture_ptr;
-        }
-    }
-
-    void PushImage(bool is_rescaled) noexcept {
-        *image_ptr |= is_rescaled ? image_bit : 0u;
-        image_bit <<= 1u;
-        if (image_bit == 0u) {
-            image_bit = 1u;
-            ++image_ptr;
-        }
-    }
-
-    const std::array<uint32_t, NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>& Data() const noexcept {
-        return words;
-    }
-
-private:
-    std::array<uint32_t, NUM_TEXTURE_AND_IMAGE_SCALING_WORDS> words{};
-    uint32_t* texture_ptr{words.data()};
-    uint32_t* image_ptr{words.data() + Shader::Backend::SPIRV::NUM_TEXTURE_SCALING_WORDS};
-    uint32_t texture_bit{1u};
-    uint32_t image_bit{1u};
-};
+using RescalingPushConstant = VideoCommon::Bindings::RescalingMasks;
 
 class RenderAreaPushConstant {
 public:

@@ -45,7 +45,6 @@ void RasterizerNull::Query(const VideoCommon::IR::QueryCommand& command) {
 void RasterizerNull::BindGraphicsUniformBuffer(size_t stage, uint32_t index, GPUVAddr gpu_addr,
                                                uint32_t size) {}
 void RasterizerNull::DisableGraphicsUniformBuffer(size_t stage, uint32_t index) {}
-void RasterizerNull::FlushAll() {}
 void RasterizerNull::FlushRegion(DAddr addr, uint64_t size, VideoCommon::CacheType) {}
 bool RasterizerNull::MustFlushRegion(DAddr addr, uint64_t size, VideoCommon::CacheType) {
     return false;
@@ -67,9 +66,6 @@ void RasterizerNull::InvalidateGPUCache() {}
 void RasterizerNull::UnmapMemory(DAddr addr, uint64_t size) {}
 void RasterizerNull::ModifyGPUMemory(size_t as_id, GPUVAddr addr, uint64_t size, bool preserve_contents) {}
 void RasterizerNull::SignalFence(std::function<void()>&& func) {
-    func();
-}
-void RasterizerNull::SignalMemoryOperationFence(std::function<void()>&& func) {
     func();
 }
 void RasterizerNull::WaitForFence() {}

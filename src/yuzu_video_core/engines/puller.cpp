@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "video_settings.h"
-#include "yuzu_common/assert_format.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"

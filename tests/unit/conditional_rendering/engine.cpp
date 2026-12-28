@@ -9,6 +9,7 @@
 #include <set>
 #include <stdexcept>
 #include <cstdio>
+#include "video_settings.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/engines/puller.h"
@@ -24,8 +25,7 @@ using EngineInterface = Fixture;
 }
 using BufferMethods=Tegra::BufferMethods;
 constexpr uint32_t MacroRegistersStart=0xe00, non_puller_methods=0x40;
-// Stream kinds: StreamHeader below ignores the kind and count, so any value compiles.
-constexpr uint32_t StreamCall = 0;
+enum StreamKind : uint32_t { StreamRegister, StreamInline, StreamCounterReset, StreamCondition };
 void Check(bool v,const char* s) { if(!v) throw std::runtime_error(s); }
 using Regs=Maxwell3D::Regs;
 struct Memory {
@@ -45,7 +45,7 @@ struct Memory {
   return page==remapped_pages.end()?a:page->second+(a&0xfff);
  }
 };
-struct { bool skip_conditional_render_wait=false; } videoSettings;
+VideoSettings videoSettings{};
 struct Draw {
  std::function<void()> on_flush=[]{};
  void DrawDeferred(){on_flush();}
@@ -61,7 +61,6 @@ struct Raster {
  void ReleaseDrawLocks(){}
 };
 struct Macro { void ClearCode(uint32_t){} void AddCode(uint32_t,uint32_t){} };
-struct Upload { void ProcessExec(bool){} void ProcessData(uint32_t){} };
 struct Fixture {
  using Regs=Maxwell3D::Regs;
  Regs regs{},shadow_state{},front_regs{};
@@ -69,57 +68,48 @@ struct Fixture {
  Draw draw; Draw* draw_manager=&draw;
  Raster raster; Raster* rasterizer=&raster;
  Macro macro; Macro* macro_engine=&macro;
- Upload upload_state;
  bool execute_on=true;
  bool render_condition_skipped=false;
  uint32_t executing_macro{};
  GPUVAddr current_dma_segment{};
  std::vector<std::pair<uint32_t,uint32_t>> method_sink;
  std::bitset<65535> execution_mask;
- // Queued methods for the execute side: the test runs single-threaded, so publish right
- // after every call that has one (PublishWords=1) instead of batching like production.
+ // Commands for the execute side: the test runs single-threaded, so publish right after every
+ // call that has one (PublishWords=1) instead of batching like production.
  static constexpr uint32_t PublishWords = 1;
  Engines::WordStream stream;
- static constexpr uint32_t MethodHeader(uint32_t kind,uint32_t method){return kind|method<<8;}
- bool stream_run_open{};
  // No register belongs to an IR block here
  std::array<uint8_t,Regs::NUM_REGS> ir_use_indices{};
  std::array<VideoCommon::IR::RegisterUse,1> ir_use_values{};
  VideoCommon::IR::RegisterUseTable ir_uses{ir_use_indices.data(),ir_use_values.data()};
  VideoCommon::IR::RegisterUse ir_dirty{};
- bool ir_draw_queued{};
- void EmitIrBlocks(){}
- struct DirtyState {
-  static constexpr uint8_t MethodUndeclared = 1;
-  static constexpr uint8_t MethodReleaseLocks = 2;
-  std::array<uint8_t, MacroRegistersStart> undeclared_methods{};
- } dirty;
- VideoCommon::Bindings::LocalSignal undeclared_effects;
+ VideoCommon::IR::Predicate predicate{};
+ bool verify_registers{},stream_writes_anywhere{},stream_writes_memory{};
+ std::array<uint32_t,0x80> macro_positions{};
+ struct DecodeSyncpoints { void IncrementHostAtDecode(uint32_t){} } *decode_syncpoints{};
  Fixture(){ for(uint32_t i=0;i<Regs::NUM_REGS;++i) execution_mask[i]=IsMethodExecutable(i); }
  bool IsMethodExecutable(uint32_t);
  uint32_t ProcessShadowRam(uint32_t,uint32_t);
- void ProcessQueryCondition();
+ void FrontRenderCondition();
+ void ProcessRenderCondition(const VideoCommon::IR::Predicate&);
  bool ShouldExecuteClear();
  bool RenderConditionPasses(bool);
  std::optional<Regs::ReportSemaphore::Compare> ReadRenderCondition(bool,bool);
- void ProcessMethodCall(uint32_t,uint32_t);
+ void FrontCallMethod(uint32_t,uint32_t,uint32_t);
  void CallMethod(uint32_t,uint32_t,bool);
  void PushMethod(uint32_t m,uint32_t a){method_sink.emplace_back(m,a);}
- void ProcessDirtyRegisters(uint32_t m,uint32_t a){regs.reg_array[m]=a;}
- void ConsumeSink(){for(auto [m,a]:method_sink)ProcessDirtyRegisters(m,ProcessShadowRam(m,a));method_sink.clear();}
+ void ConsumeSink(){for(auto [m,a]:method_sink)FrontWrite(m,ProcessShadowRam(m,a));method_sink.clear();}
  void ProcessMacro(uint32_t,const uint32_t*,uint32_t,bool){}
- void ProcessMacroBind(uint32_t){} void ProcessFirmwareCall4(){} void ProcessCBData(uint32_t){} void ProcessCBBind(uint32_t){}
- void ProcessQueryGet(){} void ProcessCounterReset(){} void ProcessSyncPoint(){}
+ void SyncBack(){} void FrontConstBufferData(std::span<const uint32_t>){} void FrontBindUniform(size_t){}
+ void FrontQuery(){} void FrontFeedback(){} void FrontUpload(){}
+ void FrontSync(VideoCommon::IR::SyncOperation,uint32_t=0){}
  bool IsThreaded() const { return true; }
  void FrontWrite(uint32_t method,uint32_t value){ front_regs.reg_array[method]=value; }
  void StreamHeader(uint32_t,uint32_t){}
- void FrontMethodCall(uint32_t,uint32_t,uint32_t){}
- uint32_t stale_count{}; void FrontStaleMethod(uint32_t){}
  void Publish(){
-  for(size_t i=0;i+2<=stream.Size();i+=2){
-   const uint32_t method=stream[i]>>8;
-   ProcessDirtyRegisters(method,stream[i+1]);
-   ProcessMethodCall(method,stream[i+1]);
+  for(size_t i=0;i<stream.Size();i+=1+(stream[i]>>8)){
+   Check((stream[i]&0xff)==StreamCondition,"unexpected command");
+   ProcessRenderCondition(Engines::ReadCommand<VideoCommon::IR::Predicate>(stream.Data()+i+1));
   }
   stream.Clear();
  }
@@ -161,7 +151,7 @@ int main(){
   Fixture f; Dma d;d.subchannels[0]=&f;
   bool active=false;unsigned flushes=0;bool pending=false;bool old_cpu=false,old_host=false;
   f.draw.on_flush=[&]{++flushes;if(pending){Check(f.execute_on==old_cpu&&active==old_host,"deferred draw changed predicate");pending=false;}};
-  f.raster.accelerate=[&]{Check(!pending,"predicate changed before deferred flush");active=host&&f.regs.render_enable_override==Regs::RenderEnable::Override::UseRenderEnable&&f.regs.render_enable.mode==Regs::RenderEnable::Mode::Conditional;return active;};
+  f.raster.accelerate=[&]{Check(!pending,"predicate changed before deferred flush");active=host&&f.predicate.mode==VideoCommon::IR::Predicate::Mode::Conditional;return active;};
   auto write=[&](uint32_t m,uint32_t v){d.dma_state.method=m;d.CallMethod(v);};
   auto mode=[&](Regs::RenderEnable::Mode m){write(MAXWELL3D_REG_INDEX(render_enable.mode),uint32_t(m));};
   auto over=[&](Regs::RenderEnable::Override o){write(MAXWELL3D_REG_INDEX(render_enable_override),uint32_t(o));};

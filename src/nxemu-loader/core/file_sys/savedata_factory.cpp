@@ -4,11 +4,11 @@
 #include <cstring>
 #include <memory>
 
-#include "yuzu_common/assert_format.h"
 #include <array>
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/uuid.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_common/fs/fs_util.h"
 #include "core/file_sys/save_transaction.h"
 #include "core/file_sys/savedata_factory.h"

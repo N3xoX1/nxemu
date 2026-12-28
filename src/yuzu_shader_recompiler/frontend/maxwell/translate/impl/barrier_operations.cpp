@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <array>
 #include "common/bit_field.h"
 #include <cstdint>
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
@@ -44,9 +45,8 @@ void TranslatorVisitor::BAR(uint64_t insn) {
     };
     union {
         uint64_t raw;
-        BitField<43, 1, uint64_t> is_a_imm;
         BitField<44, 1, uint64_t> is_b_imm;
-        BitField<8, 8, uint64_t> imm_a;
+        BitField<20, 8, IR::Reg> reg_b;
         BitField<20, 12, uint64_t> imm_b;
         BitField<42, 1, uint64_t> neg_pred;
         BitField<39, 3, IR::Pred> pred;
@@ -72,17 +72,22 @@ void TranslatorVisitor::BAR(uint64_t insn) {
     if (mode != Mode::Sync) {
         throw NotImplementedException("BAR mode {}", mode);
     }
-    if (bar.is_a_imm == 0) {
-        throw NotImplementedException("Non-immediate input A");
-    }
-    if (bar.imm_a != 0) {
-        throw NotImplementedException("Non-zero input A");
-    }
+    // Input A is the index of one of 16 barriers. With ARV not supported, every thread has to reach
+    // the same one, so the index makes no difference.
+    // Input B is the number of threads the barrier waits for, zero for the whole workgroup. Vulkan
+    // has no barrier for a part of it: waiting for threads that never arrive would hang the GPU.
     if (bar.is_b_imm == 0) {
-        throw NotImplementedException("Non-immediate input B");
-    }
-    if (bar.imm_b != 0) {
-        throw NotImplementedException("Non-zero input B");
+        if (bar.reg_b != IR::Reg::RZ) {
+            throw NotImplementedException("Non-immediate input B");
+        }
+    } else if (bar.imm_b != 0) {
+        if (env.ShaderStage() != Stage::Compute) {
+            throw NotImplementedException("Barrier thread count outside of compute");
+        }
+        const std::array<uint32_t, 3> size{env.WorkgroupSize()};
+        if (bar.imm_b != uint64_t{size[0]} * size[1] * size[2]) {
+            throw NotImplementedException("Barrier for a part of the workgroup");
+        }
     }
     if (bar.pred != IR::Pred::PT && bar.neg_pred != 0) {
         throw NotImplementedException("Non-true input predicate");

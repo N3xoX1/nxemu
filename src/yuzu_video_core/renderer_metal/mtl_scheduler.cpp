@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -19,8 +20,8 @@
 
 #include "common/literals.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/spin_lock.h"
+#include "module_common/log.h"
 #include "video_settings.h"
 #include "common/thread.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
@@ -180,13 +181,7 @@ Scheduler::~Scheduler() {
 }
 
 void Scheduler::AcquireNewChunk() {
-    std::scoped_lock lock{reserve_mutex};
-    if (chunk_reserve.empty()) {
-        chunk = std::make_unique<CommandChunk>();
-        return;
-    }
-    chunk = std::move(chunk_reserve.back());
-    chunk_reserve.pop_back();
+    chunk = chunk_reserve.Take();
 }
 
 void Scheduler::CreateMetal4Bindings() {
@@ -501,8 +496,7 @@ void Scheduler::WorkerBeginUpload() {
     mtl4_upload_has_work = false;
     mtl4_upload_table_bound = false;
     mtl4_upload_dispatched = false;
-    upload_written_ranges.clear();
-    upload_buffer_bounds.clear();
+    upload_order.Reset();
 }
 
 MTL4::CommandBuffer* Scheduler::WorkerFinishUpload() {
@@ -692,8 +686,7 @@ uint64_t Scheduler::FlushLocked(std::unique_lock<std::mutex>& lock,
     pass_storage_writes.store(false, std::memory_order_relaxed);
     flush_at_pass_boundary.store(false, std::memory_order_relaxed);
     passes_since_flush.store(0, std::memory_order_relaxed);
-    written_buffers.clear();
-    all_buffers_written = false;
+    written_buffers.Clear();
     DispatchWorkLocked();
     lock.unlock();
     return signal_tick;
@@ -706,20 +699,8 @@ bool Scheduler::IsCurrentRenderPass(const RenderPassState& state) const noexcept
 }
 
 void Scheduler::MarkBufferWrite(const MTL::Buffer* buffer) {
-    static constexpr size_t MAX_WRITTEN_BUFFERS = 64;
-    if (buffer == nullptr) {
-        return;
-    }
     std::scoped_lock lock{chunk_mutex};
-    if (all_buffers_written ||
-        std::ranges::find(written_buffers, buffer) != written_buffers.end()) {
-        return;
-    }
-    if (written_buffers.size() == MAX_WRITTEN_BUFFERS) {
-        all_buffers_written = true;
-        return;
-    }
-    written_buffers.push_back(buffer);
+    written_buffers.Mark(buffer);
 }
 
 bool Scheduler::IsBufferWritten(const MTL::Buffer* buffer) const noexcept {
@@ -727,13 +708,12 @@ bool Scheduler::IsBufferWritten(const MTL::Buffer* buffer) const noexcept {
         return false;
     }
     std::scoped_lock lock{chunk_mutex};
-    return all_buffers_written ||
-           std::ranges::find(written_buffers, buffer) != written_buffers.end();
+    return written_buffers.Contains(buffer);
 }
 
 bool Scheduler::HasWrittenBuffers() const noexcept {
     std::scoped_lock lock{chunk_mutex};
-    return all_buffers_written || !written_buffers.empty();
+    return !written_buffers.Empty();
 }
 
 uint64_t Scheduler::Flush(std::function<void()> after_commit) {
@@ -927,11 +907,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
                 if (has_submit) {
                     AllocateNewCommandBuffer();
                 }
-                std::scoped_lock reserve_lock{reserve_mutex};
-                constexpr size_t MAX_RESERVED_CHUNKS = 64;
-                if (chunk_reserve.size() < MAX_RESERVED_CHUNKS) {
-                    chunk_reserve.emplace_back(std::move(work));
-                }
+                chunk_reserve.Give(std::move(work));
                 continue;
             }
             quick_idles = (quick_idles << 1) | 1U;
@@ -966,11 +942,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
             }
         }
 
-        std::scoped_lock reserve_lock{reserve_mutex};
-        constexpr size_t MAX_RESERVED_CHUNKS = 64;
-        if (chunk_reserve.size() < MAX_RESERVED_CHUNKS) {
-            chunk_reserve.emplace_back(std::move(work));
-        }
+        chunk_reserve.Give(std::move(work));
     }
 
     WorkerEndEncoding();
@@ -1052,6 +1024,9 @@ RenderEncoder Scheduler::WorkerRequestRender(const RenderPassState& state) {
     RenderEncoder wrapper{encoder.mtl4_render.get()};
     wrapper.SetArgumentTables(mtl4_vertex_table.get(), mtl4_fragment_table.get(),
                               &mtl4_inline_rings[mtl4_allocator_index], &mtl4_null_bindings);
+    if (state.HasMixedSamples()) [[unlikely]] {
+        WorkerLoadMixedSamples(wrapper, state);
+    }
     return wrapper;
 }
 
@@ -1137,9 +1112,13 @@ BlitEncoder Scheduler::WorkerRequestBlit(bool barrier) {
 void Scheduler::WorkerEndEncoding() {
     // Residency belongs to the encoder: whatever was declared is forgotten here.
 
+    std::optional<RenderPassState> mixed_samples;
     switch (encoder.type) {
     case EncoderType::Render:
         if (encoder.mtl4_render) {
+            if (encoder.pass.HasMixedSamples()) [[unlikely]] {
+                mixed_samples = encoder.pass;
+            }
             encoder.mtl4_render->endEncoding();
         }
         encoder.mtl4_render = {};
@@ -1163,6 +1142,83 @@ void Scheduler::WorkerEndEncoding() {
     }
     encoder.type = EncoderType::None;
 
+    if (mixed_samples) [[unlikely]] {
+        WorkerResolveMixedSamples(*mixed_samples);
+    }
+}
+
+namespace {
+/// Draws a triangle over an attachment of @p width x @p height, which reads @p src from @p layer
+/// of @p level on.
+void DrawWholeAttachment(RenderEncoder& render, MTL::RenderPipelineState* pipeline,
+                         MTL::Texture* src, uint32_t layer, uint32_t level, uint32_t width,
+                         uint32_t height, uint32_t num_layers) {
+    MTL::Viewport viewport{};
+    viewport.width = static_cast<double>(width);
+    viewport.height = static_cast<double>(height);
+    viewport.zfar = 1.0;
+    render.setViewport(viewport);
+    render.setRenderPipelineState(pipeline);
+    render.setCullMode(MTL::CullModeNone);
+    const std::array<uint32_t, 2> subresource{layer, level};
+    render.setFragmentBytes(subresource.data(), sizeof(subresource), 0);
+    render.setFragmentTexture(src, 0);
+    render.drawPrimitives(MTL::PrimitiveTypeTriangle, NS::UInteger(0), NS::UInteger(3),
+                          NS::UInteger(num_layers));
+}
+} // Anonymous namespace
+
+void Scheduler::WorkerLoadMixedSamples(RenderEncoder& render, const RenderPassState& pass) {
+    const uint32_t num_layers = (std::max)(1u, pass.num_layers);
+    for (uint32_t index = 0; index < pass.num_color; ++index) {
+        const ColorAttachment& color = pass.color[index];
+        if (color.mixed_samples == nullptr || color.mixed_samples->load == nullptr ||
+            color.load_action != LoadAction::Load) {
+            continue;
+        }
+        // A layered pass on a volume starts at its first plane
+        const bool from_first =
+            num_layers > 1 && color.resolve_texture->textureType() == MTL::TextureType3D;
+        DrawWholeAttachment(render, color.mixed_samples->load, color.resolve_texture,
+                            from_first ? 0 : color.resolve_slice, color.resolve_level,
+                            static_cast<uint32_t>(color.texture->width()),
+                            static_cast<uint32_t>(color.texture->height()), num_layers);
+    }
+    // The draws of the guest bind everything again
+    const bool had_vertex_barrier = encoder.render_cache.vertex_queue_barrier_done;
+    encoder.render_cache = CommandContext::RenderStateCache{};
+    encoder.render_cache.vertex_queue_barrier_done = had_vertex_barrier;
+}
+
+void Scheduler::WorkerResolveMixedSamples(const RenderPassState& pass) {
+    // The encoders opened here must not hide a storage write of the pass from the next one
+    const bool wrote_storage = render_wrote_storage_since_vertex_barrier;
+    const uint32_t num_layers = (std::max)(1u, pass.num_layers);
+    for (uint32_t index = 0; index < pass.num_color; ++index) {
+        const ColorAttachment& color = pass.color[index];
+        if (color.mixed_samples == nullptr || color.mixed_samples->resolve == nullptr) {
+            continue;
+        }
+        RenderPassState resolve{};
+        resolve.num_color = 1;
+        resolve.num_layers = pass.num_layers;
+        resolve.color[0].texture = color.resolve_texture;
+        resolve.color[0].level = color.resolve_level;
+        resolve.color[0].slice = color.resolve_slice;
+        // The triangle covers the whole attachment
+        resolve.color[0].load_action = LoadAction::DontCare;
+        resolve.color[0].store_action = StoreAction::Store;
+        resolve.render_area_width = static_cast<uint32_t>(color.texture->width());
+        resolve.render_area_height = static_cast<uint32_t>(color.texture->height());
+        RenderEncoder render = WorkerRequestRender(resolve);
+        if (render == nullptr) {
+            return;
+        }
+        DrawWholeAttachment(render, color.mixed_samples->resolve, color.texture, color.slice, 0,
+                            resolve.render_area_width, resolve.render_area_height, num_layers);
+        WorkerEndEncoding();
+    }
+    render_wrote_storage_since_vertex_barrier |= wrote_storage;
 }
 
 } // namespace Metal

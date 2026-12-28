@@ -66,9 +66,9 @@ protected:
     }
 
     size_t GetRemainingSize();
-    EmittedBlockInfo Emit(IR::Block ir_block);
+    CodePtr Emit(IR::Block ir_block);
     void Link(EmittedBlockInfo& block);
-    void LinkBlockLinks(const CodePtr entry_point, const CodePtr target_ptr, const std::vector<BlockRelocation>& block_relocations_list);
+    void LinkBlockLink(CodePtr entry_point, CodePtr target_ptr, const BlockRelocation& relocation);
     void RelinkForDescriptor(IR::LocationDescriptor target_descriptor, CodePtr target_ptr);
 
     FakeCall FastmemCallback(u64 host_pc);
@@ -82,7 +82,8 @@ protected:
     tsl::robin_map<IR::LocationDescriptor, CodePtr> block_entries;
     std::map<CodePtr, IR::LocationDescriptor> reverse_block_entries;
     tsl::robin_map<CodePtr, EmittedBlockInfo> block_infos;
-    tsl::robin_map<IR::LocationDescriptor, tsl::robin_set<CodePtr>> block_references;
+    // The blocks that link to each location, each once per location
+    tsl::robin_map<IR::LocationDescriptor, std::vector<CodePtr>> block_references;
 
     // Incremented every time the code cache is cleared.
     u64 cache_generation = 0;

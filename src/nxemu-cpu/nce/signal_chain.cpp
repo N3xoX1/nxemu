@@ -5,8 +5,8 @@
 
 #include "common/dynamic_library.h"
 #include "common/scope_exit.h"
+#include "module_common/assert_format.h"
 #include "nce/signal_chain.h"
-#include "yuzu_common/assert_format.h"
 
 namespace Common {
 

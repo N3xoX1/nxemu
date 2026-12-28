@@ -20,6 +20,7 @@
 #include <span>
 #include <vector>
 
+#include "module_common/assert_format.h"
 #include "video_settings.h"
 #include "common/alignment.h"
 #include "common/bit_util.h"
@@ -27,7 +28,6 @@
 #include <cstdint>
 #include "common/div_ceil.h"
 #include "common/scratch_buffer.h"
-#include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/compatible_formats.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/guest_memory.h"
@@ -367,6 +367,18 @@ template <uint32_t GOB_EXTENT>
     return size_bytes;
 }
 
+// Bytes between the layers in guest memory. One mip level of an array is spaced like the whole array,
+// which its own size does not tell.
+[[nodiscard]] uint32_t GuestLayerStride(const ImageInfo & info, uint32_t layer_size)
+{
+    if (info.resources.layers > 1 && info.layer_stride >= layer_size)
+    {
+        return info.layer_stride;
+    }
+    return AlignLayerSize(layer_size, info.size, info.block, DefaultBlockHeight(info.format),
+                          info.tile_width_spacing);
+}
+
 [[nodiscard]] std::optional<SubresourceExtent> ResolveOverlapEqualAddress(const ImageInfo & new_info,
                                                                           const ImageBase & overlap,
                                                                           bool strict_size)
@@ -690,9 +702,7 @@ void SwizzleBlockLinearImage(Tegra::MemoryManager & gpu_memory, GPUVAddr gpu_add
     const uint32_t num_levels = info.resources.levels;
     const std::array sizes = CalculateLevelSizes(level_info, num_levels);
     size_t guest_offset = CalculateLevelBytes(sizes, level);
-    const size_t layer_stride =
-        AlignLayerSize(CalculateLevelBytes(sizes, num_levels), size, level_info.block,
-                       tile_size.height, info.tile_width_spacing);
+    const size_t layer_stride = GuestLayerStride(info, CalculateLevelBytes(sizes, num_levels));
     const size_t subresource_size = sizes[level];
 
     for (int32_t layer = 0; layer < info.resources.layers; ++layer)
@@ -758,7 +768,11 @@ uint32_t CalculateGuestSizeInBytes(const ImageInfo & info) noexcept
     if (info.resources.layers > 1)
     {
         ASSERT(info.layer_stride != 0);
-        return info.layer_stride * info.resources.layers;
+        // The last layer ends with its own data. A render target on one mip level of an array spaces
+        // its layers like the whole array: a full stride from there goes past the end of the array,
+        // over memory the game uses for something else.
+        const uint32_t layer_size = CalculateLayerSize(info);
+        return GuestLayerStride(info, layer_size) * (info.resources.layers - 1) + layer_size;
     }
     else
     {
@@ -1192,8 +1206,7 @@ boost::container::small_vector<BufferImageCopy, 16> UnswizzleImage(Tegra::Memory
     const std::array level_sizes = CalculateLevelSizes(level_info, num_levels);
     const Extent2D gob = GobSize(bpp_log2, info.block.height, info.tile_width_spacing);
     const uint32_t layer_size = CalculateLevelBytes(level_sizes, num_levels);
-    const uint32_t layer_stride = AlignLayerSize(layer_size, size, level_info.block, tile_size.height,
-                                            info.tile_width_spacing);
+    const uint32_t layer_stride = GuestLayerStride(info, layer_size);
     size_t guest_offset = 0;
     uint32_t host_offset = 0;
     boost::container::small_vector<BufferImageCopy, 16> copies(num_levels);
@@ -1256,8 +1269,7 @@ void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo
     const int32_t num_levels = info.resources.levels;
     const std::array level_sizes = CalculateLevelSizes(level_info, num_levels);
     const uint32_t layer_size = CalculateLevelBytes(level_sizes, num_levels);
-    const uint32_t layer_stride = AlignLayerSize(layer_size, info.size, level_info.block,
-                                            tile_size.height, info.tile_width_spacing);
+    const uint32_t layer_stride = GuestLayerStride(info, layer_size);
     // Tiles across one GOB (64 bytes). A run of blocks is unswizzled as an image that many GOBs
     // wide: tile width spacing only pads the end of each block row.
     const uint32_t gob_tiles = 1U << (GOB_SIZE_X_SHIFT - bpp_log2);

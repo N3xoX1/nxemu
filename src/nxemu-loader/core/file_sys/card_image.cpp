@@ -14,8 +14,8 @@
 #include "core/file_sys/vfs/vfs_offset.h"
 #include "core/file_sys/vfs/vfs_vector.h"
 #include "core/loader/loader.h"
-#include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
+#include "module_common/log.h"
 
 namespace FileSys
 {

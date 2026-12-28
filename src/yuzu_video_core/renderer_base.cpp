@@ -3,8 +3,8 @@
 
 #include <thread>
 
-#include "yuzu_common/logging/log.h"
 #include "frontend/emu_window.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/renderer_base.h"
 
 namespace VideoCore {

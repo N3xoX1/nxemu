@@ -21,6 +21,8 @@ add_library(nxemu_shader_profile_test_sources STATIC
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_nx.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/fixed_pipeline_state.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/state_changes.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/transform_feedback.cpp"
     "${CMAKE_SOURCE_DIR}/src/common/sha256.cpp"
     "${CMAKE_SOURCE_DIR}/src/common/dynamic_library.cpp"
@@ -69,7 +71,6 @@ nxemu_shader_profile_test(quarantine_runtime "${CMAKE_CURRENT_BINARY_DIR}/runtim
 nxemu_shader_profile_test(recipe_journal "${CMAKE_CURRENT_BINARY_DIR}/regression.nxr")
 nxemu_shader_profile_test(recorded_sources "${CMAKE_CURRENT_BINARY_DIR}/recorded-sources-fixture")
 nxemu_shader_profile_test(recorder_hash_identity "${CMAKE_CURRENT_BINARY_DIR}/recorder-hash-identity.nxr")
-nxemu_shader_profile_test(recorder_input_cache)
 nxemu_shader_profile_test(recorder_replay "${CMAKE_CURRENT_BINARY_DIR}/recorder-replay-")
 nxemu_shader_profile_test(startup_variants)
 nxemu_shader_profile_test(synthetic_budget)

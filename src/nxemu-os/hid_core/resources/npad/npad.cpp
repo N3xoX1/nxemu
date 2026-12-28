@@ -8,7 +8,6 @@
 #include "common/asserts.h"
 #include "common/bit_field.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "core/core_timing.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/kernel/k_readable_event.h"
@@ -21,6 +20,7 @@
 #include "hid_core/resources/npad/npad.h"
 #include "hid_core/resources/npad/npad_vibration.h"
 #include "hid_core/resources/shared_memory_format.h"
+#include "module_common/log.h"
 
 namespace Service::HID {
 

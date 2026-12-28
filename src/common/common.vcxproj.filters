@@ -108,6 +108,9 @@
     <ClInclude Include="path_finder.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="process_barrier.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="polyfill_ranges.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -219,6 +222,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="path_finder.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="process_barrier.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="sha256.cpp">

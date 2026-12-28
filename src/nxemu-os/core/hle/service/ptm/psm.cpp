@@ -3,12 +3,12 @@
 
 #include <memory>
 
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/ptm/psm.h"
+#include "module_common/log.h"
 
 namespace Service::PTM {
 

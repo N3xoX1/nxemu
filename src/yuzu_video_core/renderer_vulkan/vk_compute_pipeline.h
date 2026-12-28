@@ -16,7 +16,7 @@
 #include <cstdint>
 #include "yuzu_video_core/renderer_vulkan/native_pipeline_build_queue.h"
 #include "yuzu_shader_recompiler/shader_info.h"
-#include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
+#include "yuzu_video_core/descriptor_lookup.h"
 #include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
 #include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/ir/compute_command.h"
@@ -31,58 +31,15 @@ class ShaderNotify;
 }
 
 namespace Vulkan {
+
+using VideoCommon::CompactStageInfo;
+using VideoCommon::DescriptorCbufReader;
+using VideoCommon::DrawDescriptorCache;
 class Device;
 class PipelineStatistics;
 class Scheduler;
 
-struct ComputeDispatchAccesses {
-    static constexpr size_t MaxBuffers = 48;
-    static constexpr size_t MaxImages = 24;
-    using BufferSpan = VideoCommon::IR::ComputeBufferSpan<VkBuffer>;
-    using ImageSpan = VideoCommon::IR::ComputeImageSpan<VkImage>;
-
-    std::array<BufferSpan, MaxBuffers> buffers{};
-    std::array<ImageSpan, MaxImages> images{};
-    size_t num_buffers{};
-    size_t num_images{};
-    bool untracked{};
-    bool has_image_writes{};
-    bool dynamic_image_reads{};
-
-    void Reset() noexcept {
-        num_buffers = 0;
-        num_images = 0;
-        untracked = false;
-        has_image_writes = false;
-        dynamic_image_reads = false;
-    }
-
-    void PushBuffer(VkBuffer buf, uint64_t off, uint64_t sz, uint64_t dev_addr, uint64_t dev_size,
-                    bool is_write) noexcept {
-        if (num_buffers >= MaxBuffers) {
-            untracked = true;
-            return;
-        }
-        buffers[num_buffers++] = BufferSpan{buf, off, sz, dev_addr, dev_size, is_write};
-    }
-
-    void PushImage(VkImage img, uint32_t img_id, bool is_write) noexcept {
-        has_image_writes |= is_write;
-        if (num_images >= MaxImages) {
-            untracked = true;
-            return;
-        }
-        images[num_images++] = ImageSpan{img, img_id, is_write};
-    }
-
-    [[nodiscard]] std::span<const BufferSpan> Buffers() const noexcept {
-        return std::span<const BufferSpan>(buffers.data(), num_buffers);
-    }
-
-    [[nodiscard]] std::span<const ImageSpan> Images() const noexcept {
-        return std::span<const ImageSpan>(images.data(), num_images);
-    }
-};
+using ComputeDispatchAccesses = VideoCommon::IR::ComputeDispatchAccesses<VkBuffer, VkImage>;
 
 class ComputePipeline {
 public:
@@ -170,14 +127,13 @@ private:
     VideoCommon::ComputeUniformBufferSizes uniform_buffer_sizes{};
 
     vk::ShaderModule spv_module;
-    vk::DescriptorSetLayout descriptor_set_layout;
+    VkDescriptorSetLayout descriptor_set_layout{}; ///< Owned by the PipelineLayoutCache
     DescriptorAllocator descriptor_allocator;
-    vk::PipelineLayout pipeline_layout;
+    VkPipelineLayout pipeline_layout{}; ///< Owned by the PipelineLayoutCache
     vk::DescriptorUpdateTemplate descriptor_update_template;
     vk::Pipeline pipeline;
 
     /// Set 1: the TIC/TSC tables indexed by direct textures and runtime samplers
-    vk::DescriptorSetLayout texture_table_set_layout;
     DescriptorAllocator texture_table_allocator;
     std::vector<VkDescriptorSetLayoutBinding> texture_table_bindings;
     std::shared_ptr<const std::vector<VkDescriptorImageInfo>> texture_table_data;

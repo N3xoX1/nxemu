@@ -5,9 +5,9 @@
 #include <tuple>
 #include <utility>
 
+#include "module_common/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv_instructions.h"
 #include "yuzu_shader_recompiler/backend/spirv/spirv_emit_context.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Shader::Backend::SPIRV {
 namespace {
@@ -71,6 +71,10 @@ std::optional<OutAttr> OutputAttrPointer(EmitContext& ctx, IR::Attribute attr) {
     }
     switch (attr) {
     case IR::Attribute::PointSize:
+        // A tessellation control program writes the point size of its own output vertex.
+        if (ctx.stage == Stage::TessellationControl) {
+            return OutputAccessChain(ctx, ctx.output_f32, ctx.output_point_size);
+        }
         return ctx.output_point_size;
     case IR::Attribute::PositionX:
     case IR::Attribute::PositionY:

@@ -5,6 +5,7 @@
 #include <array>
 
 #include <nxemu-module-spec/cpu.h>
+#include "module_common/log.h"
 #include "nce/decode.h"
 #include "nce/guest_context.h"
 #include "nce/instructions.h"
@@ -16,7 +17,6 @@
 #include "common/bit_cast.h"
 #include "common/literals.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
 
 namespace Core::NCE

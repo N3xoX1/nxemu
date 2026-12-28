@@ -7,7 +7,7 @@
 #include "core/hle/service/am/service/application_proxy.h"
 #include "core/hle/service/am/service/application_proxy_service.h"
 #include "core/hle/service/cmif_serialization.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Service::AM {
 

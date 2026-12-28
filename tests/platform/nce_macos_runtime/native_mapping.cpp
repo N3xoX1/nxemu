@@ -6,8 +6,8 @@
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <libkern/OSCacheControl.h>
+#include "module_common/log.h"
 #include "nxemu-os/core/nce_direct_map.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Common::Log {
 LogLevel g_classLevel[(uint8_t)LogClass::Count]{};

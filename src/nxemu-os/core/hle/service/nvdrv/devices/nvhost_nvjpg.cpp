@@ -3,10 +3,10 @@
 
 #include <cstring>
 
-#include "yuzu_common/assert_format.h"
-#include "yuzu_common/logging/log.h"
 #include "core/hle/service/nvdrv/devices/ioctl_serialization.h"
 #include "core/hle/service/nvdrv/devices/nvhost_nvjpg.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 
 namespace Service::Nvidia::Devices {
 

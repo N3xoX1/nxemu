@@ -4,9 +4,9 @@
 #include "applets/profile_select.h"
 #include "core/hle/service/acc/profile_manager.h"
 #include <nxemu-module-spec/base.h>
+#include "module_common/log.h"
 #include "os_settings.h"
 #include "os_settings_identifiers.h"
-#include "yuzu_common/logging/log.h"
 
 extern IModuleSettings * g_settings;
 

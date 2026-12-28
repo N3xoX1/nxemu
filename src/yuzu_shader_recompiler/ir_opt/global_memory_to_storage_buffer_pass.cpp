@@ -14,7 +14,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include "common/alignment.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_shader_recompiler/frontend/ir/breadth_first_search.h"
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"

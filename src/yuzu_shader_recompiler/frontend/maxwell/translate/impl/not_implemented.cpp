@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/opcodes.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
@@ -178,7 +178,7 @@ void TranslatorVisitor::PLONGJMP(uint64_t) {
 }
 
 void TranslatorVisitor::PRET(uint64_t) {
-    ThrowNotImplemented(Opcode::PRET);
+    // PRET is a no-op here, the control flow analysis follows it
 }
 
 void TranslatorVisitor::R2B(uint64_t) {

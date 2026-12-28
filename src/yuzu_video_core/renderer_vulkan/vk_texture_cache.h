@@ -46,7 +46,7 @@ class RenderPassCache;
 class StagingBufferPool;
 class Scheduler;
 
-class TextureCacheRuntime {
+class TextureCacheRuntime : public VideoCommon::HostRuntimeCore<HostRuntimeTraits> {
 public:
     explicit TextureCacheRuntime(const Device& device_, Scheduler& scheduler_,
                                  MemoryAllocator& memory_allocator_,
@@ -55,8 +55,6 @@ public:
                                  RenderPassCache& render_pass_cache_,
                                  DescriptorPool& descriptor_pool,
                                  ComputePassDescriptorQueue& compute_pass_descriptor_queue);
-
-    void Finish();
 
     /// The global set of bindless pipelines, or null when sampled textures use per-draw descriptors
     [[nodiscard]] BindlessHeap* Bindless() const noexcept {
@@ -68,19 +66,9 @@ public:
             bindless_heap->ReleaseImageView(id.index, immediate);
         }
     }
-    uint64_t GetReadbackTick() const;
 
-    /// What GetReadbackTick() reads, for a caller checking it on every draw
+    /// What CurrentTick() reads, for a caller checking it on every draw
     const std::atomic<uint64_t>* ReadbackTickSource() const;
-    bool IsReadbackReady(uint64_t tick) const;
-    void WaitReadback(uint64_t tick);
-    void SubmitReadbacks();
-
-    StagingBufferRef UploadStagingBuffer(size_t size);
-
-    StagingBufferRef DownloadStagingBuffer(size_t size, bool deferred = false);
-
-    void FreeDeferredStagingBuffer(StagingBufferRef& ref);
 
     void TickFrame();
 
@@ -173,15 +161,8 @@ public:
         return view_formats[static_cast<std::size_t>(format)];
     }
 
-    void BarrierFeedbackLoop();
-
-    /// Changes each time render target writes become visible to sampled reads.
-    uint64_t AttachmentBarrierTick() const noexcept;
-
     const Device& device;
-    Scheduler& scheduler;
     MemoryAllocator& memory_allocator;
-    StagingBufferPool& staging_buffer_pool;
     BlitImageHelper& blit_image_helper;
     RenderPassCache& render_pass_cache;
     std::optional<ASTCDecoderPass> astc_decoder_pass;
@@ -236,11 +217,7 @@ public:
     std::unordered_map<VkImage, std::vector<TirColorScratch>> tir_color_scratch;
     size_t msaa_scratch_last = static_cast<size_t>(-1);
 
-    static constexpr size_t indexing_slots = 8 * sizeof(size_t);
-    std::array<vk::Buffer, indexing_slots> buffers{};
-    std::array<uint64_t, indexing_slots> buffer_ticks{};
-    std::array<uint64_t, indexing_slots> buffer_frames{};
-    uint64_t frame_counter{};
+    VideoCommon::TemporaryBuffers<vk::Buffer> temporary_buffers;
 };
 
 class Image : public VideoCommon::ImageBase {

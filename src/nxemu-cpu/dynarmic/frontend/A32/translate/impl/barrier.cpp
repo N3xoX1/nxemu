@@ -7,8 +7,8 @@
 
 namespace Dynarmic::A32 {
 
-bool TranslatorVisitor::arm_DMB(Imm<4> /*option*/) {
-    ir.DataMemoryBarrier();
+bool TranslatorVisitor::arm_DMB(Imm<4> option) {
+    ir.DataMemoryBarrier(option);
     return true;
 }
 

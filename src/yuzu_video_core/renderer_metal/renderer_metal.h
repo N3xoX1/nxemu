@@ -13,6 +13,7 @@
 #include "common/scratch_buffer.h"
 #include <string>
 
+#include "yuzu_video_core/incomplete_frame_hold.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
@@ -61,7 +62,6 @@ private:
     /// when the guest's final image is not a render target the texture cache
     /// knows about, which is the common case for display-controller compositing.
     [[nodiscard]] MTL::Texture* UploadFramebuffer(const Tegra::FramebufferConfig& config);
-    [[nodiscard]] bool HoldIncompleteFrame();
     void RenderCaptureLayerLocked(std::span<const Tegra::FramebufferConfig> framebuffers);
 
     Tegra::GPU& m_gpu;
@@ -110,10 +110,7 @@ private:
     uint32_t m_framebuffer_height{};
     MTL::PixelFormat m_framebuffer_format{MTL::PixelFormatInvalid};
 
-    bool m_presented_once{};
-    bool m_hold_incomplete{};
-    std::optional<std::chrono::steady_clock::time_point> m_last_new_render_target;
-    std::optional<std::chrono::steady_clock::time_point> m_incomplete_since;
+    VideoCommon::IncompleteFrameHold m_incomplete_frames;
 };
 
 } // namespace Metal

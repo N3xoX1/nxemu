@@ -6,9 +6,9 @@
 #include <ranges>
 
 #include "common/polyfill_ranges.h"
+#include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/effect/reverb.h"
-#include "yuzu_common/logging/formatter.h"
 
 constexpr std::array<float, ReverbState::MaxDelayLines> FdnMaxDelayLineTimes = {
     53.9532470703125f,

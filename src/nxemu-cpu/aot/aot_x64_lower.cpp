@@ -8,13 +8,20 @@
 namespace NxCpu::Aot::Internal::X64 {
 
 bool OwnCompiler::LowerInst(u32 g) {
-    const InstRec& i = I(g);
+    InstRec swapped;
+    swap_args = !skip_inst[Pos(g)] && SwapsOperands(g);
+    if (swap_args) {
+        swapped = I(g);
+        std::swap(swapped.args[0], swapped.args[1]);
+    }
+    const InstRec& i = swap_args ? swapped : I(g);
     const u16 o = i.opcode;
     const bool w = (i.type & kU64) != 0;
     mw |= WrittenBit(i);
     locked_gpr = locked_xmm = 0;
     const auto r32 = [](const Reg64& r) { return r.cvt32(); };
 
+    if (mask_reg >= 0 && !skip_inst[Pos(g)] && !KeepsMask(o)) DropMask();
     if (skip_inst[Pos(g)]) {
         for (int a = 0; a < i.nargs; ++a) {
             if (i.args[a].kind == 1) {
@@ -109,7 +116,7 @@ bool OwnCompiler::LowerInst(u32 g) {
             } else {
                 const Reg64 v = ValGpr(Ref(i, va));
                 if (is_word) {
-                    c.mov(p.cvt32(), v.cvt32());
+                    if (v.getIdx() != p.getIdx() || zext_bits[Ref(i, va) - base] > 32) c.mov(p.cvt32(), v.cvt32());
                 } else if (v.getIdx() != p.getIdx()) {
                     c.mov(p, v);
                 }
@@ -281,6 +288,7 @@ bool OwnCompiler::LowerInst(u32 g) {
         break;
     }
     case Op::A64SetNZCV: {
+        flags_written = true;
         if (live_after[Pos(g)]) {
             const Reg64 v = ArgGpr(i, 0);
             c.mov(dword[r15 + kStNZCV], v.cvt32());
@@ -288,6 +296,7 @@ bool OwnCompiler::LowerInst(u32 g) {
         break;
     }
     case Op::A64SetNZCVRaw: {
+        flags_written = true;
         if (live_after[Pos(g)]) {
             const Reg64 v = ArgGpr(i, 0);
             c.mov(dword[r15 + kStNZCV], v.cvt32());
@@ -295,11 +304,13 @@ bool OwnCompiler::LowerInst(u32 g) {
         break;
     }
     case Op::A64GetNZCVRaw: {
+        NeedArmFlags();
         const Reg64 d = DefGpr(g);
         c.mov(d.cvt32(), dword[r15 + kStNZCV]);
         break;
     }
     case Op::A64GetCFlag: {
+        NeedArmFlags();
         const Reg64 d = DefGpr(g);
         c.mov(d.cvt32(), dword[r15 + kStNZCV]);
         c.shr(d.cvt32(), 29);
@@ -338,6 +349,12 @@ bool OwnCompiler::LowerInst(u32 g) {
     case Op::A64InstructionSynchronizationBarrier:
         break;
     case Op::A64ClearExclusive:
+        if (i.nargs == 3) {  // PairExclusives: write the reservation
+            c.mov(qword[r15 + kStExclAddr], ArgGpr(i, 0));
+            c.mov(qword[r15 + kStExclValue], ArgGpr(i, 1));
+            c.mov(dword[r15 + kStExclSize], ReservationSize(static_cast<int>(Imm(i, 2))));
+            break;
+        }
         c.mov(qword[r15 + kStExclAddr], ~u64{0});
         break;
     case Op::A64GetCNTPCT: {
@@ -380,6 +397,10 @@ bool OwnCompiler::LowerInst(u32 g) {
         const int bytes = o == O(Op::A64ExclusiveReadMemory8) ? 1
                         : o == O(Op::A64ExclusiveReadMemory16) ? 2
                         : o == O(Op::A64ExclusiveReadMemory32) ? 4 : 8;
+        if (fn.publish_exclusives) {
+            locked_gpr |= 1u << d.getIdx();
+            PublishReservation(va, d, ScratchGpr());
+        }
         const u32 trap_off = static_cast<u32>(c.getSize());
         switch (static_cast<Op>(o)) {
         case Op::A64ExclusiveReadMemory8: c.movzx(d.cvt32(), Mem(va, 8, 0)); break;
@@ -388,10 +409,10 @@ bool OwnCompiler::LowerInst(u32 g) {
         default: c.mov(d, Mem(va, 64, 0)); break;
         }
         EmitFastmemLoadFallback(trap_off, va, 0, bytes, false, d.getIdx());
-        if (!excl_pair_read[Pos(g)]) {
+        if (!(i.flags & InstMonitorHidden)) {
             c.mov(qword[r15 + kStExclAddr], va);
             c.mov(qword[r15 + kStExclValue], d);
-            c.mov(dword[r15 + kStExclSize], static_cast<u32>(bytes));
+            c.mov(dword[r15 + kStExclSize], ReservationSize(bytes));
         }
         break;
     }
@@ -406,48 +427,106 @@ bool OwnCompiler::LowerInst(u32 g) {
         const int bytes = o == O(Op::A64ExclusiveWriteMemory8) ? 1
                         : o == O(Op::A64ExclusiveWriteMemory16) ? 2
                         : o == O(Op::A64ExclusiveWriteMemory32) ? 4 : 8;
-        const u32 pair_src = excl_pair_src[Pos(g)];
-        const bool ib_paired = pair_src == ~0u && g < excl_interblock_ok.size() && excl_interblock_ok[g] != 0;
         Label fail_excl, fail_excl_cmpxchg, done_excl;
-        if (pair_src != ~0u || ib_paired) {
-            // Paired with an earlier LDXR(va) as wide or wider (intra-block or sole-predecessor):
-            // skip the kStExclAddr check; feed LDXR's value straight into rax.
-            c.mov(qword[r15 + kStExclAddr], ~u64{0});
-            if (pair_src != ~0u) {
-                const Loc& sl = L(pair_src);
-                if (sl.gpr >= 0) {
-                    c.mov(rax, R(sl.gpr));
-                } else if (sl.xmm >= 0) {
-                    c.vmovq(rax, X(sl.xmm));
-                } else {
-                    c.mov(rax, qword[rsp + 16 * sl.slot]);
-                }
-            } else {
-                c.mov(rax, qword[r15 + kStExclValue]);
+        // expected is in rax
+        const auto store = [this, o, va, val, bytes] {
+            const u32 trap_off = static_cast<u32>(c.getSize());  // the lock prefix starts the instruction
+            c.lock();
+            switch (static_cast<Op>(o)) {
+            case Op::A64ExclusiveWriteMemory8: c.cmpxchg(Mem(va, 8, 0), val.cvt8()); break;
+            case Op::A64ExclusiveWriteMemory16: c.cmpxchg(Mem(va, 16, 0), val.cvt16()); break;
+            case Op::A64ExclusiveWriteMemory32: c.cmpxchg(Mem(va, 32, 0), val.cvt32()); break;
+            default: c.cmpxchg(Mem(va, 64, 0), val); break;
             }
+            EmitFastmemExclusiveFallback(trap_off, va, bytes, val.getIdx());
+        };
+        // A published reservation is over if another core stored there, even the same value: the head of a
+        // lock-free list may come back while its next entry has changed. The slot stays set until the store is
+        // done, so that a store by another core waits for the lock before its thread goes on.
+        const auto published_store = [this, store, va](const Label& stored, const auto& expected) {
+            Label over, unlock_failed;
+            LockMonitor();
+            c.mov(rax, qword[r15 + kStExclOwn]);
+            c.cmp(qword[rax], va);
+            c.jne(unlock_failed, CodeGenerator::T_NEAR);
+            expected(over);
+            store();
+            c.jne(over, CodeGenerator::T_NEAR);
+            EndReservations(va);
+            UnlockMonitor();
+            c.xor_(eax, eax);
+            c.jmp(stored, CodeGenerator::T_NEAR);
+            c.L(over);
+            c.mov(rax, qword[r15 + kStExclOwn]);
+            c.mov(qword[rax], -1);
+            c.L(unlock_failed);
+            UnlockMonitor();
+            c.mov(eax, 1);
+        };
+        Label published;
+        const bool paired = i.args[0].kind == 1;  // PairExclusives: the address is that of the load, whose value is argument 0
+        const auto paired_value = [this, &i] {
+            const Loc& sl = L(i.args[0].ref);
+            if (sl.gpr >= 0) {
+                c.mov(rax, R(sl.gpr));
+            } else if (sl.xmm >= 0) {
+                sl.xmm_lane ? c.vpextrq(rax, X(sl.xmm), 1) : c.vmovq(rax, X(sl.xmm));
+            } else {
+                c.mov(rax, qword[rsp + 16 * sl.slot]);
+            }
+        };
+        if (paired) {
+            c.mov(qword[r15 + kStExclAddr], ~u64{0});
         } else {
             c.mov(rax, qword[r15 + kStExclAddr]);
             c.mov(qword[r15 + kStExclAddr], ~u64{0});
             c.cmp(rax, va);
             c.jne(fail_excl, CodeGenerator::T_NEAR);
-            // A store may be narrower than its LDXR (Crash Bandicoot: LDXR X, then STXR W), as
-            // Dynarmic allows: cmpxchg compares the low bytes of the value. A wider one fails.
-            c.cmp(dword[r15 + kStExclSize], static_cast<u32>(bytes));
-            c.jb(fail_excl, CodeGenerator::T_NEAR);
-            c.mov(rax, qword[r15 + kStExclValue]);
         }
-        const u32 xtrap_off = static_cast<u32>(c.getSize());  // the lock prefix starts the instruction
-        c.lock();
-        switch (static_cast<Op>(o)) {
-        case Op::A64ExclusiveWriteMemory8: c.cmpxchg(Mem(va, 8, 0), val.cvt8()); break;
-        case Op::A64ExclusiveWriteMemory16: c.cmpxchg(Mem(va, 16, 0), val.cvt16()); break;
-        case Op::A64ExclusiveWriteMemory32: c.cmpxchg(Mem(va, 32, 0), val.cvt32()); break;
-        default: c.cmpxchg(Mem(va, 64, 0), val); break;
+        if (paired && fn.publish_exclusives) {
+            published_store(done_excl, [&](Label&) { paired_value(); });
+        } else {
+            if (paired) {
+                paired_value();
+            } else {
+                // A store may be narrower than its LDXR (Crash Bandicoot: LDXR X, then STXR W), as
+                // Dynarmic allows: cmpxchg compares the low bytes of the value. A wider one fails.
+                c.test(dword[r15 + kStExclSize], kExclusivePublished);
+                c.jnz(published, CodeGenerator::T_NEAR);
+                c.cmp(dword[r15 + kStExclSize], static_cast<u32>(bytes));
+                c.jb(fail_excl, CodeGenerator::T_NEAR);
+                c.mov(rax, qword[r15 + kStExclValue]);
+            }
+            store();
+            c.jne(fail_excl_cmpxchg, CodeGenerator::T_NEAR);
+            Label reserved, ended;
+            c.mov(rax, qword[r15 + kStExclSlots]);
+            for (u32 core = 0; core < kExclusiveSlots; ++core) {
+                c.cmp(qword[rax + 8 * core], va);
+                c.je(reserved, CodeGenerator::T_NEAR);
+            }
+            c.L(ended);
+            deferred.push_back([this, va, reserved, ended]() mutable {
+                c.L(reserved);
+                LockMonitor();
+                EndReservations(va);
+                UnlockMonitor();
+                c.jmp(ended, CodeGenerator::T_NEAR);
+            });
+            c.xor_(eax, eax);
         }
-        EmitFastmemExclusiveFallback(xtrap_off, va, bytes, val.getIdx());
-        c.jne(fail_excl_cmpxchg, CodeGenerator::T_NEAR);
-        c.xor_(eax, eax);
         c.L(done_excl);
+        if (!paired) {
+            deferred.push_back([this, published_store, published, bytes, done_excl]() mutable {
+                c.L(published);
+                published_store(done_excl, [&](Label& over) {
+                    c.cmp(byte[r15 + kStExclSize], bytes);
+                    c.jb(over, CodeGenerator::T_NEAR);
+                    c.mov(rax, qword[r15 + kStExclValue]);
+                });
+                c.jmp(done_excl, CodeGenerator::T_NEAR);
+            });
+        }
         deferred.push_back([this, fail_excl_cmpxchg, fail_excl, done_excl]() mutable {
             c.L(fail_excl_cmpxchg);
             c.pause();
@@ -470,7 +549,7 @@ bool OwnCompiler::LowerInst(u32 g) {
         break;
     }
     case Op::A64CallSupervisor: case Op::A64ExceptionRaised: {
-        const u64 pc = o == O(Op::A64CallSupervisor) ? blk->end_pc : Imm(i, 0);
+        const u64 pc = o == O(Op::A64CallSupervisor) ? GuestPc(blk->end_pc) : Imm(i, 0);
         const u32 svc_num = o == O(Op::A64CallSupervisor) ? static_cast<u32>(Imm(i, 0)) : 0u;
         if (o == O(Op::A64CallSupervisor) && !host_entry &&
             blk->kind == static_cast<u32>(BlockKind::Jump) &&
@@ -478,8 +557,8 @@ bool OwnCompiler::LowerInst(u32 g) {
             Label slow_svc;
             c.cmp(qword[r15 + kStFastSvc], 0);
             c.je(slow_svc, CodeGenerator::T_NEAR);
-            c.cmp(dword[r15 + kStHalt], 0);
-            c.jne(slow_svc, CodeGenerator::T_NEAR);
+            CompareHalt(c);
+            c.jb(slow_svc, CodeGenerator::T_NEAR);
             if (svc_num == 0x10u) {
                 // GetCurrentProcessorNumber: pure read of core_index -> X0.
                 if (gpr_pin[0] >= 0) {
@@ -491,7 +570,10 @@ bool OwnCompiler::LowerInst(u32 g) {
                 }
             } else {
                 // GetSystemTick: direct C++ callback without unwinding the AOT trampoline.
-                const SaveSet s = LiveVolatile();
+                SaveSet s = LiveVolatile();
+                for (int k = 0; k < 7; ++k) {
+                    if (kVolatileGpr[k] == gpr_pin[0]) s.gpr &= ~(1u << k);  // the result goes there
+                }
                 if (max_slots == 0) max_slots = 1;  // ensure framed alignment matching kColdSubFramed
                 const int cold_sub = ColdSub();
                 c.sub(rsp, cold_sub);
@@ -564,13 +646,56 @@ bool OwnCompiler::LowerInst(u32 g) {
             break;
         }
         const u32 cond = static_cast<u32>(Imm(i, 0));
+        if (fused[Pos(g)] && cond < 14 && xmm_class[Pos(g)] && o != O(Op::ConditionalSelectNZCV)) {
+            const InstRec& compare = I(static_cast<u32>(fuse_src[Pos(g)]));
+            if (SrcOf(compare) == Src::FpCmp) {
+                const bool wide = o == O(Op::ConditionalSelect64);
+                const auto zero = [&](int a) { return IsImm(i, a) && (Imm(i, a) & (wide ? ~u64{0} : 0xFFFFFFFFu)) == 0; };
+                // A constant is best read where the mask is ones
+                const u32 flip = IsImm(i, 2) && !IsImm(i, 1) && !zero(2) ? 1 : 0;
+                bool inverse;
+                const Xmm mask = SelectMask(g, static_cast<u32>(fuse_src[Pos(g)]), cond ^ flip, wide, inverse);
+                inverse ^= flip != 0;
+                const int yes = inverse ? 2 : 1, no = 3 - yes;  // the operand where the mask is ones, and the other
+                if (zero(yes) || zero(no)) {
+                    const Xmm v = ArgXmm(i, zero(yes) ? no : yes);
+                    const Xmm d = DefXmm(g);
+                    zero(yes) ? c.vandnps(d, mask, v) : c.vandps(d, mask, v);
+                    break;
+                }
+                const Xmm x = IsImm(i, yes) ? Xmm() : ArgXmm(i, yes);
+                const Xmm y = ArgXmm(i, no);
+                const Xmm d = DefXmm(g);
+                if (IsImm(i, yes)) {
+                    const Address value = ptr[rip + scalar_constants[Imm(i, yes) & (wide ? ~u64{0} : 0xFFFFFFFFu)]];
+                    wide ? c.vblendvpd(d, y, value, mask) : c.vblendvps(d, y, value, mask);
+                } else {
+                    wide ? c.vblendvpd(d, y, x, mask) : c.vblendvps(d, y, x, mask);
+                }
+                break;
+            }
+        }
+        const bool by_mask = o != O(Op::ConditionalSelectNZCV) && xmm_class[Pos(g)];
+        const auto blend = [&](const Xmm& mask, bool inverse) {
+            const Xmm x = ArgXmm(i, inverse ? 2 : 1);
+            const Xmm y = ArgXmm(i, inverse ? 1 : 2);
+            const Xmm d = DefXmm(g);
+            w ? c.vblendvpd(d, y, x, mask) : c.vblendvps(d, y, x, mask);
+        };
+        if (by_mask && cond < 14) {
+            bool inverse;
+            if (const std::optional<Xmm> kept = KeptMask(g, cond, w, inverse)) {
+                blend(*kept, inverse);
+                break;
+            }
+        }
         // Compute host flags first before loading x and y (keeps peak locked GPRs <= 3).
         // mov / spill / reload in ArgGpr & AllocGpr do not modify x86 flags.
         const CC cc = CondFor(g, cond, fused[Pos(g)] != 0);
         FreeScratch();
         locked_gpr = 0;
         locked_xmm = 0;
-        if ((o == O(Op::ConditionalSelect32) || o == O(Op::ConditionalSelect64)) && xmm_class[Pos(g)]) {
+        if (by_mask) {
             if (cc == kAlways) {
                 DefXmm(g, 1);
                 break;
@@ -580,37 +705,39 @@ bool OwnCompiler::LowerInst(u32 g) {
                 break;
             }
             const Reg64 tm = ScratchGpr();
-            Setcc(cc, tm.cvt8());
-            c.movzx(tm.cvt32(), tm.cvt8());
-            c.neg(tm);
+            const bool negate = cc == kAE;
+            if (cc == kB || negate) {
+                c.sbb(tm, tm);
+            } else {
+                Setcc(cc, tm.cvt8());  // to the sign, all that a blend reads
+                w ? c.shl(tm, 63) : c.shl(tm.cvt32(), 31);
+            }
             const Xmm mask = ScratchXmm();
-            c.vmovq(mask, tm);
+            w ? c.vmovq(mask, tm) : c.vmovd(mask, tm.cvt32());
             gpr_owner[tm.getIdx()] = kFree;
             locked_gpr &= ~(1u << tm.getIdx());
-            const Xmm x = ArgXmm(i, 1);
-            const Xmm y = ArgXmm(i, 2);
-            const Xmm d = DefXmm(g);
-            if (o == O(Op::ConditionalSelect64)) {
-                c.vblendvpd(d, y, x, mask);
-            } else {
-                c.vblendvps(d, y, x, mask);
-            }
+            KeepMask(g, negate ? cond ^ 1 : cond, w, mask);
+            blend(mask, negate);
             break;
         }
-        const Reg64 x = ArgGpr(i, 1);
-        const Reg64 y = ArgGpr(i, 2);
-        const Reg64 d = R(AllocGpr(static_cast<int>(g)));
-        L(g).gpr = static_cast<s8>(d.getIdx());
-        L(g).defined = true;
-        if (o == O(Op::ConditionalSelect32)) {
-            c.mov(d.cvt32(), y.cvt32());
-            Cmov32(cc, d, x);
-        } else {
-            if (d.getIdx() != y.getIdx()) {
-                c.mov(d, y);
-            }
-            Cmov(cc, d, x);
+        // Only MOV and SETcc from here to the CMOVcc: they keep the flags
+        const u64 mask = w ? ~u64{0} : 0xFFFFFFFFull;
+        const bool imm_x = IsImm(i, 1), imm_y = IsImm(i, 2);
+        if (imm_x && imm_y && (Imm(i, 1) & mask) <= 1 && (Imm(i, 2) & mask) == ((Imm(i, 1) & mask) ^ 1)) {  // CSET
+            const Reg64 d = DefGpr(g);
+            c.mov(d.cvt32(), 0);
+            Setcc((Imm(i, 1) & mask) == 1 ? cc : CC(cc ^ 1), d.cvt8());
+            break;
         }
+        // Start from the operand that is there already, the constant, or the operand whose register can be taken over
+        const auto in_place = [&](int a) { return def_pin[Pos(g)] >= 0 && !IsImm(i, a) && L(Ref(i, a)).gpr == def_pin[Pos(g)]; };
+        const bool from_x = in_place(1) || (!in_place(2) && (imm_x ? !imm_y : !imm_y && !DiesInGpr(g, 2) && DiesInGpr(g, 1)));
+        const int from = from_x ? 1 : 2;
+        const Reg64 other = ArgGpr(i, 3 - from);
+        const Reg64 d = DefGpr(g, IsImm(i, from) ? -1 : from);
+        if (IsImm(i, from)) c.mov(d, Imm(i, from) & mask);
+        const CC move = from_x ? CC(cc ^ 1) : cc;
+        w ? Cmov(move, d, other) : Cmov32(move, d, other);
         break;
     }
     // ---- integer
@@ -723,7 +850,7 @@ bool OwnCompiler::LowerInst(u32 g) {
         if (!flags && neutral_carry && i.args[0].kind == 1 && alu_mem_rhs[Pos(g)] < 0) {
             const u32 a0 = Ref(i, 0);
             const Loc& l0 = L(a0);
-            const bool can_reuse0 = l0.gpr >= 0 && !l0.alias && last[a0 - base] == Pos(g) && gpr_owner[l0.gpr] == static_cast<int>(a0);
+            const bool can_reuse0 = def_pin[Pos(g)] < 0 && l0.gpr >= 0 && !l0.alias && last[a0 - base] == Pos(g) && gpr_owner[l0.gpr] == static_cast<int>(a0);
             if (!can_reuse0) {
                 if (FitsImm32(i, 1, w)) {
                     const s64 raw = static_cast<s64>(Imm(i, 1));
@@ -809,7 +936,7 @@ bool OwnCompiler::LowerInst(u32 g) {
             const Reg64 a = ArgGpr(i, 0);
             const Reg a_ = w ? static_cast<const Reg&>(a) : static_cast<const Reg&>(a.cvt32());
             if (FitsImm32(i, 1, w)) {
-                c.test(a_, static_cast<u32>(Imm(i, 1)));
+                TestImm(a, static_cast<u32>(Imm(i, 1)), w);
             } else {
                 const Reg64 b = ArgGpr(i, 1);
                 const Reg b_ = w ? static_cast<const Reg&>(b) : static_cast<const Reg&>(b.cvt32());
@@ -930,7 +1057,20 @@ bool OwnCompiler::LowerInst(u32 g) {
         w ? c.imul(d, b) : c.imul(d.cvt32(), b.cvt32());
         break;
     }
-    case Op::SignedMultiplyHigh64: case Op::UnsignedMultiplyHigh64: {
+    case Op::UnsignedMultiplyHigh64: {
+        locked_gpr |= 1u << 2;
+        EvictGpr(2);
+        gpr_owner[2] = kScratchOwner;
+        locked_gpr |= 1u << 2;
+        c.mov(rdx, ArgGpr(i, 0));
+        const Reg64 b = ArgGpr(i, 1);
+        FreeScratch();
+        locked_gpr = 1u << b.getIdx();
+        const Reg64 d = DefGpr(g);
+        c.mulx(d, d, b);  // the high half is written last
+        break;
+    }
+    case Op::SignedMultiplyHigh64: {
         locked_gpr |= (1u << 0) | (1u << 2);  // evicting one must not move its value into the other
         EvictGpr(0);
         EvictGpr(2);
@@ -946,7 +1086,7 @@ bool OwnCompiler::LowerInst(u32 g) {
         }
         locked_gpr = (1u << 0) | (1u << 2);
         const Reg64 b = ArgGpr(i, 1);
-        o == O(Op::SignedMultiplyHigh64) ? c.imul(b) : c.mul(b);
+        c.imul(b);
         gpr_owner[0] = kFree;
         gpr_owner[2] = static_cast<int>(g);
         L(g).gpr = 2;
@@ -1119,7 +1259,7 @@ bool OwnCompiler::LowerInst(u32 g) {
         if ((o == O(Op::LogicalShiftLeft32) || o == O(Op::LogicalShiftLeft64)) && s >= 1 && s <= 3 && i.args[0].kind == 1) {
             const u32 a0 = Ref(i, 0);
             const Loc& l0 = L(a0);
-            const bool can_reuse0 = l0.gpr >= 0 && !l0.alias && last[a0 - base] == Pos(g) &&
+            const bool can_reuse0 = def_pin[Pos(g)] < 0 && l0.gpr >= 0 && !l0.alias && last[a0 - base] == Pos(g) &&
                                     gpr_owner[l0.gpr] == static_cast<int>(a0);
             if (!can_reuse0) {
                 const Reg64 a = ValGpr(a0);
@@ -1278,6 +1418,10 @@ bool OwnCompiler::LowerInst(u32 g) {
     case Op::ZeroExtendLongToQuad: {
         if (skip_xmm_zext[Pos(g)]) {
             DefXmm(g, 0);
+            break;
+        }
+        if (IsImm(i, 0)) {
+            LoadConstant(DefXmm(g), Imm(i, 0));
             break;
         }
         const Xmm x = ArgXmm(i, 0);  // XMM class or moved
@@ -1490,7 +1634,7 @@ bool OwnCompiler::LowerInst(u32 g) {
             locked_gpr |= 1u << va.getIdx();
             Reg64 tmp = rax;
             if (vx) {
-                const Xmm v = ValXmm(Ref(i, 2));
+                const Xmm v = ValXmm(Ref(i, 2), bytes <= 8);
                 tmp = ScratchGpr();
                 if (bytes == 8 && L(Ref(i, 2)).xmm_lane == 1) {
                     c.vpextrq(tmp, v, 1);
@@ -1535,7 +1679,7 @@ bool OwnCompiler::LowerInst(u32 g) {
             }
             EmitFastmemStoreFallback(trap_off, va, disp, bytes, 4, v.getIdx(), static_cast<u64>(sf.lane) * bytes);
         } else if (vx) {
-            const Xmm v = ValXmm(Ref(i, 2));
+            const Xmm v = ValXmm(Ref(i, 2), bytes <= 8);
             const u32 trap_off = static_cast<u32>(c.getSize());
             if (bytes == 8 && L(Ref(i, 2)).xmm_lane == 1) {
                 c.vpextrq(Mem(va, 64, disp), v, 1);
@@ -1659,60 +1803,114 @@ bool OwnCompiler::LowerInst(u32 g) {
                 }
             }
         } else {
-            const Xmm a = ArgXmm(i, 0);
-            const Xmm b = ArgXmm(i, 1);
+            const int first = fp_swap[Pos(g)];
+            const bool constant = !three && IsImm(i, 1 - first) && Imm(i, 1 - first) != 0;
+            if (fma_fz0_used && nan_covered[Pos(g)] && three && !constant) {
+                // The upper lanes are those of the register computed in: they were judged from the addend
+                const int zero_from = xmm_zext_bits[Pos(g)];
+                const auto can_multiply_in = [&](int arg) {
+                    return can_reuse_xmm(arg) && xmm_zext_bits[Ref(i, arg) - base] <= zero_from;
+                };
+                if (can_reuse_xmm(0)) {
+                    const Xmm b = ArgXmm(i, 1);
+                    const Xmm cc = ArgXmm(i, 2);
+                    d = DefXmm(g, 0);
+                    if (is_sub_fma) wide ? c.vfnmadd231sd(d, b, cc) : c.vfnmadd231ss(d, b, cc);
+                    else wide ? c.vfmadd231sd(d, b, cc) : c.vfmadd231ss(d, b, cc);
+                } else if (can_multiply_in(1) || can_multiply_in(2)) {
+                    const int r_arg = can_multiply_in(1) ? 1 : 2;
+                    const int o_arg = (r_arg == 1) ? 2 : 1;
+                    const Xmm a = ArgXmm(i, 0);
+                    const Xmm oreg = ArgXmm(i, o_arg);
+                    d = DefXmm(g, r_arg);
+                    if (is_sub_fma) wide ? c.vfnmadd213sd(d, oreg, a) : c.vfnmadd213ss(d, oreg, a);
+                    else wide ? c.vfmadd213sd(d, oreg, a) : c.vfmadd213ss(d, oreg, a);
+                } else {
+                    const Xmm a = ArgXmm(i, 0);
+                    const Xmm b = ArgXmm(i, 1);
+                    const Xmm cc = ArgXmm(i, 2);
+                    d = DefXmm(g);
+                    c.vmovaps(d, a);
+                    if (is_sub_fma) wide ? c.vfnmadd231sd(d, b, cc) : c.vfnmadd231ss(d, b, cc);
+                    else wide ? c.vfmadd231sd(d, b, cc) : c.vfmadd231ss(d, b, cc);
+                }
+            } else {
+            const Xmm a = ArgXmm(i, first);
+            const Xmm b = constant ? a : ArgXmm(i, 1 - first);
             const Xmm cc = three ? ArgXmm(i, 2) : b;
             const bool to_pin = direct_pin_q[Pos(g)] >= 0 && !three && opts.fast_nan;
             d = to_pin ? X(q_pin[direct_pin_q[Pos(g)]]) : DefXmm(g);  // operands stay intact for the NaN path
-            if (three) {
+            const auto two = [this, o, d, a](const Xbyak::Operand& second) {
+                switch (static_cast<Op>(o)) {
+                case Op::FPAdd32: c.vaddss(d, a, second); break;
+                case Op::FPAdd64: c.vaddsd(d, a, second); break;
+                case Op::FPSub32: c.vsubss(d, a, second); break;
+                case Op::FPSub64: c.vsubsd(d, a, second); break;
+                case Op::FPMul32: c.vmulss(d, a, second); break;
+                case Op::FPMul64: c.vmulsd(d, a, second); break;
+                case Op::FPDiv32: c.vdivss(d, a, second); break;
+                default: c.vdivsd(d, a, second); break;
+                }
+            };
+            const auto emit = [this, o, d, a, b, cc, three, two, constant, wide, imm = constant ? Imm(i, 1 - first) : 0] {
+                if (constant) {
+                    EmitWithConstant(imm, [=, this](const Label& at) { two(wide ? qword[rip + at] : dword[rip + at]); });
+                    return;
+                }
+                if (!three) {
+                    two(b);
+                    return;
+                }
                 c.vmovaps(d, a);
-            }
-            switch (static_cast<Op>(o)) {
-            case Op::FPAdd32: c.vaddss(d, a, b); break;
-            case Op::FPAdd64: c.vaddsd(d, a, b); break;
-            case Op::FPSub32: c.vsubss(d, a, b); break;
-            case Op::FPSub64: c.vsubsd(d, a, b); break;
-            case Op::FPMul32: c.vmulss(d, a, b); break;
-            case Op::FPMul64: c.vmulsd(d, a, b); break;
-            case Op::FPDiv32: c.vdivss(d, a, b); break;
-            case Op::FPDiv64: c.vdivsd(d, a, b); break;
-            case Op::FPMulAdd32: c.vfmadd231ss(d, b, cc); break;
-            case Op::FPMulAdd64: c.vfmadd231sd(d, b, cc); break;
-            case Op::FPMulSub32: c.vfnmadd231ss(d, b, cc); break;
-            default: c.vfnmadd231sd(d, b, cc); break;
-            }
+                switch (static_cast<Op>(o)) {
+                case Op::FPMulAdd32: c.vfmadd231ss(d, b, cc); break;
+                case Op::FPMulAdd64: c.vfmadd231sd(d, b, cc); break;
+                case Op::FPMulSub32: c.vfnmadd231ss(d, b, cc); break;
+                default: c.vfnmadd231sd(d, b, cc); break;
+                }
+            };
+            emit();
             if (to_pin && last[Pos(g)] > Pos(g) + 1) {
                 Alias(g, q_pin[direct_pin_q[Pos(g)]], true);
             }
             if (!opts.fast_nan) {
                 if (three) {
-                    // Under FPCR.FZ=1, ARM64 flushes tininess BEFORE rounding whereas x86 vfmadd
-                    // flushes AFTER rounding (observable when |d| == FLT_MIN / DBL_MIN). Route both
-                    // NaN and |d| == smallest_normal to FpHelper::kMulAdd / kMulSub (0 extra XMMs).
-                    const Reg64 t = ScratchGpr();
-                    Label cold, back;
-                    if (wide) {
-                        c.vucomisd(d, d);
-                        c.jp(cold, CodeGenerator::T_NEAR);
-                        c.vmovq(t, d);
-                        c.add(t, t);
-                        c.ror(t, 53);
-                        c.cmp(t, 1);
-                        c.je(cold, CodeGenerator::T_NEAR);
+                    if (fma_fz0_used) {
+                        if (!nan_covered[Pos(g)]) {
+                            // FPCR == 0 guaranteed by entry guard: x86 vfmadd is bit-exact for all non-NaN results.
+                            Label cold, back;
+                            wide ? c.vucomisd(d, d) : c.vucomiss(d, d);
+                            c.jp(cold, CodeGenerator::T_NEAR);
+                            c.L(back);
+                            FpCold(cold, back, {a.getIdx(), b.getIdx(), cc.getIdx()}, d.getIdx(), wide ? 2 : 1,
+                                   FpHelper::Info(is_sub_fma ? FpHelper::kMulSub : FpHelper::kMulAdd, wide ? 64 : 32, true) | FpHelper::kHostResult,
+                                   PrepareNanReplay(g, emit));
+                        }
                     } else {
-                        c.vmovd(t.cvt32(), d);
-                        c.add(t.cvt32(), t.cvt32());
-                        c.cmp(t.cvt32(), 0x01000000u);
+                        // Under FPCR.FZ=1, ARM64 flushes tininess BEFORE rounding whereas x86 vfmadd
+                        // flushes AFTER rounding (observable when |d| == FLT_MIN / DBL_MIN). Route both
+                        // NaN and |d| == smallest_normal to FpHelper::kMulAdd / kMulSub: both set ZF here.
+                        const Xmm t = ScratchXmm();
+                        Label cold, back;
+                        if (wide) {
+                            needs_fma_const64 = true;
+                            c.vandpd(t, d, ptr[rip + const_fma_abs64]);
+                            c.vucomisd(t, qword[rip + const_fma_min64]);
+                        } else {
+                            needs_fma_const32 = true;
+                            c.vandps(t, d, ptr[rip + const_fma_abs32]);
+                            c.vucomiss(t, dword[rip + const_fma_min32]);
+                        }
                         c.je(cold, CodeGenerator::T_NEAR);
-                        c.cmp(t.cvt32(), 0xFF000000u);
-                        c.ja(cold, CodeGenerator::T_NEAR);
+                        c.L(back);
+                        FpCold(cold, back, {a.getIdx(), b.getIdx(), cc.getIdx()}, d.getIdx(), wide ? 2 : 1,
+                               FpHelper::Info(is_sub_fma ? FpHelper::kMulSub : FpHelper::kMulAdd, wide ? 64 : 32, true) | FpHelper::kHostResult,
+                               PrepareNanReplay(g, emit));
                     }
-                    c.L(back);
-                    FpCold(cold, back, {a.getIdx(), b.getIdx(), cc.getIdx()}, d.getIdx(), wide ? 2 : 1,
-                           FpHelper::Info(is_sub_fma ? FpHelper::kMulSub : FpHelper::kMulAdd, wide ? 64 : 32, true) | FpHelper::kHostResult);
                 } else {
-                    NanFixScalar(g, d, wide, 2, false);
+                    NanFixScalar(g, d, wide, 2, emit);
                 }
+            }
             }
         }
         if (!xmm_class[Pos(g)]) {  // the integer view is wanted: keep it in a GPR
@@ -1727,7 +1925,20 @@ bool OwnCompiler::LowerInst(u32 g) {
     case Op::FPCompare32: case Op::FPCompare64: {
         const Xmm a = ArgXmm(i, 0);
         const Xmm b = ArgXmm(i, 1);
-        EmitFpCompare(i, o == O(Op::FPCompare64), a, b);
+        if (!arm_flags[Pos(g)]) {
+            const Reg64 d = DefGpr(g);
+            const bool in_rax = d.getIdx() == rax.getIdx();
+            const bool keep_rax = !in_rax && (gpr_owner[0] != kFree || (locked_gpr & 1u));
+            const Reg64 saved = keep_rax ? ScratchGpr() : rax;
+            if (keep_rax) c.mov(saved, rax);
+            EmitFpCompare(g, o == O(Op::FPCompare64), a, b);
+            c.mov(eax, kHostFloat);
+            c.lahf();
+            if (!in_rax) c.mov(d.cvt32(), eax);
+            if (keep_rax) c.mov(rax, saved);
+            break;
+        }
+        EmitFpCompare(g, o == O(Op::FPCompare64), a, b);
         const Reg64 d = DefGpr(g);
         const Reg64 t = ScratchGpr();
         c.mov(d.cvt32(), 0x20000000u);  // GT: C=1
@@ -1944,12 +2155,13 @@ bool OwnCompiler::LowerInst(u32 g) {
         const Xmm x = ArgXmm(i, 0);
         const bool to_pin = direct_pin_q[Pos(g)] >= 0 && opts.fast_nan;
         const Xmm d = to_pin ? X(q_pin[direct_pin_q[Pos(g)]]) : DefXmm(g);
-        wide ? c.vsqrtsd(d, x, x) : c.vsqrtss(d, x, x);
+        const auto emit = [this, wide, d, x] { wide ? c.vsqrtsd(d, x, x) : c.vsqrtss(d, x, x); };
+        emit();
         if (to_pin && last[Pos(g)] > Pos(g) + 1) {
             Alias(g, q_pin[direct_pin_q[Pos(g)]], true);
         }
         if (!opts.fast_nan) {
-            NanFixScalar(g, d, wide, 1);
+            NanFixScalar(g, d, wide, 1, emit);
         }
         if (!xmm_class[Pos(g)]) {
             const Reg64 r = R(AllocGpr(static_cast<int>(g)));
@@ -2117,14 +2329,15 @@ bool OwnCompiler::LowerInst(u32 g) {
         const u32 fbits = static_cast<u32>(Imm(i, 1));
         const u32 rounding = static_cast<u32>(Imm(i, 2));
         const Xmm x0 = ArgXmm(i, 0);
-        const Xmm x = ScratchXmm();
+        const bool as_is = fbits == 0 && rounding == 3;
+        const Xmm x = as_is ? x0 : ScratchXmm();
         const Reg64 t = ScratchGpr();
         const Reg64 d = DefGpr(g);
         Label cold, back;
         if (rounding > 3) {
             c.jmp(cold, CodeGenerator::T_NEAR);
         } else {
-            c.vmovaps(x, x0);
+            if (!as_is) c.vmovaps(x, x0);
             if (fbits != 0) {
                 const Xmm k = ScratchXmm();
                 if (from_dbl) {
@@ -2147,23 +2360,24 @@ bool OwnCompiler::LowerInst(u32 g) {
                 static const u8 mode[3] = {0, 2, 1};  // nearest, +inf, -inf
                 from_dbl ? c.vroundsd(x, x, x, mode[rounding]) : c.vroundss(x, x, x, mode[rounding]);
             }
-            from_dbl ? c.vcvttsd2si(d, x) : c.vcvttss2si(d, x);  // NaN / overflow: INT64_MIN
+            // NaN / overflow: INT32_MIN or INT64_MIN, the only value whose decrement overflows
             if (!dst64 && !is_u) {
-                c.movsxd(t, d.cvt32());
-                c.cmp(t, d);
-                c.jne(cold, CodeGenerator::T_NEAR);
-                c.mov(d.cvt32(), d.cvt32());
-            } else if (!dst64) {
-                c.mov(t.cvt32(), d.cvt32());
-                c.cmp(t, d);
-                c.jne(cold, CodeGenerator::T_NEAR);
-            } else if (!is_u) {
-                c.mov(t, d);
-                c.neg(t);
+                from_dbl ? c.vcvttsd2si(d.cvt32(), x) : c.vcvttss2si(d.cvt32(), x);
+                c.cmp(d.cvt32(), 1);
                 c.jo(cold, CodeGenerator::T_NEAR);
             } else {
-                c.test(d, d);
-                c.js(cold, CodeGenerator::T_NEAR);
+                from_dbl ? c.vcvttsd2si(d, x) : c.vcvttss2si(d, x);
+                if (!is_u) {
+                    c.cmp(d, 1);
+                    c.jo(cold, CodeGenerator::T_NEAR);
+                } else if (!dst64) {
+                    c.mov(t.cvt32(), d.cvt32());
+                    c.cmp(t, d);
+                    c.jne(cold, CodeGenerator::T_NEAR);
+                } else {
+                    c.test(d, d);
+                    c.js(cold, CodeGenerator::T_NEAR);
+                }
             }
         }
         c.L(back);
@@ -2207,6 +2421,12 @@ bool OwnCompiler::LowerInst(u32 g) {
             break;
         }
         const u8 lane = static_cast<u8>(Imm(i, 1));
+        if (xmm_class[Pos(g)] && lane != 0) {  // with zeros above it
+            const Xmm v = ArgXmm(i, 0);
+            const Xmm d = DefXmm(g);
+            o == O(Op::VectorGetElement32) ? c.vinsertps(d, v, v, static_cast<u8>(lane << 6 | 0x0E)) : c.vpsrldq(d, v, 8);
+            break;
+        }
         if (xmm_class[Pos(g)]) {  // lane 0, kept in XMM
             if (i.args[0].kind == 1) {
                 const u32 src = Ref(i, 0);
@@ -2219,7 +2439,7 @@ bool OwnCompiler::LowerInst(u32 g) {
                     bool safe = pinned_q >= 0;
                     for (int j = Pos(g) + 1; safe && j <= last[Pos(g)] && j < static_cast<int>(loc.size()); ++j) {
                         const InstRec& wr = fn.insts[base + j];
-                        if (IsGuestWrite(wr) && GuestQOf(wr) == pinned_q) safe = false;
+                        if ((IsGuestWrite(wr) && GuestQOf(wr) == pinned_q) || def_xpin[j] == q_pin[pinned_q]) safe = false;
                     }
                     if (safe) {
                         Alias(g, sl.xmm, true);
@@ -2283,6 +2503,12 @@ bool OwnCompiler::LowerInst(u32 g) {
         if (is_zero_vec[Pos(g)]) {
             break;  // materialized on demand via vxorps
         }
+        if (IsImm(i, 0)) {
+            const bool words = o == O(Op::VectorBroadcast32);
+            const Address value = ptr[rip + float_constants[words ? Imm(i, 0) & 0xFFFFFFFF : Imm(i, 0)]];
+            words ? c.vbroadcastss(DefXmm(g), value) : c.vmovddup(DefXmm(g), value);
+            break;
+        }
         const bool vx = i.args[0].kind == 1 && (L(Ref(i, 0)).xmm >= 0 || IsZeroVec(Ref(i, 0)));
         Xmm s = xmm0;
         if (vx) {
@@ -2309,14 +2535,8 @@ bool OwnCompiler::LowerInst(u32 g) {
         if (skip_vec_op[Pos(g)]) {
             break;
         }
-        const u8 lane = static_cast<u8>(Imm(i, 1));
         const Xmm v = ArgXmm(i, 0);
-        const Xmm d = DefXmm(g);
-        if (o == O(Op::VectorBroadcastElement32)) {
-            c.vpshufd(d, v, static_cast<u8>(lane * 0x55));
-        } else {
-            c.vpshufd(d, v, lane ? 0xEE : 0x44);
-        }
+        EmitLanes(i, DefXmm(g), v, v);
         break;
     }
     case Op::VectorBroadcastLower8: case Op::VectorBroadcastLower16: case Op::VectorBroadcastLower32: {
@@ -2346,16 +2566,11 @@ bool OwnCompiler::LowerInst(u32 g) {
         const Xmm d = DefXmm(g);
         if (o == O(Op::VectorBroadcastElementLower32)) {
             c.vpshufd(d, v, static_cast<u8>(lane * 0x55));
-        } else if (o == O(Op::VectorBroadcastElementLower16)) {
-            const Reg64 t = ScratchGpr();
-            c.vpextrw(t.cvt32(), v, lane);
-            c.vmovd(d, t.cvt32());
-            c.vpbroadcastw(d, d);
         } else {
-            const Reg64 t = ScratchGpr();
-            c.vpextrb(t.cvt32(), v, lane);
-            c.vmovd(d, t.cvt32());
-            c.vpbroadcastb(d, d);
+            const bool bytes = o == O(Op::VectorBroadcastElementLower8);
+            const u8 offset = static_cast<u8>(lane * (bytes ? 1 : 2));
+            if (offset) c.vpsrldq(d, v, offset);
+            bytes ? c.vpbroadcastb(d, offset ? d : v) : c.vpbroadcastw(d, offset ? d : v);
         }
         c.vmovq(d, d);
         break;
@@ -2368,12 +2583,9 @@ bool OwnCompiler::LowerInst(u32 g) {
         switch (static_cast<Op>(o)) {
         case Op::VectorInterleaveLower8: c.vpunpcklbw(d, a, b); break;
         case Op::VectorInterleaveLower16: c.vpunpcklwd(d, a, b); break;
-        case Op::VectorInterleaveLower32: c.vpunpckldq(d, a, b); break;
-        case Op::VectorInterleaveLower64: c.vpunpcklqdq(d, a, b); break;
         case Op::VectorInterleaveUpper8: c.vpunpckhbw(d, a, b); break;
         case Op::VectorInterleaveUpper16: c.vpunpckhwd(d, a, b); break;
-        case Op::VectorInterleaveUpper32: c.vpunpckhdq(d, a, b); break;
-        default: c.vpunpckhqdq(d, a, b); break;
+        default: EmitLanes(i, d, a, b); break;
         }
         break;
     }
@@ -2409,15 +2621,13 @@ bool OwnCompiler::LowerInst(u32 g) {
     }
     case Op::VectorReverseElementsInLongGroups32: {
         const Xmm a = ArgXmm(i, 0);
-        const Xmm d = DefXmm(g);
-        c.vpshufd(d, a, 0xB1);
+        EmitLanes(i, DefXmm(g), a, a);
         break;
     }
-    case Op::VectorDeinterleaveEven32: case Op::VectorDeinterleaveOdd32: {
+    case Op::VectorDeinterleaveEven32: case Op::VectorDeinterleaveOdd32: case Op::VectorTranspose32: case Op::VectorTranspose64: {
         const Xmm a = ArgXmm(i, 0);
         const Xmm b = ArgXmm(i, 1);
-        const Xmm d = DefXmm(g);
-        c.vshufps(d, a, b, o == O(Op::VectorDeinterleaveEven32) ? 0x88 : 0xDD);
+        EmitLanes(i, DefXmm(g), a, b);
         break;
     }
     case Op::VectorMinS8: case Op::VectorMaxS8: case Op::VectorMinU8: case Op::VectorMaxU8:
@@ -2446,8 +2656,9 @@ bool OwnCompiler::LowerInst(u32 g) {
     case Op::FPVectorGreater32: case Op::FPVectorGreater64:
     case Op::FPVectorGreaterEqual32: case Op::FPVectorGreaterEqual64: {
         const bool is_64 = o == O(Op::FPVectorEqual64) || o == O(Op::FPVectorGreater64) || o == O(Op::FPVectorGreaterEqual64);
+        const u8 quiet = quiet_compare[Pos(g)] ? 0x10 : 0;
         const u8 pred = (o == O(Op::FPVectorEqual32) || o == O(Op::FPVectorEqual64)) ? 0x00
-                      : (o == O(Op::FPVectorGreater32) || o == O(Op::FPVectorGreater64)) ? 0x0E : 0x0D;
+                      : (o == O(Op::FPVectorGreater32) || o == O(Op::FPVectorGreater64)) ? 0x0E | quiet : 0x0D | quiet;
         const Xmm a = ArgXmm(i, 0);
         const Xmm b = ArgXmm(i, 1);
         const Xmm d = DefXmm(g);
@@ -2461,16 +2672,19 @@ bool OwnCompiler::LowerInst(u32 g) {
         const Xmm od = ScratchXmm();
         const Xmm d = DefXmm(g);
         const bool wide = o == O(Op::FPVectorPairedAdd64);
-        if (wide) {
-            c.vunpcklpd(ev, a, b);
-            c.vunpckhpd(od, a, b);
-            c.vaddpd(d, ev, od);
-        } else {
-            c.vshufps(ev, a, b, 0x88);
-            c.vshufps(od, a, b, 0xDD);
-            c.vaddps(d, ev, od);
-        }
-        if (!opts.fast_nan) NanFixVectorRegs(d, wide, {ev.getIdx(), od.getIdx()});
+        const auto emit = [this, wide, d, ev, od, a, b] {
+            if (wide) {
+                c.vunpcklpd(ev, a, b);
+                c.vunpckhpd(od, a, b);
+                c.vaddpd(d, ev, od);
+            } else {
+                c.vshufps(ev, a, b, 0x88);
+                c.vshufps(od, a, b, 0xDD);
+                c.vaddps(d, ev, od);
+            }
+        };
+        emit();
+        if (!opts.fast_nan) NanFixVectorRegs(g, d, wide, {ev.getIdx(), od.getIdx()}, emit);
         break;
     }
     case Op::FPVectorPairedAddLower32: {
@@ -2480,12 +2694,15 @@ bool OwnCompiler::LowerInst(u32 g) {
         const Xmm ev = ScratchXmm();
         const Xmm od = ScratchXmm();
         const Xmm d = DefXmm(g);
-        c.vunpcklpd(ev, a, b);           // a0 a1 b0 b1
-        c.vshufps(od, ev, ev, 0xDD);     // a1 b1 a1 b1
-        c.vshufps(ev, ev, ev, 0x88);     // a0 b0 a0 b0
-        c.vaddps(d, ev, od);
+        const auto emit = [this, d, ev, od, a, b] {
+            c.vunpcklpd(ev, a, b);           // a0 a1 b0 b1
+            c.vshufps(od, ev, ev, 0xDD);     // a1 b1 a1 b1
+            c.vshufps(ev, ev, ev, 0x88);     // a0 b0 a0 b0
+            c.vaddps(d, ev, od);
+        };
+        emit();
         if (!opts.fast_nan) {
-            NanFixVectorRegs(d, false, {ev.getIdx(), od.getIdx()});
+            NanFixVectorRegs(g, d, false, {ev.getIdx(), od.getIdx()}, emit);
         }
         c.vmovq(d, d);
         break;
@@ -2495,9 +2712,10 @@ bool OwnCompiler::LowerInst(u32 g) {
         const Xmm a = ArgXmm(i, 0);
         const Xmm b = ArgXmm(i, 1);
         const Xmm d = DefXmm(g);
-        wide ? c.vdivpd(d, a, b) : c.vdivps(d, a, b);
+        const auto emit = [this, wide, d, a, b] { wide ? c.vdivpd(d, a, b) : c.vdivps(d, a, b); };
+        emit();
         if (!opts.fast_nan) {
-            NanFixVectorRegs(d, wide, {a.getIdx(), b.getIdx()});
+            NanFixVectorRegs(g, d, wide, {a.getIdx(), b.getIdx()}, emit);
         }
         break;
     }
@@ -2505,9 +2723,10 @@ bool OwnCompiler::LowerInst(u32 g) {
         const bool wide = o == O(Op::FPVectorSqrt64);
         const Xmm a = ArgXmm(i, 0);
         const Xmm d = DefXmm(g);
-        wide ? c.vsqrtpd(d, a) : c.vsqrtps(d, a);
+        const auto emit = [this, wide, d, a] { wide ? c.vsqrtpd(d, a) : c.vsqrtps(d, a); };
+        emit();
         if (!opts.fast_nan) {
-            NanFixVectorRegs(d, wide, {a.getIdx()});
+            NanFixVectorRegs(g, d, wide, {a.getIdx()}, emit);
         }
         break;
     }
@@ -2834,14 +3053,24 @@ bool OwnCompiler::LowerInst(u32 g) {
         }
         c.vpxor(tmp, tmp, a);
         c.vptest(tmp, tmp);
-        Label set_qc, back_qc;
-        c.jnz(set_qc, CodeGenerator::T_NEAR);
-        c.L(back_qc);
-        deferred.push_back([this, set_qc, back_qc]() mutable {
-            c.L(set_qc);
-            c.or_(dword[r15 + 868], 1u << 27);
-            c.jmp(back_qc, CodeGenerator::T_NEAR);
-        });
+        SetQcIfNonZero();
+        break;
+    }
+    case Op::VectorNarrow16: {
+        const Xmm a = ArgXmm(i, 0);
+        const Xmm t = ScratchXmm();
+        const Xmm d = DefXmm(g);
+        c.vpsllw(t, a, 8);
+        c.vpsrlw(t, t, 8);
+        c.vpackuswb(d, t, t);
+        c.vmovq(d, d);
+        break;
+    }
+    case Op::VectorNarrow64: {
+        const Xmm a = ArgXmm(i, 0);
+        const Xmm d = DefXmm(g);
+        c.vpshufd(d, a, 0x08);
+        c.vmovq(d, d);
         break;
     }
     case Op::VectorNarrow32: {
@@ -2895,17 +3124,8 @@ bool OwnCompiler::LowerInst(u32 g) {
         const bool is_neg = o == O(Op::FPVectorNeg32) || o == O(Op::FPVectorNeg64);
         const bool is_64 = o == O(Op::FPVectorNeg64) || o == O(Op::FPVectorAbs64);
         const Xmm a = ArgXmm(i, 0);
-        const Xmm k = ScratchXmm();
-        const Reg64 t = ScratchGpr();
-        if (is_64) {
-            c.mov(t, is_neg ? 0x8000000000000000ull : 0x7FFFFFFFFFFFFFFFull);
-            c.vmovq(k, t);
-            c.vpshufd(k, k, 0x44);
-        } else {
-            c.mov(t.cvt32(), is_neg ? 0x80000000u : 0x7FFFFFFFu);
-            c.vmovd(k, t.cvt32());
-            c.vpshufd(k, k, 0);
-        }
+        const u64 sign = is_64 ? 0x8000000000000000ull : 0x8000000080000000ull;
+        const Address k = ptr[rip + vector_constants[is_neg ? sign : ~sign]];
         const Xmm d = DefXmm(g);
         if (is_neg) {
             is_64 ? c.vxorpd(d, a, k) : c.vxorps(d, a, k);
@@ -2939,16 +3159,11 @@ bool OwnCompiler::LowerInst(u32 g) {
         is_64 ? c.vcmpeqpd(eq, a, b) : c.vcmpeqps(eq, a, b);
         is_max ? c.vandps(z, a, b) : c.vorps(z, a, b);
         c.vblendvps(d, d, z, eq);
+        const Address one = ptr[rip + vector_constants[is_64 ? 0x3FF0000000000000ull : 0x3F8000003F800000ull]];
         if (is_64) {
-            c.vpcmpeqq(z, z, z);
-            c.vpsrlq(z, z, 54);
-            c.vpsllq(z, z, 52);
-            c.vmulpd(d, d, z);
+            c.vmulpd(d, d, one);
         } else {
-            c.vpcmpeqd(z, z, z);
-            c.vpsrld(z, z, 25);
-            c.vpslld(z, z, 23);
-            c.vmulps(d, d, z);
+            c.vmulps(d, d, one);
         }
         c.L(back);
         FpCold(cold, back, {a.getIdx(), b.getIdx()}, d.getIdx(), 0,
@@ -3021,6 +3236,7 @@ bool OwnCompiler::LowerInst(u32 g) {
         const bool save = xmm_owner[0] != kFree;
         if (!save) xmm_owner[0] = kScratchOwner;
         locked_xmm |= 1;
+        used_host_xmm_mask |= 1;
         const Xmm saved = ScratchXmm();
         const Xmm x = ScratchXmm();
         const Xmm d = DefXmm(g);
@@ -3033,35 +3249,6 @@ bool OwnCompiler::LowerInst(u32 g) {
         c.sha256rnds2(d, x);
         c.vshufps(d, d, x, Imm(i, 3) ? 0xBB : 0x11);
         if (save) c.vmovaps(xmm0, saved);
-        break;
-    }
-    case Op::VectorTranspose32: case Op::VectorTranspose64: {
-        const Xmm a = ArgXmm(i, 0);
-        const Xmm b = ArgXmm(i, 1);
-        const Xmm d = DefXmm(g);
-        if (o == O(Op::VectorTranspose32)) {
-            c.vshufps(d, a, b, Imm(i, 2) ? 0xDD : 0x88);
-            c.vpshufd(d, d, 0xD8);
-        } else c.vshufpd(d, a, b, Imm(i, 2) ? 3 : 0);
-        break;
-    }
-    case Op::VectorSignedSaturatedAdd16: {
-        const Xmm a = ArgXmm(i, 0);
-        const Xmm b = ArgXmm(i, 1);
-        const Xmm wrap = ScratchXmm();
-        const Xmm d = DefXmm(g);
-        c.vpaddw(wrap, a, b);
-        c.vpaddsw(d, a, b);
-        c.vpxor(wrap, wrap, d);
-        c.vptest(wrap, wrap);
-        Label set_qc, back_qc;
-        c.jnz(set_qc, CodeGenerator::T_NEAR);
-        c.L(back_qc);
-        deferred.push_back([this, set_qc, back_qc]() mutable {
-            c.L(set_qc);
-            c.or_(dword[r15 + 868], 1u << 27);
-            c.jmp(back_qc, CodeGenerator::T_NEAR);
-        });
         break;
     }
     case Op::VectorReverseBits: {
@@ -3243,7 +3430,7 @@ bool OwnCompiler::LowerInst(u32 g) {
             }
             break;
         }
-        if (opts.fast_nan && three) {
+        if (three && (opts.fast_nan || (fma_fz0_used && nan_covered[Pos(g)]))) {
             if (can_reuse_xmm(0)) {
                 const Xmm b = ArgXmm(i, 1);
                 const Xmm cc = ArgXmm(i, 2);
@@ -3257,9 +3444,11 @@ bool OwnCompiler::LowerInst(u32 g) {
                 const Xmm d = DefXmm(g, r_arg);
                 wide ? c.vfmadd213pd(d, oreg, a) : c.vfmadd213ps(d, oreg, a);
             } else {
+                const Xmm a = ArgXmm(i, 0);
                 const Xmm b = ArgXmm(i, 1);
                 const Xmm cc = ArgXmm(i, 2);
-                const Xmm d = DefXmm(g, 0);
+                const Xmm d = DefXmm(g);
+                c.vmovaps(d, a);
                 wide ? c.vfmadd231pd(d, b, cc) : c.vfmadd231ps(d, b, cc);
             }
             break;
@@ -3269,45 +3458,64 @@ bool OwnCompiler::LowerInst(u32 g) {
         const Xmm cc = three ? ArgXmm(i, 2) : b;
         const bool to_pin = direct_pin_q[Pos(g)] >= 0 && !three && opts.fast_nan;
         const Xmm d = to_pin ? X(q_pin[direct_pin_q[Pos(g)]]) : DefXmm(g);
-        if (three) {
-            c.vmovaps(d, a);
-        }
-        switch (static_cast<Op>(o)) {
-        case Op::FPVectorAdd32: c.vaddps(d, a, b); break;
-        case Op::FPVectorAdd64: c.vaddpd(d, a, b); break;
-        case Op::FPVectorSub32: c.vsubps(d, a, b); break;
-        case Op::FPVectorSub64: c.vsubpd(d, a, b); break;
-        case Op::FPVectorMul32: c.vmulps(d, a, b); break;
-        case Op::FPVectorMul64: c.vmulpd(d, a, b); break;
-        case Op::FPVectorMulAdd32: c.vfmadd231ps(d, b, cc); break;
-        default: c.vfmadd231pd(d, b, cc); break;
-        }
+        const auto emit = [this, o, d, a, b, cc, three] {
+            if (three) {
+                c.vmovaps(d, a);
+            }
+            switch (static_cast<Op>(o)) {
+            case Op::FPVectorAdd32: c.vaddps(d, a, b); break;
+            case Op::FPVectorAdd64: c.vaddpd(d, a, b); break;
+            case Op::FPVectorSub32: c.vsubps(d, a, b); break;
+            case Op::FPVectorSub64: c.vsubpd(d, a, b); break;
+            case Op::FPVectorMul32: c.vmulps(d, a, b); break;
+            case Op::FPVectorMul64: c.vmulpd(d, a, b); break;
+            case Op::FPVectorMulAdd32: c.vfmadd231ps(d, b, cc); break;
+            default: c.vfmadd231pd(d, b, cc); break;
+            }
+        };
+        emit();
         if (to_pin && last[Pos(g)] > Pos(g) + 1) {
             Alias(g, q_pin[direct_pin_q[Pos(g)]], true);
         }
         if (!opts.fast_nan) {
             if (three) {
-                // Route NaN OR any lane with |lane| == smallest_normal (FPCR.FZ before-rounding flush)
-                // to exact FpHelper::kMulAdd using pure AVX (1 scratch XMM, 0 GPRs, 1 branch).
-                // Predicate 8 (EQ_UQ) yields all-ones for |d[k]| == FLT_MIN/DBL_MIN OR NaN.
-                const Xmm tmp = ScratchXmm();
-                Label cold, back;
-                if (wide) {
-                    needs_fma_const64 = true;
-                    c.vandpd(tmp, d, ptr[rip + const_fma_abs64]);
-                    c.vcmppd(tmp, tmp, ptr[rip + const_fma_min64], 8);
+                if (fma_fz0_used) {
+                    if (!nan_covered[Pos(g)]) {
+                        // FPCR == 0 guaranteed by entry guard: pure NaN check, zero constant-pool loads.
+                        const Xmm tmp = ScratchXmm();
+                        Label cold, back;
+                        wide ? c.vcmpunordpd(tmp, d, d) : c.vcmpunordps(tmp, d, d);
+                        c.vptest(tmp, tmp);
+                        c.jnz(cold, CodeGenerator::T_NEAR);
+                        c.L(back);
+                        FpCold(cold, back, {a.getIdx(), b.getIdx(), cc.getIdx()}, d.getIdx(), 0,
+                               FpHelper::Info(FpHelper::kMulAdd, wide ? 64 : 32, false) | FpHelper::kHostResult,
+                               PrepareNanReplay(g, emit));
+                    }
                 } else {
-                    needs_fma_const32 = true;
-                    c.vandps(tmp, d, ptr[rip + const_fma_abs32]);
-                    c.vcmpps(tmp, tmp, ptr[rip + const_fma_min32], 8);
+                    // Route NaN OR any lane with |lane| == smallest_normal (FPCR.FZ before-rounding flush)
+                    // to exact FpHelper::kMulAdd using pure AVX (1 scratch XMM, 0 GPRs, 1 branch).
+                    // Predicate 8 (EQ_UQ) yields all-ones for |d[k]| == FLT_MIN/DBL_MIN OR NaN.
+                    const Xmm tmp = ScratchXmm();
+                    Label cold, back;
+                    if (wide) {
+                        needs_fma_const64 = true;
+                        c.vandpd(tmp, d, ptr[rip + const_fma_abs64]);
+                        c.vcmppd(tmp, tmp, ptr[rip + const_fma_min64], 8);
+                    } else {
+                        needs_fma_const32 = true;
+                        c.vandps(tmp, d, ptr[rip + const_fma_abs32]);
+                        c.vcmpps(tmp, tmp, ptr[rip + const_fma_min32], 8);
+                    }
+                    c.vptest(tmp, tmp);
+                    c.jnz(cold, CodeGenerator::T_NEAR);
+                    c.L(back);
+                    FpCold(cold, back, {a.getIdx(), b.getIdx(), cc.getIdx()}, d.getIdx(), 0,
+                           FpHelper::Info(FpHelper::kMulAdd, wide ? 64 : 32, false) | FpHelper::kHostResult,
+                           PrepareNanReplay(g, emit));
                 }
-                c.vptest(tmp, tmp);
-                c.jnz(cold, CodeGenerator::T_NEAR);
-                c.L(back);
-                FpCold(cold, back, {a.getIdx(), b.getIdx(), cc.getIdx()}, d.getIdx(), 0,
-                       FpHelper::Info(FpHelper::kMulAdd, wide ? 64 : 32, false) | FpHelper::kHostResult);
             } else {
-                NanFixVectorRegs(d, wide, {a.getIdx(), b.getIdx()});
+                NanFixVectorRegs(g, d, wide, {a.getIdx(), b.getIdx()}, emit);
             }
         }
         break;
@@ -3376,26 +3584,27 @@ bool OwnCompiler::LowerInst(u32 g) {
         const Reg64 va = ArgGpr(i, 1);
         locked_gpr |= 1u << va.getIdx();
         const Xmm d = DefXmm(g);
+        const Reg64 t = ScratchGpr();
+        PublishReservation(va, t, ScratchGpr());
         const u32 trap_off = static_cast<u32>(c.getSize());
         c.vmovups(d, Mem(va, 128, 0));
         EmitFastmemLoadFallback(trap_off, va, 0, 16, true, d.getIdx());
-        const Reg64 t = ScratchGpr();
         c.mov(qword[r15 + kStExclAddr], va);
         c.vmovq(t, d);
         c.mov(qword[r15 + kStExclValue], t);
         c.vpextrq(t, d, 1);
         c.mov(qword[r15 + offsetof(AotGuestState, excl_value_hi)], t);
-        c.mov(dword[r15 + kStExclSize], 16u);
+        c.mov(dword[r15 + kStExclSize], 16u | kExclusivePublished);
         break;
     }
     default: {
+        if (LowerVectorOp(i, g)) break;
         // Rare operations run in C++ through a cold call; a function never leaves the tier for one
         if (!FpHelper::HasIrOp(o)) {
             return Fail(std::string("unsupported opcode ") + std::to_string(o));
         }
         std::vector<IrArg> args;
-        u64 info = (static_cast<u64>(FpHelper::kIrOp) << FpHelper::kOpShift) |
-                   (static_cast<u64>(o) << FpHelper::kIrOpShift);
+        u64 info = IrOpInfo(o);
         const auto value_arg = [&](const InstRec& in, int a, int off, bool force_xmm) {
             if (in.args[a].kind != 1) {
                 args.push_back({IrArg::kImm, -1, in.args[a].imm, off});
@@ -3472,7 +3681,7 @@ bool OwnCompiler::LowerInst(u32 g) {
                 FreeValue(v);
             }
         };
-        if (SrcOf(op) == Src::Logic) {
+        if (SrcOf(op) == Src::Logic && !test_only[opg - base]) {
             drop(opg);
         } else {
             for (int a = 0; a < 2; ++a) {
@@ -3481,6 +3690,10 @@ bool OwnCompiler::LowerInst(u32 g) {
                 }
             }
         }
+    }
+    if (nzcv_src[Pos(g)] >= 0) {
+        const u32 v = static_cast<u32>(nzcv_src[Pos(g)]);
+        if (last[v - base] <= Pos(g) && L(v).defined) FreeValue(v);
     }
     if (ldp_pair[Pos(g)].hx >= 0) {
         const u32 br = ldp_pair[Pos(g)].base_ref;
@@ -3522,10 +3735,10 @@ bool OwnCompiler::LowerInst(u32 g) {
         gpr_owner[page_base_reg] = kFree;
         page_base_reg = -1;
     }
+    if (Pos(g) >= mask_last) DropMask();
     FreeScratch();
     return error.empty();
 }
-
 
 }  // namespace NxCpu::Aot::Internal::X64
 #endif

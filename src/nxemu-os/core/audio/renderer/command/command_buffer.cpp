@@ -11,6 +11,7 @@
 
 #include "core/audio/renderer/behavior/behavior_info.h"
 #include "core/audio/renderer/command/command_buffer.h"
+#include "module_common/log.h"
 #include "nxemu-audio/renderer/command/command_list_header.h"
 #include "core/audio/renderer/command/command_processing_time_estimator.h"
 #include "core/audio/renderer/effect/biquad_filter.h"
@@ -25,7 +26,6 @@
 #include "core/audio/renderer/sink/sink_info_base.h"
 #include "core/audio/renderer/voice/voice_info.h"
 #include "nxemu-audio/renderer/voice/voice_state.h"
-#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
 

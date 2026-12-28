@@ -6,10 +6,10 @@
 #include <cstdint>
 
 #include "common/thread.h"
+#include "module_common/log.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/audio_renderer.h"
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/sink/sink.h"
-#include "yuzu_common/logging/log.h"
 
 AdspAudioRenderer::AdspAudioRenderer(IAudioHost & host_, AudioSink & sink_) :
     host{host_},

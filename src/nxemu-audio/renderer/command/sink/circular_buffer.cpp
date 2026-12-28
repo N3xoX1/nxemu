@@ -4,9 +4,9 @@
 #include <algorithm>
 #include <vector>
 
+#include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/sink/circular_buffer.h"
-#include "yuzu_common/logging/formatter.h"
 #include <nxemu-module-spec/cpu.h>
 
 void CircularBufferSinkCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)

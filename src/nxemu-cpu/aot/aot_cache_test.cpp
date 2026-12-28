@@ -380,6 +380,46 @@ void TestRecipe() {
     pack.version = std::string(32, 'x');
     assert(!EncodeRecipePack(pack, bytes));
 
+    // Where indirect calls go: a newer format, used only when there is something to say
+    AotRecipe t = r;
+    t.targets = {{0x10, 0x400}, {0x14, static_cast<int64_t>(kSeveralTargets)}, {0x9000, -0x7FFF0000}};
+    std::vector<uint8_t> plain;
+    assert(EncodeRecipe(r, plain) && plain[8] == 1);
+    assert(EncodeRecipe(t, bytes) && bytes[8] == 2);
+    assert(DecodeRecipe(bytes.data(), bytes.size(), back) && back.entries == t.entries && back.targets == t.targets);
+    for (size_t n = 0; n < bytes.size(); ++n) assert(!DecodeRecipe(bytes.data(), n, back));
+    AotRecipe newer = r;
+    newer.targets = {{0x14, 0x500}, {0x20, 0x600}};
+    assert(MergeRecipe(newer, t));
+    assert((newer.targets == std::vector<AotRecipeTarget>{{0x10, 0x400}, {0x14, 0x500}, {0x20, 0x600}, {0x9000, -0x7FFF0000}}));
+    assert(!MergeRecipe(newer, t));
+    t.targets[1].site_offset = 0x10;
+    assert(!EncodeRecipe(t, bytes));
+
+    // Recipe v3: bimorphic targets and hot_offsets
+    {
+        AotRecipe v3 = r;
+        v3.targets = {{0x10, 0x400, 0}, {0x14, 0x500, 0x600}, {0x18, static_cast<int64_t>(kSeveralTargets), 0}};
+        v3.hot_offsets = {0x1000, 0x1040, 0x4000};
+        std::vector<uint8_t> v3_bytes;
+        assert(EncodeRecipe(v3, v3_bytes) && v3_bytes[8] == 3);
+        AotRecipe v3_back;
+        assert(DecodeRecipe(v3_bytes.data(), v3_bytes.size(), v3_back));
+        assert(v3_back.entries == v3.entries && v3_back.targets == v3.targets && v3_back.hot_offsets == v3.hot_offsets);
+        for (size_t n = 0; n < v3_bytes.size(); ++n) assert(!DecodeRecipe(v3_bytes.data(), n, v3_back));
+        // Merge hot_offsets union and bimorphic target updates
+        AotRecipe v3_other = r;
+        v3_other.targets = {{0x10, 0x400, 0x700}, {0x14, 0x500, 0x600}};
+        v3_other.hot_offsets = {0x1040, 0x2000};
+        assert(MergeRecipe(v3, v3_other));
+        assert((v3.hot_offsets == std::vector<uint64_t>{0x1000, 0x1040, 0x2000, 0x4000}));
+        assert(!MergeRecipe(v3, v3_other));
+        // Unsorted hot_offsets refused
+        AotRecipe bad_hot = v3;
+        std::swap(bad_hot.hot_offsets[0], bad_hot.hot_offsets[1]);
+        assert(!EncodeRecipe(bad_hot, v3_bytes));
+    }
+
     // File: atomic write and read back, one name for every code generator
     const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nxemu_aot_recipe_test";
     std::error_code ec;

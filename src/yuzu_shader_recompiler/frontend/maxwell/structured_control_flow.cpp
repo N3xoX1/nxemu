@@ -15,7 +15,7 @@
 #include <boost/intrusive/list.hpp>
 
 #include "common/polyfill_ranges.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"
@@ -477,6 +477,14 @@ private:
             const Node label_it{root.insert(function_insert_point, *label)};
             local_labels.emplace(&block, label_it);
             ++label_id;
+        }
+        if (function.entry_block != &*function.blocks.begin()) {
+            // The blocks below the entry point would run first: jump over them.
+            Statement* const always_cond{pool.Create(Identity{}, IR::Condition{true}, &root_stmt)};
+            const Node entry_label{local_labels.at(function.entry_block)};
+            gotos.push_back(
+                root.insert(local_labels.at(&*function.blocks.begin()),
+                            *pool.Create(Goto{}, always_cond, entry_label, &root_stmt)));
         }
         for (Flow::Block& block : function.blocks) {
             const Node label{local_labels.at(&block)};

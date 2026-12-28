@@ -10,8 +10,8 @@
 #include <memory>
 #include <random>
 
+#include "module_common/log.h"
 #include "nxemu-video/video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/ir/depth_compare.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
 #include "yuzu_video_core/renderer_metal/mtl_draw_state.h"

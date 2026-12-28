@@ -7,7 +7,7 @@
 #include <atomic>
 #include <cstring>
 #include "common/bit_cast.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Core {
 

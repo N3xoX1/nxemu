@@ -5,9 +5,9 @@
 #include <numbers>
 
 #include "common/polyfill_ranges.h"
+#include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/effect/i3dl2_reverb.h"
-#include "yuzu_common/logging/formatter.h"
 
 constexpr std::array<float, I3dl2ReverbState::MaxDelayLines> MinDelayLineTimes{
     5.0f,

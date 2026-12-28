@@ -10,13 +10,13 @@
 #include <utility>
 #include <vector>
 
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "video_settings.h"
 #include "common/literals.h"
 #include <array>
 #include <cstdint>
 #include "common/polyfill_ranges.h"
-#include "yuzu_common/assert_format.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/vulkan_common/nsight_aftermath_tracker.h"
 #include "yuzu_video_core/vulkan_common/vma.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"

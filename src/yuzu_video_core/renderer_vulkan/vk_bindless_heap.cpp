@@ -3,7 +3,7 @@
 #include <cstdlib>
 #include <vector>
 
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_video_core/renderer_vulkan/vk_bindless_heap.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"

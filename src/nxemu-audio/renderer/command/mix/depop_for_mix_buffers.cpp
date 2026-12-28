@@ -3,10 +3,10 @@
 
 #include <algorithm>
 
+#include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/renderer/command/mix/depop_for_mix_buffers.h"
-#include "yuzu_common/logging/formatter.h"
 
 static int32_t ApplyDepopMix(std::span<int32_t> output, const int32_t depop_sample, Common::FixedPoint<49, 15> & decay_, const uint32_t sample_count)
 {

@@ -8,7 +8,7 @@
 
 #include "common/alignment.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 
 namespace Metal {
@@ -202,6 +202,11 @@ public:
             if (const MTL::GPUAddress address = BufferAddress(buffer, offset, nulls)) {
                 fragment_table->setAddress(address, index);
             }
+        }
+    }
+    void setVertexTexture(MTL::Texture* texture, NS::UInteger index) {
+        if (mtl4 && vertex_table) {
+            vertex_table->setTexture(TextureID(texture), index);
         }
     }
     void setFragmentTexture(MTL::Texture* texture, NS::UInteger index) {

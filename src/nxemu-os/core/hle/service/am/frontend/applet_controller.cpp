@@ -10,9 +10,9 @@
 #include "core/hle/service/am/am.h"
 #include "core/hle/service/am/frontend/applet_controller.h"
 #include "core/hle/service/am/service/storage.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/assert_format.h"
 #include "hid_core/hid_core.h"
 #include "hid_core/hid_types.h"
 
@@ -144,6 +144,7 @@ void Controller::Initialize()
             break;
         case ControllerAppletVersion::Version7:
         case ControllerAppletVersion::Version8:
+        case ControllerAppletVersion::Version9:
             ASSERT(user_arg.size() == sizeof(ControllerSupportArgNew));
             ReadArgument(controller_user_arg_new, user_arg);
             break;
@@ -217,6 +218,7 @@ void Controller::Execute()
                                              controller_user_arg_old.explain_text.end()));
             case ControllerAppletVersion::Version7:
             case ControllerAppletVersion::Version8:
+            case ControllerAppletVersion::Version9:
             default:
                 return ConvertToFrontendParameters(
                     controller_private_arg, controller_user_arg_new.header,

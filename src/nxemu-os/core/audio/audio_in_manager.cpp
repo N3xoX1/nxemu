@@ -7,7 +7,7 @@
 #include "core/audio/audio_core.h"
 #include "core/audio/audio_manager.h"
 #include "core/audio/in/audio_in.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace AudioCore::AudioIn
 {

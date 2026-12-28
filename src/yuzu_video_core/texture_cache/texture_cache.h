@@ -11,12 +11,12 @@
 #include <cstdlib>
 #include <unordered_set>
 
+#include "module_common/assert_format.h"
 #include "video_settings.h"
 #include "common/alignment.h"
 #include "common/range_sets.inc"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
-#include "yuzu_common/assert_format.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
@@ -102,29 +102,14 @@ TextureCache<P>::TextureCache(Runtime & runtime_, Tegra::MaxwellDeviceMemoryMana
 
     if constexpr (HAS_DEVICE_MEMORY_INFO)
     {
-        const int64_t device_local_memory = static_cast<int64_t>(runtime.GetDeviceLocalMemory());
-        const int64_t min_spacing_expected = device_local_memory - 1_GiB;
-        const int64_t min_spacing_critical = device_local_memory - 512_MiB;
-        const int64_t mem_threshold = std::min(device_local_memory, TARGET_THRESHOLD);
-        const int64_t min_vacancy_expected = (6 * mem_threshold) / 10;
-        const int64_t min_vacancy_critical = (2 * mem_threshold) / 10;
-        expected_memory = static_cast<uint64_t>(
-            std::max(std::min(device_local_memory - min_vacancy_expected, min_spacing_expected),
-                     DEFAULT_EXPECTED_MEMORY));
-        critical_memory = static_cast<uint64_t>(
-            std::max(std::min(device_local_memory - min_vacancy_critical, min_spacing_critical),
-                     DEFAULT_CRITICAL_MEMORY));
-        minimum_memory = static_cast<uint64_t>((device_local_memory - mem_threshold) / 2);
-        // Leave an additional safety margin before the usable memory budget is exhausted.
-        emergency_memory = std::max(critical_memory, static_cast<uint64_t>(
-            std::max<int64_t>(device_local_memory - 256_MiB, 0)));
+        memory_levels = MemoryBudget::From(runtime.GetDeviceLocalMemory(), MEMORY_FLOOR);
     }
     else
     {
-        expected_memory = DEFAULT_EXPECTED_MEMORY + 512_MiB;
-        critical_memory = DEFAULT_CRITICAL_MEMORY + 1_GiB;
-        minimum_memory = 0;
-        emergency_memory = critical_memory;
+        memory_levels.minimum = 0;
+        memory_levels.expected = MEMORY_FLOOR.expected + 512_MiB;
+        memory_levels.critical = MEMORY_FLOOR.critical + 1_GiB;
+        memory_levels.emergency = memory_levels.critical;
     }
 }
 
@@ -145,7 +130,7 @@ void TextureCache<P>::DrainGCReadbacks()
             {
                 // RunGarbageCollector has already submitted these copies. Waiting for
                 // their ticks avoids submitting a fresh batch during destruction.
-                runtime.WaitReadback(readback.tick);
+                runtime.Wait(readback.tick);
                 runtime.FreeDeferredStagingBuffer(readback.map);
             }
         }
@@ -188,7 +173,7 @@ bool TextureCache<P>::QueueGCReadback(ImageId id)
         AsyncBuffer map = runtime.DownloadStagingBuffer(image.unswizzled_size_bytes, true);
         image.DownloadMemory(map, FullDownloadCopies(image.info));
         gc_readbacks.push_back({id, image.modification_tick, lru_cache.GetTick(image.lru_index),
-                                runtime.GetReadbackTick(), *address_space,
+                                runtime.CurrentTick(), *address_space,
                                 image.gpu_page_table_index, map});
         gc_readback_ids.insert(id);
         gc_readback_bytes += map.mapped_span.size_bytes();
@@ -209,7 +194,7 @@ void TextureCache<P>::PollGCReadbacks()
                 gc_readbacks.pop_front();
                 continue;
             }
-            if (!runtime.IsReadbackReady(readback.tick))
+            if (!runtime.IsFree(readback.tick))
             {
                 break;
             }
@@ -347,7 +332,7 @@ void TextureCache<P>::CancelGCReadback(ImageId id)
             }
             // The slot may be reused after DeleteImage. Complete its old copy
             // before freeing either its source image or its staging allocation.
-            runtime.WaitReadback(readback.tick);
+            runtime.Wait(readback.tick);
             gc_readback_bytes -= readback.map.mapped_span.size_bytes();
             runtime.FreeDeferredStagingBuffer(readback.map);
             readback.id = {};
@@ -370,8 +355,8 @@ void TextureCache<P>::RunGarbageCollector()
     size_t cheap_overlap_budget = 0;
 
     const auto Configure = [&](bool allow_aggressive) {
-        high_priority_mode = total_used_memory >= expected_memory;
-        aggressive_mode = allow_aggressive && total_used_memory >= critical_memory;
+        high_priority_mode = total_used_memory >= memory_levels.expected;
+        aggressive_mode = allow_aggressive && total_used_memory >= memory_levels.critical;
         // Keep normal-pressure eviction lazy enough (300 frames, ~3-5s) that
         // dynamic-resolution titles (e.g. Fast RMX) do not thrash their active
         // resolution set every 0.5s with delete/re-create/unswizzle/residency churn.
@@ -385,7 +370,7 @@ void TextureCache<P>::RunGarbageCollector()
         cheap_overlap_budget = aggressive_mode ? 128 : 64;
     };
     const bool retain_costly = runtime.CanReportMemoryUsage() &&
-                               total_used_memory < emergency_memory;
+                               total_used_memory < memory_levels.emergency;
     const auto Cleanup = [this, &num_iterations, &max_visits, &cheap_overlap_budget,
                           &high_priority_mode, &aggressive_mode, retain_costly](ImageId image_id) {
         if ((num_iterations == 0 && cheap_overlap_budget == 0) || max_visits == 0)
@@ -514,7 +499,7 @@ void TextureCache<P>::RunGarbageCollector()
         }
         UnregisterImage(image_id);
         DeleteImage(image_id, image.scale_tick > frame_tick + 5, &gc_removed_views, true);
-        if (total_used_memory < critical_memory)
+        if (total_used_memory < memory_levels.critical)
         {
             if (aggressive_mode)
             {
@@ -523,7 +508,7 @@ void TextureCache<P>::RunGarbageCollector()
                 aggressive_mode = false;
                 return false;
             }
-            if (high_priority_mode && total_used_memory < expected_memory)
+            if (high_priority_mode && total_used_memory < memory_levels.expected)
             {
                 num_iterations >>= 1;
                 high_priority_mode = false;
@@ -540,7 +525,7 @@ void TextureCache<P>::RunGarbageCollector()
     }
 
     // If pressure is still too high, prune aggressively.
-    if (total_used_memory >= critical_memory)
+    if (total_used_memory >= memory_levels.critical)
     {
         Configure(true);
         if (frame_tick > ticks_to_destroy)
@@ -553,7 +538,7 @@ void TextureCache<P>::RunGarbageCollector()
     {
         if (gc_readbacks.size() > queued_before)
         {
-            runtime.SubmitReadbacks();
+            runtime.Flush();
         }
     }
     // GC never reads the descriptor tables. Invalidate each channel's tables once,
@@ -575,7 +560,7 @@ void TextureCache<P>::TickFrame()
     view_content_signal.Raise();
     ++runtime_table_epoch;
     // Reclaim GPU-completed retired resources before checking GC pressure.
-    const bool near_memory_limit = total_used_memory > minimum_memory;
+    const bool near_memory_limit = total_used_memory > memory_levels.minimum;
     sentenced_framebuffers.Tick(near_memory_limit);
     sentenced_image_view.Tick(false);
     sentenced_images.Tick(false);
@@ -591,7 +576,7 @@ void TextureCache<P>::TickFrame()
         dimensions_memory = runtime.DimensionsMemoryUsage();
         total_used_memory += dimensions_memory;
     }
-    if (total_used_memory > minimum_memory)
+    if (total_used_memory > memory_levels.minimum)
     {
         RunGarbageCollector();
     }
@@ -1524,12 +1509,12 @@ void TextureCache<P>::MarkRenderTargetsWritten(uint32_t color_mask, bool depth)
 template <class P>
 void TextureCache<P>::MarkColorTargetCleared(size_t index)
 {
-    if constexpr (requires { runtime.GetReadbackTick(); })
+    if constexpr (requires { runtime.CurrentTick(); })
     {
         if (const ImageViewId view_id = render_targets.color_buffer_ids[index])
         {
             slot_images[slot_image_views[view_id].image_id].host_clear_tick =
-                runtime.GetReadbackTick();
+                runtime.CurrentTick();
         }
     }
 }
@@ -3329,12 +3314,6 @@ void TextureCache<P>::ReleaseDownloadProtection() {
     pending_read_cached_ranges.pop_front();
 #endif
     pending_protected_ranges.pop_front();
-}
-
-template <class P>
-bool TextureCache<P>::ShouldWaitAsyncFlushes() const noexcept
-{
-    return !committed_downloads.empty() && !committed_downloads.front().empty();
 }
 
 template <class P>
@@ -6525,9 +6504,9 @@ void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id,
                                  IsBoundRenderTarget(image_id), write,
                              videoSettings.resolution_info.active ? 0 : width);
     image.gpu_write_tick = modification_tick;
-    if constexpr (requires { runtime.GetReadbackTick(); })
+    if constexpr (requires { runtime.CurrentTick(); })
     {
-        image.host_write_tick = runtime.GetReadbackTick();
+        image.host_write_tick = runtime.CurrentTick();
     }
     NotifyNativeImageModification(image, image_id);
     UpdateNativeReadTracking(image, image_id);
@@ -6753,13 +6732,13 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id)
     // Sources that were only drawn to copy fine, so they don't pay for it.
     const auto copy_alias = [&](const AliasedImage * aliased) {
         if constexpr (requires {
-                          runtime.GetReadbackTick();
+                          runtime.CurrentTick();
                           runtime.NeedsAliasCopyThroughBuffer();
                           runtime.CopyImageThroughBuffer(image, image, aliased->copies);
                       })
         {
             Image & source = slot_images[aliased->id];
-            const uint64_t host_tick = runtime.GetReadbackTick();
+            const uint64_t host_tick = runtime.CurrentTick();
             if (source.host_clear_tick == host_tick && source.host_write_tick == host_tick &&
                 True(source.flags & ImageFlagBits::GpuModified) &&
                 runtime.NeedsAliasCopyThroughBuffer())

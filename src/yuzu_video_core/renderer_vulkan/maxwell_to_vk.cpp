@@ -3,9 +3,9 @@
 
 #include <iterator>
 
-#include "yuzu_common/assert_format.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "video_settings.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"

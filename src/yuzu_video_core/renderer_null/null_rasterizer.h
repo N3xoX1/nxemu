@@ -47,7 +47,6 @@ public:
     void Query(const VideoCommon::IR::QueryCommand&) override;
     void BindGraphicsUniformBuffer(size_t stage, uint32_t index, GPUVAddr gpu_addr, uint32_t size) override;
     void DisableGraphicsUniformBuffer(size_t stage, uint32_t index) override;
-    void FlushAll() override;
     void FlushRegion(DAddr addr, uint64_t size,
                      VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
     bool MustFlushRegion(DAddr addr, uint64_t size,
@@ -61,7 +60,6 @@ public:
     void UnmapMemory(DAddr addr, uint64_t size) override;
     void ModifyGPUMemory(size_t as_id, GPUVAddr addr, uint64_t size, bool preserve_contents = false) override;
     void SignalFence(std::function<void()>&& func) override;
-    void SignalMemoryOperationFence(std::function<void()>&& func) override;
     void WaitForFence() override;
     void SyncOperation(std::function<void()>&& func) override;
     void SignalSyncPoint(uint32_t value) override;

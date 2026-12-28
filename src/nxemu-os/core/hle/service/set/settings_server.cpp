@@ -5,8 +5,8 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/set/key_code_map.h"
+#include "module_common/log.h"
 #include "os_settings.h"
-#include "yuzu_common/logging/log.h"
 #include <algorithm>
 #include <array>
 #include <chrono>

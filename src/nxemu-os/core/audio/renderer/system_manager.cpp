@@ -6,9 +6,9 @@
 #include "core/audio/audio_core.h"
 #include "core/audio/renderer/system_manager.h"
 #include "common/thread.h"
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/core_timing.h"
+#include "module_common/log.h"
 
 namespace AudioCore::Renderer {
 

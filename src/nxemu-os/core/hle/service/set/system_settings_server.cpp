@@ -12,12 +12,12 @@
 #include "core/hle/service/set/settings_server.h"
 #include "core/hle/service/set/system_settings_server.h"
 #include "os_settings.h"
+#include <module_common/log.h>
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/file.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <yuzu_common/fs/fs.h>
 #include <yuzu_common/fs/path_util.h>
-#include <yuzu_common/logging/log.h>
 #include <yuzu_common/string_util.h>
 #include <common/asserts.h>
 

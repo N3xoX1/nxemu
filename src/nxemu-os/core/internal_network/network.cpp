@@ -25,14 +25,14 @@
 #error "Unimplemented platform"
 #endif
 
-#include "yuzu_common/assert_format.h"
 #include <array>
 #include <cstdint>
 #include "common/expected.h"
-#include "yuzu_common/logging/log.h"
 #include "core/internal_network/network.h"
 #include "core/internal_network/network_interface.h"
 #include "core/internal_network/sockets.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "network/network.h"
 
 namespace Network {

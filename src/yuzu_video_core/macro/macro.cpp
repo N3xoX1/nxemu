@@ -5,8 +5,8 @@
 #include <optional>
 #include <span>
 
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/macro/container_hash.h"
-#include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/macro/macro.h"
 #include "yuzu_video_core/macro/macro_hle.h"
@@ -41,6 +41,8 @@ const std::vector<uint32_t>& MacroEngine::CompleteParameters(const std::vector<u
         return parameters;
     }
     LOG_ERROR(HW_GPU, "Macro called with {} parameters instead of {}", parameters.size(), count);
+    // Only the parameters of the call are refreshed later, not the copy
+    maxwell3d.FrontRefreshParameters();
     completed_parameters.assign(parameters.begin(), parameters.end());
     completed_parameters.resize(count, 0);
     return completed_parameters;

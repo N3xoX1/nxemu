@@ -2,9 +2,9 @@
 // Manual headless integration test with the Vulkan validation layer: every image's own format is
 // in its view format list, and transcoded sRGB images and their views are valid, for each ASTC
 // recompression mode.
+#include "module_common/log.h"
 #include "nxemu-video/video_settings.h"
 #include "common/dynamic_library.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/swapchain_formats.h"

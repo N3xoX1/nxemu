@@ -19,9 +19,9 @@
 #include "core/hle/service/glue/glue_manager.h"
 #include "core/hle/service/server_manager.h"
 #include <cstdint>
+#include "module_common/log.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
 #include "common/stb.h"
 #include "yuzu_common/string_util.h"

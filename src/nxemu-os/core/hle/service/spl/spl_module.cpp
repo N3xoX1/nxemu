@@ -6,8 +6,8 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/spl/csrng.h"
 #include "core/hle/service/spl/spl.h"
+#include "module_common/log.h"
 #include "os_settings.h"
-#include "yuzu_common/logging/log.h"
 #include <algorithm>
 #include <cstdlib>
 #include <ctime>

@@ -12,6 +12,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
 #include "yuzu_video_core/gpu_time_status.h"
 
+#include "common/scope_exit.h"
 #include "common/spin_lock.h"
 #include "common/thread.h"
 #include <array>
@@ -28,6 +29,7 @@
 #include "video_settings.h"
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_ADPF)
 #include "yuzu_video_core/android/performance_hint.h"
+#include "yuzu_video_core/lock_order.h"
 #endif
 
 namespace Vulkan {
@@ -92,6 +94,8 @@ void Scheduler::WaitWorker() {
     const Common::Android::PerformanceHintWait hint_wait;
 #endif
 
+    Common::LockOrder::Wait(this, Common::LockOrder::Recorder);
+
     // Ensure the queue is drained.
     {
         std::unique_lock ql{queue_mutex};
@@ -134,7 +138,22 @@ void Scheduler::DispatchWorkIfChunkFilled(size_t min_bytes) {
     }
 }
 
-void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, uint32_t color_scratch_mask) {
+#ifdef NXEMU_VK_PASS_PROFILE
+#undef PASS_CALLER_PARAM
+#define PASS_CALLER_PARAM , const std::source_location& caller
+#endif
+
+void Scheduler::RequestRenderpass(const Framebuffer* framebuffer,
+                                  uint32_t color_scratch_mask PASS_CALLER_PARAM) {
+#ifdef NXEMU_VK_PASS_PROFILE
+    const bool guest_draw =
+        std::string_view{caller.file_name()}.ends_with("vk_graphics_pipeline.cpp");
+    SCOPE_EXIT {
+        if (!guest_draw) {
+            pass_counters.WriteAll();
+        }
+    };
+#endif
     color_scratch_mask &= framebuffer->DuplicateColorAttachmentMask();
     const VkRenderPass renderpass = framebuffer->RenderPassVariant(color_scratch_mask);
     const VkFramebuffer framebuffer_handle = framebuffer->HandleVariant(color_scratch_mask);
@@ -144,8 +163,17 @@ void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, uint32_t color
         render_area.height == state.render_area.height) {
         return;
     }
-    RequestOutsideRenderPassOperationContext();
+    RequestOutsideRenderPassOperationContext(0, nullptr PASS_CALLER);
     framebuffer->LoadMixedSamplesColor();
+#ifdef NXEMU_VK_PASS_PROFILE
+    pass_counters.Begin(framebuffer_handle, uint64_t{render_area.width} * render_area.height,
+                        framebuffer->NumImages());
+    pass_has_depth = framebuffer->HasAspectDepthBit() || framebuffer->HasAspectStencilBit();
+    pass_color_mask = 0;
+    for (size_t slot = 0; slot < VideoCommon::NUM_RT; ++slot) {
+        pass_color_mask |= framebuffer->HasAspectColorBit(slot) ? 1U << slot : 0U;
+    }
+#endif
     state.renderpass = renderpass;
     state.framebuffer = framebuffer_handle;
     state.render_area = render_area;
@@ -212,10 +240,11 @@ void Scheduler::BeginPendingPass() {
 }
 
 bool Scheduler::RequestOutsideRenderPassOperationContext(
-    VkPipelineStageFlags extra_src_stages, const VkMemoryBarrier* extra_memory_barrier) {
+    VkPipelineStageFlags extra_src_stages,
+    const VkMemoryBarrier* extra_memory_barrier PASS_CALLER_PARAM) {
     // Compute is only pending outside of render passes: opening one publishes it
     FlushPendingComputeBarrier();
-    return EndRenderPass(extra_src_stages, extra_memory_barrier);
+    return EndRenderPass(extra_src_stages, extra_memory_barrier PASS_CALLER);
 }
 
 void Scheduler::FlushPendingComputeBarrier() {
@@ -320,6 +349,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
             // the queue lock goes out of scope. This allows us to force execution
             // to complete in the next step.
             std::exchange(lk, std::unique_lock{execution_mutex});
+            const Common::LockOrder::Role role{this, Common::LockOrder::Recorder};
 
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_ADPF)
             frame_budget = work->frame_budget;
@@ -351,12 +381,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
         }
 #endif
 
-        {
-            std::scoped_lock rl{reserve_mutex};
-
-            // Recycle the chunk back to the reserve.
-            chunk_reserve.emplace_back(std::move(work));
-        }
+        chunk_reserve.Give(std::move(work));
     }
 }
 
@@ -489,31 +514,12 @@ uint64_t Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wa
     return signal_value;
 }
 
-void Scheduler::MarkBufferWrite(VkBuffer buffer) {
-    // Past this many buffers, searching them costs more than what reordering commands saves
-    static constexpr size_t MAX_WRITTEN_BUFFERS = 64;
-    if (buffer == VK_NULL_HANDLE || IsBufferWritten(buffer)) {
-        return;
-    }
-    if (written_buffers.size() == MAX_WRITTEN_BUFFERS) {
-        all_buffers_written = true;
-        return;
-    }
-    written_buffers.push_back(buffer);
-}
-
-bool Scheduler::IsBufferWritten(VkBuffer buffer) const noexcept {
-    return all_buffers_written ||
-           std::ranges::find(written_buffers, buffer) != written_buffers.end();
-}
-
 void Scheduler::AllocateNewContext() {
     ++record_epoch;
     if (std::exchange(execution_idle_after_submit, false)) {
         MarkExecutionIdle();
     }
-    written_buffers.clear();
-    all_buffers_written = false;
+    written_buffers.Clear();
     // Enable counters once again. These are disabled when a command buffer is finished.
     if (query_cache && videoSettings.resume_query_counters) {
         query_cache->NotifySegment(true);
@@ -577,10 +583,13 @@ void Scheduler::EnsureUploadOrder(vk::CommandBuffer upload_cmdbuf, VkBuffer dst_
 }
 
 bool Scheduler::EndRenderPass(VkPipelineStageFlags extra_src_stages,
-                              const VkMemoryBarrier* extra_memory_barrier) {
+                              const VkMemoryBarrier* extra_memory_barrier PASS_CALLER_PARAM) {
     if (!state.renderpass) {
         return false;
     }
+#ifdef NXEMU_VK_PASS_PROFILE
+    pass_counters.End(caller, pass_color_mask, pass_has_depth);
+#endif
     state.push_constants_layout = nullptr;
     state.push_constants_size = 0;
     if (query_cache) {
@@ -641,15 +650,6 @@ bool Scheduler::EndRenderPass(VkPipelineStageFlags extra_src_stages,
 }
 
 void Scheduler::AcquireNewChunk() {
-    std::scoped_lock rl{reserve_mutex};
-
-    if (chunk_reserve.empty()) {
-        // If we don't have anything reserved, we need to make a new chunk.
-        chunk = std::make_unique<CommandChunk>();
-    } else {
-        // Otherwise, we can just take from the reserve.
-        chunk = std::move(chunk_reserve.back());
-        chunk_reserve.pop_back();
-    }
+    chunk = chunk_reserve.Take();
 }
 } // namespace Vulkan

@@ -142,6 +142,7 @@ add_library(nxemu_ui STATIC
     views/loading_screen.cpp
     views/loading_screen.h
     views/load_stage.h
+    views/loading_continue_offer.h
     views/profiles_dialog.cpp
     views/profiles_dialog.h
     views/shortcut.cpp

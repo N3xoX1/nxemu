@@ -7,9 +7,9 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include <module_common/log.h>
 #include <nxemu-module-spec/operating_system.h>
 #include <common/hex_util.h>
-#include <yuzu_common/logging/log.h>
 
 namespace Loader::HleZstdPatcher
 {

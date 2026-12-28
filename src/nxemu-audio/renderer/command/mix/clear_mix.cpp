@@ -3,9 +3,9 @@
 
 #include <string>
 
+#include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/mix/clear_mix.h"
-#include "yuzu_common/logging/formatter.h"
 
 void ClearMixBufferCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {

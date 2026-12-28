@@ -25,6 +25,10 @@ namespace Service::android {
 enum class PixelFormat : uint32_t;
 }
 
+namespace VideoCore {
+struct PresentPushConstants;
+}
+
 namespace Vulkan {
 
 class AntiAliasPass;
@@ -32,7 +36,6 @@ class CatmullPass;
 class Device;
 class FSR;
 class MemoryAllocator;
-struct PresentPushConstants;
 class RasterizerVulkan;
 class Scheduler;
 
@@ -44,7 +47,7 @@ public:
                    const PresentFilters& filters);
     ~Layer();
 
-    PresentScaleSelection ConfigureDraw(PresentPushConstants* out_push_constants,
+    PresentScaleSelection ConfigureDraw(VideoCore::PresentPushConstants* out_push_constants,
                        VkDescriptorSet* out_descriptor_set, RasterizerVulkan& rasterizer,
                        VkSampler sampler, VkSampler bilinear_sampler, VkSampler area_sampler, ScalingFilter requested_filter, PresentSharpening sharpening, size_t image_index,
                        const Tegra::FramebufferConfig& framebuffer,
@@ -64,9 +67,6 @@ private:
     uint64_t CalculateBufferSize(const Tegra::FramebufferConfig& framebuffer) const;
     uint64_t GetRawImageOffset(const Tegra::FramebufferConfig& framebuffer, size_t image_index) const;
 
-    void SetMatrixData(PresentPushConstants& data, const Layout::FramebufferLayout& layout) const;
-    void SetVertexData(PresentPushConstants& data, const Layout::FramebufferLayout& layout,
-                       const std::array<std::array<float, 2>, 4>& uv) const;
     void UpdateDescriptorSet(VkImageView image_view, VkSampler sampler, size_t image_index);
     void UpdateRawImage(const Tegra::FramebufferConfig& framebuffer, size_t image_index);
 

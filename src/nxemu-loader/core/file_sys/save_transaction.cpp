@@ -15,9 +15,9 @@
 #include "core/file_sys/savedata_factory.h"
 #include "core/file_sys/vfs/backing_read_traffic.h"
 #include "core/file_sys/vfs/vfs.h"
+#include "module_common/log.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs_util.h"
-#include "yuzu_common/logging/log.h"
 
 namespace FileSys
 {

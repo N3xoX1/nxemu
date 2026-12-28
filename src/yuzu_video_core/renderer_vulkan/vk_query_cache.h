@@ -65,6 +65,9 @@ public:
     template <typename Func>
     void ViewFeedback(Func&& func);
 
+    /// Topology of the last draw
+    [[nodiscard]] Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology DrawTopology() const;
+
 private:
     void HostConditionalRenderingCompareValueImpl(VideoCommon::LookupData object, bool is_equal);
     void HostConditionalRenderingCompareBCImpl(DAddr address, bool is_equal);

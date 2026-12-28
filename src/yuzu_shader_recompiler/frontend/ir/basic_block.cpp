@@ -6,7 +6,7 @@
 #include <map>
 
 #include <cstdint>
-#include "yuzu_common/logging/formatter.h"
+#include "module_common/formatter.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_shader_recompiler/frontend/ir/value.h"
 

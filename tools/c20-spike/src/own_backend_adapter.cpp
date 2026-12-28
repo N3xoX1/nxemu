@@ -26,9 +26,9 @@ NxCpu::Aot::AotCompilerOptions ToCompilerOptions(const OwnOptions& o) {
     co.aapcs_abi = o.aapcs_abi;
     co.hle_mem = o.hle_mem;
     co.aggressive_alloc = o.aggressive_alloc;
-    co.verified_abi = o.verified_abi;
     co.preempt_check = o.preempt_check;
     co.fastmem_traps = o.fastmem_traps;
+    co.float_traps = o.float_traps;
     co.call_liveness = o.call_liveness;
     co.pin_x8 = o.pin_x8;
     co.local_branch = o.local_branch;
@@ -46,7 +46,7 @@ public:
 
     const char* Name() const override { return opts.name; }
     const u8* MissingStub() const override { return missing_stub; }
-    bool AapcsCheck() const override { return opts.aapcs_abi || opts.verified_abi; }
+    bool AapcsCheck() const override { return opts.aapcs_abi; }
     bool HwWriteTrack() const override { return opts.hw_write_track; }
 
     std::string Compile(const FunctionIR& fn, CompiledCode& out) override {
@@ -86,6 +86,7 @@ public:
             std::memcpy(p + rel.code_offset, &disp, sizeof(disp));
         }
         for (const NxCpu::Aot::Fault::Site& site : blob.traps) {
+            if (site.kind == NxCpu::Aot::Fault::Float) continue;
             g_fault_sites[reinterpret_cast<uintptr_t>(p) + site.host_offset] = {reinterpret_cast<uintptr_t>(p), site};
         }
         out.code = p + blob.entry_offset;

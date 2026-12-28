@@ -9,7 +9,8 @@
 #include <vector>
 
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
+#include "yuzu_video_core/native_compile.h"
 #include "yuzu_video_core/vulkan_common/vk_enum_string_helper.h"
 #include "yuzu_video_core/vulkan_common/vma.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -781,12 +782,14 @@ PipelineLayout Device::CreatePipelineLayout(const VkPipelineLayoutCreateInfo& ci
 
 Pipeline Device::CreateGraphicsPipeline(const VkGraphicsPipelineCreateInfo& ci,
                                         VkPipelineCache cache) const {
+    const VideoCore::NativeBuildTimer timer;
     const VkPipeline object = CreatePipeline(dld->vkCreateGraphicsPipelines, handle, cache, ci);
     return Pipeline(object, handle, *dld);
 }
 
 Pipeline Device::CreateComputePipeline(const VkComputePipelineCreateInfo& ci,
                                        VkPipelineCache cache) const {
+    const VideoCore::NativeBuildTimer timer;
     const VkPipeline object = CreatePipeline(dld->vkCreateComputePipelines, handle, cache, ci);
     return Pipeline(object, handle, *dld);
 }

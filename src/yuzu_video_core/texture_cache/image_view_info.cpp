@@ -3,8 +3,8 @@
 
 #include <limits>
 
-#include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/texture_cache/image_view_info.h"
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/texture_cache/mip_levels.h"
 #include "yuzu_video_core/texture_cache/texture_cache_base.h"
 #include "yuzu_video_core/texture_cache/types.h"

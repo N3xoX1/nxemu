@@ -11,9 +11,9 @@
 #include <cstdint>
 #include <filesystem>
 
+#include "module_common/log.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 #include <atomic>
 #include <cstdlib>
 
@@ -21,6 +21,7 @@
 #include "video_settings.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
+#include "yuzu_video_core/native_compile.h"
 
 #if TARGET_OS_IPHONE
 #define METAL_IS_MOBILE 1
@@ -290,6 +291,7 @@ void Device::LoadMetal4Archive(uint64_t title_id) const {
 Owned<MTL::RenderPipelineState> Device::NewRenderPipelineState(
     const MTL4::PipelineDescriptor* descriptor, NS::Error** error) const {
     std::shared_lock lock{graphics_compiler_rw_mutex};
+    const VideoCore::NativeBuildTimer timer;
     return Adopt(mtl4_compiler->newRenderPipelineState(descriptor, mtl4_lookup_options.get(),
                                                        error));
 }
@@ -297,6 +299,7 @@ Owned<MTL::RenderPipelineState> Device::NewRenderPipelineState(
 Owned<MTL::ComputePipelineState> Device::NewComputePipelineState(
     const MTL4::ComputePipelineDescriptor* descriptor, NS::Error** error) const {
     std::shared_lock lock{compute_compiler_rw_mutex};
+    const VideoCore::NativeBuildTimer timer;
     return Adopt(mtl4_compute_compiler->newComputePipelineState(
         descriptor, mtl4_compute_lookup_options.get(), error));
 }

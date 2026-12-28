@@ -194,8 +194,8 @@
     <ClInclude Include="aot\aot_recipe.h" />
     <ClInclude Include="aot\aot_profiler.h" />
     <ClInclude Include="aot\aot_runtime.h" />
-    <ClInclude Include="aot\aot_abi_scan.h" />
     <ClInclude Include="aot\aot_fault_site.h" />
+    <ClInclude Include="aot\aot_float_trap.h" />
     <ClInclude Include="aot\aot_fp_helpers.h" />
     <ClInclude Include="aot\aot_ir_interp.h" />
     <ClInclude Include="aot\aot_ir_types.h" />
@@ -404,7 +404,6 @@
     <ClCompile Include="dynarmic\ir\value.cpp" />
     <ClCompile Include="dynarmic_cp15.cpp" />
     <ClCompile Include="exclusive_monitor_interface.cpp" />
-    <ClCompile Include="..\yuzu_common\module_setup.cpp" />
     <ClCompile Include="nxemu-cpu.cpp" />
     <ClCompile Include="patch\patch_collection.cpp" />
     <ClCompile Include="aot\aot_cache_store.cpp" />
@@ -415,8 +414,11 @@
     <ClCompile Include="aot\aot_func_ir.cpp" />
     <ClCompile Include="aot\aot_ssa_opt.cpp" />
     <ClCompile Include="aot\aot_x64_pins.cpp" />
+    <ClCompile Include="aot\aot_x64_edges.cpp" />
+    <ClCompile Include="aot\aot_x64_nan.cpp" />
     <ClCompile Include="aot\aot_x64_prepare.cpp" />
     <ClCompile Include="aot\aot_x64_lower.cpp" />
+    <ClCompile Include="aot\aot_x64_vector.cpp" />
     <ClCompile Include="aot\aot_op_helpers.cpp" />
     <ClCompile Include="aot\aot_x64_backend.cpp" />
   </ItemGroup>
@@ -438,6 +440,9 @@
     </ProjectReference>
     <ProjectReference Include="..\common\common.vcxproj">
       <Project>{ec81be93-8316-4db6-8a26-b13fb5b13848}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\module_common\module_common.vcxproj">
+      <Project>{f9c8770c-0a8c-4237-a7d2-1cdf9fd4bc9c}</Project>
     </ProjectReference>
     <ProjectReference Include="..\yuzu_common\yuzu_common.vcxproj">
       <Project>{250224f2-2e89-410e-8bdb-875959daba2c}</Project>

@@ -8,7 +8,7 @@
 #include <atomic>
 #include <cstdlib>
 
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace VideoCommon::RareReadbacks {
 namespace {

@@ -6,13 +6,13 @@
 #include <cstdint>
 
 #include "common/thread.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "nxemu-audio/adsp/apps/opus/opus_decode_object.h"
 #include "nxemu-audio/adsp/apps/opus/opus_decoder.h"
 #include "nxemu-audio/adsp/apps/opus/opus_multistream_decode_object.h"
 #include "nxemu-audio/adsp/apps/opus/shared_memory.h"
 #include "nxemu-audio/common/common.h"
-#include "yuzu_common/assert_format.h"
-#include "yuzu_common/logging/log.h"
 
 namespace
 {

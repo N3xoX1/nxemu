@@ -14,8 +14,8 @@
 #include <vector>
 
 #include "common/dynamic_library.h"
+#include "module_common/log.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
 #include "vulkan_probe.h"
 #include "yuzu_video_core/vulkan_common/physical_devices.h"

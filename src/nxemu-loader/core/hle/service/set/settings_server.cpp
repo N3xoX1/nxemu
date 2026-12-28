@@ -4,8 +4,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include "yuzu_common/logging/log.h"
 #include "core/hle/service/set/settings_server.h"
+#include "module_common/log.h"
 
 namespace Service::Set {
 namespace {
