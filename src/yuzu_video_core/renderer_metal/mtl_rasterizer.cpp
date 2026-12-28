@@ -1018,7 +1018,10 @@ void RasterizerMetal::DrawTexture(const VideoCommon::IR::DrawTextureCommand& sta
                               scale(src_rescaling, state.src_y1)},
     };
 
-    MTL::Texture* const dst = framebuffer->GetRenderPassState().color[0].texture;
+    // Not the multisampled stand-in of a 1x target, which is loaded from the target
+    const ColorAttachment& color = framebuffer->GetRenderPassState().color[0];
+    MTL::Texture* const dst =
+        color.resolve_texture != nullptr ? color.resolve_texture : color.texture;
     MTL::Texture* const src = texture.Handle(Shader::TextureType::Color2D) != nullptr
                                   ? texture.Handle(Shader::TextureType::Color2D)
                                   : texture.RenderTarget();
