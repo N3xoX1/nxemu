@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <deque>
@@ -18,6 +19,7 @@
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/query_cache/query_cache.h"
 #include "yuzu_video_core/rasterizer_interface.h"
+#include "yuzu_video_core/renderer_metal/mtl_host_results.h"
 #include "yuzu_video_core/renderer_metal/mtl_query_cache.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
@@ -31,28 +33,22 @@ namespace {
 
 constexpr uint32_t VISIBILITY_SLOTS = 16384;
 
-struct HostSyncValues {
-    DAddr address;
-    size_t size;
-    size_t offset;
-
-    static constexpr bool GeneratesBaseBuffer = false;
-};
-
 class MetalOcclusionQuery : public VideoCommon::QueryBase {
 public:
     MetalOcclusionQuery()
         : VideoCommon::QueryBase(0, QueryFlagBits::IsHostManaged | QueryFlagBits::IsOrphan, 0) {}
 
-    MetalOcclusionQuery(bool has_timestamp, DAddr address, uint64_t first_slot_, uint64_t end_slot_,
-                        uint64_t query_tick_)
+    MetalOcclusionQuery(bool has_timestamp, DAddr address, uint64_t base_count_,
+                        uint64_t first_slot_, uint64_t end_slot_, uint64_t query_tick_)
         : VideoCommon::QueryBase(address, QueryFlagBits::IsHostManaged, 0),
-          first_slot{first_slot_}, end_slot{end_slot_}, query_tick{query_tick_} {
+          base_count{base_count_}, first_slot{first_slot_}, end_slot{end_slot_},
+          query_tick{query_tick_} {
         if (has_timestamp) {
             flags |= QueryFlagBits::HasTimestamp;
         }
     }
 
+    uint64_t base_count{}; ///< Samples counted before first_slot
     uint64_t first_slot{};
     uint64_t end_slot{};
     uint64_t query_tick{};
@@ -90,6 +86,7 @@ public:
     }
 
     void ResetCounter() override {
+        counted_samples = 0;
         visibility_first = visibility_next;
         visibility_current = ~0ull;
     }
@@ -110,22 +107,16 @@ public:
         pass.visibility_buffer = visibility_buffer.get();
     }
 
+    /// Makes the next slot usable. Waiting for it can close the render pass, so the caller does
+    /// this before it opens one.
     void PrepareCountingSlot() {
-        const uint64_t pass = scheduler.PassSerial();
-        if (visibility_current != ~0ull && visibility_current_pass == pass) {
-            return;
-        }
         const uint64_t slot = visibility_next;
-        if (slot < VISIBILITY_SLOTS) {
+        if (visibility_prepared == slot) {
             return;
         }
-        const uint32_t index = static_cast<uint32_t>(slot % VISIBILITY_SLOTS);
-        if (HasPendingSlotAtOrBefore(slot - VISIBILITY_SLOTS)) {
-            rasterizer->ReleaseFences(true);
-        }
-        const uint64_t slot_tick = visibility_slot_tick[index];
-        if (!scheduler.IsFree(slot_tick)) {
-            scheduler.Wait(slot_tick);
+        visibility_prepared = slot;
+        if (slot >= VISIBILITY_SLOTS) {
+            WaitForRingSlot(slot);
         }
     }
 
@@ -134,17 +125,9 @@ public:
         if (visibility_current != ~0ull && visibility_current_pass == pass) {
             return static_cast<uint32_t>(visibility_current % VISIBILITY_SLOTS);
         }
+        PrepareCountingSlot();
         const uint64_t slot = visibility_next++;
         const uint32_t index = static_cast<uint32_t>(slot % VISIBILITY_SLOTS);
-        if (slot >= VISIBILITY_SLOTS) {
-            if (HasPendingSlotAtOrBefore(slot - VISIBILITY_SLOTS)) {
-                rasterizer->ReleaseFences(true);
-            }
-            const uint64_t slot_tick = visibility_slot_tick[index];
-            if (!scheduler.IsFree(slot_tick)) {
-                scheduler.Wait(slot_tick);
-            }
-        }
         visibility_slot_tick[index] = scheduler.CurrentTick();
         static_cast<uint64_t*>(visibility_buffer->contents())[index] = 0;
         visibility_current = slot;
@@ -160,11 +143,14 @@ public:
         return SumSlots(first, end);
     }
 
+    /// Any thread. The slots stay as they are until the report has its final value.
     [[nodiscard]] uint64_t ReportValue(const MetalOcclusionQuery& query) const noexcept {
-        if (query.IsFinalValueSynced() || !visibility_buffer || query.end_slot <= query.first_slot) {
+        if (query.IsFinalValueSynced() || !visibility_buffer) {
             return query.value;
         }
-        return SumSlots(query.first_slot, query.end_slot);
+        const uint64_t value = query.base_count + SumSlots(query.first_slot, query.end_slot);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        return query.IsFinalValueSynced() ? query.value : value;
     }
 
     void NoteVisibilitySlotTick(uint32_t slot, uint64_t tick) {
@@ -185,14 +171,15 @@ public:
 
     size_t WriteCounter(DAddr address, bool has_timestamp, [[maybe_unused]] uint32_t value,
                         [[maybe_unused]] std::optional<uint32_t> subreport) override {
+        visibility_current = ~0ull;
+        AddFinishedSlots();
         const uint64_t first = visibility_first;
         const uint64_t end = visibility_next;
-        visibility_current = ~0ull;
 
-        if (!occlusion_used || first == end) {
-            const size_t id = BuildQuery(has_timestamp, address, 0ull, 0ull, 0ull);
+        if (first == end) {
+            const size_t id = BuildQuery(has_timestamp, address, 0ull, 0ull, 0ull, 0ull);
             MetalOcclusionQuery* const query = GetQuery(id);
-            query->value = 0;
+            query->value = counted_samples;
             query->MarkFinalValueSynced();
             pending_sync.push_back(id);
             return id;
@@ -203,11 +190,11 @@ public:
         const uint64_t query_tick =
             (last_slot_tick != 0 && last_slot_tick <= current_tick) ? last_slot_tick : current_tick;
 
-        const size_t id = BuildQuery(has_timestamp, address, first, end, query_tick);
+        const size_t id = BuildQuery(has_timestamp, address, counted_samples, first, end, query_tick);
         MetalOcclusionQuery* const query = GetQuery(id);
 
         if (visibility_buffer && scheduler.IsFree(query_tick)) {
-            query->value = SumSlots(first, end);
+            query->value = counted_samples + SumSlots(first, end);
             query->MarkFinalValueSynced();
             pending_sync.push_back(id);
             return id;
@@ -227,77 +214,76 @@ public:
         if (pending_sync.empty()) {
             return;
         }
-        struct WaitQuery {
-            MetalOcclusionQuery* query;
-            uint64_t bytes;
-        };
-        std::vector<VideoCommon::SyncValuesStruct> cpu_values;
-        std::vector<HostSyncValues> gpu_values;
-        std::vector<std::pair<uint64_t, uint64_t>> gpu_slot_ranges;
-        std::vector<WaitQuery> wait_queries;
-        uint64_t max_wait_tick = 0;
-        {
-            std::scoped_lock lock{buffer_cache.mutex};
-            for (const size_t q : pending_sync) {
-                MetalOcclusionQuery* const query = GetQuery(q);
-                if (query == nullptr || query->IsAsyncRewritten() || query->IsAsyncInvalidated() ||
-                    True(query->flags & QueryFlagBits::IsRewritten) ||
-                    True(query->flags & QueryFlagBits::IsInvalidated)) {
-                    continue;
-                }
-                const uint64_t bytes = True(query->flags & QueryFlagBits::HasTimestamp) ? 8ull : 4ull;
-                if (!buffer_cache.IsRegionRegistered(query->guest_address, bytes)) {
-                    continue;
-                }
-                if (query->IsFinalValueSynced()) {
-                    query->flags |= QueryFlagBits::IsHostSynced;
-                    cpu_values.push_back(VideoCommon::SyncValuesStruct{
-                        .address = query->guest_address,
-                        .value = query->value,
-                        .size = bytes,
-                    });
-                } else if (visibility_buffer && query->end_slot == query->first_slot + 1) {
-                    query->flags |= QueryFlagBits::IsHostSynced;
-                    gpu_values.push_back(HostSyncValues{
-                        .address = query->guest_address,
-                        .size = static_cast<size_t>(bytes),
-                        .offset = static_cast<size_t>((query->first_slot % VISIBILITY_SLOTS) *
-                                                      sizeof(uint64_t)),
-                    });
-                    gpu_slot_ranges.emplace_back(query->first_slot, query->end_slot);
-                } else if (visibility_buffer) {
-                    max_wait_tick = std::max(max_wait_tick, query->query_tick);
-                    wait_queries.push_back(WaitQuery{.query = query, .bytes = bytes});
-                }
+        host_results.clear();
+        summed_ranges.clear();
+        read_slots.clear();
+        std::unique_lock lock{buffer_cache.mutex};
+        for (const size_t id : pending_sync) {
+            MetalOcclusionQuery* const query = GetQuery(id);
+            const VideoCommon::QueryBase::ValueRange range = query->HostRange();
+            if (range.size == 0 || query->IsAsyncInvalidated() ||
+                !buffer_cache.IsRegionRegistered(query->guest_address + range.offset, range.size)) {
+                continue;
             }
-        }
-        pending_sync.clear();
-        if (!wait_queries.empty()) {
-            // Wait outside buffer_cache.mutex so multi-pass occlusion sync never stalls cache locks.
-            if (max_wait_tick != 0 && !scheduler.IsFree(max_wait_tick)) {
-                scheduler.Wait(max_wait_tick);
-            }
-            for (const WaitQuery& entry : wait_queries) {
-                MetalOcclusionQuery* const query = entry.query;
-                query->value = SumSlots(query->first_slot, query->end_slot);
-                query->MarkFinalValueSynced();
-                query->flags |= QueryFlagBits::IsHostSynced;
-                cpu_values.push_back(VideoCommon::SyncValuesStruct{
-                    .address = query->guest_address,
-                    .value = query->value,
-                    .size = entry.bytes,
+            HostResult result{
+                .address = query->guest_address + range.offset,
+                .size = range.size,
+                .source_offset = range.offset,
+            };
+            if (query->IsFinalValueSynced()) {
+                result.value = query->value >> (range.offset * 8);
+            } else if (query->base_count == 0 && query->end_slot == query->first_slot + 1) {
+                result.source = visibility_buffer.get();
+                result.source_offset +=
+                    static_cast<uint32_t>(query->first_slot % VISIBILITY_SLOTS * sizeof(uint64_t));
+                read_slots.emplace_back(query->first_slot, query->end_slot);
+            } else {
+                // Several passes counted this one. The GPU adds their slots: the guest only asked
+                // for an order, so the CPU does not wait for the counts.
+                result.is_sum = true;
+                result.source_offset +=
+                    static_cast<uint32_t>(summed_ranges.size() * sizeof(uint64_t));
+                summed_ranges.push_back(VisibilityRange{
+                    .first_slot = static_cast<uint32_t>(query->first_slot % VISIBILITY_SLOTS),
+                    .slot_count = static_cast<uint32_t>(query->end_slot - query->first_slot),
+                    .base = query->base_count,
                 });
+                read_slots.emplace_back(query->first_slot, query->end_slot);
+                summed_queries.push_back(query);
+                host_results.push_back(result);
+                continue;
             }
+            query->MarkHostSynced();
+            host_results.push_back(result);
         }
-        if (!cpu_values.empty()) {
-            runtime.SyncValues<VideoCommon::SyncValuesStruct>(cpu_values);
+        lock.unlock();
+        pending_sync.clear();
+        if (host_results.empty()) {
+            return;
         }
-        if (!gpu_values.empty()) {
-            runtime.SyncValues<HostSyncValues>(gpu_values, visibility_buffer.get());
-            const uint64_t tick = scheduler.CurrentTick();
-            for (const std::pair<uint64_t, uint64_t>& range : gpu_slot_ranges) {
-                HoldSlotsUntilTick(range.first, range.second, tick);
+        if (!summed_ranges.empty()) {
+            const StagingBufferRef sums = buffer_cache.runtime.GetIndexPass().SumVisibility(
+                visibility_buffer.get(), summed_ranges, VISIBILITY_SLOTS - 1u);
+            for (HostResult& result : host_results) {
+                if (result.is_sum) {
+                    result.source = sums.buffer;
+                    result.source_offset += static_cast<uint32_t>(sums.offset);
+                }
             }
+            if (sums.buffer == nullptr) {
+                // Their fence still writes them to guest memory
+                std::erase_if(host_results, [](const HostResult& result) { return result.is_sum; });
+            } else {
+                for (MetalOcclusionQuery* const query : summed_queries) {
+                    query->MarkHostSynced();
+                }
+            }
+            summed_queries.clear();
+        }
+        runtime.CopyHostResults(host_results);
+        const uint64_t tick = scheduler.CurrentTick();
+        for (const auto& [first, end] : read_slots) {
+            HoldSlotsUntilTick(first, end, tick);
         }
     }
 
@@ -315,24 +301,22 @@ public:
     }
 
     void PopUnsyncedQueries() override {
-        std::vector<size_t> current_flush_queries;
+        const std::vector<size_t>* queries;
         {
             std::scoped_lock lk(flush_guard);
-            current_flush_queries = std::move(pending_flush_sets.front().queries);
-            pending_flush_sets.pop_front();
+            queries = &pending_flush_sets.front().queries;
         }
-        for (const size_t q : current_flush_queries) {
-            MetalOcclusionQuery* const query = GetQuery(q);
-            if (query == nullptr || query->IsFinalValueSynced()) {
+        // The batch stays in the list while its slots are read: the ring must not reuse them
+        for (const size_t id : *queries) {
+            MetalOcclusionQuery* const query = GetQuery(id);
+            if (query->IsFinalValueSynced()) {
                 continue;
             }
-            if (visibility_buffer && query->end_slot > query->first_slot) {
-                query->value = SumSlots(query->first_slot, query->end_slot);
-            } else {
-                query->value = 0;
-            }
+            query->value = query->base_count + SumSlots(query->first_slot, query->end_slot);
             query->MarkFinalValueSynced();
         }
+        std::scoped_lock lk(flush_guard);
+        pending_flush_sets.pop_front();
     }
 
 private:
@@ -355,6 +339,31 @@ private:
             visibility_slot_tick.assign(VISIBILITY_SLOTS, 0);
             device.AddResidentAllocation(visibility_buffer.get());
             device.CommitResidency();
+        }
+    }
+
+    /// Waits until nothing reads what @p slot held one turn of the ring ago
+    void WaitForRingSlot(uint64_t slot) {
+        if (HasPendingSlotAtOrBefore(slot - VISIBILITY_SLOTS)) {
+            rasterizer->ReleaseFences(true);
+        }
+        const uint64_t slot_tick = visibility_slot_tick[slot % VISIBILITY_SLOTS];
+        if (!scheduler.IsFree(slot_tick)) {
+            scheduler.Wait(slot_tick);
+        }
+        if (visibility_first + VISIBILITY_SLOTS <= slot) {
+            // The counter still runs: keep what the slot counted for its next reports
+            AddFinishedSlots();
+        }
+    }
+
+    /// Moves the slots the GPU is done with into counted_samples. Each slot is added once, so a
+    /// counter the game never resets neither outgrows the ring nor makes its reports slower.
+    void AddFinishedSlots() {
+        while (visibility_first < visibility_next &&
+               scheduler.IsFree(visibility_slot_tick[visibility_first % VISIBILITY_SLOTS])) {
+            counted_samples += SumSlots(visibility_first, visibility_first + 1);
+            ++visibility_first;
         }
     }
 
@@ -390,12 +399,18 @@ private:
     std::vector<uint64_t> visibility_slot_tick;
     uint64_t visibility_next{};
     uint64_t visibility_first{};
+    uint64_t counted_samples{}; ///< Since the last reset, in the slots before visibility_first
+    uint64_t visibility_prepared{~0ull};
     uint64_t visibility_current{~0ull};
     uint64_t visibility_current_pass{};
     bool occlusion_used{};
     bool zpass_enabled{};
 
     std::vector<size_t> pending_sync;
+    std::vector<HostResult> host_results;
+    std::vector<VisibilityRange> summed_ranges;
+    std::vector<MetalOcclusionQuery*> summed_queries;
+    std::vector<std::pair<uint64_t, uint64_t>> read_slots;
     std::vector<size_t> pending_flush_queries;
     /// Oldest slot pending_flush_queries reads
     uint64_t pending_flush_min_first{NO_PENDING_SLOT};
@@ -426,7 +441,10 @@ public:
         const uint64_t counter = read_cb ? read_cb(query_type, stream) : 0ull;
         const size_t new_id = BuildQuery(has_timestamp, address, counter);
         VideoCommon::GuestQuery* const query = GetQuery(new_id);
-        query->flags |= QueryFlagBits::IsHostSynced;
+        if (!runtime.IsHostResultUsed(address, query->ValueSize())) {
+            return new_id;
+        }
+        query->MarkHostSynced();
         // Sync immediately into BufferCache so a following DrawIndirectByteCount sees the count
         // without requiring an intervening WFI.
         std::array<VideoCommon::SyncValuesStruct, 1> immediate{{
@@ -567,9 +585,9 @@ struct QueryCacheRuntimeImpl {
             }
             const std::optional<uint64_t> sum = sample_streamer.CompletedSum(first, end);
             if (!sum || is_64bit) {
-                return sum;
+                return sum ? std::optional{cpu_value + *sum} : std::nullopt;
             }
-            return (cpu_value & 0xFFFFFFFF00000000ull) | (*sum & 0xFFFFFFFFull);
+            return (cpu_value & 0xFFFFFFFF00000000ull) | ((cpu_value + *sum) & 0xFFFFFFFFull);
         };
         const std::optional<uint64_t> a = resolve(predicate.a_from_gpu, predicate.a_is_64bit,
                                                   predicate.a_first_slot, predicate.a_end_slot,
@@ -593,22 +611,119 @@ struct QueryCacheRuntimeImpl {
         }
     }
 
-    [[nodiscard]] const MetalOcclusionQuery* PendingOcclusionFor(
-        const VideoCommon::LookupData& object, bool& out_misaligned) const noexcept {
-        VideoCommon::QueryBase* const base = object.found_query;
-        if (base == nullptr || base->IsAsyncInvalidated()) {
-            return nullptr;
+    /// One of the values a predicate compares
+    struct PredicateOperand {
+        const MetalOcclusionQuery* pending{}; ///< Counted by the GPU, maybe not yet
+        uint64_t cpu_value{};                 ///< The value, or what the slots add up to
+        bool unwritten{};                     ///< cpu_value is newer than guest memory
+        bool reads_memory{true};              ///< Part of cpu_value comes from guest memory
+        bool unusable{};                      ///< Only the CPU can put the value together
+    };
+
+    [[nodiscard]] PredicateOperand ReadOperand(const VideoCommon::LookupData& object) const noexcept {
+        PredicateOperand operand{};
+        const VideoCommon::QueryBase* const base = object.found_query;
+        // Once written, guest memory decides: the CPU may have changed it since. The mark is read
+        // before the memory, which the report reaches first.
+        const bool is_written = base == nullptr || base->IsAsyncInvalidated() ||
+                                base->IsAsyncPublished() || base->IsReadPublished();
+        operand.cpu_value = object.address != 0 ? ReadGuestU64Unsafe(object.address) : 0ull;
+        if (is_written) {
+            return operand;
         }
-        // Once written, guest memory decides: the CPU may have changed it since
-        if (False(base->flags & QueryFlagBits::IsHostManaged) || base->IsFinalValueSynced() ||
-            base->IsReadPublished()) {
-            return nullptr;
+        const uint64_t value_size = base->ValueSize();
+        const uint32_t value_mask = (1u << value_size) - 1u;
+        const uint32_t overwritten = base->SkipByteMask() & value_mask;
+        if (overwritten == value_mask) {
+            return operand;
         }
         if (base->guest_address != object.address) {
-            out_misaligned = true;
-            return nullptr;
+            operand.unusable = true;
+            return operand;
         }
-        return static_cast<const MetalOcclusionQuery*>(base);
+        if (!base->IsFinalValueSynced()) {
+            // The slots hold whole counts, without the bytes a newer report replaced
+            operand.unusable =
+                overwritten != 0 || False(base->flags & QueryFlagBits::IsHostManaged);
+            operand.pending = static_cast<const MetalOcclusionQuery*>(base);
+            const uint64_t base_count = operand.pending->base_count;
+            operand.reads_memory = value_size < sizeof(uint64_t);
+            operand.cpu_value = operand.reads_memory
+                                    ? (operand.cpu_value & 0xFFFFFFFF00000000ull) |
+                                          (base_count & 0xFFFFFFFFull)
+                                    : base_count;
+            return operand;
+        }
+        // The value is known, but its fence has not written it yet
+        const uint64_t value = base->value;
+        for (uint64_t byte = 0; byte < value_size; ++byte) {
+            if ((overwritten >> byte & 1u) == 0) {
+                const uint64_t mask = 0xFFull << (byte * 8);
+                operand.cpu_value = (operand.cpu_value & ~mask) | (value & mask);
+            }
+        }
+        operand.reads_memory = value_size < sizeof(uint64_t) || overwritten != 0;
+        operand.unwritten = true;
+        return operand;
+    }
+
+    /// The memory part of the value is older than what the GPU wrote to the host buffer
+    [[nodiscard]] bool IsOutdated(const PredicateOperand& operand, DAddr address) {
+        if (!operand.reads_memory || address == 0) {
+            return false;
+        }
+        std::scoped_lock lock{buffer_cache.mutex};
+        return buffer_cache.IsRegionGpuModified(address, sizeof(uint64_t));
+    }
+
+    /// Sets the predicate up from the values themselves, @p b being absent for a single one
+    [[nodiscard]] bool SetupValuePredicate(const VideoCommon::IR::Predicate& predicate,
+                                           DAddr condition_cpu_addr, const PredicateOperand& a,
+                                           const PredicateOperand& b) {
+        const auto fits = [](const PredicateOperand& operand) {
+            const MetalOcclusionQuery* const query = operand.pending;
+            return query == nullptr || (query->end_slot >= query->first_slot &&
+                                        query->end_slot - query->first_slot <= VISIBILITY_SLOTS);
+        };
+        const bool needs_gpu = a.pending != nullptr || b.pending != nullptr;
+        if (needs_gpu && (!fits(a) || !fits(b) || sample_streamer.VisibilityBuffer() == nullptr ||
+                          !buffer_cache.runtime.GetIndexPass().HasConditionalDraw())) {
+            return false;
+        }
+        const auto is_64bit = [](const PredicateOperand& operand) {
+            return operand.pending == nullptr ||
+                   True(operand.pending->flags & QueryFlagBits::HasTimestamp);
+        };
+        const auto first_slot = [](const PredicateOperand& operand) {
+            return operand.pending != nullptr ? operand.pending->first_slot : 0ull;
+        };
+        const auto end_slot = [](const PredicateOperand& operand) {
+            return operand.pending != nullptr ? operand.pending->end_slot : 0ull;
+        };
+        const auto tick = [](const PredicateOperand& operand) {
+            return operand.pending != nullptr ? operand.pending->query_tick : 0ull;
+        };
+        gpu_predicate = GpuPredicate{
+            .active = true,
+            .cpu_resolved = false,
+            .cpu_result = true,
+            .engine = maxwell3d,
+            .mode = predicate.mode,
+            .condition_addr = predicate.address,
+            .condition_cpu_addr = condition_cpu_addr,
+            .a_from_gpu = a.pending != nullptr,
+            .a_is_64bit = is_64bit(a),
+            .a_first_slot = first_slot(a),
+            .a_end_slot = end_slot(a),
+            .a_cpu_value = a.cpu_value,
+            .b_from_gpu = b.pending != nullptr,
+            .b_is_64bit = is_64bit(b),
+            .b_first_slot = first_slot(b),
+            .b_end_slot = end_slot(b),
+            .b_cpu_value = b.cpu_value,
+            .wait_tick = std::max(tick(a), tick(b)),
+        };
+        return true;
     }
 
     VideoCore::RasterizerInterface* rasterizer;
@@ -623,6 +738,8 @@ struct QueryCacheRuntimeImpl {
     XfbCounterStreamer xfb_bytes_streamer;
     XfbCounterStreamer xfb_primitives_streamer;
     VideoCommon::StubStreamer<QueryCacheParams> xfb_overflow_streamer;
+
+    std::vector<HostResult> host_results; ///< Scratch of SyncValues
 
     Tegra::Engines::Maxwell3D* maxwell3d{};
     VideoCommon::IR::Predicate current_predicate{};
@@ -691,41 +808,18 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValue(VideoCommon::Lookup
         return false;
     }
     const VideoCommon::IR::Predicate predicate = impl->current_predicate;
-    bool misaligned = false;
-    const MetalOcclusionQuery* const q0 = impl->PendingOcclusionFor(object_1, misaligned);
-    if (q0 == nullptr) {
-        if (misaligned) {
-            return false;
-        }
+    const QueryCacheRuntimeImpl::PredicateOperand a = impl->ReadOperand(object_1);
+    if (a.unusable) {
+        return false;
+    }
+    if (a.pending == nullptr && !a.unwritten) {
         return impl->TrySetupBufferPredicate(object_1.address, 8u, predicate.mode,
                                              predicate.address);
     }
-
-    const bool slots_fit =
-        q0->end_slot >= q0->first_slot && q0->end_slot - q0->first_slot <= VISIBILITY_SLOTS;
-    if (!slots_fit || impl->sample_streamer.VisibilityBuffer() == nullptr ||
-        !impl->buffer_cache.runtime.GetIndexPass().HasConditionalDraw()) {
+    if (impl->IsOutdated(a, object_1.address)) {
         return false;
     }
-
-    const bool is_64bit = True(q0->flags & QueryFlagBits::HasTimestamp);
-    const uint64_t val_a = is_64bit ? 0ull : impl->ReadGuestU64Unsafe(object_1.address);
-    impl->gpu_predicate = GpuPredicate{
-        .active = true,
-        .cpu_resolved = false,
-        .cpu_result = true,
-        .engine = impl->maxwell3d,
-        .mode = predicate.mode,
-        .condition_addr = predicate.address,
-        .condition_cpu_addr = object_1.address,
-        .a_from_gpu = true,
-        .a_is_64bit = is_64bit,
-        .a_first_slot = q0->first_slot,
-        .a_end_slot = q0->end_slot,
-        .a_cpu_value = val_a,
-        .wait_tick = q0->query_tick,
-    };
-    return true;
+    return impl->SetupValuePredicate(predicate, object_1.address, a, {});
 }
 
 bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::LookupData object_1,
@@ -737,57 +831,19 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::Looku
         return false;
     }
     const VideoCommon::IR::Predicate predicate = impl->current_predicate;
-    bool misaligned = false;
-    const MetalOcclusionQuery* const q0 = impl->PendingOcclusionFor(object_1, misaligned);
-    const MetalOcclusionQuery* const q1 = impl->PendingOcclusionFor(object_2, misaligned);
-    if (q0 == nullptr && q1 == nullptr) {
-        if (misaligned) {
-            return false;
-        }
+    const QueryCacheRuntimeImpl::PredicateOperand a = impl->ReadOperand(object_1);
+    const QueryCacheRuntimeImpl::PredicateOperand b = impl->ReadOperand(object_2);
+    if (a.unusable || b.unusable) {
+        return false;
+    }
+    if (a.pending == nullptr && b.pending == nullptr && !a.unwritten && !b.unwritten) {
         return impl->TrySetupBufferPredicate(object_1.address, 24u, predicate.mode,
                                              predicate.address);
     }
-
-    const bool slots_fit =
-        (q0 == nullptr ||
-         (q0->end_slot >= q0->first_slot && q0->end_slot - q0->first_slot <= VISIBILITY_SLOTS)) &&
-        (q1 == nullptr ||
-         (q1->end_slot >= q1->first_slot && q1->end_slot - q1->first_slot <= VISIBILITY_SLOTS));
-    if (misaligned || !slots_fit || impl->sample_streamer.VisibilityBuffer() == nullptr ||
-        !impl->buffer_cache.runtime.GetIndexPass().HasConditionalDraw()) {
+    if (impl->IsOutdated(a, object_1.address) || impl->IsOutdated(b, object_2.address)) {
         return false;
     }
-
-    const bool a_is_64bit = q0 != nullptr ? True(q0->flags & QueryFlagBits::HasTimestamp) : true;
-    const bool b_is_64bit = q1 != nullptr ? True(q1->flags & QueryFlagBits::HasTimestamp) : true;
-    const uint64_t val_a =
-        (q0 == nullptr || !a_is_64bit) ? impl->ReadGuestU64Unsafe(object_1.address) : 0ull;
-    const uint64_t val_b = (object_2.address != 0 && (q1 == nullptr || !b_is_64bit))
-                               ? impl->ReadGuestU64Unsafe(object_2.address)
-                               : 0ull;
-
-    impl->gpu_predicate = GpuPredicate{
-        .active = true,
-        .cpu_resolved = false,
-        .cpu_result = true,
-        .engine = impl->maxwell3d,
-        .mode = predicate.mode,
-        .condition_addr = predicate.address,
-        .condition_cpu_addr = object_1.address,
-        .a_from_gpu = q0 != nullptr,
-        .a_is_64bit = a_is_64bit,
-        .a_first_slot = q0 != nullptr ? q0->first_slot : 0ull,
-        .a_end_slot = q0 != nullptr ? q0->end_slot : 0ull,
-        .a_cpu_value = val_a,
-        .b_from_gpu = q1 != nullptr,
-        .b_is_64bit = b_is_64bit,
-        .b_first_slot = q1 != nullptr ? q1->first_slot : 0ull,
-        .b_end_slot = q1 != nullptr ? q1->end_slot : 0ull,
-        .b_cpu_value = val_b,
-        .wait_tick = std::max(q0 != nullptr ? q0->query_tick : 0ull,
-                              q1 != nullptr ? q1->query_tick : 0ull),
-    };
-    return true;
+    return impl->SetupValuePredicate(predicate, object_1.address, a, b);
 }
 
 uint64_t QueryCacheRuntime::ReportTick(const VideoCommon::QueryBase& report) const noexcept {
@@ -834,10 +890,6 @@ bool QueryCacheRuntime::HasActiveGpuPredicate(const void* engine) const noexcept
 
 bool QueryCacheRuntime::IsGpuPredicateCpuResolved() const noexcept {
     return impl->gpu_predicate.cpu_resolved;
-}
-
-bool QueryCacheRuntime::GpuPredicateCpuResult() const noexcept {
-    return impl->gpu_predicate.cpu_result;
 }
 
 bool QueryCacheRuntime::IsGpuPredicateFromBuffer() const noexcept {
@@ -959,131 +1011,115 @@ PatchedIndirect QueryCacheRuntime::MakePredicatedDraw(const DrawParams& params) 
 }
 
 template <typename SyncValuesType>
-void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values, MTL::Buffer* base_src_buffer) {
-    if (values.empty()) {
-        return;
+void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values) {
+    std::vector<HostResult>& results = impl->host_results;
+    results.clear();
+    for (const SyncValuesType& value : values) {
+        results.push_back(HostResult{
+            .address = value.address,
+            .size = static_cast<uint32_t>(value.size),
+            .value = value.value,
+        });
     }
+    CopyHostResults(results);
+}
+
+bool QueryCacheRuntime::IsHostResultUsed(DAddr address, uint64_t size) {
     std::scoped_lock lock{impl->buffer_cache.mutex};
-    struct PendingBlitCopy {
-        MTL::Buffer* dst_buffer;
-        uint32_t dst_offset;
-        uint32_t src_offset;
-        uint32_t size;
-        Buffer* cache_buffer;
-        uint32_t cache_offset;
-    };
-    std::vector<PendingBlitCopy> blit_copies;
-    std::vector<uint8_t> staging_bytes;
+    return impl->buffer_cache.IsRegionRegistered(address, size);
+}
 
-    for (const SyncValuesType& sync_val : values) {
-        if (sync_val.size == 0 ||
-            !impl->buffer_cache.IsRegionRegistered(sync_val.address, sync_val.size)) {
-            continue;
-        }
-        if constexpr (SyncValuesType::GeneratesBaseBuffer) {
-            std::array<uint8_t, 8> raw{};
-            if (sync_val.size >= sizeof(uint64_t)) {
-                std::memcpy(raw.data(), &sync_val.value, sizeof(uint64_t));
-            } else {
-                const uint32_t val32 = static_cast<uint32_t>(sync_val.value);
-                std::memcpy(raw.data(), &val32, sizeof(uint32_t));
-            }
-            if (impl->buffer_cache.InlineMemory(
-                    sync_val.address, sync_val.size,
-                    std::span<const uint8_t>{raw.data(), static_cast<size_t>(sync_val.size)})) {
-                continue;
-            }
-            const std::pair<Buffer*, uint32_t> binding = impl->buffer_cache.ObtainCPUBuffer(
-                sync_val.address, static_cast<uint32_t>(sync_val.size),
-                VideoCommon::ObtainBufferSynchronize::FullSynchronize,
-                VideoCommon::ObtainBufferOperation::DoNothing);
-            Buffer* const buffer = binding.first;
-            const uint32_t offset = binding.second;
-            if (buffer == nullptr || buffer->Handle() == nullptr) {
-                continue;
-            }
-            const uint32_t src_off = static_cast<uint32_t>(staging_bytes.size());
-            staging_bytes.insert(staging_bytes.end(), raw.data(),
-                                 raw.data() + static_cast<size_t>(sync_val.size));
-            blit_copies.push_back(PendingBlitCopy{
-                .dst_buffer = buffer->Handle(),
-                .dst_offset = offset,
-                .src_offset = src_off,
-                .size = static_cast<uint32_t>(sync_val.size),
-                .cache_buffer = buffer,
-                .cache_offset = offset,
-            });
-        } else {
-            if (base_src_buffer == nullptr) {
-                continue;
-            }
-            const std::pair<Buffer*, uint32_t> binding = impl->buffer_cache.ObtainCPUBuffer(
-                sync_val.address, static_cast<uint32_t>(sync_val.size),
-                VideoCommon::ObtainBufferSynchronize::FullSynchronize,
-                VideoCommon::ObtainBufferOperation::DoNothing);
-            Buffer* const buffer = binding.first;
-            const uint32_t offset = binding.second;
-            if (buffer == nullptr || buffer->Handle() == nullptr) {
-                continue;
-            }
-            blit_copies.push_back(PendingBlitCopy{
-                .dst_buffer = buffer->Handle(),
-                .dst_offset = offset,
-                .src_offset = static_cast<uint32_t>(sync_val.offset),
-                .size = static_cast<uint32_t>(sync_val.size),
-                .cache_buffer = buffer,
-                .cache_offset = offset,
-            });
-        }
-    }
-
-    if (blit_copies.empty()) {
+void QueryCacheRuntime::CopyHostResults(std::vector<HostResult>& results) {
+    BufferCache& buffer_cache = impl->buffer_cache;
+    std::scoped_lock lock{buffer_cache.mutex};
+    std::erase_if(results, [&](const HostResult& result) {
+        return result.size == 0 || !buffer_cache.IsRegionRegistered(result.address, result.size);
+    });
+    KeepNewestBytes(results);
+    // The values the CPU knows replace what the GPU still has to write back around them
+    std::erase_if(results, [&](const HostResult& result) {
+        return result.source == nullptr &&
+               buffer_cache.InlineMemory(
+                   result.address, result.size,
+                   std::span{reinterpret_cast<const uint8_t*>(&result.value), result.size});
+    });
+    if (results.empty()) {
         return;
     }
 
-    MTL::Buffer* src_buffer = base_src_buffer;
-    uint32_t src_base_offset = 0;
-    if constexpr (SyncValuesType::GeneratesBaseBuffer) {
+    if (const size_t num_values = static_cast<size_t>(std::ranges::count_if(
+            results, [](const HostResult& result) { return result.source == nullptr; }));
+        num_values != 0) {
         const StagingBufferRef staging =
-            impl->staging_pool.Request(staging_bytes.size(), MemoryUsage::Upload);
+            impl->staging_pool.Request(num_values * sizeof(uint64_t), MemoryUsage::Upload);
         if (staging.buffer == nullptr) {
             return;
         }
-        std::memcpy(staging.mapped_span.data(), staging_bytes.data(), staging_bytes.size());
-        MemoryAllocator::FlushRange(staging.buffer, staging.offset, staging_bytes.size());
-        src_buffer = staging.buffer;
-        src_base_offset = static_cast<uint32_t>(staging.offset);
+        uint32_t offset = 0;
+        for (HostResult& result : results) {
+            if (result.source != nullptr) {
+                continue;
+            }
+            std::memcpy(staging.mapped_span.data() + offset, &result.value, sizeof(uint64_t));
+            result.source = staging.buffer;
+            result.source_offset = static_cast<uint32_t>(staging.offset) + offset;
+            offset += sizeof(uint64_t);
+        }
+        MemoryAllocator::FlushRange(staging.buffer, staging.offset, offset);
     }
 
-    struct BlitOp {
-        MTL::Buffer* dst;
-        uint32_t dst_offset;
-        uint32_t src_offset;
+    // Finding one buffer can replace those found before it, so none is used until all are known
+    struct Copy {
+        MTL::Buffer* source;
+        MTL::Buffer* destination;
+        uint32_t source_offset;
+        uint32_t destination_offset;
         uint32_t size;
     };
-    std::vector<BlitOp> ops;
-    ops.reserve(blit_copies.size());
-    impl->scheduler.KeepAlive(src_buffer);
-    for (const PendingBlitCopy& copy : blit_copies) {
-        copy.cache_buffer->MarkUsage(copy.cache_offset, copy.size);
-        impl->scheduler.KeepAlive(copy.dst_buffer);
-        impl->scheduler.MarkBufferWrite(copy.dst_buffer);
-        ops.push_back(BlitOp{
-            .dst = copy.dst_buffer,
-            .dst_offset = copy.dst_offset,
-            .src_offset = src_base_offset + copy.src_offset,
-            .size = copy.size,
-        });
+    std::vector<Copy> copies;
+    copies.reserve(results.size());
+    buffer_cache.BufferOperations([&] {
+        copies.clear();
+        for (const HostResult& result : results) {
+            const auto [buffer, offset] = buffer_cache.ObtainCPUBuffer(
+                result.address, result.size, VideoCommon::ObtainBufferSynchronize::FullSynchronize,
+                VideoCommon::ObtainBufferOperation::DoNothing);
+            if (buffer == nullptr || buffer->Handle() == nullptr) {
+                continue;
+            }
+            buffer->MarkUsage(offset, result.size);
+            copies.push_back(Copy{
+                .source = result.source,
+                .destination = buffer->Handle(),
+                .source_offset = result.source_offset,
+                .destination_offset = offset,
+                .size = result.size,
+            });
+        }
+    });
+    if (copies.empty()) {
+        return;
     }
-
+    const Copy* previous = nullptr;
+    for (const Copy& copy : copies) {
+        if (previous == nullptr || previous->source != copy.source) {
+            impl->scheduler.KeepAlive(copy.source);
+        }
+        if (previous == nullptr || previous->destination != copy.destination) {
+            impl->scheduler.KeepAlive(copy.destination);
+            impl->scheduler.MarkBufferWrite(copy.destination);
+        }
+        previous = &copy;
+    }
     impl->scheduler.RequestOutsideRenderPassOperationContext();
-    impl->scheduler.Record([src_buffer, ops = std::move(ops)](CommandContext& context) {
+    impl->scheduler.Record([copies = std::move(copies)](CommandContext& context) {
         BlitEncoder encoder = context.RequestBlit();
         if (encoder == nullptr) {
             return;
         }
-        for (const BlitOp& op : ops) {
-            encoder->copyFromBuffer(src_buffer, op.src_offset, op.dst, op.dst_offset, op.size);
+        for (const Copy& copy : copies) {
+            encoder->copyFromBuffer(copy.source, copy.source_offset, copy.destination,
+                                    copy.destination_offset, copy.size);
         }
     });
 }

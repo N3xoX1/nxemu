@@ -664,8 +664,7 @@ private:
         if (memory_usage != nullptr) {
             if (device.CanReportMemoryUsage()) {
                 policy.under_pressure = [&device, memory_usage] {
-                    memory_usage->RecordDriverUsage(device.GetDeviceMemoryUsage());
-                    return memory_usage->HoldsBackSpeculation();
+                    return memory_usage->HoldsBackSpeculation(device.GetDeviceMemoryUsage());
                 };
             } else if (memory_usage->DeviceLimit() != 0) {
                 policy.under_pressure = [memory_usage] {

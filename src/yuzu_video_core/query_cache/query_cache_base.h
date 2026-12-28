@@ -161,6 +161,8 @@ protected:
     Common::NamedMutex cache_mutex{"query cache"};
 
     PendingResults pending_results;
+    /// Last submission whose results a CPU read wrote. Requires cache_mutex.
+    uint64_t written_result_tick{};
 
     Coherence::Manager* coherence_manager = nullptr;
 

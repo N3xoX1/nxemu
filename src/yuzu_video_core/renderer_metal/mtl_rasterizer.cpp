@@ -855,36 +855,20 @@ void RasterizerMetal::Clear(const VideoCommon::IR::ClearCommand& clear) {
     TakeBlockChanges();
     MTL::Buffer* cond_indirect_buffer = nullptr;
     uint32_t cond_indirect_offset = 0;
-    if (m_query_cache_runtime.HasActiveGpuPredicate(maxwell3d)) {
-        const auto eval_cpu = [&]() -> bool {
-            return m_query_cache_runtime.EvaluateGpuPredicateOnCpu(
-                gpu_memory, maxwell3d,
-                [this](DAddr addr, uint64_t size) { m_query_cache.FlushRegion(addr, size); });
-        };
-        if (m_query_cache_runtime.IsGpuPredicateCpuResolved()) {
-            if (!m_query_cache_runtime.GpuPredicateCpuResult()) {
-                return;
-            }
-        } else if (!m_query_cache_runtime.IsGpuPredicateFromBuffer() &&
-                   m_scheduler.IsFree(m_query_cache_runtime.GpuPredicateWaitTick())) {
-            if (!eval_cpu()) {
-                return;
-            }
-        } else if (m_buffer_cache_runtime.GetIndexPass().HasConditionalDraw()) {
-            // Evaluate the conditional clear on the GPU via an indirect 3-vertex
-            // drawn clear instead of stalling the CPU with ReadBlock()/Scheduler::Wait().
-            if (m_query_cache_runtime.GpuPredicateWaitTick() >= m_scheduler.CurrentTick()) {
-                m_scheduler.Flush();
-            }
-            const PatchedIndirect cond_args =
-                m_query_cache_runtime.MakePredicatedDraw(DrawParams{.num_instances = 1, .num_vertices = 3});
-            if (cond_args.valid) {
-                cond_indirect_buffer = cond_args.buffer;
-                cond_indirect_offset = cond_args.offset;
-            } else if (!eval_cpu()) {
-                return;
-            }
-        } else if (!eval_cpu()) {
+    const PredicateDecision decision =
+        DecidePredicate(m_buffer_cache_runtime.GetIndexPass().HasConditionalDraw());
+    if (decision == PredicateDecision::Skip) {
+        return;
+    }
+    if (decision == PredicateDecision::TestOnGpu) {
+        // Evaluate the conditional clear on the GPU via an indirect 3-vertex
+        // drawn clear instead of stalling the CPU with ReadBlock()/Scheduler::Wait().
+        const PatchedIndirect cond_args =
+            m_query_cache_runtime.MakePredicatedDraw(DrawParams{.num_instances = 1, .num_vertices = 3});
+        if (cond_args.valid) {
+            cond_indirect_buffer = cond_args.buffer;
+            cond_indirect_offset = cond_args.offset;
+        } else if (!EvaluatePredicateOnCpu()) {
             return;
         }
     }

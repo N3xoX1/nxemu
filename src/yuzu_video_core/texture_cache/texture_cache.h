@@ -205,8 +205,13 @@ bool TextureCache<P>::IsCoveredByNewerWrites(ImageId id, const ImageBase & image
     }
     boost::container::small_vector<std::pair<DAddr, DAddr>, 8> ranges;
     ForEachImageInRegion(image.cpu_addr, image.guest_size_bytes, [&](ImageId other_id, ImageBase & other) {
-        if (other_id != id && True(other.flags & ImageFlagBits::GpuModified) &&
-            False(other.flags & ImageFlagBits::Sparse) && other.gpu_write_tick > image.gpu_write_tick)
+        // The CPU can have replaced the newer image since. A write to an image with several levels
+        // or layers does not tell which one it covers.
+        const bool writes_whole_image =
+            other.info.resources.levels == 1 && other.info.resources.layers == 1;
+        if (other_id != id && writes_whole_image && True(other.flags & ImageFlagBits::GpuModified) &&
+            False(other.flags & (ImageFlagBits::Sparse | ImageFlagBits::CpuModified)) &&
+            other.gpu_write_tick > image.gpu_write_tick)
         {
             ranges.emplace_back(other.cpu_addr, other.cpu_addr_end);
         }
@@ -215,7 +220,7 @@ bool TextureCache<P>::IsCoveredByNewerWrites(ImageId id, const ImageBase & image
 }
 
 template <class P>
-uint64_t TextureCache<P>::ImageTrackedBytes(const ImageBase & image) noexcept
+uint64_t TextureCache<P>::ImageBaseBytes(const ImageBase & image) noexcept
 {
     uint64_t tentative_size = std::max(image.guest_size_bytes, image.unswizzled_size_bytes);
     if ((IsPixelFormatASTC(image.info.format) &&
@@ -224,12 +229,13 @@ uint64_t TextureCache<P>::ImageTrackedBytes(const ImageBase & image) noexcept
     {
         tentative_size = TranscodedAstcSize(tentative_size, image.info.format);
     }
-    uint64_t bytes = Common::AlignUp(tentative_size, 1024);
-    if (image.HasScaled())
-    {
-        bytes += GetScaledImageSizeBytes(image);
-    }
-    return bytes;
+    return Common::AlignUp(tentative_size, 1024);
+}
+
+template <class P>
+uint64_t TextureCache<P>::ImageTrackedBytes(const ImageBase & image) noexcept
+{
+    return ImageBaseBytes(image) + (image.HasScaled() ? GetScaledImageSizeBytes(image) : 0);
 }
 
 template <class P>
@@ -271,7 +277,10 @@ uint64_t TextureCache<P>::PollGCReadbacks()
                     WriteBackImage(*owner->second.gpu_memory, image, copies, readback.map.mapped_span);
                 }
                 evicted_bytes += ImageTrackedBytes(image);
-                eviction_reuploads.RecordEviction(image.cpu_addr, image.guest_size_bytes);
+                if (IsMemoryProfileEnabled())
+                {
+                    eviction_reuploads.RecordEviction(image.cpu_addr, image.guest_size_bytes);
+                }
                 if (True(image.flags & ImageFlagBits::Tracked))
                 {
                     UntrackImage(image, id);
@@ -393,6 +402,34 @@ void TextureCache<P>::CancelGCReadback(ImageId id)
             break;
         }
     }
+}
+
+template <class P>
+uint64_t TextureCache<P>::FinishGCReadbacks()
+{
+    gc_removed_views.clear();
+    const uint64_t evicted_bytes = PollGCReadbacks();
+    if (evicted_bytes != 0)
+    {
+        InvalidateCollectedImages();
+    }
+    return evicted_bytes;
+}
+
+template <class P>
+void TextureCache<P>::InvalidateCollectedImages()
+{
+    // GC never reads the descriptor tables. Invalidate each channel's tables once,
+    // even if multiple images were deleted, before rendering can resume.
+    if (gc_descriptor_tables_dirty)
+    {
+        InvalidateImageTables();
+        gc_descriptor_tables_dirty = false;
+    }
+    // GC never creates image views. Their retired IDs can be invalidated as one
+    // batch before any draw or view allocation can reuse them.
+    RemoveImageViewReferences(gc_removed_views);
+    RemoveFramebuffers(gc_removed_views);
 }
 
 template <class P>
@@ -553,7 +590,10 @@ uint64_t TextureCache<P>::RunGarbageCollector()
             }
         }
         evicted_bytes += ImageTrackedBytes(image);
-        eviction_reuploads.RecordEviction(image.cpu_addr, image.guest_size_bytes);
+        if (IsMemoryProfileEnabled())
+        {
+            eviction_reuploads.RecordEviction(image.cpu_addr, image.guest_size_bytes);
+        }
         if (True(image.flags & ImageFlagBits::Tracked))
         {
             UntrackImage(image, image_id);
@@ -602,17 +642,7 @@ uint64_t TextureCache<P>::RunGarbageCollector()
             runtime.Flush();
         }
     }
-    // GC never reads the descriptor tables. Invalidate each channel's tables once,
-    // even if multiple images were deleted, before rendering can resume.
-    if (gc_descriptor_tables_dirty)
-    {
-        InvalidateImageTables();
-        gc_descriptor_tables_dirty = false;
-    }
-    // GC never creates image views. Their retired IDs can be invalidated as one
-    // batch before any draw or view allocation can reuse them.
-    RemoveImageViewReferences(gc_removed_views);
-    RemoveFramebuffers(gc_removed_views);
+    InvalidateCollectedImages();
     return evicted_bytes;
 }
 
@@ -627,12 +657,11 @@ void TextureCache<P>::TickFrame()
     sentenced_image_view.Tick(false);
     sentenced_images.Tick(false);
     const bool reports_usage = runtime.CanReportMemoryUsage();
-    uint64_t driver_usage_before = 0;
     if (reports_usage)
     {
-        driver_usage_before = runtime.GetDeviceMemoryUsage();
-        total_used_memory = memory_usage ? memory_usage->BeginFrameDriverUsage(driver_usage_before)
-                                         : driver_usage_before;
+        const uint64_t driver_usage = runtime.GetDeviceMemoryUsage();
+        total_used_memory =
+            memory_usage ? memory_usage->BeginFrameDriverUsage(driver_usage) : driver_usage;
     }
     else
     {
@@ -644,9 +673,11 @@ void TextureCache<P>::TickFrame()
         const uint64_t estimated = tracked_texture_bytes + dimensions_memory;
         total_used_memory = memory_usage ? memory_usage->SetTextureBytes(estimated) : estimated;
     }
-    if (total_used_memory > memory_levels.minimum)
+    const bool collects = total_used_memory > memory_levels.minimum;
+    if (collects || !gc_readbacks.empty())
     {
-        const uint64_t evicted_bytes = RunGarbageCollector();
+        // Readbacks already queued end even when memory is no longer short
+        const uint64_t evicted_bytes = collects ? RunGarbageCollector() : FinishGCReadbacks();
         if (memory_usage)
         {
             if (reports_usage)
@@ -654,7 +685,7 @@ void TextureCache<P>::TickFrame()
                 if (evicted_bytes != 0)
                 {
                     total_used_memory = memory_usage->FinishEvictionPass(
-                        driver_usage_before, runtime.GetDeviceMemoryUsage(), evicted_bytes);
+                        runtime.GetDeviceMemoryUsage(), evicted_bytes);
                 }
             }
             else
@@ -676,11 +707,7 @@ void TextureCache<P>::TickFrame()
 
     // Optional, coarse diagnostics. The normal render path performs no formatting
     // or clock reads. The peaks describe retained scratch, not total process RAM.
-    static const bool profile_memory = [] {
-        const char* value = std::getenv("NXEMU_MEMORY_PROFILE");
-        return value != nullptr && value[0] == '1';
-    }();
-    if (profile_memory && frame_tick % 300 == 0) {
+    if (IsMemoryProfileEnabled() && frame_tick % 300 == 0) {
         const EvictionReuploadCounter::Stats gc_stats = eviction_reuploads.GetStats();
         LOG_INFO(HW_GPU,
                  "Texture memory: device_used_mib={} tracked_mib={} evictions={} reuploads={} "
@@ -5822,7 +5849,8 @@ void TextureCache<P>::RegisterImage(ImageId image_id)
                "Trying to register an already registered image");
     image.flags |= ImageFlagBits::Registered;
     MarkUnpublishedRead(image);
-    const uint64_t tracked_bytes = ImageTrackedBytes(image);
+    // ScaleUp counts the scaled copy itself, also before the image is registered
+    const uint64_t tracked_bytes = ImageBaseBytes(image);
     tracked_texture_bytes += tracked_bytes;
     total_used_memory += tracked_bytes;
     image.lru_index = lru_cache.Insert(image_id, frame_tick);

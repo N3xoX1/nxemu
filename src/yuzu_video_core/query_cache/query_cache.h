@@ -92,17 +92,23 @@ public:
         std::vector<SyncValuesStruct> sync_values;
         sync_values.reserve(pending_sync.size());
         for (size_t pending_id : pending_sync) {
-            GuestQuery& query = slot_queries[pending_id];
-            if (query.IsAsyncRewritten() || query.IsAsyncInvalidated() ||
+            GuestQuery& query = *this->GetQuery(pending_id);
+            const QueryBase::ValueRange range = query.HostRange();
+            if (range.size == 0 || query.IsAsyncInvalidated() ||
                 True(query.flags & QueryFlagBits::IsRewritten) ||
                 True(query.flags & QueryFlagBits::IsInvalidated)) {
                 continue;
             }
-            query.flags |= QueryFlagBits::IsHostSynced;
+            if constexpr (requires { runtime.IsHostResultUsed(query.guest_address, range.size); }) {
+                if (!runtime.IsHostResultUsed(query.guest_address + range.offset, range.size)) {
+                    continue;
+                }
+            }
+            query.MarkHostSynced();
             sync_values.emplace_back(SyncValuesStruct{
-                .address = query.guest_address,
-                .value = query.value,
-                .size = static_cast<uint64_t>(True(query.flags & QueryFlagBits::HasTimestamp) ? 8 : 4)});
+                .address = query.guest_address + range.offset,
+                .value = query.value >> (range.offset * 8),
+                .size = range.size});
         }
         pending_sync.clear();
         if (sync_values.size() > 0) {
@@ -377,11 +383,6 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
                         if (q_begin >= addr_end || addr_begin >= q_begin + q_size) {
                             return;
                         }
-                        // The host GPU value sync copies the whole value with no byte mask: skip it
-                        // once any value byte is overwritten. A timestamp-only write keeps it.
-                        if (addr_begin < q_begin + old_query->ValueSize()) {
-                            old_query->MarkAsyncRewritten();
-                        }
                         old_query->MaskOverlappingBytes(addr_begin, report_size);
                         pending_results.MaskBytes(q_begin, old_loc.raw, addr_begin, report_size);
                     };
@@ -444,18 +445,37 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     const auto [cont_addr, base] = CachingIndex(cpu_addr);
     {
         std::scoped_lock lock(cache_mutex);
+        // The copy to the host buffers does not follow the order of the reports: an older one
+        // still waiting for it leaves the bytes this one also holds.
+        const auto replace_in_host = [&](DAddr start) {
+            const auto [page, offset] = CachingIndex(start);
+            const typename ContentCache::iterator contents = cached_queries.find(page);
+            if (contents == cached_queries.end()) {
+                return;
+            }
+            const typename ContentPage::iterator older = contents->second.find(offset);
+            if (older == contents->second.end()) {
+                return;
+            }
+            QueryBase* const older_query = impl->ObtainQuery(older->second);
+            if (older_query != nullptr && older_query != query &&
+                older_query->guest_address == start && !older_query->IsHostSynced()) {
+                older_query->MarkHostReplaced(cpu_addr, query->ValueSize());
+            }
+        };
+        if (cpu_addr >= sizeof(uint32_t)) {
+            replace_in_host(cpu_addr - sizeof(uint32_t));
+        }
+        replace_in_host(cpu_addr);
+        if (has_timestamp) {
+            replace_in_host(cpu_addr + sizeof(uint32_t));
+        }
         std::pair<typename ContentCache::iterator, bool> it1 = cached_queries.try_emplace(cont_addr);
         ContentPage& sub_container = it1.first->second;
         typename ContentPage::iterator it_current = sub_container.find(base);
         if (it_current != sub_container.end()) {
             const QueryLocation old_loc = it_current->second;
             if (old_loc.raw != query_location.raw) {
-                QueryBase* const old_query = impl->ObtainQuery(old_loc);
-                if (old_query != nullptr && old_query != query &&
-                    old_query->guest_address == cpu_addr) {
-                    // Same start: the new report overwrites at least the first value bytes.
-                    old_query->MarkAsyncRewritten();
-                }
                 impl->page_overflow[cont_addr].emplace(old_loc.raw, old_loc);
             }
         }
@@ -508,9 +528,14 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
             return;
         }
         // Always update streamer counter accumulation even if guest publication is masked out.
-        query_base->value += streamer->GetAmendValue();
+        if (const uint64_t amend = streamer->GetAmendValue(); amend != 0) {
+            query_base->value += amend; // The GPU thread may be reading it
+        }
         streamer->SetAccumulationValue(query_base->value);
-        query_base->MarkAsyncPublished();
+        // After the write: a thread that sees the mark must find the value in guest memory
+        SCOPE_EXIT {
+            query_base->MarkAsyncPublished();
+        };
         const bool with_timestamp = True(query_base->flags & QueryFlagBits::HasTimestamp);
         uint16_t skip_mask = query_base->SkipByteMask();
         const uint16_t full_mask = query_base->FullByteMask();
@@ -830,13 +855,22 @@ bool QueryCacheBase<Traits>::TryWritePendingResults(DAddr addr, size_t size) {
             pending_results.Completed(result.address, result.location.raw);
         };
         // The same GPU work completed other results: write them too, before the CPU faults on
-        // each of them. Results that share bytes are written together, oldest first, or not at
+        // each of them. Once per submission: a later read then only looks at its own results.
+        // Results that share bytes are written together, oldest first, or not at
         // all, and only when they start at the same address: no other order is known.
         Results written;
         bool complete = true;
         {
             std::scoped_lock lock(cache_mutex, impl->writeback_mutex);
-            const Results results = collect(0, (std::numeric_limits<uint64_t>::max)());
+            const bool writes_all = tick > written_result_tick;
+            if (writes_all) {
+                written_result_tick = tick;
+            }
+            // The results that share bytes with those of the read start up to 15 bytes around them
+            constexpr uint64_t margin = 2 * sizeof(uint64_t);
+            const DAddr begin = addr >= margin ? addr - margin : 0;
+            const Results results = writes_all ? collect(0, (std::numeric_limits<uint64_t>::max)())
+                                               : collect(begin, addr + size + margin - begin);
             for (size_t first = 0; first < results.size();) {
                 DAddr group_end = results[first].address + results[first].size;
                 bool ready = is_ready(results[first]);
@@ -846,12 +880,13 @@ bool QueryCacheBase<Traits>::TryWritePendingResults(DAddr addr, size_t size) {
                     ready = ready && results[last].address == results[first].address &&
                             is_ready(results[last]);
                 }
-                if (ready) {
+                const bool is_read = results[first].address < addr + size && addr < group_end;
+                if (ready && (writes_all || is_read)) {
                     for (size_t i = first; i < last; ++i) {
                         write(results[i]);
                         written.push_back(results[i]);
                     }
-                } else if (results[first].address < addr + size && addr < group_end) {
+                } else if (is_read) {
                     complete = false;
                 }
                 first = last;
@@ -877,15 +912,14 @@ void QueryCacheBase<Traits>::HostSyncedResults(DAddr addr, size_t size,
         }
         const QueryBase* query = streamer->GetQuery(query_id);
         constexpr QueryFlagBits skipped = QueryFlagBits::IsRewritten | QueryFlagBits::IsInvalidated;
-        if (query->guest_address >= addr + size || query->guest_address + sizeof(uint32_t) <= addr) {
+        if (!query->IsHostSynced() || query->IsAsyncInvalidated() || True(query->flags & skipped)) {
             return;
         }
-        if (False(query->flags & QueryFlagBits::IsHostSynced) || query->IsAsyncRewritten() ||
-            query->IsAsyncInvalidated() || True(query->flags & skipped)) {
-            return;
+        const QueryBase::ValueRange range = query->HostRange();
+        const DAddr begin = query->guest_address + range.offset;
+        if (range.size != 0 && begin < addr + size && addr < begin + range.size) {
+            ranges.emplace_back(begin, range.size);
         }
-        // The host sync copies the 64-bit value
-        ranges.emplace_back(query->guest_address, sizeof(uint64_t));
     });
 }
 
@@ -1315,9 +1349,6 @@ void QueryCacheBase<Traits>::InvalidateRegion(DAddr addr, std::size_t size) {
             }
             // Partial write (e.g. overwriting only a 16-byte report's timestamp): mask just
             // the overwritten bytes and preserve unaffected value bytes.
-            if (addr_begin < q_begin + query_base->ValueSize()) {
-                query_base->MarkAsyncRewritten();
-            }
             if (query_base->MaskOverlappingBytes(addr_begin, size)) {
                 InvalidateQuery(loc);
                 return true;

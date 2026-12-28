@@ -372,26 +372,59 @@ void TestMemoryUsageAccount() {
 
         // Deferred eviction (driver sample did not drop yet): BufferCache immediately sees drop.
         const uint64_t deferred_after =
-            account.FinishEvictionPass(tex_levels.critical, tex_levels.critical, 400 * MiB);
+            account.FinishEvictionPass(tex_levels.critical, 400 * MiB);
         Require(deferred_after == tex_levels.critical - 400 * MiB);
         Require(account.CurrentUsage() == tex_levels.critical - 400 * MiB);
 
-        // BufferCache refreshes driver usage in the same frame after its own ring freed 100 MiB.
-        const uint64_t after_ring = account.RecordDriverUsage(tex_levels.critical - 100 * MiB);
-        Require(after_ring == tex_levels.critical - 500 * MiB);
+        // 100 MiB of them are free later in the frame: they are not subtracted a second time.
+        Require(account.RecordDriverUsage(tex_levels.critical - 100 * MiB) ==
+                tex_levels.critical - 400 * MiB);
 
         // Immediate eviction: driver already dropped by full evicted amount, never subtracted twice.
-        account.BeginFrameDriverUsage(tex_levels.critical);
-        const uint64_t immediate_after = account.FinishEvictionPass(
-            tex_levels.critical, tex_levels.critical - 400 * MiB, 400 * MiB);
-        Require(immediate_after == tex_levels.critical - 400 * MiB);
-        Require(account.CurrentUsage() == tex_levels.critical - 400 * MiB);
+        MemoryUsageAccount immediate;
+        immediate.Configure(budget, true);
+        immediate.BeginFrameDriverUsage(tex_levels.critical);
+        Require(immediate.FinishEvictionPass(tex_levels.critical - 400 * MiB, 400 * MiB) ==
+                tex_levels.critical - 400 * MiB);
 
         // Partial immediate + partial deferred eviction.
-        account.BeginFrameDriverUsage(tex_levels.critical);
-        const uint64_t partial_after = account.FinishEvictionPass(
-            tex_levels.critical, tex_levels.critical - 150 * MiB, 400 * MiB);
-        Require(partial_after == tex_levels.critical - 400 * MiB);
+        MemoryUsageAccount partial;
+        partial.Configure(budget, true);
+        partial.BeginFrameDriverUsage(tex_levels.critical);
+        Require(partial.FinishEvictionPass(tex_levels.critical - 150 * MiB, 400 * MiB) ==
+                tex_levels.critical - 400 * MiB);
+        Require(partial.BeginFrameDriverUsage(tex_levels.critical - 400 * MiB) ==
+                tex_levels.critical - 400 * MiB);
+    }
+
+    // The GPU frees what was evicted a few frames later: the same excess is not evicted again.
+    {
+        MemoryUsageAccount account;
+        account.Configure(8 * GiB, true);
+        account.BeginFrameDriverUsage(5 * GiB);
+        Require(account.FinishEvictionPass(5 * GiB, 1 * GiB) == 4 * GiB);
+        Require(account.BeginFrameDriverUsage(5 * GiB) == 4 * GiB);
+        Require(account.FinishEvictionPass(5 * GiB, 512 * MiB) == 3 * GiB + 512 * MiB);
+        Require(account.BeginFrameDriverUsage(4 * GiB) == 3 * GiB + 512 * MiB);
+        Require(account.BeginFrameDriverUsage(3 * GiB + 512 * MiB) == 3 * GiB + 512 * MiB);
+        Require(account.BeginFrameDriverUsage(4 * GiB) == 4 * GiB);
+        // What the driver reports is what it holds, whatever was evicted
+        account.FinishEvictionPass(4 * GiB, 1 * GiB);
+        Require(!account.HoldsBackSpeculation(1 * GiB));
+        Require(account.HoldsBackSpeculation(8 * GiB));
+        Require(account.CurrentUsage() == 3 * GiB);
+    }
+
+    // New allocations hide the drop: an eviction does not count longer than its resources live.
+    {
+        MemoryUsageAccount account;
+        account.Configure(8 * GiB, true);
+        account.BeginFrameDriverUsage(5 * GiB);
+        account.FinishEvictionPass(5 * GiB, 1 * GiB);
+        for (uint32_t frame = 0; frame < 7; ++frame) {
+            Require(account.BeginFrameDriverUsage(5 * GiB) == 4 * GiB);
+        }
+        Require(account.BeginFrameDriverUsage(5 * GiB) == 5 * GiB);
     }
 
     // Fallback mode (no driver usage): textures + buffers counted once and shared.

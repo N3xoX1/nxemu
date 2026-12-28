@@ -799,6 +799,12 @@ constexpr std::array<Scenario, 22> SCENARIOS{{
 } // namespace
 
 int main(int argc, char** argv) {
+    // The caches only count evictions for the memory profile
+#ifdef _WIN32
+    _putenv_s("NXEMU_MEMORY_PROFILE", "1");
+#else
+    setenv("NXEMU_MEMORY_PROFILE", "1", 1);
+#endif
     for (const Scenario& scenario : SCENARIOS) {
         if (argc > 1 && std::string_view{argv[1]} != scenario.name) {
             continue;

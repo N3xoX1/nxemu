@@ -245,7 +245,8 @@ private:
     struct BackgroundWarmup;
     std::unique_ptr<BackgroundWarmup> background_warmup;
     void StartBackgroundWarmup(std::deque<StoredBuild> builds);
-    void QueueBackgroundBuild();
+    /// @p despite_pressure lets one build through while memory is nearly full
+    void QueueBackgroundBuild(bool despite_pressure = false);
     void PublishBackgroundBuilds();
     void ResumeBackgroundWarmup() noexcept;
     [[nodiscard]] bool IsUnderMemoryPressure() const noexcept;

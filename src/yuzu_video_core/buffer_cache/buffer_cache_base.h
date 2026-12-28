@@ -285,10 +285,6 @@ public:
         memory_usage = account;
     }
 
-    [[nodiscard]] EvictionReuploadCounter::Stats EvictionStats() const noexcept {
-        return eviction_reuploads.GetStats();
-    }
-
     void TickFrame();
 
     void WriteMemory(DAddr device_addr, uint64_t size);

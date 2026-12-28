@@ -565,7 +565,6 @@ void Device::DetectCapabilities() {
     metal3 = device->supportsFamily(MTL::GPUFamilyMetal3);
     metal4 = device->supportsFamily(MTL::GPUFamilyMetal4);
     argument_buffers_tier2 = device->argumentBuffersSupport() == MTL::ArgumentBuffersTier2;
-    float32_filtering = device->supports32BitFloatFiltering();
     raster_order_groups = device->areRasterOrderGroupsSupported();
     shader_stencil_export =
         device->supportsFamily(MTL::GPUFamilyApple5) || device->supportsFamily(MTL::GPUFamilyMac2);

@@ -90,7 +90,7 @@ public:
         return metal3;
     }
 
-    /// MTL4 command queue. Null unless SupportsMetal4().
+    /// MTL4 command queue.
     [[nodiscard]] MTL4::CommandQueue* GetMTL4Queue() const noexcept {
         return mtl4_queue.get();
     }
@@ -281,7 +281,6 @@ private:
     bool metal4{};
     bool bc_texture_compression{};
     bool depth24_stencil8{};
-    bool float32_filtering{};
     bool stage_boundary_counters{};
     bool raster_order_groups{};
     bool shader_stencil_export{};

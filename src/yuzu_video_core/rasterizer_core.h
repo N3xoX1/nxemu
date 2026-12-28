@@ -596,7 +596,7 @@ protected:
     /// Undoes it, for the start of the destructor of Derived, while the caches and the scheduler are
     /// all still there. The fence worker uses them until it joins.
     void DisconnectCaches() {
-        Self().Pipelines().SetMemoryUsageAccount(nullptr);
+        // Not the pipelines: their workers may still read the account, which outlives them
         Self().Buffers().SetMemoryUsageAccount(nullptr);
         Self().Textures().SetMemoryUsageAccount(nullptr);
         Self().DeviceMemory().SetCoherenceManager(nullptr);

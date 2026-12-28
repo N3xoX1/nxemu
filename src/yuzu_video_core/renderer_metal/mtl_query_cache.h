@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <vector>
 
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
@@ -38,6 +39,7 @@ class Device;
 class Scheduler;
 class StagingBufferPool;
 
+struct HostResult;
 struct QueryCacheRuntimeImpl;
 
 class QueryCacheRuntime {
@@ -54,7 +56,13 @@ public:
     ~QueryCacheRuntime();
 
     template <typename SyncValuesType>
-    void SyncValues(std::span<SyncValuesType> values, MTL::Buffer* base_src_buffer = nullptr);
+    void SyncValues(std::span<SyncValuesType> values);
+
+    /// A host buffer holds this memory. If none does, a later one takes the result from there.
+    [[nodiscard]] bool IsHostResultUsed(DAddr address, uint64_t size);
+    /// Copies results to the host buffers that hold their memory. The later ones of the list are
+    /// the newest. Changes the list.
+    void CopyHostResults(std::vector<HostResult>& results);
 
     void Barriers(bool is_prebarrier);
 
@@ -93,7 +101,6 @@ public:
     void ClearGpuPredicate() noexcept;
     [[nodiscard]] bool HasActiveGpuPredicate(const void* engine) const noexcept;
     [[nodiscard]] bool IsGpuPredicateCpuResolved() const noexcept;
-    [[nodiscard]] bool GpuPredicateCpuResult() const noexcept;
     [[nodiscard]] bool IsGpuPredicateFromBuffer() const noexcept;
     [[nodiscard]] uint64_t GpuPredicateWaitTick() const noexcept;
     [[nodiscard]] bool EvaluateGpuPredicateOnCpu(Tegra::MemoryManager* gpu_memory,

@@ -187,7 +187,6 @@ private:
     void BeforeChannelReleased(int32_t channel_id);
     void OnFrameEnd();
     void AfterFrameEnd() {
-        m_query_cache.ReleaseIdleResultPages();
         m_pipeline_cache.EndFrame();
     }
 
@@ -421,6 +420,17 @@ private:
                                     bool descriptors_synced = false,
                                     VtgStageBindings* vtg_bindings = nullptr,
                                     GraphicsPipeline** out_pipeline = nullptr);
+
+    enum class PredicateDecision {
+        Draw,
+        Skip,
+        TestOnGpu, ///< MakePredicatedDraw gives the arguments that draw or skip
+    };
+
+    /// Conditional rendering, for a draw or a clear
+    [[nodiscard]] PredicateDecision DecidePredicate(bool can_test_on_gpu);
+    /// Waits for the values if the GPU still counts them
+    [[nodiscard]] bool EvaluatePredicateOnCpu();
 
     // The stages of DrawImpl, in order. Those that return a bool drop the draw when it is false.
 

@@ -161,22 +161,10 @@ public:
     struct DimensionsStorage {
         Owned<MTL::Texture> texture;
         uint64_t resource_id{};
-        uint64_t bytes{};
         Scheduler* scheduler{};
 
         ~DimensionsStorage();
     };
-
-    [[nodiscard]] uint64_t DimensionsMemoryUsage() const {
-        uint64_t bytes{};
-        for (const std::pair<const uint64_t, std::weak_ptr<DimensionsStorage>>& entry :
-             dimensions_by_extent) {
-            if (const std::shared_ptr<DimensionsStorage> storage = entry.second.lock()) {
-                bytes += storage->bytes;
-            }
-        }
-        return bytes;
-    }
 
     // Only the owning views retain storage, including views awaiting GPU retirement.
     std::unordered_map<uint64_t, std::weak_ptr<DimensionsStorage>> dimensions_by_extent;

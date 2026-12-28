@@ -784,6 +784,9 @@ private:
 
     /// Runs the Garbage Collector.
     uint64_t RunGarbageCollector();
+    /// Evicts the images whose readback is done, and nothing else
+    uint64_t FinishGCReadbacks();
+    void InvalidateCollectedImages();
 
     void PrepareRenderTargets(bool is_clear, const VideoCommon::IR::ClearCommand* clear);
 
@@ -1008,6 +1011,8 @@ private:
     /// Images the GPU wrote later cover all the guest memory of the image
     [[nodiscard]] bool IsCoveredByNewerWrites(ImageId id, const ImageBase& image);
     uint64_t PollGCReadbacks();
+    [[nodiscard]] uint64_t ImageBaseBytes(const ImageBase& image) noexcept;
+    /// With the scaled copy
     [[nodiscard]] uint64_t ImageTrackedBytes(const ImageBase& image) noexcept;
     void CancelPendingDownloads(ImageId id);
     /// CancelPendingDownloads for several images, in one walk of the queued downloads

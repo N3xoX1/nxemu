@@ -804,6 +804,7 @@ uint64_t TextureCacheRuntime::SampledSamplerId(VideoCommon::SamplerId id, const 
 }
 
 void TextureCacheRuntime::TickFrame() {
+    std::erase_if(dimensions_by_extent, [](const auto& item) { return item.second.expired(); });
     image_slots.Reclaim(scheduler.GetMasterSemaphore().KnownGpuTick());
     ++frame_index;
     // Retired buffers are GPU allocations: no host heap trim on the GPU thread for them
@@ -3478,7 +3479,6 @@ uint64_t ImageView::DimensionsResourceId(TextureCacheRuntime& runtime_) {
     std::shared_ptr<TextureCacheRuntime::DimensionsStorage> storage =
         std::make_shared<TextureCacheRuntime::DimensionsStorage>();
     storage->resource_id = tex->gpuResourceID()._impl;
-    storage->bytes = tex->allocatedSize();
     storage->scheduler = &runtime_.scheduler;
     storage->texture = std::move(tex);
     cached = storage;

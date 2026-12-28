@@ -573,38 +573,36 @@ bool RasterizerMetal::SelectDrawPipeline(DrawContext& draw) {
     return true;
 }
 
-bool RasterizerMetal::TestDrawPredicate(DrawContext& draw) {
-    if (m_query_cache_runtime.HasActiveGpuPredicate(maxwell3d)) {
-        const auto eval_cpu = [&]() -> bool {
-            return m_query_cache_runtime.EvaluateGpuPredicateOnCpu(
-                gpu_memory, maxwell3d,
-                [this](DAddr addr, uint64_t size) { m_query_cache.FlushRegion(addr, size); });
-        };
-        if (m_query_cache_runtime.IsGpuPredicateCpuResolved()) {
-            if (!m_query_cache_runtime.GpuPredicateCpuResult()) {
-                return false;
-            }
-        } else if (!m_query_cache_runtime.IsGpuPredicateFromBuffer() &&
-                   m_scheduler.IsFree(m_query_cache_runtime.GpuPredicateWaitTick())) {
-            if (!eval_cpu()) {
-                return false;
-            }
-        } else if (draw.guest_indirect != nullptr || draw.vtg != nullptr ||
-                   draw.xfb_capture != nullptr) {
-            if (!eval_cpu()) {
-                return false;
-            }
-        } else {
-            // Ensure the pass/compute that wrote the visibility slots or predicate buffer
-            // is in a strictly earlier submission so RecordUploadCompute on
-            // mtl4_upload_encoder reads finalized data without closing this draw's TBDR pass.
-            if (m_query_cache_runtime.GpuPredicateWaitTick() >= m_scheduler.CurrentTick()) {
-                m_scheduler.Flush();
-            }
-            draw.use_gpu_predicate = true;
-        }
+bool RasterizerMetal::EvaluatePredicateOnCpu() {
+    return m_query_cache_runtime.EvaluateGpuPredicateOnCpu(
+        gpu_memory, maxwell3d,
+        [this](DAddr addr, uint64_t size) { m_query_cache.FlushRegion(addr, size); });
+}
+
+RasterizerMetal::PredicateDecision RasterizerMetal::DecidePredicate(bool can_test_on_gpu) {
+    if (!m_query_cache_runtime.HasActiveGpuPredicate(maxwell3d)) {
+        return PredicateDecision::Draw;
     }
-    return true;
+    const bool is_known = m_query_cache_runtime.IsGpuPredicateCpuResolved() ||
+                          (!m_query_cache_runtime.IsGpuPredicateFromBuffer() &&
+                           m_scheduler.IsFree(m_query_cache_runtime.GpuPredicateWaitTick()));
+    if (is_known || !can_test_on_gpu) {
+        return EvaluatePredicateOnCpu() ? PredicateDecision::Draw : PredicateDecision::Skip;
+    }
+    // Ensure the pass/compute that wrote the visibility slots or predicate buffer
+    // is in a strictly earlier submission so RecordUploadCompute on
+    // mtl4_upload_encoder reads finalized data without closing this draw's TBDR pass.
+    if (m_query_cache_runtime.GpuPredicateWaitTick() >= m_scheduler.CurrentTick()) {
+        m_scheduler.Flush();
+    }
+    return PredicateDecision::TestOnGpu;
+}
+
+bool RasterizerMetal::TestDrawPredicate(DrawContext& draw) {
+    const PredicateDecision decision = DecidePredicate(
+        draw.guest_indirect == nullptr && draw.vtg == nullptr && draw.xfb_capture == nullptr);
+    draw.use_gpu_predicate = decision == PredicateDecision::TestOnGpu;
+    return decision != PredicateDecision::Skip;
 }
 
 uint64_t RasterizerMetal::BeginDrawBindings(const DrawContext& draw) {
@@ -989,9 +987,7 @@ bool RasterizerMetal::ResolveDrawPredicate(DrawContext& draw) {
     }
     const PatchedIndirect args = m_query_cache_runtime.MakePredicatedDraw(params);
     if (!args.valid) {
-        return m_query_cache_runtime.EvaluateGpuPredicateOnCpu(
-            gpu_memory, maxwell3d,
-            [this](DAddr addr, uint64_t size) { m_query_cache.FlushRegion(addr, size); });
+        return EvaluatePredicateOnCpu();
     }
     if (params.is_indexed) {
         // The arguments have no first index

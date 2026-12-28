@@ -4,6 +4,7 @@
 #pragma once
 
 #include <atomic>
+#include <bit>
 
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_video_core/address_types.h"
@@ -14,7 +15,6 @@ namespace VideoCommon {
 enum class QueryFlagBits : uint32_t {
     HasTimestamp = 1 << 0,       ///< Indicates if this query has a timestamp.
     IsFinalValueSynced = 1 << 1, ///< Indicates if the query has been synced in the host
-    IsHostSynced = 1 << 2,       ///< Indicates if the query has been synced in the host
     IsGuestSynced = 1 << 3,      ///< Indicates if the query has been synced with the guest.
     IsHostManaged = 1 << 4,      ///< Indicates if this query points to a host query
     IsRewritten = 1 << 5,        ///< Indicates if this query was rewritten by another query
@@ -28,10 +28,12 @@ class QueryBase {
 public:
     static constexpr uint32_t AsyncSkipByteMaskBits = 0xFFFFU;
     static constexpr uint32_t AsyncInvalidatedBit = 1U << 16;
-    static constexpr uint32_t AsyncRewrittenBit = 1U << 17;
     static constexpr uint32_t AsyncFinalValueSyncedBit = 1U << 18;
     static constexpr uint32_t AsyncPublishedBit = 1U << 19;
     static constexpr uint32_t AsyncReadPublishedBit = 1U << 20;
+    static constexpr uint32_t AsyncHostSyncedBit = 1U << 21;
+    /// One bit for each 32-bit word of the value
+    static constexpr uint32_t AsyncHostReplacedShift = 22;
 
     DAddr guest_address{};
     QueryFlagBits flags{};
@@ -39,7 +41,8 @@ public:
     /// Cross-thread state shared between GPU producer, CPU invalidation/flush, and
     /// GPUFencingThread without mutating non-atomic `flags`.
     /// Low 16 bits store per-byte skip masks for bytes already overwritten by a newer
-    /// published report; upper bits store invalidation, rewrite, value-sync, and publication.
+    /// published report; upper bits store invalidation, value-sync, publication, and the state
+    /// of the copy the GPU reads in the host buffers.
     std::atomic<uint32_t> async_cancel_flags{};
 
     [[nodiscard]] uint64_t ReportSize() const noexcept {
@@ -70,7 +73,9 @@ public:
         const uint32_t count = static_cast<uint32_t>(ov_end - ov_begin);
         const uint32_t mask = ((count >= 16U ? 0xFFFFU : ((1U << count) - 1U)) << ov_begin) &
                          AsyncSkipByteMaskBits;
-        const uint32_t after = async_cancel_flags.fetch_or(mask, std::memory_order_release) | mask;
+        const uint32_t replaced = ValueWords(mask) << AsyncHostReplacedShift;
+        const uint32_t after =
+            async_cancel_flags.fetch_or(mask | replaced, std::memory_order_release) | mask;
         const uint32_t full = FullByteMask();
         return (after & full) == full;
     }
@@ -79,8 +84,38 @@ public:
         async_cancel_flags.fetch_or(AsyncInvalidatedBit, std::memory_order_release);
     }
 
-    void MarkAsyncRewritten() noexcept {
-        async_cancel_flags.fetch_or(AsyncRewrittenBit, std::memory_order_release);
+    /// The value is, or is about to be, in the host buffers.
+    void MarkHostSynced() noexcept {
+        async_cancel_flags.fetch_or(AsyncHostSyncedBit, std::memory_order_release);
+    }
+
+    /// A newer report over `[write_addr, write_addr + write_size)` is copied to the host buffers
+    /// instead of these bytes. Guest memory still gets both values, one after the other.
+    void MarkHostReplaced(DAddr write_addr, uint64_t write_size) noexcept {
+        uint32_t words = 0;
+        for (uint64_t offset = 0; offset < ValueSize(); offset += sizeof(uint32_t)) {
+            const DAddr word = guest_address + offset;
+            if (word < write_addr + write_size && write_addr < word + sizeof(uint32_t)) {
+                words |= 1U << (offset / sizeof(uint32_t));
+            }
+        }
+        async_cancel_flags.fetch_or(words << AsyncHostReplacedShift, std::memory_order_release);
+    }
+
+    struct ValueRange {
+        uint32_t offset;
+        uint32_t size;
+    };
+
+    /// Part of the value the host buffers take from this report, empty once it was replaced
+    [[nodiscard]] ValueRange HostRange() const noexcept {
+        const uint32_t replaced =
+            async_cancel_flags.load(std::memory_order_acquire) >> AsyncHostReplacedShift;
+        const uint32_t words = ValueWords(FullByteMask()) & ~replaced;
+        return ValueRange{
+            .offset = words == 2U ? 4U : 0U,
+            .size = static_cast<uint32_t>(std::popcount(words)) * 4U,
+        };
     }
 
     void MarkFinalValueSynced() noexcept {
@@ -115,8 +150,8 @@ public:
         return (async_cancel_flags.load(std::memory_order_acquire) & AsyncInvalidatedBit) != 0;
     }
 
-    [[nodiscard]] bool IsAsyncRewritten() const noexcept {
-        return (async_cancel_flags.load(std::memory_order_acquire) & AsyncRewrittenBit) != 0;
+    [[nodiscard]] bool IsHostSynced() const noexcept {
+        return (async_cancel_flags.load(std::memory_order_acquire) & AsyncHostSyncedBit) != 0;
     }
 
     [[nodiscard]] bool IsFinalValueSynced() const noexcept {
@@ -141,6 +176,12 @@ public:
     /// This report, written after `older`, leaves nothing of its value.
     [[nodiscard]] bool ReplacesValueOf(const QueryBase& older) const noexcept {
         return older.guest_address == guest_address && older.ValueSize() <= ValueSize();
+    }
+
+private:
+    /// Words of the value the byte mask touches
+    [[nodiscard]] static constexpr uint32_t ValueWords(uint32_t byte_mask) noexcept {
+        return ((byte_mask & 0x0FU) != 0 ? 1U : 0U) | ((byte_mask & 0xF0U) != 0 ? 2U : 0U);
     }
 
 protected:

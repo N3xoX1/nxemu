@@ -87,7 +87,9 @@ uint64_t BufferCache<P>::RunGarbageCollector() {
         Buffer& buffer = slot_buffers[buffer_id];
         const uint64_t size = buffer.SizeBytes();
         evicted_bytes += Common::AlignUp(size, 1024);
-        eviction_reuploads.RecordEviction(buffer.CpuAddr(), size);
+        if (IsMemoryProfileEnabled()) {
+            eviction_reuploads.RecordEviction(buffer.CpuAddr(), size);
+        }
         DownloadBufferMemory(buffer);
         DeleteBuffer(buffer_id);
         return false;
@@ -152,12 +154,11 @@ void BufferCache<P>::TickFrame() {
         total_used_memory = tracked_buffer_bytes;
     }
     if (total_used_memory >= memory_levels.expected) {
-        const uint64_t driver_before = memory_usage ? memory_usage->RawDriverUsage() : 0;
         const uint64_t evicted_bytes = RunGarbageCollector();
         if (memory_usage && evicted_bytes != 0) {
             if (reports_usage) {
                 total_used_memory = memory_usage->FinishEvictionPass(
-                    driver_before, runtime.GetDeviceMemoryUsage(), evicted_bytes);
+                    runtime.GetDeviceMemoryUsage(), evicted_bytes);
             } else {
                 total_used_memory = memory_usage->SetBufferBytes(tracked_buffer_bytes);
             }
@@ -166,11 +167,7 @@ void BufferCache<P>::TickFrame() {
     ++frame_tick;
     RemoveUnusedSparseBuffers();
 
-    static const bool profile_memory = [] {
-        const char* const value = std::getenv("NXEMU_MEMORY_PROFILE");
-        return value != nullptr && value[0] == '1';
-    }();
-    if (profile_memory && frame_tick % 300 == 0) {
+    if (IsMemoryProfileEnabled() && frame_tick % 300 == 0) {
         const EvictionReuploadCounter::Stats gc_stats = eviction_reuploads.GetStats();
         LOG_INFO(HW_GPU,
                  "Buffer memory: device_used_mib={} tracked_mib={} evictions={} reuploads={} "

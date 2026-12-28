@@ -1237,6 +1237,8 @@ struct PipelineCache::BackgroundWarmup {
     std::atomic<bool> has_ready{false};
     std::atomic<bool> has_paused{false};
     size_t paused_slots{0};
+    /// When the pause began, or when it last let a build through
+    std::chrono::steady_clock::time_point paused_since;
     bool stopping{false};
 };
 
@@ -1343,7 +1345,7 @@ void PipelineCache::StartBackgroundWarmup(std::deque<StoredBuild> builds) {
 bool PipelineCache::IsUnderMemoryPressure() const noexcept {
     if (memory_usage != nullptr) {
         if (device.CanReportMemoryUsage()) {
-            memory_usage->RecordDriverUsage(device.GetDeviceMemoryUsage());
+            return memory_usage->HoldsBackSpeculation(device.GetDeviceMemoryUsage());
         }
         return memory_usage->HoldsBackSpeculation();
     }
@@ -1354,8 +1356,8 @@ bool PipelineCache::IsUnderMemoryPressure() const noexcept {
     return false;
 }
 
-void PipelineCache::QueueBackgroundBuild() {
-    workers->QueueWork([this] {
+void PipelineCache::QueueBackgroundBuild(bool despite_pressure) {
+    workers->QueueWork([this, despite_pressure] {
         BackgroundWarmup& warmup = *background_warmup;
         StoredBuild build;
         {
@@ -1363,8 +1365,10 @@ void PipelineCache::QueueBackgroundBuild() {
             if (warmup.stopping || warmup.builds.empty()) {
                 return;
             }
-            if (IsUnderMemoryPressure()) {
-                ++warmup.paused_slots;
+            if (!despite_pressure && IsUnderMemoryPressure()) {
+                if (warmup.paused_slots++ == 0) {
+                    warmup.paused_since = std::chrono::steady_clock::now();
+                }
                 warmup.has_paused.store(true, std::memory_order_release);
                 return;
             }
@@ -1385,9 +1389,7 @@ void PipelineCache::ResumeBackgroundWarmup() noexcept {
     if (!background_warmup || !background_warmup->has_paused.load(std::memory_order_acquire)) {
         return;
     }
-    if (IsUnderMemoryPressure()) {
-        return;
-    }
+    const bool pressured = IsUnderMemoryPressure();
     size_t to_resume = 0;
     {
         std::scoped_lock lock{background_warmup->mutex};
@@ -1395,16 +1397,25 @@ void PipelineCache::ResumeBackgroundWarmup() noexcept {
             return;
         }
         to_resume = background_warmup->paused_slots;
-        background_warmup->paused_slots = 0;
-        background_warmup->has_paused.store(false, std::memory_order_release);
+        if (pressured) {
+            const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+            if (now - background_warmup->paused_since <
+                VideoCommon::MemoryBudget::SpeculationMaxWait) {
+                return;
+            }
+            background_warmup->paused_since = now;
+            to_resume = std::min<size_t>(to_resume, 1);
+        }
+        background_warmup->paused_slots -= to_resume;
+        background_warmup->has_paused.store(background_warmup->paused_slots != 0,
+                                            std::memory_order_release);
     }
     for (size_t index = 0; index < to_resume; ++index) {
-        QueueBackgroundBuild();
+        QueueBackgroundBuild(pressured);
     }
 }
 
 void PipelineCache::PublishBackgroundBuilds() {
-    ResumeBackgroundWarmup();
     if (!background_warmup || !background_warmup->has_ready.load(std::memory_order_acquire)) {
         return;
     }
