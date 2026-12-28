@@ -679,6 +679,12 @@ target_include_directories(test_spirv_barrier_outputs PRIVATE "${CMAKE_SOURCE_DI
 target_link_libraries(test_spirv_barrier_outputs PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_spirv_barrier_outputs)
 
+# Undefined values that two ifs in a row on one condition leave: a crash in NVIDIA's compiler.
+add_executable(test_spirv_chained_undef spirv_chained_undef/chained_undef.cpp)
+target_include_directories(test_spirv_chained_undef PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_spirv_chained_undef PRIVATE nxemu_test_support shader_recompiler yuzu_common)
+nxemu_unit_test(test_spirv_chained_undef)
+
 # Compute write tracking: merge placement and decorations of interned array types.
 # Shader analysis stops on its own: branch table walks, programs with no end, exponential inlining.
 add_executable(test_shader_analysis_bounds shader_analysis_bounds/bounds.cpp)
