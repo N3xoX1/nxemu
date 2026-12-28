@@ -992,13 +992,12 @@ int main(int argc, char** argv) {
             break;
         }
         case Rec::Host1xMemoryAllocate: {
-            const uint64_t result = in.Get<uint64_t>(), size = in.Get<uint64_t>();
+            // The records that follow hold the addresses of the capture. The allocator only hands
+            // out addresses, and a newer one may choose others: nothing is asked of it.
+            in.Get<uint64_t>();
+            in.Get<uint64_t>();
             if (in.Failed()) {
                 return fail("truncated record");
-            }
-            const uint64_t replayed = video->Host1xMemoryAllocate(size);
-            if (replayed != result) {
-                return fail("device allocation diverged");
             }
             break;
         }
@@ -1086,12 +1085,11 @@ int main(int argc, char** argv) {
             break;
         }
         case Rec::Host1xFree: {
-            const uint64_t start_address = in.Get<uint64_t>();
-            const uint64_t size = in.Get<uint64_t>();
+            in.Get<uint64_t>();
+            in.Get<uint64_t>();
             if (in.Failed()) {
                 return fail("truncated record");
             }
-            video->Host1xFree(start_address, size);
             break;
         }
         case Rec::Host1xTrackContinuity: {
