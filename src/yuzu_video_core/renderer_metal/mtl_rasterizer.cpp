@@ -585,36 +585,9 @@ bool RasterizerMetal::ConfigureComputeResources(
     {
         m_buffer_cache.UnbindComputeTextureBuffers();
         size_t texel_view_it = 0;
-        size_t index = 0;
-        const auto bind = [&](uint32_t count, bool is_image, bool is_written,
-                              Shader::ImageFormat declared) {
-            for (uint32_t element = 0; element < count; ++element) {
-                const VideoCommon::ImageViewId id = views[texel_view_it++].id;
-                if (id) {
-                    ImageView& view = m_texture_cache.GetImageView(id);
-                    m_buffer_cache.BindComputeTextureBuffer(index, view.gpu_addr,
-                                                            view.BufferSize(),
-                                                            TexelBufferFormat(view.format, is_image,
-                                                                              declared),
-                                                            is_written);
-                } else {
-                    // Unreachable today, FillImageViews always assigns an id.
-                    static std::atomic<uint32_t> reported{0};
-                    if (reported++ < 4) {
-                        LOG_ERROR(Render_Metal,
-                                  "Texel buffer slot {} has no view; later bindings will shift",
-                                  index);
-                    }
-                }
-                ++index;
-            }
-        };
-        for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
-            bind(desc.count, false, false, Shader::ImageFormat::Typeless);
-        }
-        for (const Shader::ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
-            bind(desc.count, true, desc.is_written, desc.format);
-        }
+        BindTexelBuffers(std::nullopt, info.texture_buffer_descriptors,
+                         info.image_buffer_descriptors, std::span(views.data(), views.size()),
+                         texel_view_it);
     }
 
     m_buffer_cache.UpdateComputeBuffers(qmd);
@@ -655,33 +628,11 @@ bool RasterizerMetal::ConfigureComputeResources(
         }
     }
 
-    const std::span<MTL::Texture* const> texel_views = m_buffer_cache_runtime.GetTexelViews();
-    MTL::Texture* const null_texel = m_buffer_cache_runtime.GetNullTexelView();
-    size_t texel_it = 0;
-    const auto next_texel = [&]() -> MTL::Texture* {
-        MTL::Texture* const view = texel_it < texel_views.size() ? texel_views[texel_it++] : nullptr;
-        return view != nullptr ? view : null_texel;
-    };
-
     RescalingMasks rescaling{};
 
     size_t view_it = 0;
     size_t sampler_it = 0;
-    for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
-        for (uint32_t element = 0; element < desc.count; ++element) {
-            ++view_it;
-            // Read view, then the view with the guest's size.
-            m_argument_buffer.AddImage(next_texel(), false);
-            m_argument_buffer.AddImage(next_texel(), false);
-        }
-    }
-    for (const Shader::ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
-        for (uint32_t element = 0; element < desc.count; ++element) {
-            ++view_it;
-            m_argument_buffer.AddImage(next_texel(), desc.is_written);
-            m_argument_buffer.AddImage(next_texel(), desc.is_written);
-        }
-    }
+    AddTexelBufferArguments(info.texture_buffer_descriptors, info.image_buffer_descriptors, view_it);
     const ImageView& null_view = m_texture_cache.GetImageView(VideoCommon::NULL_IMAGE_VIEW_ID);
     size_t direct_index = 0;
     boost::container::small_vector<uint64_t, 64> array_samplers;
@@ -755,28 +706,8 @@ bool RasterizerMetal::ConfigureComputeResources(
             }
         }
     }
-    for (const Shader::ImageDescriptor& desc : info.image_descriptors) {
-        bool desc_rescaled = false;
-        MTL::Texture* const null_img = null_view.Handle(desc.type);
-        for (uint32_t element = 0; element < desc.count; ++element) {
-            const VideoCommon::ImageViewId id = views[view_it++].id;
-            MTL::Texture* image = nullptr;
-            if (id) {
-                ImageView& view = m_texture_cache.GetImageView(id);
-                if (desc.is_written && !desc.is_direct) {
-                    m_texture_cache.MarkModification(view.image_id);
-                }
-                if (track_rescaling) {
-                    desc_rescaled |= m_texture_cache.IsRescaling(view);
-                }
-                image = view.StorageView(desc.type, desc.format);
-            }
-            m_argument_buffer.AddImage(image != nullptr ? image : null_img, desc.is_written);
-        }
-        if (track_rescaling) {
-            rescaling.PushImage(desc_rescaled);
-        }
-    }
+    AddImageArguments(info.image_descriptors, std::span(views.data(), views.size()), view_it,
+                      null_view, track_rescaling ? &rescaling : nullptr, nullptr);
     if (info.runtime_image_write_mask_words != 0) {
         const uint32_t mask_bytes = info.runtime_image_write_mask_words * sizeof(uint32_t);
         out_runtime_image_writes.mask = m_staging_pool.Request(mask_bytes, MemoryUsage::Download);
@@ -1127,6 +1058,70 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
         return;
     }
 
+    // indirect_buffer holds the grid of a GPU-driven dispatch, null for any other
+    const auto record_dispatch = [&](MTL::Buffer* indirect_buffer, uint32_t indirect_offset,
+                                     const MTL::Size& grid) {
+        m_scheduler.RequestOutsideRenderPassOperationContext();
+        if (m_scheduler.CurrentTick() != m_last_compute_tick ||
+            m_scheduler.RecordEpoch() != m_last_compute_record_epoch) {
+            m_compute_batch.Reset();
+        }
+        const bool need_compute_barrier =
+            !m_compute_batch.IsActive() ||
+            m_compute_batch.ConflictsWithDispatch(
+                dispatch_accesses.Buffers(), dispatch_accesses.Images(), dispatch_accesses.untracked,
+                dispatch_accesses.dynamic_image_reads);
+        if (need_compute_barrier) {
+            m_compute_batch.Reset();
+        }
+        m_compute_batch.AppendDispatch(false, 0U, dispatch_accesses.Buffers(),
+                                       dispatch_accesses.Images(), dispatch_accesses.untracked,
+                                       dispatch_accesses.has_image_writes,
+                                       dispatch_accesses.dynamic_image_reads);
+
+        m_scheduler.Record([pipeline, indirect_buffer, indirect_offset, grid, threadgroup, declared, argument_buffer,
+                            table_argument_buffer, compute_uses_push, compute_push,
+                            compute_push_size, need_compute_barrier](CommandContext& context) {
+            pipeline->WaitBuilt();
+            // Before any return: later dispatches count on this barrier even if this one is skipped
+            ComputeEncoder encoder = context.RequestCompute(need_compute_barrier);
+            if (encoder == nullptr) {
+                return;
+            }
+            MTL::ComputePipelineState* const state = pipeline->Handle();
+            if (state == nullptr) {
+                return;
+            }
+            const uint32_t max_threads = pipeline->GetMaxTotalThreadsPerThreadgroup();
+            if (declared > max_threads) {
+                LOG_WARNING(Render_Metal, "Compute kernel wants {} threads per group, max is {}",
+                            declared, max_threads);
+                return;
+            }
+            encoder->setComputePipelineState(state);
+            if (argument_buffer.buffer != nullptr) {
+                encoder->setBuffer(argument_buffer.buffer, argument_buffer.offset,
+                                   BindingMap::ARGUMENT_BUFFER_INDEX);
+            }
+            if (table_argument_buffer.buffer != nullptr) {
+                encoder->setBuffer(table_argument_buffer.buffer, table_argument_buffer.offset,
+                                   BindingMap::COMPUTE_TABLE_ARGUMENT_BUFFER_INDEX);
+            }
+            if (compute_uses_push) {
+                encoder->setBytes(&compute_push, compute_push_size,
+                                  BindingMap::COMPUTE_PUSH_CONSTANT_INDEX);
+            }
+
+            if (indirect_buffer != nullptr) {
+                encoder->dispatchThreadgroups(indirect_buffer, indirect_offset, threadgroup);
+            } else {
+                encoder->dispatchThreadgroups(grid, threadgroup);
+            }
+        });
+        m_last_compute_tick = m_scheduler.CurrentTick();
+        m_last_compute_record_epoch = m_scheduler.RecordEpoch();
+    };
+
     // A GPU-driven dispatch reads its grid from a buffer the GPU itself wrote,
     // the QMD's grid_dim fields are stale for one.
     const std::optional<GPUVAddr> indirect =
@@ -1152,61 +1147,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
             dispatch_accesses.PushBuffer(handle, indirect_offset, DISPATCH_ARGS_SIZE,
                                          indirect_buffer->CpuAddr() + indirect_offset,
                                          DISPATCH_ARGS_SIZE, false);
-            m_scheduler.RequestOutsideRenderPassOperationContext();
-            if (m_scheduler.CurrentTick() != m_last_compute_tick ||
-                m_scheduler.RecordEpoch() != m_last_compute_record_epoch) {
-                m_compute_batch.Reset();
-            }
-            const bool need_compute_barrier =
-                !m_compute_batch.IsActive() ||
-                m_compute_batch.ConflictsWithDispatch(
-                    dispatch_accesses.Buffers(), dispatch_accesses.Images(),
-                    dispatch_accesses.untracked, dispatch_accesses.dynamic_image_reads);
-            if (need_compute_barrier) {
-                m_compute_batch.Reset();
-            }
-            m_compute_batch.AppendDispatch(false, 0U, dispatch_accesses.Buffers(),
-                                           dispatch_accesses.Images(), dispatch_accesses.untracked,
-                                           dispatch_accesses.has_image_writes,
-                                           dispatch_accesses.dynamic_image_reads);
-            m_scheduler.Record([pipeline, threadgroup, declared, handle, indirect_offset,
-                                argument_buffer, table_argument_buffer, compute_uses_push,
-                                compute_push, compute_push_size,
-                                need_compute_barrier](CommandContext& context) {
-                pipeline->WaitBuilt();
-                // Before any return: later dispatches count on this barrier even if this one is skipped
-                ComputeEncoder encoder = context.RequestCompute(need_compute_barrier);
-                if (encoder == nullptr) {
-                    return;
-                }
-                MTL::ComputePipelineState* const state = pipeline->Handle();
-                if (state == nullptr) {
-                    return;
-                }
-                const uint32_t max_threads = pipeline->GetMaxTotalThreadsPerThreadgroup();
-                if (declared > max_threads) {
-                    LOG_WARNING(Render_Metal,
-                                "Compute kernel wants {} threads per group, max is {}", declared,
-                                max_threads);
-                    return;
-                }
-                encoder->setComputePipelineState(state);
-                if (argument_buffer.buffer != nullptr) {
-                    encoder->setBuffer(argument_buffer.buffer, argument_buffer.offset,
-                                       BindingMap::ARGUMENT_BUFFER_INDEX);
-                }
-                if (table_argument_buffer.buffer != nullptr) {
-                    encoder->setBuffer(table_argument_buffer.buffer, table_argument_buffer.offset,
-                                       BindingMap::COMPUTE_TABLE_ARGUMENT_BUFFER_INDEX);
-                }
-                if (compute_uses_push) {
-                    encoder->setBytes(&compute_push, compute_push_size,
-                                      BindingMap::COMPUTE_PUSH_CONSTANT_INDEX);
-                }
-                encoder->dispatchThreadgroups(handle, indirect_offset, threadgroup);
-            });
-            m_last_compute_tick = m_scheduler.CurrentTick();
-            m_last_compute_record_epoch = m_scheduler.RecordEpoch();
+            record_dispatch(handle, indirect_offset, MTL::Size{});
             m_buffer_cache.CopySparseWrites();
         }
         // Released m_buffer_cache.mutex before finish_runtime_image_writes() so we
@@ -1225,61 +1166,7 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
         return;
     }
 
-    m_scheduler.RequestOutsideRenderPassOperationContext();
-    if (m_scheduler.CurrentTick() != m_last_compute_tick ||
-        m_scheduler.RecordEpoch() != m_last_compute_record_epoch) {
-        m_compute_batch.Reset();
-    }
-    const bool need_compute_barrier =
-        !m_compute_batch.IsActive() ||
-        m_compute_batch.ConflictsWithDispatch(
-            dispatch_accesses.Buffers(), dispatch_accesses.Images(), dispatch_accesses.untracked,
-            dispatch_accesses.dynamic_image_reads);
-    if (need_compute_barrier) {
-        m_compute_batch.Reset();
-    }
-    m_compute_batch.AppendDispatch(false, 0U, dispatch_accesses.Buffers(),
-                                   dispatch_accesses.Images(), dispatch_accesses.untracked,
-                                   dispatch_accesses.has_image_writes,
-                                   dispatch_accesses.dynamic_image_reads);
-
-    m_scheduler.Record([pipeline, grid, threadgroup, declared, argument_buffer,
-                        table_argument_buffer, compute_uses_push, compute_push,
-                        compute_push_size, need_compute_barrier](CommandContext& context) {
-        pipeline->WaitBuilt();
-        // Before any return: later dispatches count on this barrier even if this one is skipped
-        ComputeEncoder encoder = context.RequestCompute(need_compute_barrier);
-        if (encoder == nullptr) {
-            return;
-        }
-        MTL::ComputePipelineState* const state = pipeline->Handle();
-        if (state == nullptr) {
-            return;
-        }
-        const uint32_t max_threads = pipeline->GetMaxTotalThreadsPerThreadgroup();
-        if (declared > max_threads) {
-            LOG_WARNING(Render_Metal, "Compute kernel wants {} threads per group, max is {}",
-                        declared, max_threads);
-            return;
-        }
-        encoder->setComputePipelineState(state);
-        if (argument_buffer.buffer != nullptr) {
-            encoder->setBuffer(argument_buffer.buffer, argument_buffer.offset,
-                               BindingMap::ARGUMENT_BUFFER_INDEX);
-        }
-        if (table_argument_buffer.buffer != nullptr) {
-            encoder->setBuffer(table_argument_buffer.buffer, table_argument_buffer.offset,
-                               BindingMap::COMPUTE_TABLE_ARGUMENT_BUFFER_INDEX);
-        }
-        if (compute_uses_push) {
-            encoder->setBytes(&compute_push, compute_push_size,
-                              BindingMap::COMPUTE_PUSH_CONSTANT_INDEX);
-        }
-
-        encoder->dispatchThreadgroups(grid, threadgroup);
-    });
-    m_last_compute_tick = m_scheduler.CurrentTick();
-    m_last_compute_record_epoch = m_scheduler.RecordEpoch();
+    record_dispatch(nullptr, 0, grid);
     if (m_buffer_cache.HasSparseWrites()) {
         std::scoped_lock lock{m_buffer_cache.mutex};
         m_buffer_cache.CopySparseWrites();

@@ -35,6 +35,108 @@ namespace Metal {
 
 using Tegra::Engines::Maxwell3D;
 
+void RasterizerMetal::BindTexelBuffers(
+    std::optional<size_t> stage, std::span<const Shader::TextureBufferDescriptor> texture_buffers,
+    std::span<const Shader::ImageBufferDescriptor> image_buffers,
+    std::span<const VideoCommon::ImageViewInOut> views, size_t& view_it) {
+    size_t index = 0;
+    const auto bind = [&](uint32_t count, bool is_image, bool is_written,
+                          Shader::ImageFormat declared) {
+        for (uint32_t element = 0; element < count; ++element) {
+            const VideoCommon::ImageViewId id = views[view_it++].id;
+            if (id) {
+                ImageView& view = m_texture_cache.GetImageView(id);
+                const VideoCore::Surface::PixelFormat format =
+                    TexelBufferFormat(view.format, is_image, declared);
+                if (stage) {
+                    m_buffer_cache.BindGraphicsTextureBuffer(
+                        *stage, index, view.gpu_addr, view.BufferSize(), format, is_written);
+                } else {
+                    m_buffer_cache.BindComputeTextureBuffer(index, view.gpu_addr, view.BufferSize(),
+                                                            format, is_written);
+                }
+            } else {
+                // Unreachable today, FillImageViews always assigns an id.
+                static std::atomic<uint32_t> reported{0};
+                if (reported++ < 4) {
+                    LOG_ERROR(Render_Metal,
+                              "Texel buffer slot {} has no view; later bindings will shift",
+                              index);
+                }
+            }
+
+            ++index;
+        }
+    };
+    for (const Shader::TextureBufferDescriptor& desc : texture_buffers) {
+        bind(desc.count, false, false, Shader::ImageFormat::Typeless);
+    }
+    for (const Shader::ImageBufferDescriptor& desc : image_buffers) {
+        bind(desc.count, true, desc.is_written, desc.format);
+    }
+}
+
+void RasterizerMetal::AddTexelBufferArguments(
+    std::span<const Shader::TextureBufferDescriptor> texture_buffers,
+    std::span<const Shader::ImageBufferDescriptor> image_buffers, size_t& view_it) {
+    const std::span<MTL::Texture* const> texel_views = m_buffer_cache_runtime.GetTexelViews();
+    MTL::Texture* const null_texel = m_buffer_cache_runtime.GetNullTexelView();
+    size_t texel_it = 0;
+    const auto next_texel = [&]() -> MTL::Texture* {
+        MTL::Texture* const view =
+            texel_it < texel_views.size() ? texel_views[texel_it++] : nullptr;
+        return view != nullptr ? view : null_texel;
+    };
+    for (const Shader::TextureBufferDescriptor& desc : texture_buffers) {
+        for (uint32_t element = 0; element < desc.count; ++element) {
+            ++view_it;
+            // Read view, then the view with the guest's size.
+            m_argument_buffer.AddImage(next_texel(), false);
+            m_argument_buffer.AddImage(next_texel(), false);
+        }
+    }
+    for (const Shader::ImageBufferDescriptor& desc : image_buffers) {
+        for (uint32_t element = 0; element < desc.count; ++element) {
+            ++view_it;
+            m_argument_buffer.AddImage(next_texel(), desc.is_written);
+            m_argument_buffer.AddImage(next_texel(), desc.is_written);
+        }
+    }
+}
+
+void RasterizerMetal::AddImageArguments(std::span<const Shader::ImageDescriptor> images,
+                                        std::span<const VideoCommon::ImageViewInOut> views,
+                                        size_t& view_it, const ImageView& null_view,
+                                        RescalingMasks* rescaling, bool* reads_gpu_texture) {
+    for (const Shader::ImageDescriptor& desc : images) {
+        bool desc_rescaled = false;
+        MTL::Texture* const null_img = null_view.Handle(desc.type);
+        for (uint32_t element = 0; element < desc.count; ++element) {
+            const VideoCommon::ImageViewId id = views[view_it++].id;
+            MTL::Texture* image = nullptr;
+            if (id) {
+                ImageView& view = m_texture_cache.GetImageView(id);
+                // Or a later sync from guest memory overwrites the result.
+                if (desc.is_written && !desc.is_direct) {
+                    m_texture_cache.MarkModification(view.image_id);
+                }
+                if (reads_gpu_texture != nullptr &&
+                    m_texture_cache.IsImageGpuModified(view.image_id)) {
+                    *reads_gpu_texture = true;
+                }
+                if (rescaling != nullptr) {
+                    desc_rescaled |= m_texture_cache.IsRescaling(view);
+                }
+                image = view.StorageView(desc.type, desc.format);
+            }
+            m_argument_buffer.AddImage(image != nullptr ? image : null_img, desc.is_written);
+        }
+        if (rescaling != nullptr) {
+            rescaling->PushImage(desc_rescaled);
+        }
+    }
+}
+
 uint32_t RasterizerMetal::SelectAttachmentReads(const CompactStageInfo& fragment,
                                            std::span<const VideoCommon::Bindings::AttachmentRead> reads,
                                            std::span<VideoCommon::ImageViewInOut> views,
@@ -429,35 +531,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
         size_t texel_view_it = 0;
         for_each_stage([&](size_t metal_index, size_t stage, const CompactStageInfo& info) {
             m_buffer_cache.UnbindGraphicsTextureBuffers(stage);
-            size_t index = 0;
-            const auto bind = [&](uint32_t count, bool is_image, bool is_written,
-                                  Shader::ImageFormat declared) {
-                for (uint32_t element = 0; element < count; ++element) {
-                    const VideoCommon::ImageViewId id = views[texel_view_it++].id;
-                    if (id) {
-                        ImageView& view = m_texture_cache.GetImageView(id);
-                        m_buffer_cache.BindGraphicsTextureBuffer(
-                            stage, index, view.gpu_addr, view.BufferSize(),
-                            TexelBufferFormat(view.format, is_image, declared), is_written);
-                    } else {
-                        // Unreachable today, FillImageViews always assigns an id.
-                        static std::atomic<uint32_t> reported{0};
-                        if (reported++ < 4) {
-                            LOG_ERROR(Render_Metal,
-                                      "Texel buffer slot {} has no view; later bindings will shift",
-                                      index);
-                        }
-                    }
-
-                    ++index;
-                }
-            };
-            for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
-                bind(desc.count, false, false, Shader::ImageFormat::Typeless);
-            }
-            for (const Shader::ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
-                bind(desc.count, true, desc.is_written, desc.format);
-            }
+            BindTexelBuffers(stage, info.texture_buffer_descriptors, info.image_buffer_descriptors,
+                             std::span(views.data(), views.size()), texel_view_it);
             texel_view_it = stage_view_end[metal_index];
         });
     }
@@ -597,37 +672,8 @@ void RasterizerMetal::ConfigureGraphicsResources(
             }
         }
 
-        const auto texture_of = [&](size_t view_index, Shader::TextureType type) -> MTL::Texture* {
-            const VideoCommon::ImageViewId id = views[view_index].id;
-            if (!id) {
-                return nullptr;
-            }
-            return m_texture_cache.GetImageView(id).Handle(type);
-        };
-
-        const std::span<MTL::Texture* const> texel_views = m_buffer_cache_runtime.GetTexelViews();
-        MTL::Texture* const null_texel = m_buffer_cache_runtime.GetNullTexelView();
-        size_t texel_it = 0;
-        const auto next_texel = [&]() -> MTL::Texture* {
-            MTL::Texture* const view =
-                texel_it < texel_views.size() ? texel_views[texel_it++] : nullptr;
-            return view != nullptr ? view : null_texel;
-        };
-        for (const Shader::TextureBufferDescriptor& desc : info.texture_buffer_descriptors) {
-            for (uint32_t element = 0; element < desc.count; ++element) {
-                ++view_it;
-                // Read view, then the view with the guest's size.
-                m_argument_buffer.AddImage(next_texel(), false);
-                m_argument_buffer.AddImage(next_texel(), false);
-            }
-        }
-        for (const Shader::ImageBufferDescriptor& desc : info.image_buffer_descriptors) {
-            for (uint32_t element = 0; element < desc.count; ++element) {
-                ++view_it;
-                m_argument_buffer.AddImage(next_texel(), desc.is_written);
-                m_argument_buffer.AddImage(next_texel(), desc.is_written);
-            }
-        }
+        AddTexelBufferArguments(info.texture_buffer_descriptors, info.image_buffer_descriptors,
+                                view_it);
         const ImageView& null_view = m_texture_cache.GetImageView(VideoCommon::NULL_IMAGE_VIEW_ID);
         const uint64_t view_gen = m_texture_cache_runtime.ViewGeneration();
         size_t direct_index = 0;
@@ -914,32 +960,9 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 active_rescaling.PushTexture(desc_rescaled);
             }
         }
-        for (const Shader::ImageDescriptor& desc : info.image_descriptors) {
-            bool desc_rescaled = false;
-            MTL::Texture* const null_img = null_view.Handle(desc.type);
-            for (uint32_t element = 0; element < desc.count; ++element) {
-                const VideoCommon::ImageViewId id = views[view_it++].id;
-                MTL::Texture* image = nullptr;
-                if (id) {
-                    ImageView& view = m_texture_cache.GetImageView(id);
-                    // Or a later sync from guest memory overwrites the result.
-                    if (desc.is_written && !desc.is_direct) {
-                        m_texture_cache.MarkModification(view.image_id);
-                    }
-                    if (is_vertex_stage && m_texture_cache.IsImageGpuModified(view.image_id)) {
-                        out[metal_index].reads_gpu_texture = true;
-                    }
-                    if (track_stage_rescaling) {
-                        desc_rescaled |= m_texture_cache.IsRescaling(view);
-                    }
-                    image = view.StorageView(desc.type, desc.format);
-                }
-                m_argument_buffer.AddImage(image != nullptr ? image : null_img, desc.is_written);
-            }
-            if (track_stage_rescaling) {
-                active_rescaling.PushImage(desc_rescaled);
-            }
-        }
+        AddImageArguments(info.image_descriptors, std::span(views.data(), views.size()), view_it,
+                          null_view, track_stage_rescaling ? &active_rescaling : nullptr,
+                          is_vertex_stage ? &out[metal_index].reads_gpu_texture : nullptr);
 
         if (vtg != nullptr && track_stage_rescaling) {
             out[metal_index].rescaling_masks = stage_rescaling.Data();

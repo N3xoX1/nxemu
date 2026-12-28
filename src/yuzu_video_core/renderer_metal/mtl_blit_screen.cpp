@@ -53,21 +53,6 @@ namespace Metal {
 namespace {
 // Buffer slot of the host shaders' push constants, in both stages.
 constexpr uint32_t PUSH_CONSTANTS_INDEX = 1;
-Owned<MTL::SamplerState> MakeSampler(const Device& device, MTL::SamplerMinMagFilter filter) {
-    ScopedAutoreleasePool pool;
-
-    MTL::SamplerDescriptor* descriptor = MTL::SamplerDescriptor::alloc()->init();
-    descriptor->setMinFilter(filter);
-    descriptor->setMagFilter(filter);
-    descriptor->setMipFilter(MTL::SamplerMipFilterNotMipmapped);
-    // Clamp, sampling outside the crop rectangle must not wrap the image.
-    descriptor->setSAddressMode(MTL::SamplerAddressModeClampToEdge);
-    descriptor->setTAddressMode(MTL::SamplerAddressModeClampToEdge);
-
-    Owned<MTL::SamplerState> sampler = Adopt(device.GetDevice()->newSamplerState(descriptor));
-    descriptor->release();
-    return sampler;
-}
 
 using HostShader = std::span<const uint32_t>;
 
@@ -167,8 +152,8 @@ BlitScreen::Filter FilterOf(ScalingFilter setting) {
 BlitScreen::BlitScreen(const Device& device_, Scheduler& scheduler_)
     : device{device_}, scheduler{scheduler_} {
     // Both up front, the filter can change at any time and a sampler is cheap.
-    sampler_linear = MakeSampler(device, MTL::SamplerMinMagFilterLinear);
-    sampler_nearest = MakeSampler(device, MTL::SamplerMinMagFilterNearest);
+    sampler_linear = MakeClampSampler(device, MTL::SamplerMinMagFilterLinear);
+    sampler_nearest = MakeClampSampler(device, MTL::SamplerMinMagFilterNearest);
 
     // The plain sample is what every other filter falls back to.
     const FilterProgram standard = ProgramOf(Filter::Standard);

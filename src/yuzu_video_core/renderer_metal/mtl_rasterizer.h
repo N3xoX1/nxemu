@@ -554,6 +554,23 @@ private:
     using ComputeDispatchAccesses =
         VideoCommon::IR::ComputeDispatchAccesses<const MTL::Buffer*, const void*>;
 
+    /// Binds the texel buffers of a stage, or of the compute shader, in the buffer cache. The
+    /// texture cache resolved their views only to find their addresses and sizes.
+    void BindTexelBuffers(std::optional<size_t> stage,
+                          std::span<const Shader::TextureBufferDescriptor> texture_buffers,
+                          std::span<const Shader::ImageBufferDescriptor> image_buffers,
+                          std::span<const VideoCommon::ImageViewInOut> views, size_t& view_it);
+    void AddTexelBufferArguments(std::span<const Shader::TextureBufferDescriptor> texture_buffers,
+                                 std::span<const Shader::ImageBufferDescriptor> image_buffers,
+                                 size_t& view_it);
+    /// @param rescaling Null when the shader does not need it
+    /// @param reads_gpu_texture Set when the GPU wrote one of the images; may be null
+    void AddImageArguments(std::span<const Shader::ImageDescriptor> images,
+                           std::span<const VideoCommon::ImageViewInOut> views, size_t& view_it,
+                           const ImageView& null_view,
+                           VideoCommon::Bindings::RescalingMasks* rescaling,
+                           bool* reads_gpu_texture);
+
     [[nodiscard]] bool ConfigureComputeResources(
         const VideoCommon::IR::ComputeCommand& qmd, ComputePipeline& pipeline,
         StagingBufferRef& out_argument_buffer, StagingBufferRef& out_table_argument_buffer,
