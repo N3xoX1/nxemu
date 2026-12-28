@@ -1,15 +1,17 @@
-#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <vector>
 
-#include "core/loader/hle_zstd_patcher.h"
+#include "core/loader/function_hook_patcher.h"
+#include "core/loader/zstd_call_scanner.h"
 #include <nxemu-module-spec/operating_system.h>
 
 namespace
 {
-using namespace Loader::HleZstdPatcher;
+using namespace Loader::ZstdCallScanner;
+using Loader::FunctionHookPatcher::Plan;
+using Loader::FunctionHookPatcher::SiteBytes;
 
 void Check(bool ok, const char * msg)
 {
@@ -44,6 +46,22 @@ uint32_t EncodeCbnz64(uint32_t pc, uint32_t target, uint32_t reg)
     const int64_t delta = static_cast<int64_t>(target) - static_cast<int64_t>(pc);
     const uint32_t imm19 = static_cast<uint32_t>((delta >> 2) & 0x7FFFF);
     return 0xB5000000U | (imm19 << 5) | (reg & 0x1FU);
+}
+
+uint32_t HookCalls(const std::vector<Call> & calls, const std::vector<uint8_t> & unpatched, std::vector<uint8_t> & image, uint32_t cave)
+{
+    Plan plan;
+    for (uint32_t i = 0; i < calls.size(); ++i)
+    {
+        Check(plan.AddCall(i, calls[i].offset, calls[i].function, unpatched), "a found call can be hooked");
+    }
+    plan.Apply(image, cave);
+    uint32_t written = 0;
+    for (uint32_t i = 0; i < calls.size(); ++i)
+    {
+        written += plan.CountWritten(i);
+    }
+    return written;
 }
 
 void TestStructuralMultiFrameAndWrappers()
@@ -85,23 +103,20 @@ void TestStructuralMultiFrameAndWrappers()
     WriteU32(image, 0x404, EncodeB(0x404, 0x100, true));
     WriteU32(image, 0x408, EncodeB(0x408, 0x180, true));
 
-    std::array<uint8_t, 0x20> bid{};
-    const Plan plan = Analyze(bid, "main", std::span<const uint8_t>(image.data(), kTextSize), kTextVa, {}, {});
-    Check(plan.sites.size() == 3, "expected 3 detected call sites");
-    Check(plan.sites[0].call_site_offset == 0x400 && plan.sites[0].svc_imm == HleZstd::kSvcDecompressMultiFrame, "site 0 MultiFrame");
-    Check(plan.sites[1].call_site_offset == 0x404 && plan.sites[1].svc_imm == HleZstd::kSvcDecompressUsingDDict, "site 1 usingDDict");
-    Check(plan.sites[2].call_site_offset == 0x408 && plan.sites[2].svc_imm == HleZstd::kSvcDecompressDCtx, "site 2 decompressDCtx");
+    const std::vector<Call> calls = Scan(std::span<const uint8_t>(image.data(), kTextSize), kTextVa, {}, {});
+    Check(calls.size() == 3, "expected 3 detected call sites");
+    Check(calls[0].offset == 0x400 && calls[0].name == "ZSTD_decompressMultiFrame", "site 0 MultiFrame");
+    Check(calls[1].offset == 0x404 && calls[1].name == "ZSTD_decompress_usingDDict", "site 1 usingDDict");
+    Check(calls[2].offset == 0x408 && calls[2].name == "ZSTD_decompressDCtx", "site 2 decompressDCtx");
 
     // Simulate a mod overwriting call site 0x408 before Apply runs.
+    const std::vector<uint8_t> unpatched = image;
     WriteU32(image, 0x408, 0xD503201FU); // nop
-    const uint32_t patched = Apply(plan, image, kCaveOff);
+    const uint32_t patched = HookCalls(calls, unpatched, image, kCaveOff);
     Check(patched == 2, "mod-modified call site must be skipped");
     Check(ReadU32(image, 0x408) == 0xD503201FU, "mod instruction preserved");
     Check(ReadU32(image, 0x400) == EncodeB(0x400, kCaveOff, true), "site 0 rewritten to cave");
-    Check(ReadU32(image, 0x404) == EncodeB(0x404, kCaveOff + kTrampolineBytes, true), "site 1 rewritten to cave");
-    Check(ReadU32(image, kCaveOff + 0) == 0xAA0003F0U, "trampoline mov x16, x0");
-    Check(ReadU32(image, kCaveOff + 4) == (0xD4000001U | (HleZstd::kSvcDecompressMultiFrame << 5)), "trampoline svc MultiFrame");
-    Check(ReadU32(image, kCaveOff + 24) == EncodeB(kCaveOff + 24, 0x110, false), "trampoline fallback branch");
+    Check(ReadU32(image, 0x404) == EncodeB(0x404, kCaveOff + SiteBytes, true), "site 1 rewritten to cave");
 }
 
 void TestDynSymAndRejection()
@@ -148,18 +163,17 @@ void TestDynSymAndRejection()
     WriteU32(text, 0x310, EncodeB(0x310, 0x220, true));
 
     const DynSymInfo dynsym{0x10, 0x70, 0xA0, 4 * 24};
-    std::array<uint8_t, 0x20> bid{};
-    const Plan plan = Analyze(bid, "subsdk0", text, 0, rodata, dynsym);
-    Check(plan.sites.size() == 1, "expected only valid defined STT_FUNC ZSTD_decompress site");
-    Check(plan.sites[0].call_site_offset == 0x304 && plan.sites[0].svc_imm == HleZstd::kSvcDecompress, "dynsym ZSTD_decompress");
+    const std::vector<Call> calls = Scan(text, 0, rodata, dynsym);
+    Check(calls.size() == 1, "expected only valid defined STT_FUNC ZSTD_decompress site");
+    Check(calls[0].offset == 0x304 && calls[0].name == "ZSTD_decompress", "dynsym ZSTD_decompress");
 
     // When ZSTD_DCtx_setParameter is present, DCtx-taking functions (e.g. usingDDict) must also
     // be skipped while stateless ZSTD_decompress remains eligible.
     write_str(0x70, "ZSTD_DCtx_setParameter");
     write_sym(0xA0 + 2 * 24, 0x2C, 0x12, 1, 0x210); // make usingDDict a valid STT_FUNC
     const DynSymInfo dynsym_param{0x10, 0x88, 0xA0, 4 * 24};
-    const Plan param_plan = Analyze(bid, "subsdk0", text, 0, rodata, dynsym_param);
-    Check(param_plan.sites.size() == 1 && param_plan.sites[0].svc_imm == HleZstd::kSvcDecompress,
+    const std::vector<Call> param_calls = Scan(text, 0, rodata, dynsym_param);
+    Check(param_calls.size() == 1 && param_calls[0].name == "ZSTD_decompress",
           "ZSTD_DCtx_setParameter must skip DCtx-taking dynsym targets");
 }
 
@@ -187,9 +201,8 @@ void TestClobberedRegisterRejectionAndModTargetCheck()
     WriteU32(image, 0x144, EncodeB(0x144, 0x114, false));
     WriteU32(image, 0x500, EncodeB(0x500, 0x100, true));
 
-    std::array<uint8_t, 0x20> bid{};
-    const Plan rejected_plan = Analyze(bid, "main", std::span<const uint8_t>(image.data(), kTextSize), 0, {}, {});
-    Check(rejected_plan.sites.empty(), "clobbered x5 via ldr must not be classified as usingDDict");
+    const std::vector<Call> rejected_calls = Scan(std::span<const uint8_t>(image.data(), kTextSize), 0, {}, {});
+    Check(rejected_calls.empty(), "clobbered x5 via ldr must not be classified as usingDDict");
 
     // Now test mod target-body check: valid MultiFrame @ 0x200, caller @ 0x600.
     WriteU32(image, 0x200, 0xA9BE7BFDU);
@@ -205,12 +218,13 @@ void TestClobberedRegisterRejectionAndModTargetCheck()
     WriteU32(image, 0x228, 0xD65F03C0U);
     WriteU32(image, 0x600, EncodeB(0x600, 0x200, true));
 
-    const Plan plan = Analyze(bid, "main", std::span<const uint8_t>(image.data(), kTextSize), 0, {}, {});
-    Check(plan.sites.size() == 1, "expected 1 valid MultiFrame site");
+    const std::vector<Call> calls = Scan(std::span<const uint8_t>(image.data(), kTextSize), 0, {}, {});
+    Check(calls.size() == 1, "expected 1 valid MultiFrame site");
 
-    // Simulate a mod modifying instruction #2 of the target function prologue after Analyze().
+    // Simulate a mod modifying instruction #2 of the target function prologue after Scan().
+    const std::vector<uint8_t> unpatched = image;
     WriteU32(image, 0x204, 0xD503201FU); // nop
-    const uint32_t patched = Apply(plan, image, kCaveOff);
+    const uint32_t patched = HookCalls(calls, unpatched, image, kCaveOff);
     Check(patched == 0, "Apply must skip site when target function prologue was modified by a mod");
 
     // Static-DCtx 4-byte-prefix probe caller (add x3, x3, #4 before BL; cmp w0, #0x46 after BL)
@@ -219,8 +233,8 @@ void TestClobberedRegisterRejectionAndModTargetCheck()
     WriteU32(image, 0x700, 0x91001063U); // add x3, x3, #4
     WriteU32(image, 0x720, EncodeB(0x720, 0x200, true)); // BL MultiFrame (probe caller)
     WriteU32(image, 0x730, 0x7101181FU); // cmp w0, #0x46 (ZSTD_error_dstSize_tooSmall)
-    const Plan probe_plan = Analyze(bid, "main", std::span<const uint8_t>(image.data(), kTextSize), 0, {}, {});
-    Check(probe_plan.sites.size() == 1 && probe_plan.sites[0].call_site_offset == 0x600,
+    const std::vector<Call> probe_calls = Scan(std::span<const uint8_t>(image.data(), kTextSize), 0, {}, {});
+    Check(probe_calls.size() == 1 && probe_calls[0].offset == 0x600,
           "generic static-DCtx probe caller must be skipped while normal caller is kept");
 }
 void TestPacStackSpillThunkAndTailCall()
@@ -256,16 +270,15 @@ void TestPacStackSpillThunkAndTailCall()
     WriteU32(image, 0x400C, 0x910103FFU); // add sp, sp, #0x40
     WriteU32(image, 0x4010, EncodeB(0x4010, 0x100, false));
 
-    std::array<uint8_t, 0x20> bid{};
-    const Plan plan = Analyze(bid, "main", std::span<const uint8_t>(image.data(), kTextSize), 0, {}, {});
-    Check(plan.sites.size() == 2, "expected BL to thunk + external tail-call B");
-    Check(plan.sites[0].call_site_offset == 0x4000 && !plan.sites[0].is_tail_call && plan.sites[0].svc_imm == HleZstd::kSvcDecompressMultiFrame, "thunk BL");
-    Check(plan.sites[1].call_site_offset == 0x4010 && plan.sites[1].is_tail_call && plan.sites[1].svc_imm == HleZstd::kSvcDecompressMultiFrame, "tail-call B");
+    const std::vector<Call> calls = Scan(std::span<const uint8_t>(image.data(), kTextSize), 0, {}, {});
+    Check(calls.size() == 2, "expected BL to thunk + external tail-call B");
+    Check(calls[0].offset == 0x4000 && calls[0].name == "ZSTD_decompressMultiFrame", "thunk BL");
+    Check(calls[1].offset == 0x4010 && calls[1].name == "ZSTD_decompressMultiFrame", "tail-call B");
 
-    const uint32_t patched = Apply(plan, image, kCaveOff);
+    const uint32_t patched = HookCalls(calls, image, image, kCaveOff);
     Check(patched == 2, "both thunk BL and tail-call B patched");
     Check(ReadU32(image, 0x4000) == EncodeB(0x4000, kCaveOff, true), "BL kept link bit");
-    Check(ReadU32(image, 0x4010) == EncodeB(0x4010, kCaveOff + kTrampolineBytes, false), "tail-call B kept non-link bit");
+    Check(ReadU32(image, 0x4010) == EncodeB(0x4010, kCaveOff + SiteBytes, false), "tail-call B kept non-link bit");
 }
 } // namespace
 
@@ -275,6 +288,6 @@ int main()
     TestDynSymAndRejection();
     TestClobberedRegisterRejectionAndModTargetCheck();
     TestPacStackSpillThunkAndTailCall();
-    std::printf("hle_zstd_patcher tests passed.\n");
+    std::printf("zstd_call_scanner tests passed.\n");
     return 0;
 }

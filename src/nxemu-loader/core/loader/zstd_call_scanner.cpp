@@ -1,20 +1,23 @@
-#include "core/loader/hle_zstd_patcher.h"
+#include "core/loader/zstd_call_scanner.h"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <optional>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
-#include <nxemu-module-spec/operating_system.h>
-#include <common/hex_util.h>
-#include <yuzu_common/logging/log.h>
-
-namespace Loader::HleZstdPatcher
+namespace Loader::ZstdCallScanner
 {
 namespace
 {
+constexpr std::string_view Decompress = "ZSTD_decompress";
+constexpr std::string_view DecompressDCtx = "ZSTD_decompressDCtx";
+constexpr std::string_view DecompressUsingDict = "ZSTD_decompress_usingDict";
+constexpr std::string_view DecompressUsingDDict = "ZSTD_decompress_usingDDict";
+constexpr std::string_view DecompressMultiFrame = "ZSTD_decompressMultiFrame";
+
 uint16_t ReadU16(std::span<const uint8_t> buf, size_t offset)
 {
     uint16_t value = 0;
@@ -27,23 +30,6 @@ uint32_t ReadU32(std::span<const uint8_t> buf, size_t offset)
     uint32_t value = 0;
     std::memcpy(&value, buf.data() + offset, sizeof(value));
     return value;
-}
-
-void WriteU32(std::span<uint8_t> buf, size_t offset, uint32_t value)
-{
-    std::memcpy(buf.data() + offset, &value, sizeof(value));
-}
-
-bool EncodeBranch26(uint32_t pc, uint32_t target, bool link, uint32_t & out_insn)
-{
-    const int64_t delta = static_cast<int64_t>(target) - static_cast<int64_t>(pc);
-    if ((delta & 3) != 0 || delta < -(1LL << 27) || delta >= (1LL << 27))
-    {
-        return false;
-    }
-    const uint32_t imm26 = static_cast<uint32_t>((delta >> 2) & 0x03FFFFFF);
-    out_insn = (link ? 0x94000000U : 0x14000000U) | imm26;
-    return true;
 }
 
 int32_t DecodeBranch26Offset(uint32_t insn)
@@ -184,19 +170,15 @@ bool HasHitInRange(const std::vector<uint32_t> & sorted_hits, uint32_t start, ui
     return it != sorted_hits.end() && *it < end;
 }
 
-// Classify a candidate function containing both ZSTD_MAGICNUMBER and
-// ZSTD_MAGIC_SKIPPABLE_START. Returns 0 if not a verified Zstd one-shot
-// decompression entry point, or one of HleZstd::kSvcDecompressMultiFrame /
-// HleZstd::kSvcDecompressUsingDDict.
-uint32_t ClassifyZstdFunction(std::span<const uint8_t> text,
-                              uint32_t text_va,
-                              uint32_t fva,
-                              const std::vector<uint32_t> & fd2f_hits,
-                              const std::vector<uint32_t> & skip_hits)
+std::optional<std::string_view> ClassifyZstdFunction(std::span<const uint8_t> text,
+                                                     uint32_t text_va,
+                                                     uint32_t fva,
+                                                     const std::vector<uint32_t> & fd2f_hits,
+                                                     const std::vector<uint32_t> & skip_hits)
 {
     if (!HasHitInRange(fd2f_hits, fva, fva + 0x2000) || !HasHitInRange(skip_hits, fva, fva + 0x3000))
     {
-        return 0;
+        return std::nullopt;
     }
 
     const size_t foff = fva - text_va;
@@ -480,14 +462,14 @@ uint32_t ClassifyZstdFunction(std::span<const uint8_t> text,
     {
         if (ddict_arg_for_ldp == 7)
         {
-            return HleZstd::kSvcDecompressMultiFrame;
+            return DecompressMultiFrame;
         }
         if (ddict_arg_for_ldp == 5 && (read_args_mask & ((1U << 6) | (1U << 7))) == 0)
         {
-            return HleZstd::kSvcDecompressUsingDDict;
+            return DecompressUsingDDict;
         }
     }
-    return 0;
+    return std::nullopt;
 }
 
 bool IsBoundaryInsn(uint32_t w)
@@ -535,7 +517,7 @@ bool IsStaticDCtxProbeCaller(std::span<const uint8_t> text, size_t call_off)
 void FindTailCallWrappers(std::span<const uint8_t> text,
                           uint32_t text_va,
                           const std::unordered_set<uint32_t> & multiframe_vas,
-                          std::unordered_map<uint32_t, uint32_t> & targets,
+                          std::unordered_map<uint32_t, std::string_view> & targets,
                           std::unordered_set<uint32_t> & wrapper_branches)
 {
     if (targets.empty() || text.size() < 16)
@@ -543,7 +525,7 @@ void FindTailCallWrappers(std::span<const uint8_t> text,
         return;
     }
     const size_t limit = (text.size() & ~size_t{3}) - 12;
-    std::vector<std::pair<uint32_t, uint32_t>> extra;
+    std::vector<std::pair<uint32_t, std::string_view>> extra;
     for (size_t off = 0; off < limit; off += 4)
     {
         const uint32_t w3 = ReadU32(text, off + 12);
@@ -557,7 +539,7 @@ void FindTailCallWrappers(std::span<const uint8_t> text,
             continue;
         }
         const uint32_t target_u32 = static_cast<uint32_t>(target_va);
-        const std::unordered_map<uint32_t, uint32_t>::iterator target_it = targets.find(target_u32);
+        const std::unordered_map<uint32_t, std::string_view>::iterator target_it = targets.find(target_u32);
         if (target_it == targets.end())
         {
             continue;
@@ -577,27 +559,27 @@ void FindTailCallWrappers(std::span<const uint8_t> text,
 
             if (has_x7_x5 && has_x5_0 && has_x6_0)
             {
-                extra.emplace_back(text_va + static_cast<uint32_t>(off), HleZstd::kSvcDecompressUsingDDict);
+                extra.emplace_back(text_va + static_cast<uint32_t>(off), DecompressUsingDDict);
                 wrapper_branches.insert(branch_va);
                 continue;
             }
             if (has_x5_0 && has_x6_0 && has_x7_0)
             {
-                extra.emplace_back(text_va + static_cast<uint32_t>(off), HleZstd::kSvcDecompressDCtx);
+                extra.emplace_back(text_va + static_cast<uint32_t>(off), DecompressDCtx);
                 wrapper_branches.insert(branch_va);
                 continue;
             }
             if (IsZeroReg(w2, 7) && IsBoundaryInsn(w1))
             {
-                extra.emplace_back(text_va + static_cast<uint32_t>(off + 8), HleZstd::kSvcDecompressUsingDict);
+                extra.emplace_back(text_va + static_cast<uint32_t>(off + 8), DecompressUsingDict);
                 wrapper_branches.insert(branch_va);
                 continue;
             }
         }
         // 2-instruction ZSTD_decompressDCtx wrapper over usingDDict: mov x5, 0; b usingDDict
-        if (target_it->second == HleZstd::kSvcDecompressUsingDDict && IsZeroReg(w2, 5) && IsBoundaryInsn(w1))
+        if (target_it->second == DecompressUsingDDict && IsZeroReg(w2, 5) && IsBoundaryInsn(w1))
         {
-            extra.emplace_back(text_va + static_cast<uint32_t>(off + 8), HleZstd::kSvcDecompressDCtx);
+            extra.emplace_back(text_va + static_cast<uint32_t>(off + 8), DecompressDCtx);
             wrapper_branches.insert(branch_va);
             continue;
         }
@@ -611,9 +593,9 @@ void FindTailCallWrappers(std::span<const uint8_t> text,
             }
         }
     }
-    for (const auto & [va, svc] : extra)
+    for (const auto & [va, name] : extra)
     {
-        targets.emplace(va, svc);
+        targets.emplace(va, name);
     }
 }
 
@@ -621,7 +603,7 @@ void FindDynSymTargets(std::span<const uint8_t> rodata,
                        const DynSymInfo & dynsym,
                        uint32_t text_va,
                        uint32_t text_size,
-                       std::unordered_map<uint32_t, uint32_t> & targets)
+                       std::unordered_map<uint32_t, std::string_view> & targets)
 {
     if (dynsym.dynstr_size == 0 || dynsym.dynsym_size < 24)
     {
@@ -676,61 +658,53 @@ void FindDynSymTargets(std::span<const uint8_t> rodata,
                                           ? dynstr.substr(st_name)
                                           : dynstr.substr(st_name, nul - st_name);
 
-        uint32_t svc_imm = 0;
-        if (name == "ZSTD_decompress")
+        std::string_view target;
+        if (name == Decompress)
         {
-            svc_imm = HleZstd::kSvcDecompress;
+            target = Decompress;
         }
         else if (!has_dctx_param_api)
         {
-            if (name == "ZSTD_decompress_usingDDict")
+            if (name == DecompressUsingDDict)
             {
-                svc_imm = HleZstd::kSvcDecompressUsingDDict;
+                target = DecompressUsingDDict;
             }
-            else if (name == "ZSTD_decompressMultiFrame")
+            else if (name == DecompressMultiFrame)
             {
-                svc_imm = HleZstd::kSvcDecompressMultiFrame;
+                target = DecompressMultiFrame;
             }
-            else if (name == "ZSTD_decompressDCtx")
+            else if (name == DecompressDCtx)
             {
                 if (!has_dctx_dict_api)
                 {
-                    svc_imm = HleZstd::kSvcDecompressDCtx;
+                    target = DecompressDCtx;
                 }
             }
-            else if (name == "ZSTD_decompress_usingDict")
+            else if (name == DecompressUsingDict)
             {
-                svc_imm = HleZstd::kSvcDecompressUsingDict;
+                target = DecompressUsingDict;
             }
         }
-        if (svc_imm != 0)
+        if (!target.empty())
         {
-            targets.emplace(static_cast<uint32_t>(st_value), svc_imm);
+            targets.emplace(static_cast<uint32_t>(st_value), target);
         }
     }
 }
 } // namespace
 
-Plan Analyze(const std::array<uint8_t, 0x20> & build_id,
-             const std::string & module_name,
-             std::span<const uint8_t> text,
-             uint32_t text_va,
-             std::span<const uint8_t> rodata,
-             const DynSymInfo & dynsym)
+std::vector<Call> Scan(std::span<const uint8_t> text,
+                       uint32_t text_va,
+                       std::span<const uint8_t> rodata,
+                       const DynSymInfo & dynsym)
 {
-    Plan plan;
-    plan.module_name = module_name;
+    std::vector<Call> calls;
     if (text.size() < 16)
     {
-        return plan;
+        return calls;
     }
 
-    std::string build_id_raw = Common::HexToString(build_id, true);
-    const size_t last_nonzero = build_id_raw.find_last_not_of('0');
-    plan.build_id_hex = (last_nonzero == std::string::npos) ? std::string{} : build_id_raw.substr(0, last_nonzero + 1);
-
-    // Map of target function VA -> HleZstd::kSvc*
-    std::unordered_map<uint32_t, uint32_t> targets;
+    std::unordered_map<uint32_t, std::string_view> targets;
 
     // 1. Dynamic symbol table (.dynsym)
     FindDynSymTargets(rodata, dynsym, text_va, static_cast<uint32_t>(text.size()), targets);
@@ -752,11 +726,11 @@ Plan Analyze(const std::array<uint8_t, 0x20> & build_id,
             {
                 continue;
             }
-            const uint32_t svc_imm = ClassifyZstdFunction(text, text_va, fva, fd2f_hits, skip_hits);
-            if (svc_imm != 0)
+            const std::optional<std::string_view> name = ClassifyZstdFunction(text, text_va, fva, fd2f_hits, skip_hits);
+            if (name.has_value())
             {
-                targets.emplace(fva, svc_imm);
-                if (svc_imm == HleZstd::kSvcDecompressMultiFrame)
+                targets.emplace(fva, *name);
+                if (*name == DecompressMultiFrame)
                 {
                     multiframe_vas.insert(fva);
                 }
@@ -767,7 +741,7 @@ Plan Analyze(const std::array<uint8_t, 0x20> & build_id,
 
     if (targets.empty())
     {
-        return plan;
+        return calls;
     }
 
     // 3. Collect all BL and external tail-call B sites in .text targeting discovered functions
@@ -786,7 +760,7 @@ Plan Analyze(const std::array<uint8_t, 0x20> & build_id,
         {
             continue;
         }
-        const std::unordered_map<uint32_t, uint32_t>::iterator it = targets.find(static_cast<uint32_t>(target_va));
+        const std::unordered_map<uint32_t, std::string_view>::iterator it = targets.find(static_cast<uint32_t>(target_va));
         if (it == targets.end())
         {
             continue;
@@ -805,106 +779,9 @@ Plan Analyze(const std::array<uint8_t, 0x20> & build_id,
         {
             continue;
         }
-        PatchSite site{
-            .call_site_offset = call_site_va,
-            .target_offset = it->first,
-            .expected_insn = w,
-            .svc_imm = it->second,
-            .is_tail_call = is_tail_call,
-        };
-        if (it->first >= text_va)
-        {
-            const size_t tgt_off = it->first - text_va;
-            for (uint32_t k = 0; k < 4 && tgt_off + (k + 1) * 4 <= limit; ++k)
-            {
-                site.expected_target_insns[k] = ReadU32(text, tgt_off + k * 4);
-                site.expected_target_insn_count = k + 1;
-            }
-        }
-        plan.sites.push_back(site);
+        calls.push_back({it->second, call_site_va, it->first});
     }
 
-    return plan;
+    return calls;
 }
-
-uint32_t Apply(const Plan & plan,
-               std::span<uint8_t> module_image,
-               uint32_t cave_offset)
-{
-    uint32_t patched = 0;
-    uint32_t cursor = cave_offset;
-
-    for (const PatchSite & site : plan.sites)
-    {
-        if (static_cast<size_t>(site.call_site_offset) + 4 > module_image.size() ||
-            static_cast<size_t>(cursor) + kTrampolineBytes > module_image.size())
-        {
-            continue;
-        }
-        // Leave untouched if an IPS or .nxpatch mod altered this call instruction
-        // or the entry instructions of the target Zstd function.
-        if (ReadU32(module_image, site.call_site_offset) != site.expected_insn)
-        {
-            continue;
-        }
-        bool target_intact = true;
-        for (uint32_t k = 0; k < site.expected_target_insn_count; ++k)
-        {
-            const size_t check_off = static_cast<size_t>(site.target_offset) + k * 4;
-            if (check_off + 4 > module_image.size() ||
-                ReadU32(module_image, check_off) != site.expected_target_insns[k])
-            {
-                target_intact = false;
-                break;
-            }
-        }
-        if (!target_intact)
-        {
-            continue;
-        }
-
-        uint32_t branch_to_cave = 0;
-        uint32_t b_to_guest = 0;
-        if (!EncodeBranch26(site.call_site_offset, cursor, !site.is_tail_call, branch_to_cave) ||
-            !EncodeBranch26(cursor + 24, site.target_offset, false, b_to_guest))
-        {
-            continue;
-        }
-
-        // 7-instruction AAPCS64 fallback trampoline:
-        //   mov  x16, x0           ; preserve x0 in scratch IP0
-        //   svc  #imm              ; host libzstd; returns decoded_size or -1 on fallback
-        //   cmn  x0, #1            ; compare x0 against ~0ULL
-        //   b.eq +8                ; on fallback, restore x0 and branch to guest decoder
-        //   ret
-        //   mov  x0, x16           ; restore x0 (x1..x7 untouched by host SVC)
-        //   b    guest_fn          ; tail-call original guest decoder
-        const uint32_t svc_insn = 0xD4000001U | ((site.svc_imm & 0xFFFFU) << 5);
-        const std::array<uint32_t, kTrampolineInstructions> stub = {
-            0xAA0003F0U, // mov x16, x0
-            svc_insn,    // svc #imm
-            0xB100041FU, // cmn x0, #1
-            0x54000040U, // b.eq +8
-            0xD65F03C0U, // ret
-            0xAA1003E0U, // mov x0, x16
-            b_to_guest,  // b guest_fn
-        };
-
-        for (uint32_t i = 0; i < kTrampolineInstructions; ++i)
-        {
-            WriteU32(module_image, cursor + i * 4, stub[i]);
-        }
-        WriteU32(module_image, site.call_site_offset, branch_to_cave);
-        cursor += kTrampolineBytes;
-        ++patched;
-    }
-
-    if (patched > 0)
-    {
-        LOG_INFO(Loader, "HLE Zstd: patched {} call site(s) in {} (build_id={}) via cave at 0x{:X}",
-                 patched, plan.module_name, plan.build_id_hex, cave_offset);
-    }
-    return patched;
-}
-
-} // namespace Loader::HleZstdPatcher
+} // namespace Loader::ZstdCallScanner

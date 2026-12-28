@@ -9,6 +9,11 @@
 class FileSystemController;
 struct GameDirectory;
 
+namespace Loader
+{
+class FunctionHooks;
+}
+
 namespace FileSys
 {
 class ContentProvider;
@@ -24,6 +29,7 @@ public:
     FileSys::ContentProvider & GetContentProvider();
     FileSys::VirtualFilesystem GetFilesystem();
     ::FileSystemController & GetFileSystemController();
+    const Loader::FunctionHooks & GetFunctionHooks() const;
     // The folders in the game directories named for the title id, which hold its mods
     std::vector<std::string> ModFolders(uint64_t titleId);
     std::vector<std::string> GameDirectoryAddOnFiles(uint64_t baseProgramId);
@@ -73,6 +79,7 @@ public:
     bool GetActiveProgramContent(uint64_t program_id, ActiveProgramContent & out) override;
     bool ReloadCheats() override;
     bool SetCheatEnabled(uint32_t id, bool enabled) override;
+    void OnHookedCall(uint32_t index, uint64_t * arguments) override;
 
 private:
     bool LoadCheats(bool reload);

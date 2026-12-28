@@ -83,6 +83,14 @@ struct SystemModules::Impl :
         return valid;
     }
 
+    void SystemReady(IFunctionHooks & functionHooks) override
+    {
+        for (ModuleBase * module : baseModules)
+        {
+            module->SystemReady(functionHooks);
+        }
+    }
+
     void StartEmulation() override
     {
         SettingsStore & settings = SettingsStore::GetInstance();

@@ -7,6 +7,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 #define ZSTD_STATIC_LINKING_ONLY
@@ -19,7 +20,6 @@
 #include "core/hle/kernel/physical_core.h"
 #include "core/memory.h"
 #include <nxemu-module-spec/cpu.h>
-#include <nxemu-module-spec/operating_system.h>
 #include <yuzu_common/logging/log.h>
 #include <common/make_unique_for_overwrite.h>
 #include <common/scope_exit.h>
@@ -379,50 +379,50 @@ std::shared_ptr<ZSTD_DDict> ResolveDDict(Core::Memory::Memory & mem, uint64_t gu
     return created;
 }
 
-uint64_t DecompressImpl(Core::System & system,
-                        Core::Memory::Memory & mem,
-                        uint64_t guest_dctx_va,
-                        bool has_guest_dctx,
-                        uint64_t dst_va,
-                        uint64_t dst_cap_u64,
-                        uint64_t src_va,
-                        uint64_t src_size_u64,
-                        uint64_t dict_va,
-                        uint64_t dict_size_u64,
-                        uint64_t ddict_va)
+std::optional<uint64_t> DecompressImpl(Core::System & system,
+                                       Core::Memory::Memory & mem,
+                                       uint64_t guest_dctx_va,
+                                       bool has_guest_dctx,
+                                       uint64_t dst_va,
+                                       uint64_t dst_cap_u64,
+                                       uint64_t src_va,
+                                       uint64_t src_size_u64,
+                                       uint64_t dict_va,
+                                       uint64_t dict_size_u64,
+                                       uint64_t ddict_va)
 {
     SCOPE_EXIT { t_scratch.TrimAll(); };
 
     if (IsCallerDisabled(system))
     {
         g_stats.fb_caller_disabled.fetch_add(1, std::memory_order_relaxed);
-        return ::HleZstd::kFallbackReturn;
+        return std::nullopt;
     }
 
     if (has_guest_dctx && !GuestDCtxValid(mem, guest_dctx_va))
     {
         g_stats.fb_invalid_dctx.fetch_add(1, std::memory_order_relaxed);
         RecordCallerFailure(system);
-        return ::HleZstd::kFallbackReturn;
+        return std::nullopt;
     }
 
     if (dst_va == 0 || dst_cap_u64 == 0 || (dst_va + dst_cap_u64 < dst_va) ||
         !RangeValid(mem, src_va, src_size_u64, kMaxBufferSize))
     {
         g_stats.fb_invalid_range.fetch_add(1, std::memory_order_relaxed);
-        return ::HleZstd::kFallbackReturn;
+        return std::nullopt;
     }
     // Mutually exclusive in libzstd; let guest return ERROR(GENERIC).
     if (ddict_va != 0 && dict_va != 0)
     {
         g_stats.fb_ddict.fetch_add(1, std::memory_order_relaxed);
-        return ::HleZstd::kFallbackReturn;
+        return std::nullopt;
     }
 
     ZSTD_DCtx * dctx = t_scratch.EnsureDCtx();
     if (dctx == nullptr)
     {
-        return ::HleZstd::kFallbackReturn;
+        return std::nullopt;
     }
 
     const size_t src_size = static_cast<size_t>(src_size_u64);
@@ -437,7 +437,7 @@ uint64_t DecompressImpl(Core::System & system,
         if (tmp == nullptr || !mem.ReadBlock(src_va, tmp, src_size))
         {
             g_stats.fb_invalid_range.fetch_add(1, std::memory_order_relaxed);
-            return ::HleZstd::kFallbackReturn;
+            return std::nullopt;
         }
         src_ptr = tmp;
     }
@@ -450,7 +450,7 @@ uint64_t DecompressImpl(Core::System & system,
         if (bound > dst_cap_u64)
         {
             g_stats.fb_zstd_err.fetch_add(1, std::memory_order_relaxed);
-            return ::HleZstd::kFallbackReturn;
+            return std::nullopt;
         }
         effective_dst_cap_u64 = bound;
     }
@@ -459,7 +459,7 @@ uint64_t DecompressImpl(Core::System & system,
         (effective_dst_cap_u64 > 0 && !mem.IsValidVirtualAddressRange(dst_va, effective_dst_cap_u64)))
     {
         g_stats.fb_invalid_range.fetch_add(1, std::memory_order_relaxed);
-        return ::HleZstd::kFallbackReturn;
+        return std::nullopt;
     }
 
     // For overlapping in-place buffers, require the documented libzstd in-place layout
@@ -476,7 +476,7 @@ uint64_t DecompressImpl(Core::System & system,
         if (!margin_ok)
         {
             g_stats.fb_overlap.fetch_add(1, std::memory_order_relaxed);
-            return ::HleZstd::kFallbackReturn;
+            return std::nullopt;
         }
     }
 
@@ -503,7 +503,7 @@ uint64_t DecompressImpl(Core::System & system,
         dst_ptr = t_scratch.dst.Ensure(dst_cap);
         if (dst_ptr == nullptr)
         {
-            return ::HleZstd::kFallbackReturn;
+            return std::nullopt;
         }
     }
 
@@ -515,7 +515,7 @@ uint64_t DecompressImpl(Core::System & system,
         {
             g_stats.fb_ddict.fetch_add(1, std::memory_order_relaxed);
             RecordCallerFailure(system);
-            return ::HleZstd::kFallbackReturn;
+            return std::nullopt;
         }
         result = ZSTD_decompress_usingDDict(dctx, dst_ptr, dst_cap, src_ptr, src_size, ddict.get());
     }
@@ -524,7 +524,7 @@ uint64_t DecompressImpl(Core::System & system,
         if (!RangeValid(mem, dict_va, dict_size_u64, kMaxDictSize))
         {
             g_stats.fb_ddict.fetch_add(1, std::memory_order_relaxed);
-            return ::HleZstd::kFallbackReturn;
+            return std::nullopt;
         }
         const size_t dict_size = static_cast<size_t>(dict_size_u64);
         const uint8_t * dict_ptr = mem.TryGetPlainContiguousSpan(dict_va, dict_size);
@@ -534,7 +534,7 @@ uint64_t DecompressImpl(Core::System & system,
             if (tmp == nullptr || !mem.ReadBlock(dict_va, tmp, dict_size))
             {
                 g_stats.fb_ddict.fetch_add(1, std::memory_order_relaxed);
-                return ::HleZstd::kFallbackReturn;
+                return std::nullopt;
             }
             dict_ptr = tmp;
         }
@@ -549,12 +549,12 @@ uint64_t DecompressImpl(Core::System & system,
     {
         g_stats.fb_zstd_err.fetch_add(1, std::memory_order_relaxed);
         RecordCallerFailure(system);
-        return ::HleZstd::kFallbackReturn;
+        return std::nullopt;
     }
     if (!dst_zero_copy && result > 0 && !mem.WriteBlock(dst_va, dst_ptr, static_cast<uint64_t>(result)))
     {
         g_stats.fb_write_fail.fetch_add(1, std::memory_order_relaxed);
-        return ::HleZstd::kFallbackReturn;
+        return std::nullopt;
     }
 
     g_stats.hits.fetch_add(1, std::memory_order_relaxed);
@@ -572,50 +572,61 @@ uint64_t DecompressImpl(Core::System & system,
     return static_cast<uint64_t>(result);
 }
 
-bool IsZstdSvc(uint32_t imm)
+struct GuestCall
 {
-    return imm >= ::HleZstd::kSvcDecompressUsingDDict && imm <= ::HleZstd::kSvcDecompress;
+    uint64_t dctx{};
+    bool has_dctx{true};
+    uint64_t dst{};
+    uint64_t dst_capacity{};
+    uint64_t src{};
+    uint64_t src_size{};
+    uint64_t dict{};
+    uint64_t dict_size{};
+    uint64_t ddict{};
+};
+
+bool Decompress(const GuestCall & call, uint64_t * result, void * userData)
+{
+    Core::System & system = *static_cast<Core::System *>(userData);
+    const std::optional<uint64_t> size = DecompressImpl(system, GetCurrentMemory(system.Kernel()), call.dctx, call.has_dctx, call.dst, call.dst_capacity,
+                                                        call.src, call.src_size, call.dict, call.dict_size, call.ddict);
+    *result = size.value_or(0);
+    return size.has_value();
+}
+
+bool OnDecompress(const uint64_t * x, uint64_t * result, void * userData)
+{
+    return Decompress({.has_dctx = false, .dst = x[0], .dst_capacity = x[1], .src = x[2], .src_size = x[3]}, result, userData);
+}
+
+bool OnDecompressDCtx(const uint64_t * x, uint64_t * result, void * userData)
+{
+    return Decompress({.dctx = x[0], .dst = x[1], .dst_capacity = x[2], .src = x[3], .src_size = x[4]}, result, userData);
+}
+
+bool OnDecompressUsingDict(const uint64_t * x, uint64_t * result, void * userData)
+{
+    return Decompress({.dctx = x[0], .dst = x[1], .dst_capacity = x[2], .src = x[3], .src_size = x[4], .dict = x[5], .dict_size = x[6]}, result, userData);
+}
+
+bool OnDecompressUsingDDict(const uint64_t * x, uint64_t * result, void * userData)
+{
+    return Decompress({.dctx = x[0], .dst = x[1], .dst_capacity = x[2], .src = x[3], .src_size = x[4], .ddict = x[5]}, result, userData);
+}
+
+bool OnDecompressMultiFrame(const uint64_t * x, uint64_t * result, void * userData)
+{
+    return Decompress({.dctx = x[0], .dst = x[1], .dst_capacity = x[2], .src = x[3], .src_size = x[4], .dict = x[5], .dict_size = x[6], .ddict = x[7]}, result, userData);
 }
 } // namespace
 
-bool HandleSvc(Core::System & system, uint32_t imm, std::span<uint64_t, 8> args)
+void HookFunctions(IFunctionHooks & functionHooks, Core::System & system)
 {
-    if (!IsZstdSvc(imm))
-    {
-        return false;
-    }
-
-    auto & mem = GetCurrentMemory(system.Kernel());
-    uint64_t ret = ::HleZstd::kFallbackReturn;
-
-    switch (imm)
-    {
-    case ::HleZstd::kSvcDecompressUsingDDict:
-        // (x0=dctx, x1=dst, x2=dstCap, x3=src, x4=srcSize, x5=ddict)
-        ret = DecompressImpl(system, mem, args[0], true, args[1], args[2], args[3], args[4], 0, 0, args[5]);
-        break;
-    case ::HleZstd::kSvcDecompressMultiFrame:
-        // (x0=dctx, x1=dst, x2=dstCap, x3=src, x4=srcSize, x5=dict, x6=dictSize, x7=ddict)
-        ret = DecompressImpl(system, mem, args[0], true, args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
-        break;
-    case ::HleZstd::kSvcDecompressDCtx:
-        // (x0=dctx, x1=dst, x2=dstCap, x3=src, x4=srcSize)
-        ret = DecompressImpl(system, mem, args[0], true, args[1], args[2], args[3], args[4], 0, 0, 0);
-        break;
-    case ::HleZstd::kSvcDecompressUsingDict:
-        // (x0=dctx, x1=dst, x2=dstCap, x3=src, x4=srcSize, x5=dict, x6=dictSize)
-        ret = DecompressImpl(system, mem, args[0], true, args[1], args[2], args[3], args[4], args[5], args[6], 0);
-        break;
-    case ::HleZstd::kSvcDecompress:
-        // (x0=dst, x1=dstCap, x2=src, x3=srcSize)
-        ret = DecompressImpl(system, mem, 0, false, args[0], args[1], args[2], args[3], 0, 0, 0);
-        break;
-    default:
-        break;
-    }
-
-    args[0] = ret;
-    return true;
+    functionHooks.HookFunction("ZSTD_decompress", OnDecompress, &system);
+    functionHooks.HookFunction("ZSTD_decompressDCtx", OnDecompressDCtx, &system);
+    functionHooks.HookFunction("ZSTD_decompress_usingDict", OnDecompressUsingDict, &system);
+    functionHooks.HookFunction("ZSTD_decompress_usingDDict", OnDecompressUsingDDict, &system);
+    functionHooks.HookFunction("ZSTD_decompressMultiFrame", OnDecompressMultiFrame, &system);
 }
 
 void Reset()

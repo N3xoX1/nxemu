@@ -25,12 +25,12 @@
 
 enum
 {
-    MODULE_LOADER_SPECS_VERSION = 0x0141,
-    MODULE_VIDEO_SPECS_VERSION = 0x0138,
-    MODULE_CPU_SPECS_VERSION = 0x012B,
-    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0136,
-    MODULE_INPUT_SPECS_VERSION = 0x0103,
-    MODULE_AUDIO_SPECS_VERSION = 0x0100,
+    MODULE_LOADER_SPECS_VERSION = 0x0142,
+    MODULE_VIDEO_SPECS_VERSION = 0x0139,
+    MODULE_CPU_SPECS_VERSION = 0x012C,
+    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0137,
+    MODULE_INPUT_SPECS_VERSION = 0x0104,
+    MODULE_AUDIO_SPECS_VERSION = 0x0101,
 };
 
 enum MODULE_TYPE : uint16_t
@@ -329,8 +329,19 @@ nxinterface IProcess
     virtual uint64_t GetProcessId() const = 0;
 };
 
+// Runs on the calling game thread before the function does. arguments are x0 to x7.
+// True ends the call with the result as its return value, false runs the function.
+typedef bool (*FunctionHook)(const uint64_t * arguments, uint64_t * result, void * userData);
+
+nxinterface IFunctionHooks
+{
+    // The function is left alone if the game does not have it, or a mod changed it.
+    virtual void HookFunction(const char * name, FunctionHook hook, void * userData) = 0;
+};
+
 nxinterface ISystemModules
 {
+    virtual void SystemReady(IFunctionHooks & functionHooks) = 0;
     virtual void StartEmulation() = 0;
     virtual void StopEmulation(bool wait) = 0;
     virtual bool IsValid() const = 0;
@@ -372,6 +383,14 @@ Input: None
 Output: None
 */
 EXPORT void CALL ModuleCleanup();
+
+/*
+Function: SystemReady
+Purpose: Called when every module is set up and the settings of the game are loaded, before its code is.
+Input: The interface to hook functions of the game.
+Output: None.
+*/
+EXPORT void CALL SystemReady(IFunctionHooks & functionHooks);
 
 /*
 Function: EmulationStarting

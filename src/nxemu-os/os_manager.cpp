@@ -3,6 +3,7 @@
 #include "core/core_timing.h"
 #include "core/cpu_manager.h"
 #include "core/device_memory.h"
+#include "core/hle/kernel/hle_zstd.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/service/acc/profile_manager.h"
 #include "core/hle/service/am/applet_manager.h"
@@ -95,6 +96,14 @@ void OSManager::DockedModeChanged(const char *, void * userData)
     if (system.IsPoweredOn() && !system.IsShuttingDown())
     {
         system.GetAppletManager().OperationModeChanged();
+    }
+}
+
+void OSManager::SystemReady(IFunctionHooks & functionHooks)
+{
+    if (g_settings->GetBool(NXOsSetting::GameNativeZstd))
+    {
+        Kernel::HleZstd::HookFunctions(functionHooks, m_coreSystem);
     }
 }
 
