@@ -66,14 +66,6 @@ void HotFunctionProfiler::RegisterModule(uint64_t base_addr, uint64_t size, cons
               [](const RegisteredModule& a, const RegisteredModule& b) { return a.base_addr < b.base_addr; });
 }
 
-bool HotFunctionProfiler::OverlapsModule(uint64_t address, uint64_t size) const {
-    if (!size) return false;
-    std::lock_guard lock(m_mod_mutex);
-    return std::any_of(m_modules.begin(), m_modules.end(), [&](const RegisteredModule& m) {
-        return address >= m.base_addr ? address - m.base_addr < m.size : m.base_addr - address < size;
-    });
-}
-
 void HotFunctionProfiler::UnregisterModule(uint64_t base_addr) {
     std::lock_guard lock(m_mod_mutex);
     std::vector<RegisteredModule>::iterator it = std::remove_if(m_modules.begin(), m_modules.end(),
@@ -92,6 +84,11 @@ std::optional<HotFunctionJob> HotFunctionProfiler::ResolveAddress(uint64_t guest
         return HotFunctionJob{guest_pc, it->base_addr, guest_pc - it->base_addr, it->key, it->size, it->targets};
     }
     return std::nullopt;
+}
+
+std::vector<RegisteredModule> HotFunctionProfiler::Modules() const {
+    std::lock_guard lock(m_mod_mutex);
+    return m_modules;
 }
 
 std::optional<HotFunctionJob> HotFunctionProfiler::RecordCall(uint64_t guest_pc, bool from_compiled) {

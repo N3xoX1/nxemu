@@ -4,7 +4,7 @@
 // G1.3: Unified GPU/CPU Memory Coherency Manager.
 //
 // Always-on device-space tracking:
-//   - Wave R1: lock-free device write history, compute write history, and GPU-modified page bitmap
+//   - Wave R1: lock-free compute write history and GPU-modified page bitmap
 //   - Wave R2: buffer GPU-modified and pending-download byte ranges
 //   - Wave R3: unified protected-download lanes (Buffer & Image)
 //   - Wave R5: lock-free query result page bitmaps
@@ -244,15 +244,23 @@ public:
     Manager(const Manager&) = delete;
     Manager& operator=(const Manager&) = delete;
 
+    /// The dependency tracker checks the order of accesses. It is only in builds made with
+    /// NXEMU_DEPENDENCY_TRACKER: in the others every branch on DependenciesEnabled goes away.
     [[nodiscard]] PhysicalDependencyTracker& Dependencies() {
         if (!m_dependencies) [[unlikely]] {
             m_dependencies = std::make_unique<PhysicalDependencyTracker>();
         }
         return *m_dependencies;
     }
+#ifdef NXEMU_DEPENDENCY_TRACKER
     [[nodiscard]] bool DependenciesEnabled() const noexcept {
         return m_dependencies != nullptr && m_dependencies->Enabled();
     }
+#else
+    [[nodiscard]] static constexpr bool DependenciesEnabled() noexcept {
+        return false;
+    }
+#endif
     [[nodiscard]] std::uint64_t MappingGeneration() const noexcept {
         return m_mapping_generation.load(std::memory_order_acquire);
     }
@@ -304,14 +312,6 @@ public:
 
     // --- Wave R1: Unified lock-free device-space hints (replaces BufferCache::gpu_write_history,
     //     BufferCache::gpu_modified_pages, and dual BufferCache/TextureCache::compute_writes) ---
-
-    void MarkGpuWriteHistory(std::uint64_t device_addr, std::uint64_t size) noexcept {
-        m_gpu_write_history->Mark(device_addr, size);
-    }
-    [[nodiscard]] bool MayHaveGpuWriteHistory(std::uint64_t device_addr,
-                                              std::uint64_t size) const noexcept {
-        return m_gpu_write_history->MayHaveWrites(device_addr, size);
-    }
 
     void MarkComputeWrite(std::uint64_t device_addr, std::uint64_t size) noexcept {
         m_compute_writes->Mark(device_addr, size);
@@ -366,12 +366,10 @@ public:
 
     void SyncBufferGpuModifiedDevicePages(std::uint64_t addr, std::uint64_t size);
 
-    [[nodiscard]] bool HasBufferGpuModifiedRanges() const noexcept {
-        return !m_buffer_gpu_modified_ranges.Empty();
-    }
-
+    /// Whether bytes of the range are only in a buffer. Needs the lock of the buffer cache, unlike
+    /// AnyGpuModifiedDevicePages which answers for whole pages.
     [[nodiscard]] bool IsBufferRegionGpuModified(std::uint64_t addr, std::uint64_t size) const {
-        if (m_buffer_gpu_modified_ranges.Empty() || size == 0) {
+        if (!AnyGpuModifiedDevicePages(addr, size)) {
             return false;
         }
         bool is_dirty = false;
@@ -488,16 +486,6 @@ public:
                                    std::span<const std::pair<std::uint64_t, std::uint64_t>> ranges);
     [[nodiscard]] bool AwaitsProtectedDownload(ProtectedDomain domain, std::uint64_t device_addr,
                                                std::uint64_t size) const noexcept;
-    [[nodiscard]] bool AwaitsProtectedBufferOrImageDownload(std::uint64_t device_addr,
-                                                            std::uint64_t size) const noexcept {
-        return AwaitsProtectedDownload(ProtectedDomain::Buffer, device_addr, size) ||
-               AwaitsProtectedDownload(ProtectedDomain::Image, device_addr, size);
-    }
-    [[nodiscard]] bool AwaitsAnyProtectedDownload(std::uint64_t device_addr,
-                                                  std::uint64_t size) const noexcept {
-        return AwaitsProtectedBufferOrImageDownload(device_addr, size) ||
-               AnyQueryProtectedResultPages(device_addr, size);
-    }
 
     // --- Wave R5: Unified query-result page tracking ---
 
@@ -534,8 +522,6 @@ public:
     }
     void WaitProtectedDownload(ProtectedDomain domain, std::uint64_t device_addr,
                                std::uint64_t size) const noexcept;
-    [[nodiscard]] bool IsRangeProtected(ProtectedDomain domain, std::uint64_t start,
-                                        std::uint64_t end) const;
     template <typename RangeIterator>
     [[nodiscard]] bool AreAllRangesProtected(ProtectedDomain domain, std::uint64_t device_addr,
                                              std::uint64_t size,
@@ -745,7 +731,6 @@ private:
     std::array<Shard, kShardCount> m_shards;
 
     // Wave R1: Single shared lock-free device-space hint bitmaps.
-    std::unique_ptr<GpuWriteHistory<>> m_gpu_write_history;
     std::unique_ptr<ComputeWriteHistory> m_compute_writes;
     std::unique_ptr<AtomicPageBits<>> m_gpu_modified_device_pages;
 

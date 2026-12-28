@@ -82,6 +82,23 @@ add their executable targets as dependencies of `nxemu_unit_tests`.
 | `test_dynarmic_missing_instructions` | Guest instructions the ARM64 recompiler lacked, run by it: scalar saturating and half-precision operations, A32 SHA1 and system registers a program may not access |
 | `test_shader_profile_*` | NXShader codec, validation, native cache/journal recovery, recorder, content selection, cross-version reuse and progressive warmup |
 
+## platform
+
+Programs that execute native code on an Apple silicon Mac, with the real memory protection
+and signals of macOS. The macOS build job runs them. Register a test with
+`nxemu_platform_test(name executable arguments...)` in `tests/platform/CMakeLists.txt`.
+
+```sh
+cmake --build build --target nxemu_platform_tests
+ctest --test-dir build -L platform --output-on-failure
+```
+
+| Test | Checks |
+|---|---|
+| `nce_runtime` / `nce_runtime_interrupts` | The production native code runtime and patcher: SVCs, guest TLS and registers of 8 guest threads that move between 4 cores, also while interrupted; stack accesses through an unaligned sp |
+| `nce_runtime_modules` | Modules loaded and unloaded at run time, with their exact text restored; instruction cache invalidation over unmapped code; native LL/SC on pages the host protects and on the stack |
+| `nce_page_tracking` | Guest accesses to pages the GPU holds: a read brings its data back once and opens the host page; when a neighbour keeps the host page closed, each kind of load and store gets a thunk, does not fault again, and still notices when the GPU takes the page back. A thunk stopped at any of its instructions, whose page moves and is written before it resumes, does its access once and on the current memory |
+
 ## Shader profiles
 
 The 17 shader-profile tests use synthetic data and need no game files, GPU, Python

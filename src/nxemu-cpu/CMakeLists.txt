@@ -365,19 +365,23 @@ if(ARCHITECTURE_x86_64)
         aot/aot_profiler.cpp
         aot/aot_runtime.h
         aot/aot_runtime.cpp
-        aot/aot_abi_scan.h
         aot/aot_fault_site.h
+        aot/aot_float_trap.h
         aot/aot_fp_helpers.h
         aot/aot_ir_interp.h
         aot/aot_ir_types.h
+        aot/aot_flag_chain.h
         aot/aot_compiler.h
         aot/aot_compiler.cpp
         aot/aot_func_ir.cpp
         aot/aot_ssa_opt.cpp
         aot/aot_x64_internal.h
         aot/aot_x64_pins.cpp
+        aot/aot_x64_edges.cpp
+        aot/aot_x64_nan.cpp
         aot/aot_x64_prepare.cpp
         aot/aot_x64_lower.cpp
+        aot/aot_x64_vector.cpp
         aot/aot_op_helpers.cpp
         aot/aot_x64_backend.cpp
         aot/local_branch.h

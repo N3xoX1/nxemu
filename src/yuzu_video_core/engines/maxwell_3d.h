@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -27,7 +28,9 @@
 #include "yuzu_video_core/engines/engine_upload.h"
 #include "yuzu_video_core/engines/word_stream.h"
 #include "yuzu_video_core/gpu.h"
+#include "yuzu_video_core/ir/control_command.h"
 #include "yuzu_video_core/ir/ir_types.h"
+#include "yuzu_video_core/ir/state_changes.h"
 #include "yuzu_video_core/macro/macro.h"
 #include "yuzu_video_core/textures/texture.h"
 
@@ -52,6 +55,7 @@ class RasterizerInterface;
 
 namespace VideoCommon::IR {
 class DecodeFrontend;
+class MaxwellFrontend;
 }
 
 namespace Tegra::Engines {
@@ -3056,8 +3060,8 @@ public:
     };
     // clang-format on
 
-    /// Registers of the execute side. The rasterizer, the draw manager and the HLE macros read
-    /// these.
+    /// Registers as they were when the guest called what the GPU thread runs. Only verify mode
+    /// keeps them, to check the state blocks: nothing else may read them.
     Regs regs{};
 
     /// Raised by the engine methods whose effects on memory and bindings this frontend does not
@@ -3153,9 +3157,6 @@ public:
 
     State state{};
 
-    /// Reads a register value located at the input method address
-    uint32_t GetRegisterValue(uint32_t method) const;
-
     /// Write the value to the register identified by method.
     void CallMethod(uint32_t method, uint32_t method_argument, bool is_last_call) override;
 
@@ -3168,11 +3169,18 @@ public:
     }
 
     bool ShouldExecuteClear();
-    [[nodiscard]] bool IsTransformFeedbackEnabled() const noexcept {
-        return regs.transform_feedback_enabled != 0;
+    /// Execute side: transform feedback at the last draw, query or barrier
+    const VideoCommon::IR::FeedbackState& CurrentFeedback() const noexcept {
+        return feedback;
     }
-    VideoCommon::IR::FeedbackState CurrentFeedback() const;
-    VideoCommon::IR::Predicate CurrentPredicate() const;
+    const VideoCommon::IR::Predicate& CurrentPredicate() const noexcept {
+        return predicate;
+    }
+
+    /// GPU thread side of the GPU IR
+    VideoCommon::IR::MaxwellFrontend& IrFrontend() const {
+        return *ir_frontend;
+    }
 
     VideoCore::RasterizerInterface& Rasterizer() {
         return *rasterizer;
@@ -3184,125 +3192,24 @@ public:
 
     struct DirtyState {
         using Flags = std::bitset<std::numeric_limits<uint8_t>::max()>;
-        using Table = std::array<uint8_t, Regs::NUM_REGS>;
-        using Tables = std::array<Table, 2>;
 
         Flags flags;
-        Tables tables{};
-        // Set once by the portable recipe recorder. Address/data writes do not
-        // invalidate a recipe; only changes to its canonical graphics inputs do.
-        Table shader_profile_registers{};
-        uint64_t shader_profile_changes{};
-        // One hash per tracked register group: the XOR of ShaderProfileMix(method, value)
-        // over the group's registers, updated on each value change so the recorder can
-        // identify a draw's inputs without reading the registers again. Groups marked
-        // stale are recomputed from the registers by the recorder.
-        static constexpr size_t ShaderProfileGroups = 7;
-        std::array<uint64_t, ShaderProfileGroups> shader_profile_hashes{};
-        uint64_t shader_profile_stale{0xffU};
-        static uint64_t ShaderProfileMix(size_t method, uint32_t value) noexcept {
-            // Full avalanche (splitmix64 finalizer), so the XOR of several registers has no
-            // structured collisions: two different states only collide by 64-bit chance.
-            // A single multiply is not enough: the same value change on two registers
-            // could cancel out (vertex attributes 1 and 4, RGBA8 SNORM -> UNORM).
-            uint64_t x = static_cast<uint64_t>(value) << 32 | method;
-            x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-            x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-            return x ^ (x >> 31);
-        }
-        // For writers that do not know the previous value: the group is rehashed.
-        void MarkShaderProfileRegister(size_t method) noexcept {
-            shader_profile_changes |= shader_profile_registers[method];
-            shader_profile_stale |= shader_profile_registers[method];
-        }
-        void MarkShaderProfileRegister(size_t method, uint32_t old_value, uint32_t new_value) noexcept {
-            const uint8_t group = shader_profile_registers[method];
-            if (group == 0) {
-                return;
-            }
-            shader_profile_changes |= group;
-            // A stale group is rehashed from the registers before use.
-            if (shader_profile_stale & group) {
-                return;
-            }
-            shader_profile_hashes[std::countr_zero(group)] ^=
-                ShaderProfileMix(method, old_value) ^ ShaderProfileMix(method, new_value);
-        }
-        void InvalidateShaderProfile() noexcept {
-            shader_profile_changes |= 0xffU;
-            shader_profile_stale |= 0xffU;
-        }
         bool pipeline_key_changed{true};
-        // GPU IR: state that would change the key of another device, for the recipe recorder
-        bool dynamic_state_changed{};
-        /// Per-method side-effect flags for ProcessMethodCall:
-        ///  - MethodUndeclared: mutates memory/bindings outside declared signals (raises UndeclaredEffects)
-        ///  - MethodReleaseLocks: must call rasterizer->ReleaseDrawLocks()
-        static constexpr uint8_t MethodUndeclared = 1;
-        static constexpr uint8_t MethodReleaseLocks = 2;
-        Table undeclared_methods{};
-
-        /// What a new value of each register does, in one lookup: whether it is an undeclared
-        /// method, and whether the shader profile or dirty flag tables have the register
-        static constexpr uint8_t UndeclaredEffect = 1;
-        static constexpr uint8_t InShaderProfile = 4;
-        static constexpr uint8_t InDirtyTables = 8;
-        Table register_effects{};
-        /// Set by Maxwell3D on construction so UpdateRegisterEffects can stay inline/header-only
-        const VideoCommon::IR::RegisterUse* ir_uses_table{};
-        bool allow_drop_ir_regs{false};
-        /// False when no register is in shader_profile_registers or dirty tables: plain
-        /// register writes in StreamRegs have no side effect beyond storing the new value
-        std::atomic<bool> has_plain_effects{true};
-        /// True when any IrOnlyBit register has a side effect in register_effects
-        std::atomic<bool> has_ir_only_plain_effects{true};
-        /// Set by backends/probes that read Maxwell3D::regs directly on the GPU thread
-        std::atomic<bool> keep_gpu_regs{false};
-        /// True when decode can omit StreamRegs transport for IrOnlyBit registers
-        std::atomic<bool> drop_ir_regs{false};
-
-        void SetKeepGpuRegs(bool keep) noexcept {
-            keep_gpu_regs.store(keep, std::memory_order_relaxed);
-            RefreshDropIrRegs();
-        }
-
-        void RefreshDropIrRegs() noexcept {
-            const bool drop = allow_drop_ir_regs &&
-                              !has_ir_only_plain_effects.load(std::memory_order_relaxed) &&
-                              !keep_gpu_regs.load(std::memory_order_relaxed);
-            drop_ir_regs.store(drop, std::memory_order_release);
-        }
-
-        /// Rebuilds register_effects after changing undeclared_methods, shader_profile_registers
-        /// or tables.
-        void UpdateRegisterEffects() noexcept {
-            bool plain_effects = false;
-            bool ir_only_effects = false;
-            for (size_t i = 0; i < register_effects.size(); ++i) {
-                const uint8_t profile = shader_profile_registers[i] != 0 ? InShaderProfile : 0;
-                const uint8_t tables_bit = (tables[0][i] | tables[1][i]) != 0 ? InDirtyTables : 0;
-                const uint8_t plain = static_cast<uint8_t>(profile | tables_bit);
-                register_effects[i] =
-                    static_cast<uint8_t>(((undeclared_methods[i] & MethodUndeclared) != 0
-                                         ? UndeclaredEffect
-                                         : 0) |
-                                    plain);
-                if (plain != 0) {
-                    plain_effects = true;
-                    if (ir_uses_table == nullptr ||
-                        (ir_uses_table[i] & VideoCommon::IR::IrOnlyBit) != 0) {
-                        ir_only_effects = true;
-                    }
-                }
-            }
-            has_plain_effects.store(plain_effects, std::memory_order_relaxed);
-            has_ir_only_plain_effects.store(ir_only_effects, std::memory_order_relaxed);
-            RefreshDropIrRegs();
-        }
+        /// GPU IR: what changed since the recipe recorder looked, among the groups in the pipeline
+        /// key of any device. It clears them.
+        VideoCommon::IR::GroupMask recipe_changes{~VideoCommon::IR::GroupMask{}};
     } dirty;
 
     std::unique_ptr<DrawManager> draw_manager;
     friend class DrawManager;
+
+    /// The registers that the macros that draw read, when the guest calls them
+    struct MacroRegisters {
+        Regs::IndexBuffer index_buffer;
+        std::optional<Regs::PrimitiveTopology> topology; ///< replaces the one of the draws
+        uint32_t instance_mask;
+        GPUVAddr const_buffer;
+    };
 
     /// Macro parameter state of an HLE macro call. The decode side records it, the execute side
     /// runs the macro with it.
@@ -3312,25 +3219,20 @@ public:
         std::vector<uint32_t> params;
         std::vector<std::pair<GPUVAddr, size_t>> segments;
         std::vector<GPUVAddr> addresses;
+        MacroRegisters registers{};
         bool dirty{};
         /// The execute side checks the dirty state again and reads the parameters again,
         /// the decode side fetched them before the queued work ran
         bool recheck{};
     };
 
-    /// Queued methods handed to the GPU thread
+    /// Commands handed to the GPU thread
     struct StreamBlock {
         WordStream words;
         std::vector<HLECall> hle;
-        size_t hle_count{};
-        /// Decode side registers at the end of the block, for the verify mode
-        std::unique_ptr<Regs> front;
-        /// Registers whose decode side value was unknown at the end of the block
-        std::array<uint32_t, 8> front_stale{};
-        uint32_t front_stale_count{};
     };
 
-    // The three functions below are for HLE macros, they run on the execute side.
+    // The functions below are for HLE macros, they run on the execute side.
     GPUVAddr GetMacroAddress(size_t index) const {
         return back_hle->addresses[index];
     }
@@ -3350,11 +3252,34 @@ public:
         return back_hle->dirty;
     }
 
-    /// Copies front_regs into regs for verified IR-only plain registers while decode is idle.
-    void SyncIrOnlyRegs() noexcept;
+    const MacroRegisters& GetMacroRegisters() const {
+        return back_hle->registers;
+    }
+
+    /// Runs a draw of the macro, with the topology override of the guest
+    void BackDraw(VideoCommon::IR::DrawArgs args);
+
+    /// Returns false when the host needs the arguments on the CPU
+    bool BackDrawIndirect(VideoCommon::IR::DrawArgs args,
+                          const VideoCommon::IR::IndirectArgs& indirect);
+
+    void BackConstBufferData(GPUVAddr address, std::span<const uint32_t> words);
+
+    uint32_t GetMaxCurrentVertices();
+
+    size_t EstimateIndexBufferSize();
+
+    /// Number of indices the memory the index buffer starts in can hold
+    size_t IndexBufferLayoutSize();
 
     /// Decode side: refreshes the parameters of a low level macro before it runs.
     void FrontRefreshParameters();
+
+    /// Decode side: false when the GPU may have written the parameters of the macro, or may still
+    /// write them.
+    bool AreFrontParametersFinal() const {
+        return !current_macro_dirty && !current_macro_payload;
+    }
 
     void SetBackQueue(VideoCommon::GPUThread::BackQueue* queue) {
         back_queue = queue;
@@ -3366,28 +3291,36 @@ public:
 
     /// Decode side: hands the queued methods to the GPU thread, or runs them at once without
     /// a decode thread.
-    void Publish(bool verify = true);
+    void Publish();
+
+    /// Decode side: queues a draw, with the state of the registers. Inline indices are the ones of
+    /// an indexed draw without index buffer.
+    void FrontDraw(const VideoCommon::IR::DrawArgs& args, std::span<const uint32_t> inline_indices = {});
+    void FrontClear(uint32_t layer_count);
+    void FrontDrawTexture();
 
     /// Decode side: register value read by the macro engine.
-    uint32_t GetFrontRegisterValue(uint32_t method) {
-        if (stale_count != 0) [[unlikely]] {
-            FrontReadStale(method);
-        }
+    uint32_t GetFrontRegisterValue(uint32_t method) const {
         return front_regs.reg_array[method];
     }
-
-    /// Decode side: a macro reads this register, copies the stale ones back if it is one.
-    void FrontReadStale(uint32_t method);
-    /// For the macro JIT: it calls FrontReadStale before a read while this count is not zero.
-    static size_t StaleCountOffset();
 
     /// Decode side: queues a plain register write, for HLE macros lowered to writes.
     void FrontWriteRegister(uint32_t method, uint32_t value) {
         FrontWrite(method, value);
     }
 
-    /// Decode side: queues an executable method of a lowered HLE macro, past the shadow RAM.
-    void FrontCallMethod(uint32_t method, uint32_t argument);
+    /// Decode side: runs an executable method past the shadow RAM, which gave the argument
+    void FrontCallMethod(uint32_t method, uint32_t argument, uint32_t nonshadow_argument);
+    void FrontCallMethod(uint32_t method, uint32_t argument) {
+        FrontCallMethod(method, argument, argument);
+    }
+
+    /// Decode side: queues a write to the constant buffer selected by the registers.
+    void FrontConstBufferData(std::span<const uint32_t> words);
+
+    /// Decode side: queues an inline upload to a linear range for a lowered HLE macro.
+    /// Without data it writes zeros.
+    void FrontInlineUpload(GPUVAddr address, uint32_t size, const uint32_t* data);
 
     void FrontMemoryWrite(GPUVAddr address, uint64_t size);
     void ConvertWriteRanges();
@@ -3396,13 +3329,9 @@ public:
     /// Decode side: queues an HLE macro call for the execute side.
     void FrontHLEMacro(CachedMacro* program, const std::vector<uint32_t>& parameters, uint32_t method);
 
-    /// Execute side: method calls made by HLE macros.
-    void BackCallMethod(uint32_t method, uint32_t argument, bool is_last_call);
-    void BackCallMultiMethod(uint32_t method, const uint32_t* base_start, uint32_t amount);
-
     /// Runs the queued methods on the execute side. Call it before anything that needs the
     /// execute side to be up to date: other engines, the puller, memory the stream writes.
-    void DrainStream(bool verify = true);
+    void DrainStream();
 
     /// True when queued methods may write guest memory once they run.
     bool HasPendingMemoryWrites() const {
@@ -3412,27 +3341,8 @@ public:
     /// Decode side: the methods not handed to the GPU thread yet may write these device ranges
     bool UnpublishedMayWrite(std::span<const std::pair<DAddr, std::size_t>> ranges);
 
-    uint32_t GetMaxCurrentVertices();
-
-    size_t EstimateIndexBufferSize();
-
-    /// Number of indices the memory the index buffer starts in can hold
-    size_t IndexBufferLayoutSize();
-
-    /// Handles a write to the CLEAR_BUFFERS register.
-    void ProcessClearBuffers(uint32_t layer_count);
-
-    /// Handles a write to the CB_BIND register.
-    void ProcessCBBind(size_t stage_index);
-
-    /// Handles a write to the CB_DATA[i] register.
-    void ProcessCBData(uint32_t value);
-    void ProcessCBMultiData(const uint32_t* start_base, uint32_t amount);
-
 private:
     void InitializeRegisterDefaults();
-
-    void InitializeUndeclaredMethods();
 
     void ProcessMacro(uint32_t method, const uint32_t* base_start, uint32_t amount, bool is_last_call);
 
@@ -3441,17 +3351,7 @@ private:
     void PushMethod(uint32_t method, uint32_t argument) override;
     void PushMethodRun(uint32_t method, std::span<const CommandHeader> arguments) override;
 
-    void ProcessDirtyRegisters(uint32_t method, uint32_t argument);
-
     void ConsumeSinkImpl() override;
-
-    void ProcessMethodCall(uint32_t method, uint32_t argument);
-
-    /// Retrieves information about a specific TIC entry from the TIC buffer.
-    Texture::TICEntry GetTICEntry(uint32_t tic_index) const;
-
-    /// Retrieves information about a specific TSC entry from the TSC buffer.
-    Texture::TSCEntry GetTSCEntry(uint32_t tsc_index) const;
 
     /**
      * Call a macro on this engine.
@@ -3461,29 +3361,13 @@ private:
      */
     void CallMacroMethod(uint32_t method, const std::vector<uint32_t>& parameters);
 
-    /// Handles writes to the macro uploading register.
-    void ProcessMacroUpload(uint32_t data);
-
-    /// Handles writes to the macro bind register.
-    void ProcessMacroBind(uint32_t data);
-
-    /// Handles firmware blob 4
-    void ProcessFirmwareCall4();
-
-    /// Handles a write to the QUERY_GET register.
-    void ProcessQueryGet();
-
-    /// Handles conditional rendering.
-    void ProcessQueryCondition();
+    // Execute side: the commands of the stream
+    void ProcessCBBind(size_t stage, uint32_t slot, bool is_enabled, GPUVAddr address, uint32_t size);
+    void ProcessQuery(const VideoCommon::IR::QueryCommand& command);
+    void ProcessRenderCondition(const VideoCommon::IR::Predicate& next);
 
     bool RenderConditionPasses(bool skip_pending);
     std::optional<Regs::ReportSemaphore::Compare> ReadRenderCondition(bool skip_pending, bool compares_current);
-
-    /// Handles counter resets.
-    void ProcessCounterReset();
-
-    /// Handles writes to syncing register.
-    void ProcessSyncPoint();
 
     /// Reads the parameters again, flush false skips the host GPU flush of GPU written ones
     void RefreshParametersImpl(const std::vector<std::pair<GPUVAddr, size_t>>& segments,
@@ -3491,30 +3375,29 @@ private:
 
     bool IsMethodExecutable(uint32_t method);
 
-    /// Kinds of entries in the method stream. An entry is a header word followed by its words: the
-    /// kind, then `count << 8`, or for registers and calls the method and a number of registers.
-    /// The other thread reads every word from the cache of this one, so entries are small.
+    /// Kinds of entries in the stream. An entry is a header word, the kind and a 24-bit number
+    /// above it, followed by its words. The number counts them where nothing else is said. The
+    /// other thread reads every word from the cache of this one, so entries are small.
     enum StreamKind : uint32_t {
-        StreamRegs = 0,     ///< values for consecutive registers from the method on
-        StreamCall = 1,     ///< argument of the method
-        StreamCBData = 2,   ///< `count` words of inline constant buffer data
-        StreamInline = 3,   ///< `count` words of inline_data
-        StreamHLE = 4,      ///< count is the index in hle_calls
-        StreamDeferred = 5, ///< end of a macro that may leave a deferred instanced draw to run
-        StreamPrefetch = 6, ///< count is stage | index << 3; device address (2 words), size, offset
+        StreamRegister = 0, ///< verify mode only: the number is the method, its value follows
+        StreamDraw = 1,     ///< IR::DrawArgs, then the inline indices
+        StreamCBData = 2,   ///< number of words of data; address (2 words), then the data
+        StreamInline = 3,   ///< data of an inline upload
+        StreamHLE = 4,      ///< the number is the index in hle_calls
+        StreamClear = 5,    ///< IR::ClearCommand
+        StreamPrefetch = 6, ///< stage | index << 3; device address (2 words), size, offset
         StreamPrefetchReset = 7, ///< prefetch ring position (2 words)
-        StreamBlocks = 8,  ///< GPU IR blocks from the decode side, see ir/maxwell_frontend.h
+        StreamBlocks = 8,        ///< GPU IR blocks, see ir/maxwell_frontend.h
+        StreamInlineZeros = 9, ///< number of words of data of an inline upload, all zero
+        StreamCBBind = 10,     ///< stage | slot << 3 | enabled << 8; address (2 words), size
+        StreamDrawTexture = 11,  ///< IR::DrawTextureCommand
+        StreamUpload = 12,       ///< Upload::Command
+        StreamQuery = 13,        ///< IR::QueryCommand
+        StreamCounterReset = 14, ///< the number is the QueryType
+        StreamFeedback = 15,     ///< IR::FeedbackState
+        StreamCondition = 16,    ///< IR::Predicate
+        StreamSync = 17,         ///< IR::SyncCommand
     };
-
-    static constexpr uint32_t MethodHeader(StreamKind kind, uint32_t method) {
-        return kind | method << 8;
-    }
-    static constexpr uint32_t MethodOf(uint32_t header) {
-        return header >> 8 & 0xFFF;
-    }
-    /// Added to the header of a StreamRegs entry for each register
-    static constexpr uint32_t OneRegister = 1U << 20;
-    static_assert(Regs::NUM_REGS <= 0xFFF);
 
     struct FrontUniform {
         GPUVAddr address;
@@ -3530,82 +3413,54 @@ private:
 
     /// Decode side: writes a plain register.
     void FrontWrite(uint32_t method, uint32_t value) {
-        // A stale register is known again once the guest sets it, even to the value decode has
-        const bool was_stale = stale_count != 0 && method >= stale_min && method <= stale_max &&
-                               ClearStale(method);
-        // The execute side holds the same value here, and ProcessDirtyRegisters ignores it
-        if (front_regs.reg_array[method] == value && !was_stale) {
+        if (front_regs.reg_array[method] == value) {
             return;
         }
         front_regs.reg_array[method] = value;
-        const VideoCommon::IR::RegisterUse use = ir_uses[method];
-        ir_dirty |= use;
-        if ((use & VideoCommon::IR::IrOnlyBit) != 0 &&
-            dirty.drop_ir_regs.load(std::memory_order_relaxed)) {
-            return;
+        ir_dirty |= ir_uses[method];
+        if (verify_registers) [[unlikely]] {
+            stream.Push(StreamRegister | method << 8, value);
         }
-        if (stream_run_open && method == stream_run_next) {
-            stream.Push(value);
-            stream[stream_run_pos] += OneRegister;
-            ++stream_run_next;
-            return;
-        }
-        // An open run contains only plain stores. Every observable command closes it.
-        // Keep the final value for register readers (including macros and verification).
-        if (stream_run_open && method < stream_run_next &&
-            !dirty.has_plain_effects.load(std::memory_order_relaxed)) {
-            const uint32_t first = MethodOf(stream[stream_run_pos]);
-            if (method >= first) {
-                stream[stream_run_pos + 1 + method - first] = value;
-                return;
-            }
-        }
-        stream_run_pos = stream.Size();
-        stream.Push(MethodHeader(StreamRegs, method) + OneRegister, value);
-        stream_run_open = true;
-        stream_run_next = method + 1;
     }
 
     /// Decode side: writes consecutive plain registers, `values` gives the value of each.
     template <typename Values>
     void FrontWriteRun(uint32_t method, size_t count, Values&& values);
 
-    /// Decode side: registers an HLE macro may have changed on the execute side, the fallback
-    /// of an indirect draw for example. Their decode value is unknown until decode reads them
-    /// back (SyncStaleRegisters) or the guest sets them again, so decode does not wait for the
-    /// GPU thread at the macro call.
-    std::array<uint32_t, 8> stale_regs{};
-    uint32_t stale_count{};
-    uint32_t stale_min{~uint32_t{0}};
-    uint32_t stale_max{};
-    bool IsStale(uint32_t method) const;
-    /// Returns true when the register was stale
-    bool ClearStale(uint32_t method);
-    void MarkStale(std::span<const uint32_t> registers);
-    /// Decode side: waits for the GPU thread and copies the stale registers back.
-    void SyncStaleRegisters();
-    /// Decode side: an executable method is about to use or set front registers.
-    void FrontStaleMethod(uint32_t method);
-    /// Decode side: FrontEffects of an HLE macro, the stale registers it sets become known.
-    void FrontEffectsKnown(CachedMacro* program, const std::vector<uint32_t>& parameters, bool dirty);
-
     void StreamHeader(StreamKind kind, uint32_t count) {
-        stream_run_open = false;
         stream.Push(kind | (count << 8));
     }
 
-    /// Decode side: side effects of an executable method that belong to the decode side.
-    void FrontMethodCall(uint32_t method, uint32_t argument, uint32_t nonshadow_argument);
+    /// Decode side: queues the state that changed, before what uses it
+    void FrontState() {
+        if (ir_dirty != 0) {
+            FrontFeedback();
+            EmitIrBlocks();
+        }
+    }
+    /// Decode side: the same for the state that queries use
+    void FrontFeedback();
+    void FrontQuery();
+    void FrontRenderCondition();
+    void FrontUpload();
+    void FrontSync(VideoCommon::IR::SyncOperation operation, uint32_t value = 0);
 
-    void VerifyRegisters();
-
-    /// Queued methods for the execute side
+    /// Commands for the execute side
     WordStream stream;
-    size_t stream_run_pos{};
-    uint32_t stream_run_next{};
-    bool stream_run_open{};
-    /// A method since the last StreamDeferred may have left an instanced draw to run
-    bool stream_instance_queued{true};
+    void ClearStream() {
+        stream.Clear();
+        hle_count = 0;
+        cb_data_end = NoCBData;
+        stream_writes_memory = false;
+    }
+    /// Header of the last StreamCBData entry, the end of the entry, and the address after its data:
+    /// data that follows it in both goes in the same entry
+    static constexpr size_t NoCBData = ~size_t{};
+    size_t cb_data_header{};
+    size_t cb_data_end{NoCBData};
+    GPUVAddr cb_data_next{};
+    /// The execute side gets the registers too
+    bool verify_registers{};
     bool stream_writes_memory{};
     std::vector<std::pair<GPUVAddr, GPUVAddr>> stream_write_ranges;
     std::vector<std::pair<DAddr, DAddr>> device_write_ranges;
@@ -3619,7 +3474,6 @@ private:
     size_t hle_count{};
     /// HLE macro call that the execute side is running
     HLECall* back_hle{};
-    uint64_t stream_drains{};
 
     bool IsThreaded() const;
     bool AnySegmentDirty(const std::vector<std::pair<GPUVAddr, size_t>>& segments) const;
@@ -3628,23 +3482,18 @@ private:
     /// Execute side: runs stream words
     void RunWords(const uint32_t* words, size_t size, std::vector<HLECall>& calls);
     void RunBlock(StreamBlock* block);
-    /// stale: registers the decode side did not know, they are not compared
-    void VerifyAgainst(const Regs& front, std::span<const uint32_t> stale = {});
-
     VideoCommon::GPUThread::BackQueue* back_queue{};
 
+    std::unique_ptr<VideoCommon::IR::MaxwellFrontend> ir_frontend;
     /// GPU IR, decode side: per register, the kinds of block that read it, and the kinds whose
-    /// registers changed since the last StreamBlocks entry
+    /// registers changed since they were queued
     VideoCommon::IR::RegisterUseTable ir_uses{};
     VideoCommon::IR::RegisterUse ir_dirty{};
-    /// A method that may draw was queued since the last blocks: a deferred instanced draw at the
-    /// end of a macro may run with the registers of then
-    bool ir_draw_queued{};
     std::unique_ptr<VideoCommon::IR::DecodeFrontend> ir_decode;
-    /// Decode side: queues the changed IR blocks before a method that may draw
+    /// Decode side: queues the changed IR blocks
     void EmitIrBlocks();
-    /// Decode side: these registers became known again
-    void MarkIrKnown(std::span<const uint32_t> registers);
+    /// The one queued last
+    VideoCommon::IR::FeedbackState front_feedback{};
     Host1x::SyncpointManager* decode_syncpoints{};
     bool current_macro_payload{};
     std::vector<std::unique_ptr<StreamBlock>> block_storage;
@@ -3666,11 +3515,17 @@ private:
     /// Interpreter for the macro codes uploaded to the GPU.
     std::unique_ptr<MacroEngine> macro_engine;
 
+    /// Execute side: registers of the current inline upload
+    Upload::Registers upload_regs{};
     Upload::State upload_state;
+    /// Data of the StreamInlineZeros entries
+    std::vector<uint32_t> zero_words;
 
     alignas(64) VideoCommon::Bindings::LocalSignal undeclared_effects;
     VideoCommon::Bindings::UniformSignals uniform_signals;
 
+    VideoCommon::IR::FeedbackState feedback{};
+    VideoCommon::IR::Predicate predicate{};
     bool execute_on{true};
     bool render_condition_skipped{false};
 

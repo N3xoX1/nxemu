@@ -24,6 +24,7 @@
 #if defined(_M_X64) || defined(__x86_64__)
 #include "aot/aot_compiler.h"
 #include "aot/aot_runtime.h"
+#include "dynarmic/backend/x64/exclusive_monitor_friend.h"
 #endif
 #include "dynarmic/interface/exclusive_monitor.h"
 #include <common/maths.h>
@@ -685,7 +686,7 @@ aot_entry:
             {
                 // A blocking SVC wrapper (svc #n; ret) resumes on its RET, which has no entry. Its
                 // caller resumes after the call, which has one: run the RET here.
-                if (m_process.GetMemory().Read32(initial_pc) == 0xD65F03C0u)
+                if (NxCpu::Aot::IsReturn(m_process.GetMemory().Read32(initial_pc)))
                 {
                     const uint64_t lr = m_aot_state_owner ? m_aot_state->x[30] : m_jit->GetRegister(30);
                     entry = m_aot_tier->LookupOrProfile(lr, false);
@@ -703,6 +704,15 @@ aot_entry:
                 // Sync overwrites the architectural state. Preserve the asynchronous halt.
                 NxCpu::Aot::AotGuestState & st = *m_aot_state;
                 st.excl_addr = ~uint64_t{0};
+                static_assert(Hardware::NUM_CPU_CORES == NxCpu::Aot::kExclusiveSlots);
+                st.excl_slots = Dynarmic::GetExclusiveMonitorAddressPointer(&m_monitor, 0);
+                st.excl_own = st.excl_slots + m_coreIndex;
+                st.excl_lock = Dynarmic::GetExclusiveMonitorLockPointer(&m_monitor);
+                // Written only when needed: the four slots share a cache line
+                if (std::atomic_ref<uint64_t> slot(*st.excl_own); slot.load(std::memory_order_relaxed) != ~uint64_t{0})
+                {
+                    slot.store(~uint64_t{0}, std::memory_order_relaxed);
+                }
                 if (!m_aot_state_owner)
                 {
                     m_aot_pstate_low = m_jit->GetPstate() & ~0xF0000000u;
@@ -1092,7 +1102,7 @@ void ArmDynarmic64::SetWatchpointArray(const CpuDebugWatchpoint * watchpoints, u
 void ArmDynarmic64::SignalInterrupt(IKernelThread * /*thread*/)
 {
 #if defined(_M_X64) || defined(__x86_64__)
-    std::atomic_ref<uint32_t>(m_aot_state->halt).store(1, std::memory_order_release);
+    std::atomic_ref<uint32_t>(m_aot_state->halt).store(NxCpu::Aot::kAotHalt, std::memory_order_release);
 #endif
     m_jit->HaltExecution(CpuHaltReason::BreakLoop);
 }

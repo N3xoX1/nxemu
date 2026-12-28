@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace Vulkan {
+namespace VideoCommon {
 
 /// Byte ranges written so far by the uploads of a submission, for each buffer. Commands of one
 /// command buffer are not ordered without a barrier, so an upload that writes over an earlier one
@@ -32,6 +32,10 @@ public:
             std::ranges::fill(slots, Slot{});
             generation = 1;
         }
+    }
+
+    [[nodiscard]] bool Empty() const noexcept {
+        return num_buffers == 0;
     }
 
     [[nodiscard]] bool Overlaps(Handle handle, std::uint64_t begin, std::uint64_t end) noexcept {
@@ -159,4 +163,4 @@ private:
     std::uint32_t last{NONE};
 };
 
-} // namespace Vulkan
+} // namespace VideoCommon

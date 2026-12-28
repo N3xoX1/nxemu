@@ -1,5 +1,5 @@
-# Unit tests check portable logic and run in CI. Platform tests execute native code on the
-# host and need real hardware: run them locally with ctest -L platform.
+# Unit tests check portable logic. Platform tests execute native code on the host, an Apple
+# silicon Mac: the macOS CI job runs them too, and ctest -L platform runs them locally.
 
 # MSBuild compiles with /Zc:inline (RemoveUnreferencedCodeData), CMake's Ninja rules do not.
 # Compile the tests the same way with both generators, so that a Ninja build also reports

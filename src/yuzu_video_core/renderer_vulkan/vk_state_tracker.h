@@ -269,7 +269,6 @@ public:
         return true;
     }
 
-    void SetupTables(Tegra::Control::ChannelState& channel_state);
 
     /// Restricts dynamic and invalidation flags to the dynamic state this device actually handles
     void Configure(const DynamicFeatures& features);

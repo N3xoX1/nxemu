@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <span>
 #include <unordered_map>
 
 #include "yuzu_common/common_funcs.h"
@@ -10,6 +11,7 @@
 #include "common/math_util.h"
 #include "yuzu_video_core/framebuffer_config.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
+#include "yuzu_video_core/present_push_constants.h"
 #include "yuzu_video_core/renderer_metal/mtl_render_pass_state.h"
 
 namespace Metal {
@@ -18,9 +20,10 @@ class Device;
 class Scheduler;
 
 /// Draws the guest's composited framebuffer into the swapchain drawable. It's a
-/// full-screen triangle instead of a blit encoder copy because the source and
-/// destination differ in size, format and orientation. The shaders are inline
-/// MSL, they're fixed and carry no guest state so they skip the recompiler.
+/// full-screen draw instead of a blit encoder copy because the source and
+/// destination differ in size, format and orientation. The shaders are the Vulkan
+/// renderer's, and like it this one filters and writes display-referred values: @p target
+/// must not be an sRGB format. SMAA alone has its own shaders.
 class BlitScreen : Common::NonCopyable, Common::NonMoveable {
 public:
     explicit BlitScreen(const Device& device, Scheduler& scheduler);
@@ -29,10 +32,9 @@ public:
     /// Whether the pipeline compiled. If false the caller should clear the
     /// drawable instead of presenting undefined contents.
     [[nodiscard]] bool IsValid() const noexcept {
-        // This means the shader library compiled, not that a pipeline exists.
-        // Those are built lazily on the first Draw once we know the destination
-        // format.
-        return static_cast<bool>(library);
+        // This means the shaders compiled, not that a pipeline exists. Those are built
+        // lazily on the first Draw once we know the destination format.
+        return is_valid;
     }
 
     /// Records the full-screen draw. `source` is the guest framebuffer, `target`
@@ -47,38 +49,34 @@ public:
               float crop_left, float crop_top, float crop_right, float crop_bottom,
               Tegra::BlendMode blending = Tegra::BlendMode::Opaque,
               bool is_base_layer = true, const Common::Rectangle<uint32_t>& screen = {},
-              bool apply_post_processing = true, bool rotate = false);
+              bool apply_post_processing = true,
+              Service::android::BufferTransformFlags transform_flags = {});
 
-    /// Which fragment program the present pass runs. Nearest and bilinear aren't
-    /// in here, those are just sampler state over the plain program. The rest
-    /// rebuild the source from several texels so each needs its own function.
+    /// Which program a pass runs. Nearest and bilinear aren't in here, those are
+    /// just sampler state over the plain program.
     enum class Filter : uint32_t {
         Standard = 0,
-        Cubic,
+        Bicubic,
         Gaussian,
-        Lanczos,
+        CatmullRom,
         Area,
         ScaleForce,
-        Spline1,
-        Mmpx,
-        Sgsr,
-        SgsrEdge,
+        ScaleForceFast,
         /// FSR is two passes, EASU reconstructs at output resolution and RCAS
-        /// sharpens what EASU made. Neither one is selectable on its own.
+        /// sharpens what EASU made.
         FsrEasu,
         FsrRcas,
         /// SMAA is three passes, edge detection, blending weights (needs the two
         /// precomputed lookup textures), then neighbourhood blending.
         SmaaEdges,
+        SmaaHighEdges,
         SmaaWeights,
+        SmaaHighWeights,
         SmaaBlend,
         Fxaa,
-        /// FidelityFX CAS sharpening over sampled (Nearest/Bilinear/Native) or
-        /// cubic (Catmull-Rom) reconstruction, plus 5-tap Catmull-Rom Fast.
+        /// FidelityFX CAS sharpening over sampled or Catmull-Rom reconstruction.
         Cas,
-        CasCubic,
-        CatmullRomFast,
-        CasCatmullRomFast,
+        CasCatmullRom,
         /// Fullscreen resolve for Intel CMAA2's deferred blend linked lists.
         Cmaa2Apply,
     };
@@ -94,7 +92,8 @@ private:
     /// Runs Intel CMAA2's compute passes and fullscreen resolve pass, returning
     /// the antialiased texture or @p source untouched if unavailable.
     [[nodiscard]] MTL::Texture* Cmaa2AntiAlias(MTL::Texture* source);
-    bool EnsureCmaa2Pipelines();
+    /// Returns the args pipeline for that many candidates, null when CMAA2 is unavailable.
+    [[nodiscard]] MTL::ComputePipelineState* EnsureCmaa2Pipelines(uint32_t candidate_capacity);
 #endif
 
     /// Uploads the SMAA area and search lookup textures. Both are compile-time
@@ -110,19 +109,21 @@ private:
                                                uint32_t target_height, float crop_left, float crop_top,
                                                float crop_right, float crop_bottom);
 
-    /// Runs FSR's EASU pass into an intermediate target and returns it, so the
-    /// present pass after it only has to run RCAS over the result. Returns
-    /// @p source untouched if the target can't be allocated, that way the
-    /// caller's path is the same either way.
-    [[nodiscard]] MTL::Texture* FsrUpscale(MTL::Texture* source, uint32_t target_width,
-                                           uint32_t target_height, float crop_left, float crop_top,
-                                           float crop_right, float crop_bottom);
+    /// (Re)allocates a texture of the filter chain, null when that fails.
+    MTL::Texture* PrepareTarget(Owned<MTL::Texture>& target, uint32_t width, uint32_t height,
+                                MTL::PixelFormat format, const char* label);
 
-    /// Runs Area downscaling into a linear output-sized intermediate so CAS can
-    /// sharpen the reduced image rather than the high-resolution source texels.
-    [[nodiscard]] MTL::Texture* AreaDownscale(MTL::Texture* source, uint32_t target_width,
-                                              uint32_t target_height, float crop_left, float crop_top,
-                                              float crop_right, float crop_bottom);
+    /// Draws @p source with one of the shared present shaders.
+    void RecordFilter(const RenderPassState& pass, MTL::RenderPipelineState* pipeline,
+                      MTL::Texture* source, MTL::SamplerState* sampler,
+                      const VideoCore::PresentPushConstants& constants);
+
+    /// Draws @p source through @p filter into an output-sized @p target and returns it, null
+    /// when it can't be allocated. RCAS and CAS then sharpen output pixels, not guest texels.
+    [[nodiscard]] MTL::Texture* Resample(Owned<MTL::Texture>& target, const char* label,
+                                         Filter filter, MTL::Texture* source, uint32_t width,
+                                         uint32_t height, const Common::Rectangle<float>& crop,
+                                         VideoCore::PresentPushConstants constants);
 
     /// Runs the FXAA pass unconditionally and returns the antialiased texture,
     /// or @p source untouched if its target can't be allocated. Used both when
@@ -136,10 +137,15 @@ private:
         MTL::PixelFormat target_format, Filter filter,
         Tegra::BlendMode blending = Tegra::BlendMode::Opaque);
 
+    /// The library of a host shader, compiled once. Null if that failed.
+    [[nodiscard]] MTL::Library* HostLibrary(std::span<const uint32_t> spirv, const char* name);
+
     const Device& device;
     Scheduler& scheduler;
 
-    Owned<MTL::Library> library;
+    bool is_valid{};
+    /// Keyed by the SPIR-V they come from.
+    std::unordered_map<const uint32_t*, Owned<MTL::Library>> host_libraries;
     /// Keyed by target format, blend mode and filter. The user can change the
     /// filter at any time and changing it back shouldn't recompile.
     std::unordered_map<uint64_t, Owned<MTL::RenderPipelineState>> pipelines;
@@ -147,17 +153,13 @@ private:
     Owned<MTL::SamplerState> sampler_nearest;
 
     /// FXAA target, rebuilt when the guest framebuffer changes size or format.
-    Owned<MTL::Texture> aa_texture;
+    Owned<MTL::Texture> fxaa_texture;
 
     /// EASU's output, held at display resolution between the two FSR passes.
     Owned<MTL::Texture> fsr_texture;
-    uint32_t fsr_width{};
-    uint32_t fsr_height{};
 
-    /// Output-sized linear intermediate for Area downscale followed by CAS.
+    /// Output-sized intermediate for a downscale followed by CAS or RCAS.
     Owned<MTL::Texture> downscale_texture;
-    uint32_t downscale_width{};
-    uint32_t downscale_height{};
 
     /// MetalFX spatial upscale, built through the Metal 4 compiler.
     Owned<MTL4FX::SpatialScaler> metalfx_scaler_mtl4;
@@ -180,13 +182,11 @@ private:
     Owned<MTL::Texture> smaa_search_lut;
     uint32_t smaa_width{};
     uint32_t smaa_height{};
-    uint32_t aa_width{};
-    uint32_t aa_height{};
-    MTL::PixelFormat aa_format{MTL::PixelFormatInvalid};
 
 #ifdef NXEMU_ENABLE_INTEL_CMAA2
     Owned<MTL::ComputePipelineState> cmaa2_edges_pipeline;
-    Owned<MTL::ComputePipelineState> cmaa2_args_pipeline;
+    /// Keyed by candidate capacity, a constant of the shader that follows the frame size.
+    std::unordered_map<uint32_t, Owned<MTL::ComputePipelineState>> cmaa2_args_pipelines;
     Owned<MTL::ComputePipelineState> cmaa2_candidates_pipeline;
     bool cmaa2_pipelines_attempted{};
     Owned<MTL::Texture> cmaa2_edges;

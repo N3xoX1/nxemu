@@ -57,6 +57,7 @@
     <ClInclude Include="video_manager.h" />
     <ClInclude Include="video_settings.h" />
     <ClInclude Include="video_settings_identifiers.h" />
+    <ClInclude Include="gpu_sync_level.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\external\fmt.vcxproj">

@@ -124,7 +124,7 @@ private:
 };
 
 /// Typed deferred-destruction queue backed by `ResourceLifetimeManager`.
-/// Replaces fixed-tick `DelayedDestructionRing<T, N>` in BufferCache, TextureCache and FenceManager.
+/// Replaces fixed-tick `DelayedDestructionRing<T, N>` in BufferCache and TextureCache.
 ///
 /// When attached to a `ResourceLifetimeManager`, objects are freed as soon as their exact GPU
 /// timeline point completes (never too early on deep queues, never needlessly held for 8 frames).

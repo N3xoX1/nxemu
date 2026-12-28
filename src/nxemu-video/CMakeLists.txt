@@ -15,6 +15,7 @@ set(NXEMU_VIDEO_SOURCES
     video_settings.cpp
     video_settings.h
     video_settings_identifiers.h
+    gpu_sync_level.h
     render_window.h
 )
 

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <cstdint>
 #include <cassert>
 #include <chrono>
 #include <cstdio>
@@ -44,10 +45,6 @@ struct Cache {
     void PrepareAsyncFlushes() {
         NotifyWFI();
     }
-    bool ShouldWaitAsyncFlushes() const {
-        std::scoped_lock lock(slot_guard);
-        return !slots.empty() && slots.front();
-    }
     void CommitAsyncFlushes() {
         NotifyWFI();
         unfenced = false;
@@ -67,46 +64,34 @@ struct Cache {
     }
     void ApplyQueuedReleases() {}
 };
-struct Fence : VideoCommon::FenceBase {
-    explicit Fence(bool stub) : FenceBase{stub} {}
-};
-template <bool async> struct Traits {
-    using FenceType = std::shared_ptr<Fence>;
-    using BufferCacheType = Cache;
-    using TextureCacheType = Cache;
-    using QueryCacheType = Cache;
-    static constexpr bool HAS_ASYNC_CHECK = async;
-};
-template <bool async>
-class Manager final : public VideoCommon::FenceManager<Traits<async>> {
-    using Base = VideoCommon::FenceManager<Traits<async>>;
-public:
-    Manager(VideoCore::RasterizerInterface& r, Tegra::GPU& gpu, Cache& t, Cache& b, Cache& q)
-        : Base{r, gpu, t, b, q} {}
-    ~Manager() {
-        // Drain while the derived virtual fence implementation still exists.
-        SignalGpu();
-        this->WaitForFence();
-    }
+// Base of the manager, so it outlives the fence thread that waits on it.
+struct Scheduler {
     void SignalGpu() { ready.store(true, std::memory_order_release); ready.notify_all(); }
+    uint64_t SubmitForFence() { return ++host_fences; }
+    void Wait(uint64_t tick) {
+        assert(tick != 0 && tick <= host_fences);
+        ++waits;
+        if (on_wait) on_wait();
+        ready.wait(false, std::memory_order_acquire);
+    }
     std::atomic<bool> ready{};
     std::atomic<unsigned> host_fences{};
     std::atomic<unsigned> waits{};
     std::function<void()> on_wait;
-protected:
-    std::shared_ptr<Fence> CreateFence(bool stub) override {
-        if (!stub) ++host_fences;
-        return std::make_shared<Fence>(stub);
-    }
-    void QueueFence(std::shared_ptr<Fence>&) override {}
-    bool IsFenceSignaled(std::shared_ptr<Fence>& fence) const override {
-        return fence->IsStubbed() || ready.load(std::memory_order_acquire);
-    }
-    void WaitFence(std::shared_ptr<Fence>& fence) override {
-        if (fence->IsStubbed()) return;
-        ++waits;
-        if (on_wait) on_wait();
-        ready.wait(false, std::memory_order_acquire);
+};
+struct Traits {
+    using SchedulerType = Scheduler;
+    using BufferCacheType = Cache;
+    using TextureCacheType = Cache;
+    using QueryCacheType = Cache;
+};
+class Manager final : public Scheduler, public VideoCommon::FenceManager<Traits> {
+public:
+    Manager(VideoCore::RasterizerInterface& r, Tegra::GPU& gpu, Cache& t, Cache& b, Cache& q)
+        : FenceManager{r, gpu, t, b, q, *this} {}
+    ~Manager() {
+        SignalGpu();
+        WaitForFence();
     }
 };
 
@@ -132,7 +117,7 @@ void CheckNormalBacklog() {
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
     RetirementGate gate;
-    Manager<true> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     queries.before_pop = [&] { gate.StopOnce(); };
     // Vulkan adds this bookkeeping even when no query readback is pending.
     queries.on_commit = [&] { manager.SyncOperation([] {}); };
@@ -156,7 +141,7 @@ void CheckQueuedReadback() {
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
     RetirementGate gate, gpu_gate;
-    Manager<true> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     queries.before_pop = [&] { gate.StopOnce(); };
     manager.on_wait = [&] { gpu_gate.StopOnce(); };
     std::atomic<unsigned> completed{};
@@ -188,7 +173,7 @@ void CheckHighBacklog() {
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
     RetirementGate gate;
-    Manager<true> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     queries.before_pop = [&] { gate.StopOnce(); };
     std::atomic<unsigned> completed{};
     manager.SignalFence([&] { assert(completed.fetch_add(1) == 0); });
@@ -200,13 +185,12 @@ void CheckHighBacklog() {
     assert(completed == 2 && manager.host_fences == 0 && manager.waits == 0);
 }
 
-template <bool async>
 void CheckNormalResumes() {
     Settings::exact_readback.store(false);
     VideoCore::RasterizerInterface rasterizer;
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
-    Manager<async> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     std::atomic<unsigned> completed{};
     for (unsigned round = 0; round < 16; ++round) {
         manager.ready.store(false);
@@ -230,7 +214,7 @@ void CheckInFlightPublication(bool exact_readback) {
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
     RetirementGate gpu_gate, copy_gate, callback_gate;
-    Manager<true> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     manager.on_wait = [&] { gpu_gate.StopOnce(); };
     queries.before_pop = [&] { copy_gate.StopOnce(); };
     queries.pending = true;
@@ -263,7 +247,7 @@ void CheckForcedCallback(bool exact_readback) {
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
     RetirementGate gate;
-    Manager<true> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     std::atomic<unsigned> completed{};
     manager.SignalFence([&] {
         gate.StopOnce();
@@ -277,26 +261,25 @@ void CheckForcedCallback(bool exact_readback) {
     assert(completed == 2 && manager.host_fences == 0 && manager.waits == 0);
 }
 
-template <bool async>
 void CheckOrdering(bool exact_readback) {
     Settings::exact_readback.store(exact_readback);
     VideoCore::RasterizerInterface rasterizer;
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
-    Manager<async> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     std::atomic<unsigned> completed{};
     // Empty query fences must not submit or wait for the host GPU.
-    manager.SignalQueryFence([&] { ++completed; });
+    manager.SignalCompletedFence([&] { ++completed; });
     assert(completed == 1 && manager.host_fences == 0 && manager.waits == 0);
     assert(rasterizer.flushes == 0);
 
     queries.pending = true;
-    manager.SignalQueryFence([&] {
+    manager.SignalCompletedFence([&] {
         assert(queries.result.load(std::memory_order_acquire) == 42);
         assert(completed.fetch_add(1) == 1);
     });
     assert(completed == 1); // A pending GPU readback must never publish early.
-    manager.SignalQueryFence([&] { assert(completed.fetch_add(1) == 2); });
+    manager.SignalCompletedFence([&] { assert(completed.fetch_add(1) == 2); });
     assert(completed == 1); // A later stub cannot overtake an in-flight fence.
     assert(manager.host_fences == 1 && rasterizer.flushes == 1);
     // Changing the live setting must not alter retirement of already queued queries.
@@ -312,7 +295,7 @@ void CheckOrdering(bool exact_readback) {
         manager.ready.store(false);
         cache->pending = true;
         const unsigned before = completed;
-        manager.SignalQueryFence([&] { ++completed; });
+        manager.SignalCompletedFence([&] { ++completed; });
         assert(completed == before);
         manager.SignalGpu();
         manager.WaitForFence();
@@ -322,14 +305,13 @@ void CheckOrdering(bool exact_readback) {
 }
 
 // Ordinary completion signals, including syncpoints, must also respect pending
-// readbacks. Exercise the real queue with both synchronous and worker retirement.
-template <bool async>
+// readbacks. Exercise the real queue.
 void CheckOrdinaryFenceOrdering(bool exact_readback) {
     Settings::exact_readback.store(exact_readback);
     VideoCore::RasterizerInterface rasterizer;
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
-    Manager<async> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     std::atomic<unsigned> completed{};
     buffers.pending = true;
     manager.SignalFence([&] {
@@ -348,13 +330,12 @@ void CheckOrdinaryFenceOrdering(bool exact_readback) {
 
 // Where a CPU access to pending readback data faults until publication, an ordinary
 // signal need not wait for the readback, but the readback itself still retires.
-template <bool async>
 void CheckProtectedReadback(bool exact_readback) {
     Settings::exact_readback.store(exact_readback);
     VideoCore::RasterizerInterface rasterizer;
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
-    Manager<async> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     std::atomic<unsigned> completed{};
     buffers.protects_pending = true;
     buffers.pending = true;
@@ -368,7 +349,7 @@ void CheckProtectedReadback(bool exact_readback) {
     // Query fences keep their slots alive until retirement in every mode.
     manager.ready.store(false);
     buffers.pending = true;
-    manager.SignalQueryFence([&] { ++completed; });
+    manager.SignalCompletedFence([&] { ++completed; });
     assert(completed == 2);
     manager.SignalGpu();
     manager.WaitForFence();
@@ -377,13 +358,12 @@ void CheckProtectedReadback(bool exact_readback) {
 
 // A texture or query readback without a buffer download is not protected where pending
 // readbacks do not fault, and still delays an ordinary signal.
-template <bool async>
 void CheckUnprotectedTextureReadback(bool exact_readback) {
     Settings::exact_readback.store(exact_readback);
     VideoCore::RasterizerInterface rasterizer;
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
-    Manager<async> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     std::atomic<unsigned> completed{};
     textures.pending = true;
     manager.SignalFence([&] { ++completed; });
@@ -395,13 +375,12 @@ void CheckUnprotectedTextureReadback(bool exact_readback) {
 }
 
 // A protected buffer download does not let an image download in the same fence signal early.
-template <bool async>
 void CheckProtectedBufferWithUnprotectedTexture(bool exact_readback) {
     Settings::exact_readback.store(exact_readback);
     VideoCore::RasterizerInterface rasterizer;
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
-    Manager<async> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     std::atomic<unsigned> completed{};
     buffers.protects_pending = true;
     buffers.pending = true;
@@ -419,13 +398,12 @@ void CheckProtectedBufferWithUnprotectedTexture(bool exact_readback) {
 }
 
 // An image download whose pages fault until publication lets the fence signal early too.
-template <bool async>
 void CheckProtectedTexture(bool exact_readback) {
     Settings::exact_readback.store(exact_readback);
     VideoCore::RasterizerInterface rasterizer;
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
-    Manager<async> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     std::atomic<unsigned> completed{};
     buffers.protects_pending = true;
     textures.protects_pending = true;
@@ -439,16 +417,40 @@ void CheckProtectedTexture(bool exact_readback) {
     assert(completed == 2 && textures.result.load(std::memory_order_acquire) == 42);
 }
 
+// A callback attached to the last queued fence runs with it, and none is accepted once the
+// queue is empty: the caller then has to submit its own.
+void CheckAttachedCallback() {
+    Settings::exact_readback.store(false);
+    VideoCore::RasterizerInterface rasterizer;
+    Tegra::GPU gpu;
+    Cache textures, buffers, queries;
+    RetirementGate gate;
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
+    assert(!manager.AttachToLastFence([] {}));
+    queries.before_pop = [&] { gate.StopOnce(); };
+    manager.SignalReference();
+    gate.AwaitEntry();
+    std::atomic<unsigned> completed{};
+    buffers.pending = true;
+    manager.SignalFence([&] { assert(completed.fetch_add(1) == 0); });
+    assert(manager.AttachToLastFence([&] { assert(completed.fetch_add(1) == 1); }));
+    assert(completed == 0);
+    gate.released.release();
+    manager.SignalGpu();
+    manager.WaitForFence();
+    assert(completed == 2 && manager.host_fences == 1);
+}
+
 void BenchmarkEmpty() {
     Settings::exact_readback.store(false);
     VideoCore::RasterizerInterface rasterizer;
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
-    Manager<true> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     constexpr unsigned count = 100000;
     unsigned completed = 0;
     const auto start = std::chrono::steady_clock::now();
-    for (unsigned i = 0; i < count; ++i) manager.SignalQueryFence([&] { ++completed; });
+    for (unsigned i = 0; i < count; ++i) manager.SignalCompletedFence([&] { ++completed; });
     const auto elapsed = std::chrono::steady_clock::now() - start;
     assert(completed == count && manager.host_fences == 0 && manager.waits == 0);
     std::printf("Empty query fences: %.1f ns/call, zero GPU submits/waits\n",
@@ -461,7 +463,7 @@ void BenchmarkOrdinaryBacklog() {
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
     RetirementGate gate;
-    Manager<true> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     queries.before_pop = [&] { gate.StopOnce(); };
     queries.on_commit = [&] { manager.SyncOperation([] {}); };
     manager.SignalReference();
@@ -479,20 +481,19 @@ void BenchmarkOrdinaryBacklog() {
     assert(completed == count);
 }
 
-template <bool async>
 void CheckCheckpointReadback(bool exact_readback) {
     Settings::exact_readback.store(exact_readback);
     VideoCore::RasterizerInterface rasterizer;
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
-    Manager<async> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     std::atomic<bool> completed{};
 
     // A long-running counter can create its first readback while preparing the
     // flush, without a guest counter report or previously pending query data.
     queries.pending_on_presync = true;
     assert(!queries.HasUncommittedFlushes());
-    manager.SignalQueryFence([&] {
+    manager.SignalCompletedFence([&] {
         assert(queries.result.load(std::memory_order_acquire) == 42);
         completed.store(true, std::memory_order_release);
     });
@@ -505,17 +506,16 @@ void CheckCheckpointReadback(bool exact_readback) {
 }
 // A guest can poll a query result written by a report that no fence follows yet. Releasing
 // the pending fences must publish it, and must not submit anything when no report waits.
-template <bool async>
 void CheckUnfencedReport(bool exact_readback, bool force) {
     Settings::exact_readback.store(exact_readback);
     VideoCore::RasterizerInterface rasterizer;
     Tegra::GPU gpu;
     Cache textures, buffers, queries;
-    Manager<async> manager{rasterizer, gpu, textures, buffers, queries};
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
     manager.SignalGpu();
     manager.WaitPendingFences(force);
     const unsigned idle_commits = queries.commits;
-    assert(idle_commits == (async && force ? 1u : 0u));
+    assert(idle_commits == (force ? 1u : 0u));
     std::atomic<bool> published{};
     manager.SyncOperation([&] { published.store(true, std::memory_order_release); });
     queries.unfenced = true;
@@ -540,30 +540,22 @@ int main(int argc, char** argv) {
     CheckNormalBacklog();
     CheckQueuedReadback();
     CheckHighBacklog();
-    CheckNormalResumes<true>();
-    CheckNormalResumes<false>();
+    CheckNormalResumes();
     for (bool exact_readback : {false, true}) {
         CheckInFlightPublication(exact_readback);
         CheckForcedCallback(exact_readback);
-        CheckOrdering<true>(exact_readback);
-        CheckOrdering<false>(exact_readback);
-        CheckOrdinaryFenceOrdering<true>(exact_readback);
-        CheckOrdinaryFenceOrdering<false>(exact_readback);
+        CheckOrdering(exact_readback);
+        CheckOrdinaryFenceOrdering(exact_readback);
         for (bool force : {false, true}) {
-            CheckUnfencedReport<true>(exact_readback, force);
-            CheckUnfencedReport<false>(exact_readback, force);
+            CheckUnfencedReport(exact_readback, force);
         }
-        CheckCheckpointReadback<true>(exact_readback);
-        CheckCheckpointReadback<false>(exact_readback);
-        CheckProtectedReadback<true>(exact_readback);
-        CheckProtectedReadback<false>(exact_readback);
-        CheckUnprotectedTextureReadback<true>(exact_readback);
-        CheckUnprotectedTextureReadback<false>(exact_readback);
-        CheckProtectedBufferWithUnprotectedTexture<true>(exact_readback);
-        CheckProtectedBufferWithUnprotectedTexture<false>(exact_readback);
-        CheckProtectedTexture<true>(exact_readback);
-        CheckProtectedTexture<false>(exact_readback);
+        CheckCheckpointReadback(exact_readback);
+        CheckProtectedReadback(exact_readback);
+        CheckUnprotectedTextureReadback(exact_readback);
+        CheckProtectedBufferWithUnprotectedTexture(exact_readback);
+        CheckProtectedTexture(exact_readback);
     }
+    CheckAttachedCallback();
     BenchmarkEmpty();
     std::puts("PASS: GPU readback query fence ordering and empty fast path");
 }

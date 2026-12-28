@@ -38,7 +38,6 @@ namespace Dirty {
 enum : uint8_t {
     PipelineState = VideoCommon::Dirty::LastCommonEntry, ///< what BuildFixedPipelineState reads
     Viewports,                                           ///< and scissors
-    XfbSession,
 };
 } // namespace Dirty
 

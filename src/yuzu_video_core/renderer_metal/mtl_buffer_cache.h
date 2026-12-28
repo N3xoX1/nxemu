@@ -5,16 +5,15 @@
 
 #include <array>
 #include <atomic>
-#include <deque>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <span>
 #include <vector>
 
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
-#include "yuzu_video_core/buffer_cache/readback_reference.h"
+#include "yuzu_video_core/buffer_cache/readback_shadow.h"
+#include "yuzu_video_core/buffer_cache/uniform_prefetch_ring.h"
 #include "yuzu_video_core/buffer_cache/memory_tracker_base.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
@@ -24,13 +23,25 @@
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
 #include "yuzu_video_core/surface.h"
 
+namespace Common {
+struct ReadbackCpuReference;
+}
+
 namespace Metal {
 
 class Device;
 class Scheduler;
 class BufferCacheRuntime;
-struct ReadbackShadow;
-struct ReadbackShadowBudget;
+
+struct ReadbackShadow : VideoCommon::ReadbackShadow<Owned<MTL::Buffer>> {
+    ReadbackShadow(VideoCommon::ReadbackShadowLease lease_, Scheduler& scheduler_,
+                   Owned<MTL::Buffer> buffer_)
+        : VideoCommon::ReadbackShadow<Owned<MTL::Buffer>>{std::move(lease_), std::move(buffer_)},
+          scheduler{scheduler_} {}
+    ~ReadbackShadow();
+
+    Scheduler& scheduler;
+};
 
 class Buffer : public VideoCommon::BufferBase {
 public:
@@ -177,7 +188,7 @@ struct IndexBufferBinding {
 [[nodiscard]] MTL::PrimitiveType ConvertedPrimitive(
     Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology);
 
-class BufferCacheRuntime {
+class BufferCacheRuntime : public VideoCommon::HostRuntimeCore<HostRuntimeTraits> {
     friend Buffer;
 
     using PrimitiveTopology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
@@ -186,7 +197,6 @@ class BufferCacheRuntime {
 public:
     // Hooks of NxEmu's buffer cache, including GPU-side differential (64 KiB block delta)
     // and compute-shader tracked (4 KiB page bitmap) readbacks.
-    void MarkHostWrite(const Buffer& buffer);
     /// Updating constants a pass already read would end the render pass for an
     /// ordered upload, so a snapshot is streamed instead, as on MoltenVK.
     [[nodiscard]] bool ShouldStreamUniformBuffer(const Buffer& buffer, uint32_t offset,
@@ -206,11 +216,8 @@ public:
                               const StagingBufferRef& flags,
                               const VideoCommon::BufferCopy& copy, uint64_t flag_offset);
     [[nodiscard]] bool HasReadbackReferences() const noexcept {
-        return has_readback_references;
+        return readback_shadows.Any();
     }
-    void InvalidateReadbackReference(Buffer& buffer, uint64_t offset, uint64_t size);
-    [[nodiscard]] std::shared_ptr<Common::ReadbackCpuReference> GetReadbackCpuReference(
-        const Buffer& buffer) const;
     [[nodiscard]] MTL::Buffer* WriteTrackBitmap();
     [[nodiscard]] bool CanTrackedReadback(const VideoCommon::BufferCopy& copy,
                                           DAddr device_addr) const;
@@ -232,27 +239,13 @@ public:
 
     void TickFrame(Common::SlotVector<Buffer>& slot_buffers) noexcept;
 
-    [[nodiscard]] uint64_t CurrentTick() const noexcept;
     [[nodiscard]] uint64_t KnownGpuTick() const noexcept;
-    void Wait(uint64_t buffer_tick);
-
-    [[nodiscard]] bool IsFree(uint64_t tick) const;
-    void Finish();
-
     [[nodiscard]] uint64_t GetDeviceLocalMemory() const;
     [[nodiscard]] uint64_t GetDeviceMemoryUsage() const;
     [[nodiscard]] bool CanReportMemoryUsage() const;
 
     [[nodiscard]] uint32_t GetUniformBufferAlignment() const;
     [[nodiscard]] uint32_t GetStorageBufferAlignment() const;
-
-    [[nodiscard]] StagingBufferRef UploadStagingBuffer(size_t size);
-    [[nodiscard]] StagingBufferRef DownloadStagingBuffer(size_t size, bool deferred = false);
-
-    [[nodiscard]] bool CanReorderUpload(const Buffer& buffer,
-                                        std::span<const VideoCommon::BufferCopy> copies);
-
-    void FreeDeferredStagingBuffer(StagingBufferRef& ref);
 
     /// Both barrier hooks are empty on purpose, see the note in the .cpp.
     void PreCopyBarrier();
@@ -362,7 +355,7 @@ public:
     bool AllocatePrefetch(uint32_t size, uint32_t& offset, uint8_t*& pointer);
 
     [[nodiscard]] uint64_t PrefetchPosition() const noexcept {
-        return prefetch_head;
+        return prefetch_ring.Position();
     }
 
     void ReleasePrefetch(uint64_t position);
@@ -489,8 +482,6 @@ private:
 
     const Device& device;
     MemoryAllocator& memory_allocator;
-    Scheduler& scheduler;
-    StagingBufferPool& staging_pool;
 
     Owned<MTL::Buffer> null_buffer;
     uint64_t null_buffer_addr{};
@@ -517,20 +508,9 @@ private:
     };
     UniformArena uniform_arena;
 
-    static constexpr uint64_t PrefetchRingSize = uint64_t{8} << 20;
+    VideoCommon::UniformPrefetchRing<uint64_t{8} << 20> prefetch_ring;
     Owned<MTL::Buffer> prefetch_buffer;
     uint64_t prefetch_gpu_address{};
-    std::span<uint8_t> prefetch_span;
-    uint64_t prefetch_alignment{};
-    uint64_t prefetch_head{};
-    uint64_t prefetch_tail{};
-    uint64_t prefetch_released{};
-    std::mutex prefetch_mutex;
-    struct PrefetchRelease {
-        uint64_t position;
-        uint64_t tick;
-    };
-    std::deque<PrefetchRelease> prefetch_releases;
 
     /// Rewrites index buffers Metal can't draw from. Held by value because it owns a
     /// compute pipeline we only want to build once.
@@ -557,10 +537,8 @@ private:
     Owned<MTL::ComputePipelineState> readback_delta_pipeline;
     Owned<MTL::ComputePipelineState> tracked_readback_pipeline;
     Owned<MTL::Buffer> write_track_bitmap;
-    std::shared_ptr<ReadbackShadowBudget> readback_shadow_budget;
+    VideoCommon::ReadbackShadows readback_shadows;
     bool readback_pipelines_attempted{};
-    bool differential_readback_enabled{true};
-    bool has_readback_references{};
 };
 
 struct BufferCacheParams {

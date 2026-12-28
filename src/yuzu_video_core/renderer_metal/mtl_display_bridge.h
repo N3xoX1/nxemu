@@ -66,9 +66,6 @@ private:
         Vulkan::Frame frame;
         /// The frame's own texture, owned by the Vulkan image.
         MTL::Texture* texture{};
-        /// What the Metal renderer draws into: the presentation blit writes
-        /// linear values and expects the target to encode them as sRGB.
-        Owned<MTL::Texture> srgb_view;
         /// Last Metal submission tick that wrote to this slot's texture.
         uint64_t metal_tick{};
     };

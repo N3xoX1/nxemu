@@ -271,22 +271,39 @@ enum class SurfaceKind : std::uint8_t {
     Volume,  ///< slices of one 3D surface
 };
 
-/// Queries may run between draws, after state changes that have not produced a draw block.
+/// What the queries read of transform feedback. They may run between draws, after state changes
+/// that have not produced a draw block.
 struct FeedbackState {
     struct Buffer {
         std::uint32_t stream;
         std::uint32_t stride;
-        bool enable;
+        std::uint32_t enable;
+        bool operator==(const Buffer&) const = default;
     };
     std::array<Buffer, 4> buffers;
-    Topology topology;
-    bool enabled;
+    std::uint32_t enabled;
+    /// Changes each time the guest starts or stops the capture, also between two draws
+    std::uint32_t session;
+    bool operator==(const FeedbackState&) const = default;
 };
 
+/// Tells whether the next draws and clears run
 struct Predicate {
-    enum class Mode { Disabled, Conditional, IfEqual, IfNotEqual };
+    enum class Mode : std::uint32_t {
+        Disabled, ///< they run
+        Never,
+        // The ones below compare values in memory
+        Conditional,
+        IfEqual,
+        IfNotEqual,
+    };
     GpuAddress address;
     Mode mode;
+    std::uint32_t pad;
+
+    [[nodiscard]] constexpr bool ReadsMemory() const noexcept {
+        return mode >= Mode::Conditional;
+    }
 };
 
 struct ClearCommand {
@@ -592,17 +609,18 @@ static_assert(std::tuple_size_v<BlockTypes> == NumBlockKinds);
 /// One bit per BlockKind
 using KindMask = std::uint16_t;
 constexpr KindMask AllKinds = (1U << NumBlockKinds) - 1;
-/// Bit of RegisterUse set on plain IR registers that no GPU-thread consumer reads from
-/// Maxwell3D::regs outside verify/stress/capture/probe/recipe paths.
-constexpr KindMask IrOnlyBit = 0x1000;
-static_assert((AllKinds & IrOnlyBit) == 0);
+/// Bits of RegisterUse set on the registers of FeedbackState, and on the one that starts and stops
+/// the capture
+constexpr KindMask FeedbackBit = 0x4000;
+constexpr KindMask FeedbackSessionBit = 0x8000;
+static_assert((AllKinds & (FeedbackBit | FeedbackSessionBit)) == 0);
 constexpr KindMask KindBit(BlockKind kind) {
     return static_cast<KindMask>(1U << static_cast<unsigned>(kind));
 }
 
 /// What a write to a register changes: the KindMask of the blocks that read it in the low 16 bits,
-/// with other bits of the frontend (see maxwell_frontend.h), then the vertex buffers, one bit
-/// each, and the vertex attributes, one bit for two of them.
+/// with the feedback bits above them, then the vertex buffers, one bit each, and the vertex
+/// attributes, one bit for two of them.
 using RegisterUse = std::uint64_t;
 
 /// The use of each register, with a byte per register. The decode thread looks at it for every
@@ -624,7 +642,8 @@ constexpr RegisterUse UseOfBuffer(std::size_t buffer) {
 constexpr RegisterUse UseOfAttribute(std::size_t attribute) {
     return RegisterUse{1} << (UseAttributesShift + attribute / 2);
 }
-constexpr RegisterUse AllUses = RegisterUse{AllKinds} | ~RegisterUse{0} << UseBuffersShift;
+constexpr RegisterUse AllUses =
+    RegisterUse{AllKinds} | RegisterUse{FeedbackBit} | ~RegisterUse{0} << UseBuffersShift;
 
 /// Mask of the vertex buffers written
 constexpr std::uint32_t BuffersOf(RegisterUse uses) {
@@ -641,19 +660,6 @@ constexpr std::uint32_t AttributesOf(RegisterUse uses) {
 }
 static_assert(AttributesOf(UseOfAttribute(0) | UseOfAttribute(31)) == 0xC0000003 &&
               AttributesOf(AllUses) == ~0U && BuffersOf(AllUses) == ~0U);
-
-/// For a writer that only knows the kinds
-constexpr RegisterUse UsesOf(KindMask kinds) {
-    RegisterUse uses = kinds;
-    if ((kinds & KindBit(BlockKind::VertexBuffers)) != 0) {
-        uses |= RegisterUse{~0U} << UseBuffersShift;
-    }
-    if ((kinds & KindBit(BlockKind::VertexInput)) != 0) {
-        uses |= ~RegisterUse{0} << UseAttributesShift;
-    }
-    return uses;
-}
-static_assert(UsesOf(AllKinds) == AllUses);
 
 /// Blocks are compared and copied as bytes
 template <typename T>
@@ -709,11 +715,27 @@ inline bool DepthBiasApplies(const RasterBlock& raster, Topology topology) {
     }
 }
 
+/// Where the GPU reads the arguments of an indirect draw
+struct IndirectArgs {
+    bool is_byte_count;
+    bool is_indexed;
+    bool include_count;
+    GpuAddress count_start_address;
+    GpuAddress indirect_start_address;
+    std::size_t buffer_size;
+    std::size_t max_draw_counts;
+    std::size_t stride;
+    /// Mask the macro applies to the instance count it reads from memory. Only draws whose
+    /// vertex and geometry stages run as compute apply it to arguments on the GPU.
+    std::uint32_t instance_mask{0xFFFFFFFF};
+};
+
 struct DrawCommand {
     std::array<BlockId, NumBlockKinds> blocks;
     DrawArgs args;
+    IndirectArgs indirect; ///< of the last indirect draw
     /// The indices of an indexed draw that has them in its commands, not in a buffer. They are
-    /// there until the next draw.
+    /// there until the draw returns.
     std::span<const std::uint8_t> inline_indices;
 };
 
