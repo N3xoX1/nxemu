@@ -841,11 +841,6 @@ bool TextureCacheRuntime::CanReportMemoryUsage() const {
     return false;
 }
 
-std::optional<size_t> TextureCacheRuntime::GetSamplerHeapBudget() const {
-    // Metal imposes no global sampler-object limit worth surfacing here.
-    return std::nullopt;
-}
-
 MTL::Buffer* TextureCacheRuntime::GetTemporaryBuffer(size_t needed_size) {
     // The next tick: the pass this one is copied in may end in the submission after
     const Owned<MTL::Buffer>* const buffer =
@@ -858,18 +853,6 @@ MTL::Buffer* TextureCacheRuntime::GetTemporaryBuffer(size_t needed_size) {
             return created;
         });
     return buffer != nullptr ? buffer->get() : nullptr;
-}
-
-bool TextureCacheRuntime::IsFormatDitherable(PixelFormat format) {
-    switch (format) {
-    case PixelFormat::A8B8G8R8_UNORM:
-    case PixelFormat::B8G8R8A8_UNORM:
-    case PixelFormat::A8B8G8R8_SRGB:
-    case PixelFormat::B8G8R8A8_SRGB:
-        return true;
-    default:
-        return false;
-    }
 }
 
 bool TextureCacheRuntime::IsFormatScalable(PixelFormat format) {
@@ -3729,8 +3712,6 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
     is_rescaled = is_rescaled_;
     pass_state = RenderPassState{};
     color_formats.fill(MTL::PixelFormatInvalid);
-    attachment_images = {};
-    num_attachment_images = 0;
     attachment_width = std::numeric_limits<uint32_t>::max();
     attachment_height = std::numeric_limits<uint32_t>::max();
     // Attachment extents, and how many array layers the pass renders into. The
@@ -3867,11 +3848,6 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
         }
         attachment_parent[index] = parent_image;
         attachment_slot_ranges[index] = view->range;
-        if (parent_image != nullptr) {
-            attachment_ranges[num_attachment_images] = view->range;
-            attachment_bits[num_attachment_images] = 1u << index;
-            attachment_images[num_attachment_images++] = parent_image;
-        }
         // Zero except when the target is a whole 3D texture, see
         // ImageView::RenderTargetLevel.
         pass_state.color[index].level = view->RenderTargetLevel();
@@ -3894,11 +3870,6 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
             // Same contract as the colour slots above: a declared depth target
             // whose view failed makes the pass narrower than its pipelines.
             pass_state.incomplete = true;
-        }
-        if (depth_buffer->ImageHandle() != nullptr) {
-            attachment_ranges[num_attachment_images] = depth_buffer->range;
-            attachment_bits[num_attachment_images] = Scheduler::DEPTH_ATTACHMENT_BIT;
-            attachment_images[num_attachment_images++] = depth_buffer->ImageHandle();
         }
         pass_state.depth_stencil.has_stencil =
             depth_buffer->Format() == MTL::PixelFormatDepth32Float_Stencil8 ||

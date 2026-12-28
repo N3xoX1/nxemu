@@ -1402,9 +1402,6 @@ void RasterizerMetal::FinishDraw(const DrawContext& draw, uint64_t bind_tick) {
             newly_written & ~Scheduler::DEPTH_ATTACHMENT_BIT,
             (newly_written & Scheduler::DEPTH_ATTACHMENT_BIT) != 0);
     }
-    if (!draw.discard_with_vertex_writes && ir_draw->depth_stencil->depth_write != 0) {
-        m_scheduler.MarkDepthWritten();
-    }
     if (m_buffer_cache.HasSparseWrites()) {
         std::scoped_lock lock{m_buffer_cache.mutex};
         m_buffer_cache.CopySparseWrites();

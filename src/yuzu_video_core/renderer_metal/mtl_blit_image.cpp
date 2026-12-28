@@ -1144,12 +1144,6 @@ void BlitImageHelper::ClearAttachments(const RenderPassState& pass, uint32_t col
     if (pipeline == nullptr) {
         return;
     }
-    // NOT calling scheduler.MarkDepthWritten() on purpose, here or in Convert.
-    // It would let RequestFeedbackBarrier break the render pass on every clear,
-    // and each break is a full tile store and reload on Apple GPUs, which
-    // measures. The cost is that a shader sampling depth in a pass that cleared
-    // it can read pre-clear contents.
-
     // Depth and stencil are written by the same draw. Always-compare with depth
     // writes on is what makes it a clear instead of a test.
     const uint32_t ds_key =
@@ -1299,8 +1293,7 @@ void BlitImageHelper::Convert(const RenderPassState& pass, MTL::Texture* src, Co
     const BlitRect rect = SourceRect(src_width, src_height, dst_region, src_region);
 
     // Writing depth needs a state that always passes and writes; the colour
-    // direction must not touch depth at all. MarkDepthWritten is skipped here
-    // for the reason given in ClearAttachments.
+    // direction must not touch depth at all.
     const bool writes_depth = kind != ConvertKind::DepthToColor;
     MTL::DepthStencilState* const depth_state = GetConvertDepthState(
         writes_depth ? ConvertDepthState::Depth : ConvertDepthState::None);

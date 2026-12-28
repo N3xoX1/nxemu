@@ -59,20 +59,8 @@ public:
         return device.get();
     }
 
-    [[nodiscard]] MTL::CommandQueue* GetCommandQueue() const noexcept {
-        return command_queue.get();
-    }
-
-    [[nodiscard]] const std::string& GetDeviceName() const noexcept {
-        return device_name;
-    }
-
     /// Vendor string shown in the title bar and logs.
     [[nodiscard]] std::string GetVendorName() const;
-
-    [[nodiscard]] DeviceClass GetDeviceClass() const noexcept {
-        return device_class;
-    }
 
     [[nodiscard]] bool IsTileBased() const noexcept {
         return device_class == DeviceClass::AppleSilicon ||
@@ -102,14 +90,6 @@ public:
         return metal3;
     }
 
-    /// Metal 4 is a separate encoding model, not a newer Metal 3. Binding goes
-    /// through argument tables, residency is explicit, and there is no automatic
-    /// hazard tracking, every dependency has to be an explicit barrier. A hard
-    /// requirement, construction throws without it.
-    [[nodiscard]] bool SupportsMetal4() const noexcept {
-        return metal4;
-    }
-
     /// MTL4 command queue. Null unless SupportsMetal4().
     [[nodiscard]] MTL4::CommandQueue* GetMTL4Queue() const noexcept {
         return mtl4_queue.get();
@@ -128,40 +108,9 @@ public:
     /// either way, the queue was ignoring it.
     [[nodiscard]] bool RecreateMTL4Queue() const;
 
-    /// Called after the queue is replaced. Anything holding state that belonged
-    /// to the old queue has to drop it here, the swapchain in particular, whose
-    /// outstanding drawable wait died with that queue and whose matching signal
-    /// would otherwise go to a queue that never waited.
-    void SetQueueRebuiltHandler(std::function<void()> handler) const {
-        on_queue_rebuilt = std::move(handler);
-    }
-
-    /// Compiles render pipelines this backend builds. Null unless SupportsMetal4().
-    [[nodiscard]] MTL4::Compiler* GetMTL4Compiler() const noexcept {
-        return mtl4_compiler.get();
-    }
-
-    /// Compiles compute pipelines this backend builds, backed by its own binary
-    /// archive serializer so compute pipelines never mix with graphics pipelines.
-    [[nodiscard]] MTL4::Compiler* GetMTL4ComputeCompiler() const noexcept {
-        return mtl4_compute_compiler.get();
-    }
-
-    /// Unserialized Metal 4 compiler for internal/third-party helpers (e.g. MetalFX)
-    /// that may mix render and compute pipelines internally.
+    /// Metal 4 compiler whose results are not serialized, for shader libraries.
     [[nodiscard]] MTL4::Compiler* GetMTL4UtilityCompiler() const noexcept {
         return mtl4_utility_compiler.get();
-    }
-
-    /// Compiler task options carrying graphics archives from previous runs to look
-    /// pipelines up in, turning a compile into a lookup. Null when there are none.
-    [[nodiscard]] MTL4::CompilerTaskOptions* GetMTL4LookupOptions() const noexcept {
-        return mtl4_lookup_options.get();
-    }
-
-    /// Compiler task options carrying compute archives from previous runs.
-    [[nodiscard]] MTL4::CompilerTaskOptions* GetMTL4ComputeLookupOptions() const noexcept {
-        return mtl4_compute_lookup_options.get();
     }
 
     /// Thread-safe wrappers around MTL4::Compiler pipeline creation. Graphics and compute
@@ -210,19 +159,6 @@ public:
     /// D24S8 is emulated on Apple GPUs, when absent we promote to D32S8.
     [[nodiscard]] bool SupportsDepth24Stencil8() const noexcept {
         return depth24_stencil8;
-    }
-
-    [[nodiscard]] bool Supports32BitFloatFiltering() const noexcept {
-        return float32_filtering;
-    }
-
-    /// Required for GPU timestamp queries.
-    [[nodiscard]] bool SupportsStageBoundaryCounters() const noexcept {
-        return stage_boundary_counters;
-    }
-
-    [[nodiscard]] bool SupportsRasterOrderGroups() const noexcept {
-        return raster_order_groups;
     }
 
     /// Fragment `[[stencil]]` export, supported on Apple5+ and Mac2 GPU families.
@@ -281,7 +217,6 @@ private:
     /// Mutable so RecreateMTL4Queue can run from the const references the
     /// scheduler and renderer hold.
     mutable Owned<MTL4::CommandQueue> mtl4_queue;
-    mutable std::function<void()> on_queue_rebuilt;
     Owned<MTL4::Compiler> mtl4_compiler;
     Owned<MTL4::Compiler> mtl4_compute_compiler;
     Owned<MTL4::Compiler> mtl4_utility_compiler;

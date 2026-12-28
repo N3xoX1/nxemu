@@ -100,15 +100,6 @@ private:
     /// constant data so this only runs once.
     void EnsureSmaaLuts();
 
-    /// Upscales @p source to the target size with MetalFX, or returns @p source
-    /// untouched when MetalFX can't or shouldn't be used. The scaler only takes
-    /// an input content size, there's no input origin, so we can only express
-    /// the crop's extent. A crop that doesn't start at the top-left falls back
-    /// to the normal filter path instead of scaling the wrong region.
-    [[nodiscard]] MTL::Texture* MetalFxUpscale(MTL::Texture* source, uint32_t target_width,
-                                               uint32_t target_height, float crop_left, float crop_top,
-                                               float crop_right, float crop_bottom);
-
     /// (Re)allocates a texture of the filter chain, null when that fails.
     MTL::Texture* PrepareTarget(Owned<MTL::Texture>& target, uint32_t width, uint32_t height,
                                 MTL::PixelFormat format, const char* label);
@@ -160,19 +151,6 @@ private:
 
     /// Output-sized intermediate for a downscale followed by CAS or RCAS.
     Owned<MTL::Texture> downscale_texture;
-
-    /// MetalFX spatial upscale, built through the Metal 4 compiler.
-    Owned<MTL4FX::SpatialScaler> metalfx_scaler_mtl4;
-    Owned<MTL::Texture> metalfx_output;
-    uint32_t metalfx_input_width{};
-    uint32_t metalfx_input_height{};
-    uint32_t metalfx_output_width{};
-    uint32_t metalfx_output_height{};
-    MTL::PixelFormat metalfx_input_format{MTL::PixelFormatInvalid};
-    /// Input content region the scaler was built for. Changing it needs a
-    /// rebuild, the scaler ignores a later one.
-    uint32_t metalfx_content_width{};
-    uint32_t metalfx_content_height{};
 
     /// SMAA's two intermediates and its two constant lookup textures.
     Owned<MTL::Texture> smaa_edges;

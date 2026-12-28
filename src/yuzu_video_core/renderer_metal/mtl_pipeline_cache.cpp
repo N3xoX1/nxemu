@@ -614,13 +614,6 @@ Shader::HostTranslateInfo MakeHostTranslateInfo(const Device& device) {
     };
 }
 
-// The recompiler's spelling of a Maxwell comparison, for the alpha test it bakes
-// into the fragment shader.
-// Everything the recompiler needs that isn't in the guest bytecode. Taken from
-// the pipeline key and never from live Maxwell registers, so a pipeline can be
-// rebuilt outside the draw that first wanted it, which is what the disk shader
-// cache is for. Every value here has to be in the key too, they all change the
-// compiled shader.
 /// Declares the float color attachments a fragment shader reads at its own pixel as
 /// input attachments, which SPIRV-Cross turns into framebuffer fetch.
 void FindColorAttachmentReads(Shader::IR::Program& program, const FixedPipelineState& state,
@@ -736,6 +729,9 @@ Shader::VtgVertexInputs MakeVtgVertexInputs(const FixedPipelineState& state) {
     return inputs;
 }
 
+// What the recompiler needs that is not in the guest bytecode. Taken from the pipeline key, never
+// from the live registers, so a pipeline can be rebuilt outside the draw that first wanted it: the
+// disk cache does. Every value here changes the shader, so it has to be in the key.
 Shader::RuntimeInfo MakeRuntimeInfo(
     const FixedPipelineState& state, const Shader::IR::Program& program,
     const Shader::IR::Program* previous_program, bool has_geometry,
@@ -3209,7 +3205,6 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     const bool want_vs_xfb_capture = want_xfb_capture && !vtg_emulation;
     std::unique_ptr<GeometryEmulation> geometry_emulation = want_vs_xfb_capture ? std::make_unique<GeometryEmulation>()
                                                   : std::unique_ptr<GeometryEmulation>{};
-    bool dropped_geometry = false;
 
     // Pixel local reads of a color attachment come from tile memory through framebuffer
     // fetch, so the draw needs no pass break. Not under geometry emulation or xfb capture:
@@ -3252,7 +3247,6 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
                         "invocations={}",
                         program.is_geometry_passthrough,
                         static_cast<uint32_t>(program.output_topology), program.invocations);
-            dropped_geometry = true;
             continue;
         } else if (program.stage == Shader::Stage::TessellationControl ||
                    program.stage == Shader::Stage::TessellationEval) {
@@ -3438,9 +3432,6 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     std::unique_ptr<GraphicsPipeline> pipeline = std::make_unique<GraphicsPipeline>(
         device, scheduler, build_in_parallel ? workers.get() : nullptr, key.state, infos,
         shader_ptrs, &shader_notify, std::move(geometry_emulation), std::move(vtg_emulation));
-    if (dropped_geometry) {
-        pipeline->SetDroppedGeometry();
-    }
     if (pipeline) {
         attach_numeric_variants(*pipeline);
     }

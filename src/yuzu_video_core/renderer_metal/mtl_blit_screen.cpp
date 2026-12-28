@@ -113,7 +113,7 @@ FilterProgram ProgramOf(BlitScreen::Filter filter) {
     return {"standard", present, VULKAN_PRESENT_FRAG_SPV};
 }
 
-// Settings with no entry (nearest, bilinear, MetalFx) are a plain sample, their
+// Settings with no entry (nearest, bilinear) are a plain sample, their
 // sampler does the rest.
 BlitScreen::Filter FilterOf(ScalingFilter setting) {
     using Setting = ScalingFilter;
@@ -642,148 +642,6 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
 }
 #endif
 
-MTL::Texture* BlitScreen::MetalFxUpscale(MTL::Texture* source, uint32_t target_width,
-                                         uint32_t target_height, float crop_left, float crop_top,
-                                         float crop_right, float crop_bottom) {
-    if (source == nullptr || target_width == 0 || target_height == 0) {
-        return source;
-    }
-    // We can only express the crop's extent, the scaler takes an input content
-    // *size* and not a rectangle, so a crop that doesn't start at the top left
-    // would scale the wrong region. The guest's usual case trims padding on the
-    // right and bottom, which this does cover.
-    if (crop_left != 0.0f || crop_top != 0.0f) {
-        return source;
-    }
-
-    const uint32_t source_width = static_cast<uint32_t>(source->width());
-    const uint32_t source_height = static_cast<uint32_t>(source->height());
-    const uint32_t content_width =
-        std::max(1u, static_cast<uint32_t>(static_cast<float>(source_width) * crop_right));
-    const uint32_t content_height =
-        std::max(1u, static_cast<uint32_t>(static_cast<float>(source_height) * crop_bottom));
-
-    // Nothing to reconstruct when the frame isn't actually being enlarged, and
-    // MetalFX is a spatial *upscaler*. Handing it a downscale is wasteful and
-    // worse than a plain filtered blit.
-    if (content_width >= target_width && content_height >= target_height) {
-        return source;
-    }
-
-    const MTL::PixelFormat source_format = source->pixelFormat();
-    // The content size is part of the key and not just per-frame state. The
-    // scaler keeps upscaling the region it was first encoded with, so a
-    // docked/handheld switch, which narrows the crop instead of resizing the
-    // guest's buffer, would come out magnified and cropped at the window edges.
-    const bool needs_rebuild =
-        !metalfx_scaler_mtl4 || metalfx_input_width != source_width ||
-        metalfx_input_height != source_height || metalfx_output_width != target_width ||
-        metalfx_output_height != target_height || metalfx_input_format != source_format ||
-        metalfx_content_width != content_width || metalfx_content_height != content_height;
-
-    if (needs_rebuild) {
-        ScopedAutoreleasePool pool;
-        // Metal 4 command buffers don't retain the resources their commands
-        // touch, so dropping the last reference to a texture an already-recorded
-        // frame still samples frees it out from under the worker. See KeepAlive.
-        if (metalfx_output) {
-            scheduler.KeepAlive(metalfx_output.get(), metalfx_output.get());
-        }
-        metalfx_scaler_mtl4.reset();
-        metalfx_output.reset();
-
-        if (!MTLFX::SpatialScalerDescriptor::supportsDevice(device.GetDevice())) {
-            static bool warned = false;
-            if (!warned) {
-                warned = true;
-                LOG_WARNING(Render_Metal, "MetalFX is unavailable on this device");
-            }
-            return source;
-        }
-
-        MTLFX::SpatialScalerDescriptor* descriptor =
-            MTLFX::SpatialScalerDescriptor::alloc()->init();
-        descriptor->setColorTextureFormat(source_format);
-        descriptor->setOutputTextureFormat(source_format);
-        descriptor->setInputWidth(source_width);
-        descriptor->setInputHeight(source_height);
-        descriptor->setOutputWidth(target_width);
-        descriptor->setOutputHeight(target_height);
-        // Perceptual, the guest's framebuffer holds display-referred values and
-        // not linear light. Tell MetalFX otherwise and it reconstructs against
-        // the wrong transfer curve, which shows up as haloing on high contrast.
-        descriptor->setColorProcessingMode(
-            MTLFX::SpatialScalerColorProcessingModePerceptual);
-
-        metalfx_scaler_mtl4 =
-            Adopt(descriptor->newSpatialScaler(device.GetDevice(),
-                                               device.GetMTL4UtilityCompiler()));
-        descriptor->release();
-
-        if (!metalfx_scaler_mtl4) {
-            LOG_ERROR(Render_Metal, "Failed to create the MetalFX spatial scaler");
-            return source;
-        }
-
-        MTL::TextureDescriptor* output_descriptor = MTL::TextureDescriptor::alloc()->init();
-        output_descriptor->setTextureType(MTL::TextureType2D);
-        output_descriptor->setPixelFormat(source_format);
-        output_descriptor->setWidth(target_width);
-        output_descriptor->setHeight(target_height);
-        output_descriptor->setMipmapLevelCount(1);
-        // MetalFX writes it, the present pass samples it.
-        output_descriptor->setUsage(MTL::TextureUsageRenderTarget |
-                                    MTL::TextureUsageShaderRead |
-                                    MTL::TextureUsageShaderWrite);
-        output_descriptor->setStorageMode(MTL::StorageModePrivate);
-        metalfx_output = Adopt(device.GetDevice()->newTexture(output_descriptor));
-        output_descriptor->release();
-        if (!metalfx_output) {
-            LOG_ERROR(Render_Metal, "Failed to allocate the {}x{} MetalFX target", target_width,
-                      target_height);
-            metalfx_scaler_mtl4.reset();
-            return source;
-        }
-        metalfx_output->setLabel(MTLSTR("nxemu MetalFX output"));
-        device.AddResidentAllocation(metalfx_output.get());
-        // Committed right away. Additions don't take effect until commit(), and
-        // MetalFX encodes straight into the command buffer so nothing guarantees
-        // a Flush before the GPU first reads this texture. A non-resident read is
-        // unmapped memory with no validation error.
-        device.CommitResidency();
-
-        metalfx_input_width = source_width;
-        metalfx_input_height = source_height;
-        metalfx_output_width = target_width;
-        metalfx_output_height = target_height;
-        metalfx_input_format = source_format;
-        metalfx_content_width = content_width;
-        metalfx_content_height = content_height;
-        LOG_INFO(Render_Metal, "MetalFX spatial: {}x{} (content {}x{}) -> {}x{}", source_width,
-                 source_height, content_width, content_height, target_width, target_height);
-    }
-
-    // MetalFX encodes into the command buffer directly and not into an encoder,
-    // so close every open encoder first.
-    // RequestOutsideRenderPassOperationContext doesn't close compute or copy.
-    scheduler.RequestCloseEncoders();
-
-    MTL4FX::SpatialScaler* const scaler = metalfx_scaler_mtl4.get();
-    MTL::Texture* const output = metalfx_output.get();
-    scheduler.Record([scaler, source, output, content_width,
-                      content_height](CommandContext& context) {
-        scaler->setColorTexture(source);
-        scaler->setOutputTexture(output);
-        scaler->setInputContentWidth(content_width);
-        scaler->setInputContentHeight(content_height);
-        if (MTL4::CommandBuffer* const buffer = context.MTL4CommandBuffer()) {
-            scaler->encodeToCommandBuffer(buffer);
-        }
-    });
-
-    return output;
-}
-
 MTL::Texture* BlitScreen::PrepareTarget(Owned<MTL::Texture>& target, uint32_t width,
                                         uint32_t height, MTL::PixelFormat format,
                                         const char* label) {
@@ -1056,24 +914,6 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, uint32_t targe
                    !resample(downscale_texture, "nxemu downscale", FilterOf(setting))) {
             filter = FilterOf(setting);
         }
-    }
-
-    // MetalFx is a scaling filter like any other and not a separate toggle, so
-    // there's no precedence rule between it and Fsr. When MetalFX declines (not
-    // actually upscaling, a crop it can't express, unsupported hardware) it
-    // returns the source and we fall back to a bilinear blit.
-    // NxEmu has no MetalFX filter choice yet.
-    if (false) {
-        MTL::Texture* const scaled = MetalFxUpscale(source, draw_width, draw_height,
-                                                    crop_left, crop_top, crop_right, crop_bottom);
-        if (scaled != source) {
-            source = scaled;
-            crop = {0.0f, 0.0f, 1.0f, 1.0f};
-        }
-        // Already at display resolution either way. After a successful upscale
-        // there's nothing left to resample, and after a declined one there's no
-        // MetalFX pass to run.
-        filter = Filter::Standard;
     }
 
     MTL::RenderPipelineState* pipeline = GetPipeline(target->pixelFormat(), filter, blending);

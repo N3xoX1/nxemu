@@ -84,9 +84,6 @@ private:
 
     Tegra::MaxwellDeviceMemoryManager& m_device_memory;
 
-    /// Reused across frames, only reallocated when the layout changes.
-    /// Guest-side bytes, read out of device memory before unswizzling.
-    Common::ScratchBuffer<uint8_t> m_framebuffer_source;
     /// Linear bytes handed to Metal.
     Common::ScratchBuffer<uint8_t> m_framebuffer_staging;
 

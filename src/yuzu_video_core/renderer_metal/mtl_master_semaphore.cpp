@@ -160,9 +160,6 @@ void MasterSemaphore::Wait(uint64_t tick) {
                         tick, WAIT_SLICE_MS * (slice + 1), KnownGpuTick());
             // Usually a drawable we waited on and never presented, which wedges
             // the queue with no error at all.
-            if (on_stall) {
-                on_stall();
-            }
         }
     }
 

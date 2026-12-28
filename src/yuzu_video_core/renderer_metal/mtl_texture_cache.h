@@ -52,9 +52,6 @@ public:
                                  StagingBufferPool& staging_buffer_pool_,
                                  BlitImageHelper& blit_image_helper_);
 
-    /// Vulkan batches clears in its scheduler. Metal turns them into load actions, so
-    /// there is never one to flush.
-    void FlushDeferredClear() {}
     void TickFrame();
     void ReleaseBindlessView(VideoCommon::ImageViewId id, bool);
     [[nodiscard]] uint64_t SampledImageId(VideoCommon::ImageViewId id, const ImageView& view,
@@ -73,7 +70,6 @@ public:
     [[nodiscard]] uint64_t GetDeviceLocalMemory() const;
     [[nodiscard]] uint64_t GetDeviceMemoryUsage() const;
     [[nodiscard]] bool CanReportMemoryUsage() const;
-    [[nodiscard]] std::optional<size_t> GetSamplerHeapBudget() const;
 
     void BlitImage(Framebuffer* dst_framebuffer, ImageView& dst, ImageView& src,
                    const Region2D& dst_region, const Region2D& src_region,
@@ -147,7 +143,6 @@ public:
         ++view_generation;
     }
 
-    [[nodiscard]] bool IsFormatDitherable(PixelFormat format);
     [[nodiscard]] bool IsFormatScalable(PixelFormat format);
 
     /// Multisampled stand-in for a 1x color target drawn with a TIR multisampled depth buffer.
@@ -644,32 +639,8 @@ public:
         return pass_state.num_color;
     }
 
-    [[nodiscard]] bool HasDepthStencil() const noexcept {
-        return pass_state.depth_stencil.texture != nullptr;
-    }
-
     [[nodiscard]] bool IsRescaled() const noexcept {
         return is_rescaled;
-    }
-
-    /// Base images behind this pass's attachments, for feedback detection. The
-    /// attachments in `pass_state` are views, so comparing those pointers against
-    /// a sampled view of the same image finds nothing. Null entries are unused
-    /// slots, the depth attachment's image comes last.
-    [[nodiscard]] std::span<MTL::Texture* const> AttachmentImages() const noexcept {
-        return std::span<MTL::Texture* const>(attachment_images.data(), num_attachment_images);
-    }
-
-    /// Image subresources the attachments render into, parallel to AttachmentImages().
-    [[nodiscard]] std::span<const VideoCommon::SubresourceRange> AttachmentRanges() const noexcept {
-        return std::span<const VideoCommon::SubresourceRange>(attachment_ranges.data(),
-                                                              num_attachment_images);
-    }
-
-    /// Scheduler attachment bit of each entry, parallel to AttachmentImages(). See
-    /// Scheduler::MarkPassDrawn.
-    [[nodiscard]] std::span<const uint32_t> AttachmentBits() const noexcept {
-        return std::span<const uint32_t>(attachment_bits.data(), num_attachment_images);
     }
 
     /// Colour slots that render into the same image subresource as another
@@ -691,18 +662,12 @@ private:
     uint32_t color_alias_mask{};
     std::array<uint32_t, NUM_RT> color_alias_groups{};
     bool is_rescaled{};
-    std::array<MTL::Texture*, NUM_RT + 1> attachment_images{};
-    std::array<VideoCommon::SubresourceRange, NUM_RT + 1> attachment_ranges{};
-    std::array<uint32_t, NUM_RT + 1> attachment_bits{};
-    uint32_t num_attachment_images{};
 };
 
 struct TextureCacheParams {
     static constexpr bool ENABLE_VALIDATION = true;
     static constexpr bool HAS_DEVICE_MEMORY_INFO = true;
     static constexpr bool IMPLEMENTS_ASYNC_DOWNLOADS = true;
-    static constexpr bool HAS_MSAA_DOWNLOADS = false;
-    static constexpr bool PREEMPTIVE_DOWNLOAD_ON_MODIFICATION = true;
 
     using Runtime = Metal::TextureCacheRuntime;
     using Image = Metal::Image;

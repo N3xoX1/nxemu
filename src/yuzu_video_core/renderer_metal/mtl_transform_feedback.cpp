@@ -376,19 +376,6 @@ TransformFeedback::TransformFeedback(const Device& device_, Scheduler& scheduler
 
 TransformFeedback::~TransformFeedback() = default;
 
-Owned<MTL::Buffer> TransformFeedback::CreateCaptureSegment(uint32_t bytes) {
-    if (bytes == 0) {
-        return {};
-    }
-    Owned<MTL::Buffer> buffer = memory_allocator.CreateBuffer(bytes, MemoryUsage::DeviceLocal);
-    if (buffer) {
-        buffer->setLabel(MTLSTR("nxemu xfb capture segment"));
-    } else {
-        LOG_WARNING(Render_Metal, "Could not allocate a {} byte capture segment", bytes);
-    }
-    return buffer;
-}
-
 MTL::Buffer* TransformFeedback::AcquireCaptureSegment(uint32_t bytes) {
     if (bytes == 0) {
         return nullptr;

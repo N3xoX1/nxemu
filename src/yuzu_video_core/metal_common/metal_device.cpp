@@ -465,10 +465,6 @@ bool Device::RecreateMTL4Queue() const {
     mtl4_queue = std::move(replacement);
     LOG_WARNING(Render_Metal,
                 "Rebuilt the Metal 4 command queue after it stopped executing submissions");
-    // A drawable left waiting on a dead queue never returns to the layer's pool.
-    if (on_queue_rebuilt) {
-        on_queue_rebuilt();
-    }
     return true;
 }
 
@@ -515,8 +511,8 @@ void Device::CreateMetal4Objects() {
 
     // Graphics and compute each get their own serializer and archive so compute
     // pipelines never mix into the graphics dataset (mixing them caused Metal's
-    // archive generator to fail with "missing 'vertex' stage"). Internal helpers
-    // like MetalFX use a third unserialized compiler.
+    // archive generator to fail with "missing 'vertex' stage"). Shader libraries
+    // use a third, unserialized compiler.
     const bool capture = Metal::Options::PipelineArchive();
     mtl4_compiler = make_compiler("nxemu mtl4 graphics compiler", capture, &mtl4_serializer);
     mtl4_compute_compiler =

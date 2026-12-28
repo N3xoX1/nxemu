@@ -191,15 +191,6 @@ bool Buffer::IsRegionUsed(uint64_t offset, uint64_t size) const noexcept {
     return tracker.IsUsed(offset, size);
 }
 
-bool Buffer::IsUsedInFlight() const noexcept {
-    if (scheduler == nullptr) {
-        return true;
-    }
-    const uint64_t tick =
-        last_usage_tick != scheduler->CurrentTick() ? last_usage_tick : previous_usage_tick;
-    return tick != 0 && !scheduler->IsFree(tick);
-}
-
 MTL::Texture* Buffer::View(uint32_t offset, uint32_t size, VideoCore::Surface::PixelFormat format) {
     if (!buffer || device == nullptr) {
         return nullptr;
