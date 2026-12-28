@@ -454,6 +454,7 @@ uint64_t HashFragmentStageRuntime(const FixedPipelineState& state, const Binding
     HashBytes(h, state.sample_count);
     HashBytes(h, state.force_early_z);
     HashBytes(h, state.depth_equal_readonly);
+    HashBytes(h, state.y_direction_negate);
     HashBytes(h, state.dual_source_blend);
     HashBytes(h, state.guest_depth_d24);
     HashBytes(h, state.d24_frag_depth_equal);
@@ -761,8 +762,6 @@ Shader::RuntimeInfo MakeRuntimeInfo(
             // Metal clip space is 0..1 only, so a guest using OpenGL-style -1..1
             // NDC needs the depth conversion emitted into the shader.
             info.convert_depth_mode = state.ndc_minus_one_to_one;
-            // The constant the guest's shaders read as YDirection.
-            info.y_negate = state.y_direction_negate;
             info.forwarded_layer_attribute = forwarded_layer;
         }
         // Every vertex input has to be declared with the type the vertex
@@ -794,8 +793,6 @@ Shader::RuntimeInfo MakeRuntimeInfo(
         // clip space conversion belongs here and not in the vertex shader.
         // EmitEmitVertex applies it per emitted vertex.
         info.convert_depth_mode = state.ndc_minus_one_to_one;
-        // The constant the guest's shaders read as YDirection.
-        info.y_negate = state.y_direction_negate;
         break;
     case Shader::Stage::Fragment: {
         // Early-Z is an execution mode baked into the shader so it's part of the
@@ -872,6 +869,8 @@ Shader::RuntimeInfo MakeRuntimeInfo(
     // How many vertices one geometry shader invocation reads.
     info.input_topology =
         VideoCommon::ToInputTopology(static_cast<Maxwell::PrimitiveTopology>(state.topology));
+    // The constant the guest's shaders read as YDirection, set for every stage as on Vulkan.
+    info.y_negate = state.y_direction_negate;
 
     // No caller passes these right now, see the note in the stage loop on why the
     // capture path translates without xfb decorations on purpose.
