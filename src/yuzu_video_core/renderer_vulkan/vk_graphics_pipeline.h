@@ -607,7 +607,7 @@ private:
     std::vector<CompactStageInfo> stage_infos;
     /// Compact flat list of only the constant buffer slots this pipeline reads (typically 3-8)
     VideoCommon::Bindings::WatchedSlotTable watched_slots;
-    vk::PipelineLayout pipeline_layout;
+    VkPipelineLayout pipeline_layout{}; ///< Owned by the PipelineLayoutCache
     vk::DescriptorUpdateTemplate descriptor_update_template;
     vk::Pipeline pipeline;
     DescriptorAllocator descriptor_allocator;
@@ -637,7 +637,6 @@ private:
     std::array<size_t, Shader::MAX_PIXEL_LOCAL_READS> attachment_read_views{};
     uint32_t attachment_reads{Shader::Backend::SPIRV::NO_ATTACHMENT_READS};
 
-    vk::DescriptorSetLayout descriptor_set_layout;
     // A one-entry template per scalar uniform, indexed by its descriptor payload offset.
     std::vector<vk::DescriptorUpdateTemplate> uniform_templates;
     vk::DescriptorUpdateTemplate small_descriptor_update_template;
@@ -650,7 +649,6 @@ private:
     uint32_t num_runtime_image_elements{};
     std::vector<uint8_t> runtime_table_scales;
     uint64_t runtime_table_version{};
-    vk::DescriptorSetLayout texture_table_set_layout;
     DescriptorAllocator texture_table_allocator;
     boost::container::small_vector<VkDescriptorSetLayoutBinding, 4> texture_table_bindings;
     // Used only by the GPU thread

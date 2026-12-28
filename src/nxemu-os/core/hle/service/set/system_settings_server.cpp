@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "core/hle/kernel/svc_results.h"
 #include <fstream>
 
 #include "core/core.h"
@@ -462,8 +463,20 @@ bool ISystemSettingsServer::StoreSettingsFile(std::filesystem::path & path, auto
         UNREACHABLE();
     }
     file.close();
+    if (!file)
+    {
+        LOG_ERROR(Service_SET, "Failed to write {}", Common::FS::PathToUTF8String(settings_tmp_file));
+        return false;
+    }
 
-    std::filesystem::rename(settings_tmp_file, settings_base.replace_extension("dat"));
+    const auto settings_file = settings_base.replace_extension("dat");
+    std::error_code error;
+    std::filesystem::rename(settings_tmp_file, settings_file, error);
+    if (error)
+    {
+        LOG_ERROR(Service_SET, "Failed to replace {}: {}", Common::FS::PathToUTF8String(settings_file), error.message());
+        return false;
+    }
 
     return true;
 }
@@ -583,7 +596,7 @@ Result ISystemSettingsServer::SetEulaVersions(
 {
     LOG_INFO(Service_SET, "called, elements={}", eula_versions.size());
 
-    ASSERT(eula_versions.size() <= m_system_settings.eula_versions.size());
+    R_UNLESS(eula_versions.size() <= m_system_settings.eula_versions.size(), Kernel::ResultInvalidSize);
 
     m_system_settings.eula_version_count = static_cast<int32_t>(eula_versions.size());
     std::memcpy(m_system_settings.eula_versions.data(), eula_versions.data(),
@@ -647,7 +660,7 @@ Result ISystemSettingsServer::SetAccountNotificationSettings(InArray<AccountNoti
 {
     LOG_INFO(Service_SET, "called, elements={}", account_notification_settings.size());
 
-    ASSERT(account_notification_settings.size() <= m_system_settings.account_notification_settings.size());
+    R_UNLESS(account_notification_settings.size() <= m_system_settings.account_notification_settings.size(), Kernel::ResultInvalidSize);
 
     m_system_settings.account_notification_settings_count = static_cast<int32_t>(account_notification_settings.size());
     std::memcpy(m_system_settings.account_notification_settings.data(), account_notification_settings.data(), account_notification_settings.size() * sizeof(AccountNotificationSettings));

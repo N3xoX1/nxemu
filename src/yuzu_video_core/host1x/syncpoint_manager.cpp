@@ -35,6 +35,10 @@ uint32_t SyncpointManager::RegisterAction(
 
 void SyncpointManager::RegisterCompletionAction(uint32_t syncpoint_id, uint32_t expected_value,
                                                 std::function<void()>&& action) {
+    if (syncpoint_id >= NUM_MAX_SYNCPOINTS) {
+        action();
+        return;
+    }
     RegisterAction(syncpoints_completed[syncpoint_id], completion_action_storage[syncpoint_id], expected_value,
                    std::move(action));
 }
@@ -51,14 +55,23 @@ void SyncpointManager::DeregisterAction(std::list<RegisteredAction>& action_stor
 }
 
 void SyncpointManager::DeregisterGuestAction(uint32_t syncpoint_id, uint32_t handle) {
+    if (syncpoint_id >= NUM_MAX_SYNCPOINTS) {
+        return;
+    }
     DeregisterAction(guest_action_storage[syncpoint_id], handle);
 }
 
 void SyncpointManager::DeregisterHostAction(uint32_t syncpoint_id, uint32_t handle) {
+    if (syncpoint_id >= NUM_MAX_SYNCPOINTS) {
+        return;
+    }
     DeregisterAction(host_action_storage[syncpoint_id], handle);
 }
 
 void SyncpointManager::IncrementGuest(uint32_t syncpoint_id) {
+    if (syncpoint_id >= NUM_MAX_SYNCPOINTS) {
+        return;
+    }
     Increment(syncpoints_guest[syncpoint_id], wait_guest_cv, guest_action_storage[syncpoint_id]);
 }
 
@@ -68,20 +81,32 @@ void SyncpointManager::IncrementHost(uint32_t syncpoint_id) {
 }
 
 void SyncpointManager::IncrementHostAtDecode(uint32_t syncpoint_id) {
+    if (syncpoint_id >= NUM_MAX_SYNCPOINTS) {
+        return;
+    }
     Increment(syncpoints_host[syncpoint_id], wait_host_cv, host_action_storage[syncpoint_id]);
 }
 
 void SyncpointManager::IncrementCompleted(uint32_t syncpoint_id) {
+    if (syncpoint_id >= NUM_MAX_SYNCPOINTS) {
+        return;
+    }
     Increment(syncpoints_completed[syncpoint_id], wait_completed_cv, completion_action_storage[syncpoint_id]);
 }
 
 bool SyncpointManager::WaitHost(uint32_t id, uint32_t value, std::stop_token stop)
 {
+    if (id >= NUM_MAX_SYNCPOINTS) {
+        return true;
+    }
     return WaitOrStop(syncpoints_host[id], host_action_storage[id], value, stop);
 }
 
 bool SyncpointManager::WaitCompleted(uint32_t id, uint32_t value, std::stop_token stop)
 {
+    if (id >= NUM_MAX_SYNCPOINTS) {
+        return true;
+    }
     return WaitOrStop(syncpoints_completed[id], completion_action_storage[id], value, stop);
 }
 
@@ -102,11 +127,17 @@ bool SyncpointManager::WaitOrStop(std::atomic<uint32_t> & syncpoint, std::list<R
 }
 void SyncpointManager::WaitGuest(uint32_t syncpoint_id, uint32_t expected_value)
 {
+    if (syncpoint_id >= NUM_MAX_SYNCPOINTS) {
+        return;
+    }
     Wait(syncpoints_guest[syncpoint_id], wait_guest_cv, expected_value);
 }
 
 void SyncpointManager::WaitHost(uint32_t syncpoint_id, uint32_t expected_value)
 {
+    if (syncpoint_id >= NUM_MAX_SYNCPOINTS) {
+        return;
+    }
     Wait(syncpoints_host[syncpoint_id], wait_host_cv, expected_value);
 }
 

@@ -1,8 +1,7 @@
 #pragma once
+#include "loading_continue_offer.h"
 #include "loading_time_estimate.h"
-#include <chrono>
 #include <nxemu-module-spec/base.h>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -45,9 +44,6 @@ private:
     bool m_hasGame = false;
     bool m_canContinue = false;
     bool m_continueRequested = false;
-    // When the shaders started building, and whether the build is long enough to offer the button
-    std::optional<std::chrono::steady_clock::time_point> m_buildStart;
-    int m_buildStartCount = 0;
-    bool m_offerContinue = false;
+    LoadingContinueOffer m_continueOffer;
     LoadingTimeEstimate m_timeEstimate;
 };

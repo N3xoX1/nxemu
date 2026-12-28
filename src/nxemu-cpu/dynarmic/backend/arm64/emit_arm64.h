@@ -98,6 +98,7 @@ enum class BlockRelocationType {
 };
 
 struct BlockRelocation {
+    IR::LocationDescriptor target;
     std::ptrdiff_t code_offset;
     BlockRelocationType type;
 };
@@ -111,7 +112,8 @@ struct EmittedBlockInfo {
     CodePtr entry_point;
     size_t size;
     std::vector<Relocation> relocations;
-    tsl::robin_map<IR::LocationDescriptor, std::vector<BlockRelocation>> block_relocations;
+    // A block has a few links at most, and every compiled block keeps them
+    std::vector<BlockRelocation> block_relocations;
     std::vector<FastmemPatchEntry> fastmem_patch_info;
 };
 

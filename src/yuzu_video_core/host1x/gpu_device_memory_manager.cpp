@@ -4,10 +4,13 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
+#include <deque>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <type_traits>
+#include <utility>
 
 #include "yuzu_common/address_space.h"
 #include "yuzu_common/address_space.inc"
@@ -30,13 +33,14 @@
 #include "device_memory_manager.h"
 
 namespace {
-// Readbacks can write to the same unmapped range on every frame. Returns the occurrence number
-// when it should be logged: the first 32, then one in 1024. Returns 0 otherwise.
-uint64_t CountUnmappedReadbackWrite() {
-    static std::atomic<uint64_t> count{0};
+// Games and readbacks can name the same unmapped range on every frame. Returns the occurrence
+// number when it should be logged: the first 32, then one in 1024. Returns 0 otherwise.
+uint64_t CountUnmapped(std::atomic<uint64_t>& count) {
     const uint64_t occurrence = count.fetch_add(1, std::memory_order_relaxed) + 1;
     return occurrence <= 32 || (occurrence - 1) % 1024 == 0 ? occurrence : 0;
 }
+std::atomic<uint64_t> unmapped_reads{0};
+std::atomic<uint64_t> unmapped_writes{0};
 } // Anonymous namespace
 
 namespace Core
@@ -190,19 +194,65 @@ struct DeviceMemoryManagerAllocator
         return addr >= 0 && addr + size <= max_device_area;
     }
 
+    /// The main allocator hands out new space until it reaches the end. A range the game frees and
+    /// maps again every frame would then climb through the address space, and the caches keyed by
+    /// device address would see new memory each time. Freed blocks wait here for an allocation of
+    /// the same size first.
+    static constexpr size_t max_recycled_bytes = size_t{1} << 30;
+    static constexpr size_t max_recycled_blocks = 1024;
+
+    std::mutex recycle_mutex;
+    std::deque<std::pair<DAddr, size_t>> recycled; ///< Oldest first
+    size_t recycled_bytes = 0;
+
     DAddr Allocate(size_t size)
     {
-        return main_allocator.Allocate(size);
+        std::scoped_lock lock(recycle_mutex);
+        const auto it = std::find_if(recycled.rbegin(), recycled.rend(), [size](const auto & block) { return block.second == size; });
+        if (it != recycled.rend())
+        {
+            const DAddr address = it->first;
+            recycled.erase(std::next(it).base());
+            recycled_bytes -= size;
+            return address;
+        }
+        DAddr address = main_allocator.Allocate(size);
+        if (address == 0 && !recycled.empty())
+        {
+            // The space is full: the blocks kept here may make room
+            ReleaseRecycled(0, 0);
+            address = main_allocator.Allocate(size);
+        }
+        return address;
     }
 
     void AllocateFixed(DAddr b_address, size_t b_size)
     {
+        std::scoped_lock lock(recycle_mutex);
+        // A block kept here must not be handed out over the fixed range
+        ReleaseRecycled(0, 0);
         main_allocator.AllocateFixed(b_address, b_size);
     }
 
     void Free(DAddr b_address, size_t b_size)
     {
-        main_allocator.Free(b_address, b_size);
+        std::scoped_lock lock(recycle_mutex);
+        recycled.emplace_back(b_address, b_size);
+        recycled_bytes += b_size;
+        ReleaseRecycled(max_recycled_bytes, max_recycled_blocks);
+    }
+
+private:
+    /// Returns the oldest blocks to the main allocator until the limits hold.
+    void ReleaseRecycled(size_t max_bytes, size_t max_blocks)
+    {
+        while (!recycled.empty() && (recycled_bytes > max_bytes || recycled.size() > max_blocks))
+        {
+            const auto [address, size] = recycled.front();
+            recycled.pop_front();
+            recycled_bytes -= size;
+            main_allocator.Free(address, size);
+        }
     }
 };
 
@@ -671,7 +721,9 @@ void DeviceMemoryManager<Traits>::ReadBlock(DAddr address, void * dest_pointer, 
     device_inter->FlushRegion(address, size);
     WalkBlock(address, size, [&](size_t copy_amount, DAddr current_vaddr)
         {
-            LOG_ERROR(HW_Memory, "Unmapped Device ReadBlock @ 0x{:016X} (start address = 0x{:016X}, size = {})", current_vaddr, address, size);
+            if (const uint64_t count = CountUnmapped(unmapped_reads); count != 0) {
+                LOG_ERROR(HW_Memory, "Unmapped Device ReadBlock @ 0x{:016X} (start address = 0x{:016X}, size = {}, occurrences = {})", current_vaddr, address, size, count);
+            }
             std::memset(dest_pointer, 0, copy_amount);
         },
         [&](size_t copy_amount, const uint8_t* const src_ptr)
@@ -719,7 +771,9 @@ void DeviceMemoryManager<Traits>::ReadBlockUnsafe(DAddr address, void* dest_poin
 {
     WalkBlock(address, size,[&](size_t copy_amount, DAddr current_vaddr) 
         {
-            LOG_ERROR(HW_Memory,"Unmapped Device ReadBlock @ 0x{:016X} (start address = 0x{:016X}, size = {})",current_vaddr, address, size);
+            if (const uint64_t count = CountUnmapped(unmapped_reads); count != 0) {
+                LOG_ERROR(HW_Memory, "Unmapped Device ReadBlock @ 0x{:016X} (start address = 0x{:016X}, size = {}, occurrences = {})", current_vaddr, address, size, count);
+            }
             std::memset(dest_pointer, 0, copy_amount);
         },
         [&](size_t copy_amount, const uint8_t* const src_ptr)
@@ -773,7 +827,7 @@ void DeviceMemoryManager<Traits>::WriteBlockForGpuReadback(DAddr address,
     WalkBlock(address, size, [&](size_t, DAddr current_vaddr)
         {
             copies.Flush();
-            if (const uint64_t count = CountUnmappedReadbackWrite(); count != 0) {
+            if (const uint64_t count = CountUnmapped(unmapped_writes); count != 0) {
                 LOG_ERROR(HW_Memory, "Unmapped Device WriteBlock @ 0x{:016X} (start address = 0x{:016X}, size = {}, occurrences = {})", current_vaddr, address, size, count);
             }
         },
@@ -821,7 +875,7 @@ void DeviceMemoryManager<Traits>::WriteBlockForGpuReadback(DAddr address,
     WalkBlock(address, size, [&](size_t, DAddr current_vaddr)
         {
             copies.Flush();
-            if (const uint64_t count = CountUnmappedReadbackWrite(); count != 0) {
+            if (const uint64_t count = CountUnmapped(unmapped_writes); count != 0) {
                 LOG_ERROR(HW_Memory, "Unmapped Device WriteBlock @ 0x{:016X} (start address = 0x{:016X}, size = {}, occurrences = {})", current_vaddr, address, size, count);
             }
         },

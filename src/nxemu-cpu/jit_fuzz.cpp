@@ -67,6 +67,7 @@ std::vector<Pattern> MakePatterns() {
         "SVC", "BRK", "HLT", "MSR_imm", "MSR_reg", "MRS", "SYS", "SYSL", "HINT", "WFE", "WFI", "YIELD", "SEV", "SEVL",
         "CLREX", "DSB", "DMB", "ISB", "BLR", "BR", "ERET", "RET", "BL", "BLRA", "BRA", "ERETA", "RETA",
         "STXR", "STLXR", "STXP", "STLXP", "LDXR", "LDAXR", "LDXP", "LDAXP",
+        "CAS", "CASP", "SWP", "LDADD", "LDCLR", "LDEOR", "LDSET", "LDSMAX", "LDSMIN", "LDUMAX", "LDUMIN",
         "DC_IVAC", "DC_ISW", "DC_CSW", "DC_CISW", "DC_ZVA", "DC_CVAC", "DC_CVAU", "DC_CVAP", "DC_CIVAC",
         "IC_IALLU", "IC_IALLUIS", "IC_IVAU"};
     std::vector<Pattern> out;
@@ -860,7 +861,8 @@ extern "C"
                 running--;
             });
         }
-        while (running.load() > 0) {
+        // Without a limit, this thread takes the lock of the cache again before the cores get it (Linux)
+        for (int disturbances = 0; running.load() > 0 && disturbances < 20000; disturbances++) {
             static const u64 spin_limits[] = {1000, 20000, 300000};
             for (volatile u64 i = 0, spin = rng() % spin_limits[rng() % 3]; i < spin; i = i + 1) {
             }

@@ -946,16 +946,13 @@ MTL::Texture* TextureCacheRuntime::GetOrCreateTirColorScratch(MTL::Texture* colo
         return nullptr;
     }
     const uint32_t layer_count = (std::max)(1u, layers);
-    TirColorScratch& scratch = tir_color_scratch[color_image];
-    if (scratch.texture && scratch.format == format && scratch.samples == samples &&
-        scratch.layers == layer_count && scratch.width >= width && scratch.height >= height) {
-        return scratch.texture.get();
-    }
-    if (scratch.texture) {
-        // Previous passes may still reference the old scratch texture; keep it alive until retired.
-        scheduler.KeepAlive(scratch.texture.get(), scratch.texture.get());
-        width = (std::max)(width, scratch.width);
-        height = (std::max)(height, scratch.height);
+    std::vector<TirColorScratch>& scratches = tir_color_scratch[color_image];
+    for (const TirColorScratch& scratch : scratches) {
+        // Metal only resolves between textures of one size
+        if (scratch.format == format && scratch.samples == samples &&
+            scratch.layers == layer_count && scratch.width == width && scratch.height == height) {
+            return scratch.texture.get();
+        }
     }
 
     ScopedAutoreleasePool pool;
@@ -968,7 +965,12 @@ MTL::Texture* TextureCacheRuntime::GetOrCreateTirColorScratch(MTL::Texture* colo
     descriptor->setArrayLength(layer_count);
     descriptor->setSampleCount(samples);
     descriptor->setMipmapLevelCount(1);
-    descriptor->setUsage(MTL::TextureUsageRenderTarget);
+    MTL::TextureUsage usage = MTL::TextureUsageRenderTarget;
+    if (BlitImageHelper::NeedsShaderResolve(format)) {
+        // Resolved by a shader
+        usage |= MTL::TextureUsageShaderRead;
+    }
+    descriptor->setUsage(usage);
     Owned<MTL::Texture> texture =
         memory_allocator.CreateTexture(descriptor, MemoryUsage::DeviceLocal);
     descriptor->release();
@@ -978,6 +980,7 @@ MTL::Texture* TextureCacheRuntime::GetOrCreateTirColorScratch(MTL::Texture* colo
         return nullptr;
     }
     texture->setLabel(MTLSTR("nxemu TIR color scratch"));
+    TirColorScratch& scratch = scratches.emplace_back();
     scratch.texture = std::move(texture);
     scratch.format = format;
     scratch.width = width;
@@ -1011,10 +1014,10 @@ void TextureCacheRuntime::ReleaseTirColorScratch(MTL::Texture* color_image) {
     if (color_image == nullptr) {
         return;
     }
-    const std::unordered_map<MTL::Texture*, TirColorScratch>::iterator it = tir_color_scratch.find(color_image);
+    const auto it = tir_color_scratch.find(color_image);
     if (it != tir_color_scratch.end()) {
-        if (it->second.texture) {
-            scheduler.KeepAlive(it->second.texture.get(), it->second.texture.get());
+        for (const TirColorScratch& scratch : it->second) {
+            scheduler.KeepAlive(scratch.texture.get(), scratch.texture.get());
         }
         tir_color_scratch.erase(it);
     }
@@ -4096,7 +4099,7 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
 
     // TIR (Target-Independent Rasterization): depth has multiple samples while every color
     // target is single-sample (e.g. Civilization VII). Metal rejects mixed-sample render
-    // passes, so render into a persistent per-target MSAA color scratch and resolve back to
+    // passes, so render into a per-target MSAA color scratch and resolve back to
     // the 1x color target via StoreAction::Resolve (StoreAndMultisampleResolve).
     const bool mixed_samples =
         depth_buffer != nullptr && depth_buffer->Samples() > 1 && num_color > 0 &&
@@ -4137,6 +4140,9 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
                 pass_state.color[index].resolve_texture = single_target;
                 pass_state.color[index].resolve_level = pass_state.color[index].level;
                 pass_state.color[index].resolve_slice = pass_state.color[index].slice;
+                pass_state.color[index].mixed_samples =
+                    runtime.blit_image_helper.GetMixedSamplesPipelines(
+                        std::span{color_formats}.first(num_color), index, scratch, single_target);
                 pass_state.color[index].texture = scratch;
                 pass_state.color[index].level = 0;
                 pass_state.color[index].slice = 0;

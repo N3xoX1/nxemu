@@ -14,6 +14,8 @@ enum class SystemRegisterEncoding : u32 {
     CNTFRQ_EL0 = 0b11'1110'011'000'0000,
     // Counter-timer Physical Count register
     CNTPCT_EL0 = 0b11'1110'011'001'0000,
+    // Counter-timer Virtual Count register
+    CNTVCT_EL0 = 0b11'1110'011'010'0000,
     // Cache Type Register
     CTR_EL0 = 0b11'0000'011'001'0000,
     // Data Cache Zero ID register
@@ -83,8 +85,8 @@ bool TranslatorVisitor::DSB(Imm<4> /*CRm*/) {
     return true;
 }
 
-bool TranslatorVisitor::DMB(Imm<4> /*CRm*/) {
-    ir.DataMemoryBarrier();
+bool TranslatorVisitor::DMB(Imm<4> CRm) {
+    ir.DataMemoryBarrier(CRm);
     return true;
 }
 
@@ -107,7 +109,7 @@ bool TranslatorVisitor::MSR_reg(Imm<1> o0, Imm<3> op1, Imm<4> CRn, Imm<4> CRm, I
         ir.SetFPSR(X(32, Rt));
         return true;
     case SystemRegisterEncoding::NZCV:
-        ir.SetNZCVRaw(X(32, Rt));
+        ir.SetNZCVRaw(ir.And(X(32, Rt), ir.Imm32(0xF0000000)));  // MRS reads the other bits as zero
         return true;
     case SystemRegisterEncoding::TPIDR_EL0:
         ir.SetTPIDR(X(64, Rt));
@@ -115,7 +117,8 @@ bool TranslatorVisitor::MSR_reg(Imm<1> o0, Imm<3> op1, Imm<4> CRn, Imm<4> CRm, I
     default:
         break;
     }
-    return InterpretThisInstruction();
+    // A register EL0 cannot write is an undefined instruction
+    return UnallocatedEncoding();
 }
 
 bool TranslatorVisitor::MRS(Imm<1> o0, Imm<3> op1, Imm<4> CRn, Imm<4> CRm, Imm<3> op2, Reg Rt) {
@@ -124,7 +127,9 @@ bool TranslatorVisitor::MRS(Imm<1> o0, Imm<3> op1, Imm<4> CRn, Imm<4> CRm, Imm<3
     case SystemRegisterEncoding::CNTFRQ_EL0:
         X(32, Rt, ir.GetCNTFRQ());
         return true;
+    // The virtual offset is zero on the Switch, so both counters read the same
     case SystemRegisterEncoding::CNTPCT_EL0:
+    case SystemRegisterEncoding::CNTVCT_EL0:
         // A block charges its cycles at its end, so the read starts a block to count the ones before it
         if (ir.block.CycleCount() != 0 && !options.wall_clock_cntpct) {
             ir.block.CycleCount()--;
@@ -155,7 +160,8 @@ bool TranslatorVisitor::MRS(Imm<1> o0, Imm<3> op1, Imm<4> CRn, Imm<4> CRm, Imm<3
         X(64, Rt, ir.GetTPIDRRO());
         return true;
     }
-    return InterpretThisInstruction();
+    // A register EL0 cannot read is an undefined instruction
+    return UnallocatedEncoding();
 }
 
 }  // namespace Dynarmic::A64

@@ -150,6 +150,7 @@
     <ClInclude Include="ui\views\hotkeys.h" />
     <ClInclude Include="ui\views\loading_screen.h" />
     <ClInclude Include="ui\views\load_stage.h" />
+    <ClInclude Include="ui\views\loading_continue_offer.h" />
     <ClInclude Include="ui\views\profiles_dialog.h" />
     <ClInclude Include="ui\views\shortcut.h" />
     <ClInclude Include="ui\views\tooltip.h" />

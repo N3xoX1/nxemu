@@ -3,8 +3,12 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cstring>
 #include <memory>
 #include <queue>
+#include <type_traits>
+#include <vector>
 
 #include "core/hle/service/am/applet.h"
 #include "common/swap.h"
@@ -37,6 +41,19 @@ class IStorage;
 
 namespace Frontend
 {
+
+/// Copies an argument out of a storage. The game chooses the size of its storages: what a short
+/// one does not hold is left zeroed.
+template <typename T>
+void ReadArgument(T & argument, const std::vector<uint8_t> & data, std::size_t offset = 0)
+{
+    static_assert(std::is_trivially_copyable_v<T>);
+    argument = T{};
+    if (offset < data.size())
+    {
+        std::memcpy(&argument, data.data() + offset, (std::min)(data.size() - offset, sizeof(T)));
+    }
+}
 
 class FrontendApplet
 {

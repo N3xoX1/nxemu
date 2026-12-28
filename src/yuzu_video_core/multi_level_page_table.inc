@@ -58,8 +58,11 @@ MultiLevelPageTable<BaseAddr>::~MultiLevelPageTable() noexcept {
 
 template <typename BaseAddr>
 void MultiLevelPageTable<BaseAddr>::ReserveRange(uint64_t start, std::size_t size) {
+    if (size == 0) {
+        return;
+    }
     const uint64_t new_start = start >> first_level_shift;
-    const uint64_t new_end = (start + size) >> first_level_shift;
+    const uint64_t new_end = (start + size - 1) >> first_level_shift;
     for (uint64_t i = new_start; i <= new_end; i++) {
         if (!first_level_map[i]) {
             AllocateLevel(i);

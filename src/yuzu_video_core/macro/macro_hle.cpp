@@ -86,6 +86,10 @@ class HLE_DrawArraysIndirect final : public HLEMacroImpl {
 public:
     explicit HLE_DrawArraysIndirect(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    uint32_t ParameterCount() const override {
+        return 5;
+    }
+
     uint32_t WrittenIrKinds() const override {
         return 0;
     }
@@ -210,6 +214,10 @@ class HLE_DrawIndexedIndirect final : public HLEMacroImpl {
 public:
     explicit HLE_DrawIndexedIndirect(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    uint32_t ParameterCount() const override {
+        return 6;
+    }
+
     uint32_t WrittenIrKinds() const override {
         return 0;
     }
@@ -318,6 +326,10 @@ class HLE_MultiLayerClear final : public HLEMacroImpl {
 public:
     explicit HLE_MultiLayerClear(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    uint32_t ParameterCount() const override {
+        return 1;
+    }
+
     uint32_t WrittenIrKinds() const override {
         return 0;
     }
@@ -356,6 +368,10 @@ public:
 class HLE_MultiDrawIndexedIndirectCount final : public HLEMacroImpl {
 public:
     explicit HLE_MultiDrawIndexedIndirectCount(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    uint32_t ParameterCount() const override {
+        return 5;
+    }
 
     uint32_t WrittenIrKinds() const override {
         return 0;
@@ -517,6 +533,11 @@ private:
 
         for (std::size_t index = first_draw; index < last_draw; index++) {
             const std::size_t base = index * indirect_words + 5;
+            if (base + 4 >= parameters.size()) {
+                LOG_ERROR(HW_GPU, "Indirect draw {} is past the {} macro parameters", index,
+                          parameters.size());
+                break;
+            }
             const uint32_t base_vertex = parameters[base + 3];
             const uint32_t base_instance = parameters[base + 4];
             maxwell3d.regs.vertex_id_base = base_vertex;
@@ -537,6 +558,10 @@ private:
 class HLE_DrawIndirectByteCount final : public HLEMacroImpl {
 public:
     explicit HLE_DrawIndirectByteCount(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    uint32_t ParameterCount() const override {
+        return 3;
+    }
 
     uint32_t WrittenIrKinds() const override {
         return 0;
@@ -600,6 +625,10 @@ class HLE_C713C83D8F63CCF3 final : public HLEMacroImpl {
 public:
     explicit HLE_C713C83D8F63CCF3(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    uint32_t ParameterCount() const override {
+        return 1;
+    }
+
     uint32_t WrittenIrKinds() const override {
         return 0;
     }
@@ -647,6 +676,10 @@ class HLE_D7333D26E0A93EDE final : public HLEMacroImpl {
 public:
     explicit HLE_D7333D26E0A93EDE(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    uint32_t ParameterCount() const override {
+        return 1;
+    }
+
     uint32_t WrittenIrKinds() const override {
         return 0;
     }
@@ -681,9 +714,12 @@ private:
     static std::array<RegisterWrite, 3> Writes(const Maxwell3D::Regs& regs,
                                                const std::vector<uint32_t>& parameters) {
         const size_t index = parameters[0];
-        const uint32_t address = regs.shadow_scratch[42 + index];
+        const auto scratch = [&regs, index](size_t base) {
+            return index < regs.shadow_scratch.size() - base ? regs.shadow_scratch[base + index] : 0;
+        };
+        const uint32_t address = scratch(42);
         return {{
-            {MAXWELL3D_REG_INDEX(const_buffer.size), regs.shadow_scratch[47 + index]},
+            {MAXWELL3D_REG_INDEX(const_buffer.size), scratch(47)},
             {MAXWELL3D_REG_INDEX(const_buffer.address_high), (address >> 24) & 0xFF},
             {MAXWELL3D_REG_INDEX(const_buffer.address_low), address << 8},
         }};
@@ -693,6 +729,10 @@ private:
 class HLE_BindShader final : public HLEMacroImpl {
 public:
     explicit HLE_BindShader(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    uint32_t ParameterCount() const override {
+        return 5;
+    }
 
     bool ChangesDrawState() const override {
         // Games call it for every draw, most of the time with the program that is bound already.
@@ -748,6 +788,9 @@ public:
     void FrontEffects(const std::vector<uint32_t>& parameters, bool) override {
         Maxwell3D::Regs& regs = maxwell3d.front_regs;
         const uint32_t index = parameters[0];
+        if (!IsInBounds(regs, parameters)) {
+            return;
+        }
         if ((parameters[1] - regs.shadow_scratch[28 + index]) == 0) {
             return;
         }
@@ -765,6 +808,9 @@ public:
         maxwell3d.RefreshParameters();
         Maxwell3D::Regs& regs = maxwell3d.regs;
         const uint32_t index = parameters[0];
+        if (!IsInBounds(regs, parameters)) {
+            return;
+        }
         if ((parameters[1] - regs.shadow_scratch[28 + index]) == 0) {
             return;
         }
@@ -786,12 +832,21 @@ public:
     }
 
 private:
+    static bool IsInBounds(const Maxwell3D::Regs& regs, const std::vector<uint32_t>& parameters) {
+        return parameters[0] < regs.shadow_scratch.size() - 34 &&
+               (parameters[3] & 0x7F) < Maxwell3D::Regs::MaxShaderStage;
+    }
+
     static constexpr uint32_t NUM_PROGRAMS = 6;
 };
 
 class HLE_SetRasterBoundingBox final : public HLEMacroImpl {
 public:
     explicit HLE_SetRasterBoundingBox(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    uint32_t ParameterCount() const override {
+        return 1;
+    }
 
     uint32_t WrittenIrKinds() const override {
         return 0;
@@ -829,6 +884,10 @@ class HLE_ClearConstBuffer final : public HLEMacroImpl {
 public:
     explicit HLE_ClearConstBuffer(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
 
+    uint32_t ParameterCount() const override {
+        return 3;
+    }
+
     uint32_t WrittenIrKinds() const override {
         return 0;
     }
@@ -850,8 +909,7 @@ public:
         regs.const_buffer.size = static_cast<uint32_t>(base_size);
         regs.const_buffer.address_high = parameters[0];
         regs.const_buffer.address_low = parameters[1];
-        // ProcessCBMultiData writes parameters[2] * 4 words
-        regs.const_buffer.offset = parameters[2] * 4 * static_cast<uint32_t>(sizeof(uint32_t));
+        regs.const_buffer.offset = NumWords(parameters) * static_cast<uint32_t>(sizeof(uint32_t));
     }
 
     void Execute(const std::vector<uint32_t>& parameters, [[maybe_unused]] uint32_t method) override {
@@ -862,13 +920,23 @@ public:
         regs.const_buffer.address_high = parameters[0];
         regs.const_buffer.address_low = parameters[1];
         regs.const_buffer.offset = 0;
-        maxwell3d.ProcessCBMultiData(zeroes.data(), parameters[2] * 4);
+        maxwell3d.ProcessCBMultiData(zeroes.data(), NumWords(parameters));
+    }
+
+private:
+    /// The buffer is cleared by groups of 4 words, and has base_size of them at most
+    static uint32_t NumWords(const std::vector<uint32_t>& parameters) {
+        return static_cast<uint32_t>(std::min<uint64_t>(uint64_t{parameters[2]} * 4, base_size));
     }
 };
 
 class HLE_ClearMemory final : public HLEMacroImpl {
 public:
     explicit HLE_ClearMemory(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    uint32_t ParameterCount() const override {
+        return 3;
+    }
 
     uint32_t WrittenIrKinds() const override {
         return 0;
@@ -919,6 +987,10 @@ private:
 class HLE_TransformFeedbackSetup final : public HLEMacroImpl {
 public:
     explicit HLE_TransformFeedbackSetup(Maxwell3D& maxwell3d_) : HLEMacroImpl(maxwell3d_) {}
+
+    uint32_t ParameterCount() const override {
+        return 2;
+    }
 
     uint32_t WrittenIrKinds() const override {
         return VideoCommon::IR::KindBit(VideoCommon::IR::BlockKind::TransformFeedback);

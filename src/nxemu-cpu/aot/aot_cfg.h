@@ -19,15 +19,19 @@ int Find(const Blocks& blocks, uint64_t pc) {
     return it != blocks.end() && it->pc == pc ? static_cast<int>(it - blocks.begin()) : -1;
 }
 
-// Iterative Kosaraju. Poll at DFS back-edge targets: every cycle has one,
-// even with irreducible control flow. Block address order is irrelevant.
+// Iterative Kosaraju. A back edge goes to the same or an earlier block of its component: every cycle has
+// one, whatever the order of the blocks and even with irreducible control flow. In address order it is the
+// branch at the bottom of the loop, also when the function enters the loop in the middle. `entered` gets the
+// other choice, the blocks where a depth-first walk closes a loop: where the function enters it.
 // The reverse traversal also marks all members for pin selection.
 using Edges = std::vector<std::vector<size_t>>;
 inline bool MarkLoops(const Edges& succ, const Edges& pred, std::vector<bool>& header,
-                      std::vector<bool>& member) {
+                      std::vector<bool>& member, std::vector<std::pair<size_t, size_t>>* back_edges = nullptr,
+                      std::vector<bool>* entered = nullptr) {
     const size_t n = succ.size();
     header.assign(n, false);
     member.assign(n, false);
+    if (entered) entered->assign(n, false);
     if (!n) return false;
     std::vector<size_t> next(n), order, stack{0};
     bool cyclic = false;
@@ -44,9 +48,8 @@ inline bool MarkLoops(const Edges& succ, const Edges& pred, std::vector<bool>& h
             if (!seen[v]) {
                 seen[v] = true;
                 stack.push_back(v);
-            } else if (seen[v] == 1) {
-                header[v] = true;
-                cyclic = true;
+            } else if (seen[v] == 1 && entered) {
+                (*entered)[v] = true;
             }
         }
     }
@@ -67,7 +70,14 @@ inline bool MarkLoops(const Edges& succ, const Edges& pred, std::vector<bool>& h
                 }
             }
         }
-        for (size_t u : stack) member[u] = stack.size() > 1 || header[u];
+        for (size_t u : stack) {
+            for (size_t v : succ[u]) {
+                if (v > u || component[v] != root) continue;
+                header[v] = member[u] = cyclic = true;
+                if (back_edges) back_edges->push_back({u, v});
+            }
+            member[u] = member[u] || stack.size() > 1;
+        }
         stack.clear();
     }
     return cyclic;

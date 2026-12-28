@@ -8,7 +8,7 @@
 
 namespace Metal::IrToMTL {
 
-MTL::VertexFormat VertexFormat(IR::VertexLayout layout, IR::VertexNumeric numeric) {
+MTL::VertexFormat VertexFormat(IR::VertexLayout layout, IR::VertexNumeric numeric, bool bgra) {
     using Layout = IR::VertexLayout;
     using Numeric = IR::VertexNumeric;
 
@@ -44,7 +44,9 @@ MTL::VertexFormat VertexFormat(IR::VertexLayout layout, IR::VertexNumeric numeri
     case Layout::R8G8B8A8:
     case Layout::X8B8G8R8:
         switch (numeric) {
-        case Numeric::UNorm: return MTL::VertexFormatUChar4Normalized;
+        case Numeric::UNorm:
+            return bgra ? MTL::VertexFormatUChar4Normalized_BGRA
+                        : MTL::VertexFormatUChar4Normalized;
         case Numeric::SNorm: return MTL::VertexFormatChar4Normalized;
         case Numeric::UInt: case Numeric::UScaled: return MTL::VertexFormatUChar4;
         case Numeric::SInt: case Numeric::SScaled: return MTL::VertexFormatChar4;

@@ -611,6 +611,10 @@ public:
 
     std::optional<RasterizerDownloadArea> GetFlushArea(DAddr cpu_addr, uint64_t size);
 
+    /// Stop protecting the images of a region that an asynchronous download wrote to guest
+    /// memory since the last GPU write. Returns false when a download is still needed.
+    [[nodiscard]] bool ReleasePublishedImages(DAddr cpu_addr, uint64_t size);
+
     /// Remove images in a region
     void UnmapMemory(DAddr cpu_addr, size_t size);
 
@@ -672,7 +676,8 @@ public:
     /// Pop asynchronous downloads
     void PopAsyncFlushes();
 
-    [[nodiscard]] ImageId DmaImageId(const VideoCommon::IR::ImageOperand& operand, bool is_upload);
+    [[nodiscard]] ImageId DmaImageId(const VideoCommon::IR::ImageCopy& copy_info,
+                                     const VideoCommon::IR::ImageOperand& operand, bool is_upload);
 
     [[nodiscard]] bool DmaImageToImage(const VideoCommon::IR::ImageCopy& copy_info,
                                        const VideoCommon::IR::ImageOperand& src,
@@ -863,7 +868,8 @@ private:
 
     /// Find or create a view for a render target with the given image parameters
     [[nodiscard]] ImageViewId FindRenderTargetView(const ImageInfo& info, GPUVAddr gpu_addr,
-                                                   bool discard_contents = false);
+                                                   bool discard_contents = false,
+                                                   uint32_t base_layer = 0);
 
     [[nodiscard]] bool CanDiscardOnClear(const ImageInfo& info, bool is_color, size_t index,
                                          const VideoCommon::IR::ClearCommand* clear);

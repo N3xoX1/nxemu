@@ -47,7 +47,7 @@ public:
               float crop_left, float crop_top, float crop_right, float crop_bottom,
               Tegra::BlendMode blending = Tegra::BlendMode::Opaque,
               bool is_base_layer = true, const Common::Rectangle<uint32_t>& screen = {},
-              bool apply_post_processing = true);
+              bool apply_post_processing = true, bool rotate = false);
 
     /// Which fragment program the present pass runs. Nearest and bilinear aren't
     /// in here, those are just sampler state over the plain program. The rest

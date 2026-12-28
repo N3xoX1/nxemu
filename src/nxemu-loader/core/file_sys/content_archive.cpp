@@ -53,6 +53,14 @@ NCA::NCA(VirtualFile file_, const NCA * base_nca) :
     {
         NcaFsHeaderReader header_reader;
         const Result rc = fs.OpenStorage(&filesystems[i], &header_reader, i);
+        if (R_FAILED(rc) && base_nca == nullptr && header_reader.IsInitialized() &&
+            header_reader.GetFsType() == NcaFsHeader::FsType::RomFs &&
+            header_reader.GetPatchInfo().HasIndirectTable())
+        {
+            // The tables of a compressed update can be in the data it takes from the base
+            is_update = true;
+            continue;
+        }
         if (R_FAILED(rc))
         {
             status = LoaderResultStatus::ErrorBadNCAHeader;

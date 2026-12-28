@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 NXEmu Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "massive_fuzz.h"
+#include "production_tier.h"
 
 #include <algorithm>
 #include <atomic>
@@ -33,12 +34,17 @@
 
 #include "xbyak/xbyak.h"
 #include "aot/aot_fault_site.h"
+#include "aot/aot_float_trap.h"
 #include "aot/aot_fp_helpers.h"
+#include "aot/aot_recipe.h"
 #include "aot/aot_runtime.h"
+#include "dynarmic/frontend/A64/a64_location_descriptor.h"
+#include "dynarmic/frontend/A64/translate/a64_translate.h"
 #include "dynarmic/interface/A64/a64.h"
 #include "dynarmic/interface/A64/config.h"
 #include "dynarmic/interface/exclusive_monitor.h"
 #include "dynarmic/interface/optimization_flags.h"
+#include "dynarmic/ir/basic_block.h"
 
 namespace C20 {
 namespace {
@@ -73,11 +79,23 @@ struct ThreadFaultCtx {
     u64 fault_addr = 0;
     u64 fault_r14 = 0;
     u64 recoveries = 0;
+    u64 float_traps = 0;
     u64 checked = 0;
     u32 active_fpcr = 0;
+    u32 halt_in = 0;  // stop the core at this callback (0: never)
+    u32 halt_rng = 1;
 };
 
 thread_local ThreadFaultCtx t_fctx;
+
+// Another thread asks a core to stop at any time. From a callback the stop comes at the same place
+// in every run of the seed.
+void MaybeHalt(GuestState* st) {
+    if (!t_fctx.halt_in || --t_fctx.halt_in) return;
+    std::atomic_ref<u32>(st->halt).store(NxCpu::Aot::kAotHalt, std::memory_order_relaxed);
+    t_fctx.halt_rng = t_fctx.halt_rng * 1664525u + 1013904223u;
+    t_fctx.halt_in = 1 + (t_fctx.halt_rng >> 27);
+}
 
 void ProtectRange(u8* ptr, size_t size, bool rw) {
 #ifdef _WIN32
@@ -124,7 +142,8 @@ u32 MassiveHleBlock(u64 dst, u64 info, u64 src, u64 size) {
     return 0;
 }
 
-u32 MassiveMemFallback(GuestState*, u64 vaddr, u64 info, u64* buf) {
+u32 MassiveMemFallback(GuestState* st, u64 vaddr, u64 info, u64* buf) {
+    MaybeHalt(st);
     if ((info & (NxCpu::Aot::Fault::kInfoCopy | NxCpu::Aot::Fault::kInfoFill)) != 0) {
         return t_fctx.membase ? MassiveHleBlock(vaddr, info, buf[0], buf[1]) : 1;
     }
@@ -181,7 +200,8 @@ u32 MassiveMemFallback(GuestState*, u64 vaddr, u64 info, u64* buf) {
     return 0;
 }
 
-u64 NXEMU_AOT_CALLBACK MassiveFastSvc(GuestState*, u32 svc) noexcept {
+u64 NXEMU_AOT_CALLBACK MassiveFastSvc(GuestState* st, u32 svc) noexcept {
+    MaybeHalt(st);
     if (svc == 0x1Eu) return 0x12345678ull;  // matches MassiveDynEnv::GetCNTPCT()
     return 0;
 }
@@ -277,6 +297,7 @@ public:
         sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
         sigemptyset(&sa.sa_mask);
         sigaction(SIGSEGV, &sa, &prev_segv_);
+        sigaction(SIGFPE, &sa, &prev_fpe_);
 #ifdef __APPLE__
         sigaction(SIGBUS, &sa, &prev_bus_);
 #endif
@@ -287,9 +308,20 @@ public:
         if (handle_) RemoveVectoredExceptionHandler(handle_);
 #elif (defined(__linux__) || defined(__APPLE__)) && defined(__x86_64__)
         sigaction(SIGSEGV, &prev_segv_, nullptr);
+        sigaction(SIGFPE, &prev_fpe_, nullptr);
 #ifdef __APPLE__
         sigaction(SIGBUS, &prev_bus_, nullptr);
 #endif
+#endif
+    }
+
+    // Behind the handler of a tier made since: that one gets the faults it knows first
+    void MoveLast() {
+#ifdef _WIN32
+        std::lock_guard lock(order_mutex_);
+        void* const last = AddVectoredExceptionHandler(0, &VehHandler);
+        RemoveVectoredExceptionHandler(handle_);
+        handle_ = last;
 #endif
     }
 
@@ -311,10 +343,21 @@ private:
     static LONG CALLBACK VehHandler(EXCEPTION_POINTERS* ep) {
         if (!t_fctx.active || !t_fctx.arena) return EXCEPTION_CONTINUE_SEARCH;
         const DWORD code = ep->ExceptionRecord->ExceptionCode;
+        const uintptr_t rip = static_cast<uintptr_t>(ep->ContextRecord->Rip);
+        if (code == EXCEPTION_FLT_INVALID_OPERATION || code == 0xC00002B4 || code == 0xC00002B5) {
+            uint32_t mxcsr = ep->ContextRecord->MxCsr;
+            if (t_fctx.arena->Contains(reinterpret_cast<const void*>(rip))) {
+                if (!NxCpu::Aot::Fault::EmulateFloat(*ep->ContextRecord, mxcsr)) std::abort();
+                ++t_fctx.float_traps;
+            } else {
+                mxcsr |= NxCpu::Aot::Fault::kMxcsrInvalidMask;
+            }
+            ep->ContextRecord->MxCsr = ep->ContextRecord->FltSave.MxCsr = mxcsr;
+            return EXCEPTION_CONTINUE_EXECUTION;
+        }
         if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_ILLEGAL_INSTRUCTION) {
             return EXCEPTION_CONTINUE_SEARCH;
         }
-        const uintptr_t rip = static_cast<uintptr_t>(ep->ContextRecord->Rip);
         if (code == EXCEPTION_ACCESS_VIOLATION && t_fctx.arena->Contains(reinterpret_cast<const void*>(rip))) {
             uintptr_t base = 0;
             NxCpu::Aot::Fault::Site site;
@@ -332,8 +375,10 @@ private:
         return EXCEPTION_CONTINUE_EXECUTION;
     }
     void* handle_ = nullptr;
+    std::mutex order_mutex_;
 #elif (defined(__linux__) || defined(__APPLE__)) && defined(__x86_64__)
     static inline struct sigaction prev_segv_{};
+    static inline struct sigaction prev_fpe_{};
 #ifdef __APPLE__
     static inline struct sigaction prev_bus_{};
 #endif
@@ -347,6 +392,20 @@ private:
             const uintptr_t rip = static_cast<uintptr_t>(uc->uc_mcontext.gregs[REG_RIP]);
             const u64 r14 = static_cast<u64>(uc->uc_mcontext.gregs[REG_R14]);
 #endif
+            if (sig == SIGFPE) {
+                if (uint32_t* const mxcsr = NxCpu::Aot::Fault::PosixMxcsr(*uc)) {
+                    if (t_fctx.arena->Contains(reinterpret_cast<const void*>(rip))) {
+                        NxCpu::Aot::Fault::PortableContext ctx{};
+                        NxCpu::Aot::Fault::ReadPosix(*uc, ctx);
+                        if (!NxCpu::Aot::Fault::EmulateFloat(ctx, *mxcsr)) std::abort();
+                        NxCpu::Aot::Fault::WritePosix(*uc, ctx);
+                        ++t_fctx.float_traps;
+                    } else {
+                        *mxcsr |= NxCpu::Aot::Fault::kMxcsrInvalidMask;
+                    }
+                    return;
+                }
+            }
             if (t_fctx.arena->Contains(reinterpret_cast<const void*>(rip))) {
                 uintptr_t base = 0;
                 NxCpu::Aot::Fault::Site site;
@@ -369,9 +428,9 @@ private:
             return;
         }
 #ifdef __APPLE__
-        const struct sigaction& prev = (sig == SIGBUS) ? prev_bus_ : prev_segv_;
+        const struct sigaction& prev = sig == SIGFPE ? prev_fpe_ : (sig == SIGBUS) ? prev_bus_ : prev_segv_;
 #else
-        const struct sigaction& prev = prev_segv_;
+        const struct sigaction& prev = sig == SIGFPE ? prev_fpe_ : prev_segv_;
 #endif
         if ((prev.sa_flags & SA_SIGINFO) && prev.sa_sigaction) {
             prev.sa_sigaction(sig, info, raw_ctx);
@@ -541,6 +600,26 @@ const std::vector<PatInfo>& SafePatterns() {
     return pats;
 }
 
+// Instructions for the programs when there is no game to take them from: of each kind, encodings
+// the translator accepts (a random one is often reserved, and ends the program).
+std::vector<u32> RandomPool(u64 seed) {
+    std::mt19937_64 rng(seed);
+    std::vector<u32> out;
+    const Dynarmic::A64::LocationDescriptor at{kMCodeBase, Dynarmic::FP::FPCR{}};
+    Dynarmic::A64::TranslationOptions options{};
+    options.arch_features = Dynarmic::A64::all_arch_features;
+    for (const PatInfo& p : SafePatterns()) {
+        for (int tries = 0, found = 0; tries < 400 && found < 48; ++tries) {
+            const u32 inst = (static_cast<u32>(rng()) & ~p.mask) | p.expected;
+            Dynarmic::IR::Block block{at};
+            if (!Dynarmic::A64::TranslateSingleInstruction(block, at, inst, options)) continue;
+            out.push_back(inst);
+            ++found;
+        }
+    }
+    return out;
+}
+
 bool IsSafeNonBranchInst(u32 inst) {
     for (const PatInfo& p : SafePatterns()) {
         if ((inst & p.mask) == p.expected) return true;
@@ -562,6 +641,7 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
     std::string error;
     bool svc = false;
     u64 ticks_left = kMaxDynSteps;
+    u64 refused = 0, refused_at = 0;
 
     void MarkDirty(u64 a, size_t n) {
         if (n == 0 || a + n < a) return;
@@ -660,11 +740,23 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
         MarkDirty(a, 16);
     }
 
+    // An atomic instruction repeats a refused write until the memory aborts: such a program is not compared
+    bool Refused(u64 a) {
+        refused = a == refused_at ? refused + 1 : 1;
+        refused_at = a;
+        if (refused > 1000) {
+            error = "refused atomic";
+            jit->HaltExecution(CpuHaltReason::DataAbort);
+        }
+        return false;
+    }
+
     template <typename T>
     bool WrExcl(u64 a, T val, T exp) {
         if (!CanAccess(a, sizeof(T), true)) {
-            if (allow_unmapped) return false;
+            if (allow_unmapped) return Refused(a);
             error = "unmapped excl";
+            jit->HaltExecution(CpuHaltReason::DataAbort);
             jit->HaltExecution(CpuHaltReason::BreakLoop);
             return false;
         }
@@ -679,11 +771,7 @@ struct MassiveDynEnv final : Dynarmic::A64::UserCallbacks {
     bool MemoryWriteExclusive16(u64 a, u16 v, u16 e) override { return WrExcl(a, v, e); }
     bool MemoryWriteExclusive32(u64 a, u32 v, u32 e) override { return WrExcl(a, v, e); }
     bool MemoryWriteExclusive64(u64 a, u64 v, u64 e) override { return WrExcl(a, v, e); }
-    bool MemoryWriteExclusive128(u64, Dynarmic::A64::Vector, Dynarmic::A64::Vector) override {
-        error = "excl128";
-        jit->HaltExecution(CpuHaltReason::BreakLoop);
-        return false;
-    }
+    bool MemoryWriteExclusive128(u64 a, Dynarmic::A64::Vector v, Dynarmic::A64::Vector e) override { return WrExcl(a, v, e); }
 
     void InterpreterFallback(u64, size_t) override { error = "interpreter"; jit->HaltExecution(CpuHaltReason::BreakLoop); }
     void CallSVC(u32 swi) override {
@@ -752,6 +840,77 @@ std::string DiffStates(const GuestState& ref, const GuestState& got, bool aapcs_
 
 // ---- Per-worker harness ------------------------------------------------------------------------
 
+// The compiler puts native code in place of this whole function (strcmp, memcpy...), which leaves the
+// registers a call may change as they were
+bool IsReplaced(const GuestMemory& mem, u64 pc) {
+    namespace Internal = NxCpu::Aot::Internal;
+    const auto read = [&mem](u64 at) { return std::optional<u32>(mem.Read32(at)); };
+    Internal::SlotTable slots;
+    Internal::FunctionIR ir = Internal::BuildFunction(pc, 0, read, slots, [](u64) { return false; });
+    Internal::CompiledBlob blob;
+    return Internal::CompileFunctionX64(std::move(ir), NxCpu::Aot::AotCompilerOptions::Production(true), blob).empty() && blob.hle_kind != 0;
+}
+
+// Runs the program as the core loop does (ArmDynarmic64::RunThread): in and out of native code at
+// each transfer the tier does not link, at each stop, at each function it has no code for.
+struct TierRun {
+    enum Outcome { Done, HandOver, Wrong };
+    ProductionTier* tier = nullptr;
+    std::mt19937_64 rng;
+    bool may_hand_over = false;  // to Dynarmic, at a random exit
+    Outcome outcome = Wrong;
+    u32 transfers = 0;
+};
+thread_local TierRun t_tier;
+
+void RunInTier(GuestState* st, u8*) {
+    using namespace NxCpu::Aot;
+    TierRun& run = t_tier;
+    run.outcome = TierRun::Wrong;
+    for (run.transfers = 0; run.transfers < 200000; ++run.transfers) {
+        if (run.transfers && run.may_hand_over && run.rng() % 8 == 0) {
+            run.outcome = TierRun::HandOver;
+            return;
+        }
+        const u8* const entry = (st->fpcr & ~0x01000000u) == 0 ? run.tier->Entry(st->pc) : nullptr;
+        if (!entry) {
+            run.outcome = TierRun::HandOver;
+            return;
+        }
+        const u64 next = run.tier->Execute(*st, entry, 1 + static_cast<u32>(run.rng() % 64));
+        switch (st->exit) {
+        case AotExitSvc:
+            // A stop request sends the calls the native code answers itself to the kernel
+            if (st->svc_number == 0x10) st->x[0] = st->core_index;
+            else if (st->svc_number == 0x1E) st->x[0] = MassiveFastSvc(st, 0x1E);
+            else {
+                run.outcome = TierRun::Done;
+                return;
+            }
+            std::atomic_ref<u32>(st->halt).store(0, std::memory_order_relaxed);
+            break;
+        case AotExitNone:
+            if (!next) return;
+            st->pc = next;
+            break;
+        case AotExitIndirect:
+        case AotExitReturnMismatch:
+            break;
+        case AotExitPreempt:
+            std::atomic_ref<u32>(st->halt).store(0, std::memory_order_relaxed);
+            break;
+        case AotExitUnsupported:
+            if (!run.tier->Tier().Lookup(st->pc)) break;  // a callee with no code yet
+            [[fallthrough]];
+        case AotExitFpcr:
+            run.outcome = TierRun::HandOver;
+            return;
+        default:
+            return;
+        }
+    }
+}
+
 struct FuzzRuntime {
     std::vector<u64> slots;
     std::map<u64, const u8*> entries;
@@ -761,7 +920,7 @@ struct FuzzRuntime {
         entries[pc] = host;
         NxCpu::Aot::AotDispatchTable::Target& t = targets.emplace_back();
         t.pc = pc;
-        t.host = host;
+        t.host = t.fast_host = host;
         dispatch.Publish(t);
     }
 };
@@ -772,6 +931,7 @@ struct WorkerStats {
     std::atomic<u64> executions{0};
     std::atomic<u64> failures{0};
     std::atomic<u64> recoveries{0};
+    std::atomic<u64> float_traps{0};
     std::atomic<u64> checked{0};
     std::atomic<u64> hle_verified{0};
     std::atomic<u64> fpsr_verified{0};
@@ -897,6 +1057,11 @@ void MakeRandomState(GuestState& st, std::mt19937_64& rng, const GuestMemory& me
             st.x[4] = bad_addrs[rng() % std::size(bad_addrs)];
         }
     }
+    if (spec.mode == "pairs") {
+        st.x[0] = kMDataBase + 0x2000 + 8 * (rng() % 32);
+        st.x[1] = kMDataBase + 0x2000 + 8 * (rng() % 32);  // may overlap
+        for (int i = 3; i < 8; ++i) st.x[i] = edge_vals[rng() % std::size(edge_vals)];
+    }
     if (spec.is_hle_memcpy || spec.is_hle_memset) {
         static const u64 hle_lens[] = {
             0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 48, 63, 64, 65,
@@ -990,6 +1155,7 @@ void MakeRandomState(GuestState& st, std::mt19937_64& rng, const GuestMemory& me
     st.mem_fallback = reinterpret_cast<u64>(&MassiveMemFallback);
     st.crc32_ieee_table = NxCpu::Aot::AotCrc32IeeeTable();
     st.hle_math_table = NxCpu::Aot::AotHleMathTable();
+    NxCpu::Aot::UsePrivateReservations(st);
 }
 
 // ---- Program generators for the 5 modes --------------------------------------------------------
@@ -1073,6 +1239,26 @@ ProgramSpec GenCalls(std::mt19937_64& rng, const std::vector<u32>& alu_fp_pool, 
     spec.entry_pc = fn0;
     spec.extra_pcs = {fn1, fn2, fn3};
 
+    // Half of the direct calls go through an import stub that loads the address of the function
+    const u64 stubs = kMCodeBase + 0x1000;
+    const u64 pointers = kMDriver + 0x2000;
+    std::vector<u8> table;
+    const auto call = [&](std::vector<u32>& code, u64 fn, u64 target) {
+        const u64 pc = fn + 4 * code.size();
+        if (rng() & 1) {
+            code.push_back(EncBl(pc, target));
+            return;
+        }
+        const u32 off = static_cast<u32>(table.size());
+        const u64 stub = stubs + 2 * off;
+        table.resize(off + 8);
+        std::memcpy(table.data() + off, &target, 8);
+        spec.code_chunks.push_back({stub, {EncAdrp(stub, pointers, 16), 0xF9400211u | (off / 8) << 10,   // ldr x17, [x16, #off]
+                                           0x91000210u | off << 10, 0xD61F0220u}});                      // add x16, x16, #off; br x17
+        spec.extra_pcs.push_back(stub);
+        code.push_back(EncBl(pc, stub));
+    };
+
     // Callee 1: leaf modifying X0, X8, X9, X10, NZCV, returning via RET
     std::vector<u32> c1;
     const int n1 = 6 + static_cast<int>(rng() % 14);
@@ -1084,7 +1270,9 @@ ProgramSpec GenCalls(std::mt19937_64& rng, const std::vector<u32>& alu_fp_pool, 
     }
     c1.push_back(EncAdd64Reg(0, 0, 8));
     c1.push_back(EncEor64Reg(8, 8, 9));
-    c1.push_back(kRet);
+    static constexpr u32 returns[] = {kRet, 0xD65F0BFFu, 0xD65F0FFFu};  // RET, RETAA, RETAB
+    if (rng() & 1) c1.insert(c1.begin(), 0xD503237Fu);                  // pacibsp
+    c1.push_back(returns[rng() % 3]);
 
     // Callee 2: calls Callee 1 via BL, or tail-calls Callee 1 via B!
     std::vector<u32> c2;
@@ -1096,10 +1284,10 @@ ProgramSpec GenCalls(std::mt19937_64& rng, const std::vector<u32>& alu_fp_pool, 
     } else {
         c2.push_back(kStpFpLrPre);
         c2.push_back(EncAdd64Imm(8, 8, 13));
-        c2.push_back(EncBl(fn2 + 4 * c2.size(), fn1));
+        call(c2, fn2, fn1);
         c2.push_back(EncAdd64Reg(0, 0, 8));
         c2.push_back(kLdpFpLrPost);
-        c2.push_back(kRet);
+        c2.push_back(returns[rng() % 3]);
     }
 
     // Callee 3: bounded self-recursion (depth in X19 = 1..4) — exercises use_self_entry + call_liveness!
@@ -1108,7 +1296,7 @@ ProgramSpec GenCalls(std::mt19937_64& rng, const std::vector<u32>& alu_fp_pool, 
     c3.push_back(kStpFpLrPre);
     c3.push_back(EncSubs64Imm(19, 19, 1));
     c3.push_back(EncAdd64Imm(8, 8, 1));
-    c3.push_back(EncBl(fn3 + 4 * c3.size(), fn3));
+    call(c3, fn3, fn3);
     c3.push_back(EncAdd64Reg(0, 0, 8));
     c3.push_back(kLdpFpLrPost);
     c3.push_back(kRet);
@@ -1123,13 +1311,13 @@ ProgramSpec GenCalls(std::mt19937_64& rng, const std::vector<u32>& alu_fp_pool, 
     const size_t loop_hdr = c0.size();
     c0.push_back(EncAdd64Imm(8, 8, 5));
     c0.push_back(EncAdd64Imm(9, 9, 3));
-    c0.push_back(EncBl(fn0 + 4 * c0.size(), fn1));
+    call(c0, fn0, fn1);
     // Indirect call BLR X16 -> fn2
     EmitMovImm64(c0, 16, fn2);
     c0.push_back(EncBlr(16));
     // Call self-recursive fn3 with bounded depth
     c0.push_back(EncMovz32(19, 1 + static_cast<u32>(rng() % 4)));
-    c0.push_back(EncBl(fn0 + 4 * c0.size(), fn3));
+    call(c0, fn0, fn3);
     // Mix X8, X9, X0
     c0.push_back(EncAdd64Reg(0, 0, 8));
     c0.push_back(EncEor64Reg(0, 0, 9));
@@ -1142,7 +1330,19 @@ ProgramSpec GenCalls(std::mt19937_64& rng, const std::vector<u32>& alu_fp_pool, 
     spec.code_chunks.push_back({fn1, std::move(c1)});
     spec.code_chunks.push_back({fn2, std::move(c2)});
     spec.code_chunks.push_back({fn3, std::move(c3)});
+    if (!table.empty()) spec.byte_chunks.push_back({pointers, std::move(table)});
     return spec;
+}
+
+// An ARMv8.1 atomic or LDAPR at [rn], with data in X6...X15. Pairs need an aligned address.
+u32 RandomAtomic(std::mt19937_64& rng, u32 rn, bool aligned) {
+    const u32 size = rng() % 4, order = rng() % 4, rs = 6 + rng() % 10, rt = rng() % 8 ? 6 + rng() % 10 : 31;
+    const u32 cas = (order & 1) << 22 | (order >> 1) << 15 | rn << 5;
+    const u32 kind = rng() % (aligned ? 12 : 11);
+    if (kind < 9) return 0x38200000u | size << 30 | order << 22 | rs << 16 | kind << 12 | rn << 5 | rt;
+    if (kind == 9) return 0x08A07C00u | size << 30 | cas | rs << 16 | rt;
+    if (kind == 10) return 0x38BFC000u | size << 30 | rn << 5 | rt;
+    return 0x08207C00u | (size & 1) << 30 | cas | (rs & ~1u) << 16 | (6 + 2 * (rng() % 5));
 }
 
 ProgramSpec GenMemory(std::mt19937_64& rng, bool test_unmapped_writes) {
@@ -1196,6 +1396,10 @@ ProgramSpec GenMemory(std::mt19937_64& rng, bool test_unmapped_writes) {
             }
             continue;
         }
+        if (rng() % 8 == 0) {
+            w.push_back(RandomAtomic(rng, 3, false));
+            continue;
+        }
         if (test_unmapped_writes && (i == 3) && (rng() % 2 == 0)) {
             // Explicit write/read via X4 (which MakeRandomState populates with unmapped/high addresses!)
             op = (rng() & 1) ? 0xF9000089u /*str x9, [x4]*/ : 0xF9400089u /*ldr x9, [x4]*/;
@@ -1206,6 +1410,58 @@ ProgramSpec GenMemory(std::mt19937_64& rng, bool test_unmapped_writes) {
     const u64 bpc = kMCodeBase + 4 * w.size();
     w.push_back(EncBCond(bpc, bpc + 8, 0 /*EQ*/));
     w.push_back(EncAdd64Imm(0, 0, 1));
+    w.push_back(kRet);
+    spec.code_chunks.push_back({kMCodeBase, std::move(w)});
+    return spec;
+}
+
+// Integers copied in pairs share a vector register: selects, tests and stores of one half
+ProgramSpec GenPairs(std::mt19937_64& rng) {
+    ProgramSpec spec;
+    spec.mode = "pairs";
+    spec.entry_pc = kMCodeBase;
+    std::vector<u32> w;
+    const u32 pairs = 1 + rng() % 4;
+    const bool descending = (rng() & 1) != 0;
+    const auto pair = [&](u32 k) {
+        const u32 low = 8 + 2 * k;
+        return descending ? std::pair<u32, u32>{low + 1, low} : std::pair<u32, u32>{low, low + 1};
+    };
+    const auto copy = [&](u32 k) {
+        const auto [a, b] = pair(k);
+        const u32 at = (rng() % 8) << 16 | b << 10 | a;  // 16 bytes apart
+        w.push_back(0xA9400000u | at | 0u << 5);  // ldp a, b, [x0, #]
+        w.push_back(0xA9000000u | at | 1u << 5);  // stp a, b, [x1, #]
+    };
+    const auto reg = [&]() -> u32 { return rng() % 3 ? 8 + rng() % (2 * pairs) : 3 + rng() % 5; };
+    w.push_back(EncMovz32(2, 1 + rng() % 3));
+    const size_t loop = w.size();
+    for (u32 k = 0; k < pairs; ++k) copy(k);
+    w.push_back(EncSub64Imm(2, 2, 1));
+    w.push_back(EncCbnz64(kMCodeBase + 4 * w.size(), kMCodeBase + 4 * loop, 2));
+    const int n = 4 + static_cast<int>(rng() % 20);
+    for (int i = 0; i < n; ++i) {
+        const u32 wide = static_cast<u32>(rng() & 1) << 31, size = wide ? 3u : 2u;
+        const u32 d = reg(), a = reg(), b = reg(), cond = rng() % 14, slot = rng() % 16;
+        switch (rng() % 12) {
+        case 0: case 1:
+            w.push_back((wide ? 0xEB00001Fu : 0x6B00001Fu) | b << 16 | a << 5);  // cmp a, b
+            w.push_back(0x1A800000u | wide | b << 16 | cond << 12 | a << 5 | d);
+            break;
+        case 2: case 3: w.push_back(0x1A800000u | wide | b << 16 | cond << 12 | a << 5 | d); break;
+        case 4: w.push_back(0x7100001Fu | wide | (rng() % 16) << 10 | a << 5); break;  // cmp a, #
+        case 5: w.push_back(EncMovz32(d, static_cast<u32>(rng() % 16))); break;
+        case 6: case 7: w.push_back(0x39400000u | size << 30 | slot << 10 | 0u << 5 | d); break;  // ldr d, [x0, #]
+        case 8: case 9: w.push_back(0x39000000u | size << 30 | slot << 10 | 1u << 5 | a); break;  // str a, [x1, #]
+        case 10: w.push_back(0x0B000000u | wide | b << 16 | a << 5 | d); break;  // add
+        default: copy(rng() % pairs); break;
+        }
+        if (rng() % 8 == 0) {  // another block
+            const u64 pc = kMCodeBase + 4 * w.size();
+            w.push_back(EncBCond(pc, pc + 8, cond));
+            w.push_back(EncMovz32(reg(), static_cast<u32>(rng() % 16)));
+        }
+    }
     w.push_back(kRet);
     spec.code_chunks.push_back({kMCodeBase, std::move(w)});
     return spec;
@@ -1287,6 +1543,8 @@ ProgramSpec GenStress(std::mt19937_64& rng) {
         if ((rng() % 6) == 0) {
             // Matched LDXR/STXR on [x21] (EvictGpr 0 + exclusive fallback)
             if (rng() & 1) {
+                w.push_back(RandomAtomic(rng, 21, true));
+            } else if (rng() & 1) {
                 w.push_back(0xC85F7EA6u);  // ldxr x6, [x21]
                 w.push_back(0xC80C7EA7u);  // stxr w12, x7, [x21]
             } else {
@@ -1459,6 +1717,10 @@ ProgramSpec GenFpEdge(std::mt19937_64& rng) {
         0x4EA24420u,  // sshl v0.4s, v1.4s, v2.4s
         0x0E214820u,  // sqxtn v0.8b, v1.8h
         0x0E614820u,  // sqxtn v0.4h, v1.4s
+        0x0E212820u,  // xtn v0.8b, v1.8h
+        0x0E612820u,  // xtn v0.4h, v1.4s
+        0x0EA12820u,  // xtn v0.2s, v1.2d
+        0x4EA12820u,  // xtn2 v0.4s, v1.2d
         0x2E212820u,  // sqxtun v0.8b, v1.8h
         0x2E612820u,  // sqxtun v0.4h, v1.4s
         0x4E620C20u,  // sqadd v0.8h, v1.8h, v2.8h
@@ -1597,7 +1859,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
     std::vector<u32> mem_pool;
     alu_fp_pool.reserve(hot_inst_pool.size());
     mem_pool.reserve(hot_inst_pool.size() / 2);
-    for (u32 inst : hot_inst_pool) {
+    for (u32 inst : hot_inst_pool.empty() ? RandomPool(cfg.seed) : hot_inst_pool) {
         if (!IsSafeNonBranchInst(inst)) continue;
         if (((inst >> 25) & 5u) == 4u) {
             // Skip unpaired LDXR/STXR from random synthetic pools to avoid ARMv8
@@ -1619,7 +1881,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
     const bool use_real = !real_func_pcs.empty() && (cfg.mode == "all" || cfg.mode == "real");
     std::vector<std::string> active_modes;
     if (cfg.mode == "all") {
-        active_modes = {"structured", "calls", "memory", "hle", "stress", "fpedge", "cfg"};
+        active_modes = {"structured", "calls", "memory", "hle", "stress", "fpedge", "cfg", "pairs"};
         if (use_real) active_modes.push_back("real");
     } else {
         active_modes.push_back(cfg.mode);
@@ -1644,12 +1906,16 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
     if (const char* s = std::getenv("C20_FUZZ_START_ITER"); s && *s) {
         start_iter = std::strtoull(s, nullptr, 0);
     }
+    // C20_FUZZ_TRACE: save each program before it runs, to find the one that does not end
+    const bool trace = std::getenv("C20_FUZZ_TRACE") != nullptr;
     WorkerStats stats;
     std::atomic<u64> next_prog{start_iter};
     std::atomic<bool> stop_flag{false};
+    std::atomic<u64> transfers{0}, hand_overs{0};
     const std::chrono::steady_clock::time_point t_start = std::chrono::steady_clock::now();
 
-    std::printf("massive fuzz: threads=%d states/prog=%d mode=%s fault_pages=%d unmapped_writes=%d count=%llu sec=%.0f alu_pool=%zu mem_pool=%zu real_funcs=%zu\n",
+    std::printf("massive fuzz: %s seed=%llu threads=%d states/prog=%d mode=%s fault_pages=%d unmapped_writes=%d count=%llu sec=%.0f alu_pool=%zu mem_pool=%zu real_funcs=%zu\n",
+                cfg.tier ? cfg.hot ? "tier (hot)" : cfg.recomp ? "tier (recomp)" : "tier" : "backend", static_cast<unsigned long long>(cfg.seed),
                 nthreads, cfg.states_per_prog, cfg.mode.c_str(), cfg.fault_pages ? 1 : 0,
                 cfg.test_unmapped_writes ? 1 : 0, static_cast<unsigned long long>(cfg.count),
                 cfg.seconds, alu_fp_pool.size(), mem_pool.size(), real_func_pcs.size());
@@ -1684,6 +1950,18 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
         const u8* const checked_access = arena.Place(thunk.data(), thunk.size());
         std::vector<u64> held_pages(kPages / 64), held_writes(kPages / 64);
         const size_t arena_mark = arena.Mark();
+        std::unique_ptr<ProductionTier> tier;
+        u64 tier_programs = 0;
+        const auto new_tier = [&] {
+            tier.reset();
+            tier = std::make_unique<ProductionTier>(mem, ProductionTier::Options{.recomp = cfg.recomp, .hot = cfg.hot});
+            if (use_real) {
+                for (const Region& r : cfg.real_modules) tier->AddModule(r.base, r.size);
+            }
+            global_handler.MoveLast();
+            tier_programs = 0;
+            return tier->Ready();
+        };
         const CodeReader read = [&](u64 pc) -> std::optional<u32> { return mem.Read32(pc); };
 
         MassiveDynEnv env;
@@ -1707,6 +1985,8 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
         dcfg.unsafe_optimizations = false;
         dcfg.optimizations &= ~Dynarmic::OptimizationFlag::Unsafe_UnfuseFMA;
         dcfg.optimizations &= ~Dynarmic::OptimizationFlag::GetSetElimination;
+        // Their jumps test neither the cycles nor a halt: a RET to itself would never end
+        dcfg.optimizations &= ~(Dynarmic::OptimizationFlag::ReturnStackBuffer | Dynarmic::OptimizationFlag::FastDispatch);
         Dynarmic::A64::Jit jit{dcfg};
         env.jit = &jit;
 
@@ -1764,6 +2044,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
             else if (chosen == "memory") spec = GenMemory(rng, cfg.test_unmapped_writes);
             else if (chosen == "hle") spec = GenHle(rng);
             else if (chosen == "stress") spec = GenStress(rng);
+            else if (chosen == "pairs") spec = GenPairs(rng);
             else if (chosen == "fpedge") spec = GenFpEdge(rng);
             else if (chosen == "cfg") spec = GenCfg(rng);
             else if (chosen == "real") spec = GenReal(rng, real_func_pcs);
@@ -1783,7 +2064,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
 
             // Compile driver + function closure once, then execute across states_per_prog states!
             arena.Rewind(arena_mark);
-            ClearFaultSites();
+            if (!cfg.tier) ClearFaultSites();
             SlotTable slots;
             std::set<u64> starts{kMDriver, spec.entry_pc};
             for (u64 ep : spec.extra_pcs) starts.insert(ep);
@@ -1795,7 +2076,42 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
             for (u64 ep : spec.extra_pcs) work.push_back(ep);
 
             std::string comp_err;
-            while (!work.empty() && fns.size() < 8) {
+            if (cfg.tier) {
+                work.clear();
+                if ((!tier || ++tier_programs > 2000 || tier->Tier().GetStats().arena_used_bytes > (40u << 20)) && !new_tier()) {
+                    std::fprintf(stderr, "worker %d: no tier\n", tid);
+                    std::_Exit(2);
+                }
+                if (cfg.hot) tier->SetFpcrZeroOnly(iter & 1);
+                NxCpu::Aot::AotModuleKey key;
+                std::memcpy(key.build_id.data(), &iter, sizeof(iter));
+                key.nso_hash = cfg.seed;
+                tier->AddModule(kMDriver, 0x10000, key);
+                // What a profile could say of the indirect calls: nothing, one function, right or wrong, or several
+                std::vector<NxCpu::Aot::AotRecipeTarget> targets;
+                const std::vector<u64> functions(starts.begin(), starts.end());
+                for (const auto& [addr, words] : spec.code_chunks) {
+                    for (size_t i = 0; i < words.size(); ++i) {
+                        const u64 site = addr + 4 * i;
+                        if ((words[i] & 0xFFDFFC1F) != 0xD61F0000 || site < kMDriver || rng() % 4 == 0) continue;
+                        const u64 roll = rng() % 5;
+                        if (roll == 0) {
+                            targets.push_back({site - kMDriver, static_cast<s64>(NxCpu::Aot::kSeveralTargets), 0});
+                        } else if (roll == 1 && functions.size() >= 2) {
+                            const s64 t1 = static_cast<s64>(functions[rng() % functions.size()] - kMDriver);
+                            const s64 t2 = static_cast<s64>(functions[rng() % functions.size()] - kMDriver);
+                            targets.push_back({site - kMDriver, t1, t2 != t1 ? t2 : 0});
+                        } else {
+                            const s64 to = static_cast<s64>(functions[rng() % functions.size()] - kMDriver);
+                            targets.push_back({site - kMDriver, to, 0});
+                        }
+                    }
+                }
+                tier->Tier().LoadProfile(kMDriver, 0x10000, targets);
+                // The compiler may refuse the function: the program would only test Dynarmic
+                if (!tier->Entry(kMDriver) || !tier->Entry(spec.entry_pc)) comp_err = "no native code";
+            }
+            while (!work.empty() && fns.size() < 10) {
                 const u64 e = work.back();
                 work.pop_back();
                 if (!seen.insert(e).second) continue;
@@ -1835,6 +2151,13 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 }
             }
 
+            if (cfg.tier) {
+                for (const auto& [addr, words] : spec.code_chunks) {
+                    prog_reads_fpsr |= std::any_of(words.begin(), words.end(), [](u32 w) { return (w & 0xFFFFFFE0u) == 0xD53B4420u; });
+                }
+                prog_reads_fpsr |= spec.is_real;  // not known: the callees count too
+            }
+
             FuzzRuntime rt;
             const u64 missing_fn = be->MissingStub() ? reinterpret_cast<u64>(be->MissingStub()) : 0ull;
             rt.slots.assign(slots.pcs.size(), missing_fn);
@@ -1866,7 +2189,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 local_skips[spec.mode + ":" + comp_err]++;
                 continue;
             }
-            if (spec.require_hle) {
+            if (spec.require_hle && !cfg.tier) {
                 if (!saw_hle) {
                     std::lock_guard lk(stats.mu);
                     stats.failures.fetch_add(1, std::memory_order_relaxed);
@@ -1902,6 +2225,11 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
             for (int si = 0; si < nstates; ++si) {
                 GuestState init;
                 MakeRandomState(init, rng, mem, spec, cfg.test_unmapped_writes);
+                if (trace) {
+                    SaveRepro(cfg.out_repro.empty() ? "." : cfg.out_repro, spec, cfg.seed, iter, si, init, "trace");
+                    std::printf("iter=%llu state=%d: Dynarmic\n", static_cast<unsigned long long>(iter), si);
+                    std::fflush(stdout);
+                }
 
                 // ---- Reference run (Dynarmic callbacks-only) ----
                 for (int pass = prog_reads_fpsr ? 0 : 1; pass < 2; ++pass) {
@@ -1922,6 +2250,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 env.dirty_stack = 0;
                 env.error.clear();
                 env.svc = false;
+                env.refused = 0;
                 env.ticks_left = (spec.is_hle_memcpy || spec.is_hle_memset) ? 500000 : kMaxDynSteps;
                 for (size_t i = 0; i < 31; ++i) jit.SetRegister(i, init.x[i]);
                 jit.SetSP(init.sp);
@@ -1968,10 +2297,15 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                     std::memcpy(mem.base + kMStackBase + p * 4096, stack_init.data() + p * 4096, 4096);
                 }
 
+                if (trace) {
+                    std::printf("iter=%llu state=%d: AOT\n", static_cast<unsigned long long>(iter), si);
+                    std::fflush(stdout);
+                }
                 // ---- Candidate run (Production AOT backend) ----
                 clear_wt_windows();
                 GuestState st = init;
                 st.fast_table = rt.dispatch.FastTable();
+                st.chain_left = ~0u;
                 st.checked_access = checked_access;
                 st.held_page_bits = held_pages.data();
                 st.held_write_bits = held_writes.data();
@@ -1997,8 +2331,21 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
 
                 const u64 rec_before = t_fctx.recoveries;
                 const unsigned int prev_mxcsr = _mm_getcsr();
-                _mm_setcsr((init.fpcr & 0x01000000u) ? 0x9FC0u : 0x1F80u);
-                const bool ran_ok = global_handler.RunProtected(rt.entries.at(kMDriver), &st, mem.base);
+                _mm_setcsr(((init.fpcr & 0x01000000u) ? 0x9FC0u : 0x1F80u) &
+                           ~(cfg.backend_opts.float_traps ? NxCpu::Aot::Fault::kMxcsrInvalidMask : 0u));
+                if (cfg.tier) {
+                    t_tier.tier = tier.get();
+                    t_tier.rng.seed(rng());
+                    t_tier.may_hand_over = !prog_reads_fpsr && si % 2 == 1;
+                    t_fctx.halt_rng = static_cast<u32>(rng());
+                    t_fctx.halt_in = si % 4 < 2 ? 0 : 1 + (t_fctx.halt_rng >> 27);
+                    st.halt = si % 4 == 3 ? NxCpu::Aot::kAotHalt : 0;
+                    // The tier's entry trampoline sets the guest MXCSR itself
+                    _mm_setcsr(prev_mxcsr);
+                }
+                const bool ran_ok = global_handler.RunProtected(cfg.tier ? reinterpret_cast<const u8*>(&RunInTier) : rt.entries.at(kMDriver), &st, mem.base);
+                st.nzcv = NxCpu::Aot::ArmFlags(st.nzcv);
+                t_fctx.halt_in = 0;
                 _mm_setcsr(prev_mxcsr);
                 local_recs += (t_fctx.recoveries - rec_before);
                 local_checked += std::exchange(t_fctx.checked, 0);
@@ -2018,6 +2365,28 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 for (u64 p = 0; p < kMStackSize / 4096; ++p) {
                     if (mem.write_track[(kMStackBase >> 12) + p]) aot_stack |= u64{1} << p;
                 }
+                std::string hand_over_error;
+                if (cfg.tier && ran_ok && t_tier.outcome == TierRun::HandOver) {
+                    // Dynarmic goes on from the state the exit left: a register the native code still
+                    // held, or thought dead, shows here and nowhere else
+                    const u64 ref_data_pages = std::exchange(env.dirty_data, 0), ref_stack_pages = std::exchange(env.dirty_stack, 0);
+                    env.svc = false;
+                    env.ticks_left = (spec.is_hle_memcpy || spec.is_hle_memset) ? 500000 : kMaxDynSteps;
+                    NxCpu::Aot::AotCompiler::SyncToDynarmic(st, jit);
+                    jit.ClearExclusiveState();
+                    jit.Run();
+                    if (!env.error.empty() || !env.svc) hand_over_error = "after hand over: " + (env.error.empty() ? "no svc" : env.error);
+                    NxCpu::Aot::AotCompiler::SyncFromDynarmic(jit, st.tpidrro, st);
+                    st.exit = ExitSvc;
+                    aot_data |= env.dirty_data;
+                    aot_stack |= env.dirty_stack;
+                    for (u64 m = env.dirty_data; m; m &= m - 1) MassiveMarkPage(&st, (kMDataBase >> 12) + std::countr_zero(m));
+                    for (u64 m = env.dirty_stack; m; m &= m - 1) MassiveMarkPage(&st, (kMStackBase >> 12) + std::countr_zero(m));
+                    env.dirty_data = ref_data_pages;
+                    env.dirty_stack = ref_stack_pages;
+                    hand_overs.fetch_add(1, std::memory_order_relaxed);
+                }
+                if (cfg.tier) transfers.fetch_add(t_tier.transfers, std::memory_order_relaxed);
                 const u64 check_data = env.dirty_data | aot_data;
                 const u64 check_stack = env.dirty_stack | aot_stack;
                 const bool full_scan = cfg.backend_opts.hw_write_track || (si == nstates - 1);
@@ -2025,13 +2394,10 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                 // If real function hit an uncompiled callee/FPCR exit, or guest overwrote saved X30 on the stack
                 // (e.g. corrupting byte 7 TBI tag or changing 0x7F000004 -> 0x7F000000), AOT safely hands st.pc
                 // back to Dynarmic via AotExitReturnMismatch (arm_dynarmic_64.cpp:643) — restore & skip.
-                const u64 pc56 = st.pc & 0x00FFFFFFFFFFFFFFull;
-                const bool ret_mismatch_fallback =
-                    ran_ok && st.exit == NxCpu::Aot::AotExitReturnMismatch &&
-                    (pc56 == kMDriver + 4 || pc56 == kMDriver);
-                if (ret_mismatch_fallback ||
+                const bool ret_mismatch_fallback = ran_ok && st.exit == NxCpu::Aot::AotExitReturnMismatch;
+                if (!cfg.tier && (ret_mismatch_fallback ||
                     (ran_ok && spec.is_real &&
-                     (st.exit == ExitUnsupported || st.exit == ExitIndirect || st.exit == NxCpu::Aot::AotExitFpcr))) {
+                     (st.exit == ExitUnsupported || st.exit == ExitIndirect || st.exit == NxCpu::Aot::AotExitFpcr)))) {
                     for (u64 m = aot_data; m; m &= m - 1) {
                         const u64 p = static_cast<u64>(std::countr_zero(m));
                         std::memcpy(mem.base + kMDataBase + p * 4096, data_init.data() + p * 4096, 4096);
@@ -2053,14 +2419,16 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                     char fbuf[192];
                     std::snprintf(fbuf, sizeof(fbuf), "HARD FAULT (rip=%p off=%lld fault_addr=%p va_rel=%llx)",
                                   reinterpret_cast<void*>(t_fctx.fault_rip),
-                                  static_cast<long long>(t_fctx.fault_rip - reinterpret_cast<u64>(rt.entries.at(spec.entry_pc))),
+                                  static_cast<long long>(t_fctx.fault_rip - reinterpret_cast<u64>(cfg.tier ? tier->Tier().Lookup(spec.entry_pc) : rt.entries.at(spec.entry_pc))),
                                   reinterpret_cast<void*>(t_fctx.fault_addr),
                                   static_cast<unsigned long long>(t_fctx.fault_addr - t_fctx.fault_r14));
                     diff = fbuf;
+                } else if (!hand_over_error.empty()) {
+                    diff = hand_over_error;
                 } else if (st.exit != ExitSvc) {
                     diff = "exit=" + std::to_string(st.exit) + " pc=" + std::to_string(st.pc);
-                } else if (std::string d = DiffStates(ref, st, spec.aapcs_only || saw_hle || cfg.backend_opts.aapcs_abi); !d.empty()) {
-                    diff = d;
+                } else if (std::string d = DiffStates(ref, st, cfg.tier ? cfg.recomp && spec.aapcs_only : spec.aapcs_only || saw_hle || cfg.backend_opts.aapcs_abi); !d.empty()) {
+                    diff = cfg.tier && cfg.recomp && spec.is_real && IsReplaced(mem, spec.entry_pc) ? DiffStates(ref, st, true) : d;
                 } else {
                     for (int w = 0; w < 2 && diff.empty(); ++w) {
                         const u64 base = w ? kMStackBase : kMDataBase;
@@ -2124,7 +2492,16 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
                                     init.fpcr, static_cast<unsigned long long>(spec.entry_pc), diff.c_str());
                         std::fflush(stdout);
                         SaveRepro(cfg.out_repro, spec, cfg.seed, iter, si, init, diff);
-                        if (!cfg.out_repro.empty()) {  // the host code of the entry function, for a disassembler
+                        if (cfg.tier && !ran_ok) {  // the stack of the tier is gone: nothing can go on
+                            std::printf("stopped at a crash (seed %llu)\n", static_cast<unsigned long long>(cfg.seed));
+                            std::fflush(stdout);
+                            std::_Exit(3);
+                        }
+                        if (cfg.tier && !cfg.out_repro.empty()) {
+                            std::ofstream host(cfg.out_repro + "/host_i" + std::to_string(iter) + ".bin", std::ios::binary);
+                            host.write(reinterpret_cast<const char*>(tier->Tier().Lookup(spec.entry_pc)) - 8192, 12288);  // the body comes before the entry
+                        }
+                        if (!cfg.tier && !cfg.out_repro.empty()) {  // the host code of the entry function, for a disassembler
                             std::ofstream host(cfg.out_repro + "/host_i" + std::to_string(iter) + ".bin", std::ios::binary);
                             host.write(reinterpret_cast<const char*>(entry_code.code - entry_code.entry_offset), static_cast<std::streamsize>(entry_code.size));
                         }
@@ -2137,6 +2514,7 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
         stats.compiled.fetch_add(local_comp, std::memory_order_relaxed);
         stats.executions.fetch_add(local_execs, std::memory_order_relaxed);
         stats.recoveries.fetch_add(local_recs, std::memory_order_relaxed);
+        stats.float_traps.fetch_add(std::exchange(t_fctx.float_traps, 0), std::memory_order_relaxed);
         stats.checked.fetch_add(local_checked, std::memory_order_relaxed);
         {
             std::lock_guard lk(stats.mu);
@@ -2161,13 +2539,17 @@ int RunMassiveFuzz(const MassiveFuzzConfig& cfg,
     const u64 hles  = stats.hle_verified.load();
 
     std::printf("\n=== MASSIVE FUZZ SUMMARY (%.2fs) ===\n", elapsed);
-    std::printf("  programs=%llu compiled=%llu executions=%llu (%.0f exec/s) failures=%llu fault_recoveries=%llu checked_accesses=%llu hle_fast=%llu\n",
+    std::printf("  programs=%llu compiled=%llu executions=%llu (%.0f exec/s) failures=%llu fault_recoveries=%llu checked_accesses=%llu hle_fast=%llu float_traps=%llu\n",
                 static_cast<unsigned long long>(progs), static_cast<unsigned long long>(comp),
                 static_cast<unsigned long long>(execs), elapsed > 0 ? execs / elapsed : 0.0,
                 static_cast<unsigned long long>(fails), static_cast<unsigned long long>(recs), static_cast<unsigned long long>(stats.checked.load()),
-                static_cast<unsigned long long>(hles));
+                static_cast<unsigned long long>(hles), static_cast<unsigned long long>(stats.float_traps.load()));
     for (const auto& [m, c] : stats.mode_execs) {
         std::printf("  mode %-12s %llu verified executions\n", m.c_str(), static_cast<unsigned long long>(c));
+    }
+    if (cfg.tier) {
+        std::printf("  entries into native code after the first: %llu, finished by Dynarmic: %llu\n", static_cast<unsigned long long>(transfers.load()),
+                    static_cast<unsigned long long>(hand_overs.load()));
     }
     std::printf("  fpsr-reading programs verified: %llu\n", static_cast<unsigned long long>(stats.fpsr_verified.load()));
     std::vector<std::pair<u64, std::string>> sk;

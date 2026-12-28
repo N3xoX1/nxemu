@@ -29,7 +29,13 @@ struct MassiveFuzzConfig {
     bool fault_pages = false;   // protect data+stack windows (PAGE_NOACCESS / PROT_NONE) to exercise Fault::Emulate
     bool test_unmapped_writes = false; // also exercise out-of-range/unmapped stores (MemFallback + write_track_map)
     std::string out_repro;      // optional directory to dump unique reproducer files
-    OwnOptions backend_opts;    // production AOT options to test
+    // The emulator's tier, compiler and options (ProductionTier), stopped at random points and
+    // sometimes finished by Dynarmic. Otherwise the backend alone, with backend_opts.
+    bool tier = true;
+    bool recomp = false;                // tier: with the options of NXEMU_AOT_RECOMP
+    bool hot = false;                   // tier: everything compiled like the hot code of a later start
+    std::vector<Region> real_modules;   // text of the images, for real_func_pcs
+    OwnOptions backend_opts;
 };
 
 int RunMassiveFuzz(const MassiveFuzzConfig& cfg,

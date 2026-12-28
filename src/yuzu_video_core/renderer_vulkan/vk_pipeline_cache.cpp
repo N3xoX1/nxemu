@@ -39,6 +39,7 @@
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/memory_manager.h"
+#include "yuzu_video_core/native_compile.h"
 #include "yuzu_video_core/shader_profile_limits.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/driver_pipeline_cache_io.h"
@@ -500,6 +501,11 @@ Shader::VtgVertexInputs MakeVtgVertexInputs(const FixedPipelineState& state) {
         case Size::Size_R8_G8_B8_A8:
         case Size::Size_X8_B8_G8_R8:
             set_size(4, 8);
+            if (attribute.bgra != 0 && attribute.Type() == Type::UNorm) {
+                input.packed_offsets = {16, 8, 0, 24};
+                input.packed_bits = {8, 8, 8, 8};
+                input.bits = 0;
+            }
             break;
         case Size::Size_R8_G8_B8:
             set_size(3, 8);
@@ -1398,6 +1404,7 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
         size_t total{};
         size_t built{};
         VideoCore::LoadCallbackStage build_stage{VideoCore::LoadCallbackStage::Build};
+        VideoCore::CompileDetector detector;
         std::chrono::steady_clock::time_point last_build_progress{};
         bool has_loaded{};
         size_t failures{};
@@ -1460,7 +1467,8 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
         const std::chrono::steady_clock::time_point now=std::chrono::steady_clock::now();
         if(state.built!=state.total && now-state.last_build_progress<std::chrono::milliseconds(50))return;
         state.last_build_progress=now;
-        callback(state.build_stage,state.built,state.total);
+        const bool compiling=state.build_stage==VideoCore::LoadCallbackStage::Build && state.detector.Compiling();
+        callback(compiling ? VideoCore::LoadCallbackStage::Compile : state.build_stage,state.built,state.total);
     };
     // Drain workers before their captured progress helper and input budget leave scope.
     SCOPE_EXIT { workers.WaitForRequests(); };
@@ -1512,11 +1520,13 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
             ShaderPools pools;
             if(candidate)env_.BeginReuseProof(false);
             if(generated)env_.TrackQuestions();
+            VideoCore::native_build_time={};
             std::unique_ptr<ComputePipeline> pipeline{CreateComputePipeline(pools, key, env_, state.statistics.get(), false)};
             // This build is synchronous. A non-null wrapper can still contain
             // a rejected native pipeline; retain it as a retryable failure.
             const bool success = pipeline && !pipeline->HasBuildFailed();
             std::scoped_lock lock{state.mutex};
+            state.detector.Add(VideoCore::native_build_time);
             if (state.warmup_failures) state.warmup_failures->Complete(id,success);
             if (success) {
                 if(candidate) {
@@ -1578,10 +1588,12 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
             for (VideoCommon::FileEnvironment& env : envs_) {
                 env_ptrs.push_back(&env);
             }
+            VideoCore::native_build_time={};
             std::unique_ptr<GraphicsPipeline> pipeline{CreateGraphicsPipeline(pools, key, MakeSpan(env_ptrs),
                                                  state.statistics.get(), false)};
 
             std::scoped_lock lock{state.mutex};
+            state.detector.Add(VideoCore::native_build_time);
             if (state.warmup_failures) state.warmup_failures->Complete(id,pipeline && pipeline->IsBuilt());
             if (pipeline && pipeline->IsBuilt()) {
                 if(candidate) {
@@ -2066,7 +2078,6 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
             state.build_stage=VideoCore::LoadCallbackStage::Build;
             LOG_ERROR(Render_Vulkan, "NXShader import failed: {}", error.what());
             if (importing) import->error = error.what();
-            callback(VideoCore::LoadCallbackStage::Prepare,0,0);
         }
     }
     // Building here would only fill the driver's cache, which is slow without one like NVIDIA's.
@@ -2477,9 +2488,8 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
     LOG_INFO(Render_Vulkan, "Total Pipeline Count: {}", state.total);
 
     std::unique_lock lock{state.mutex};
-    callback(state.build_stage,state.built,state.total);
-    state.last_build_progress=std::chrono::steady_clock::now();
     state.has_loaded = true;
+    report_build();
     lock.unlock();
 
     Timing::Measure(state.timings.get(), Timing::Phase::WarmupWait, [&] {
@@ -3220,6 +3230,11 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
             Shader::IR::Program program_vb{
                 TranslateProgram(pools.inst, pools.block, env, cfg, graphics_host_info)};
             programs[index] = MergeDualVertexPrograms(program_va, program_vb, env);
+        }
+        if (!VideoCommon::FitsTextureBufferLimit(programs[index].info)) {
+            LOG_WARNING(Render_Vulkan, "Skipping pipeline {:016x}: stage {} has more than {} buffers",
+                        hash, index, VideoCommon::NUM_TEXTURE_BUFFERS);
+            return nullptr;
         }
         if (index == 1 && !uses_vertex_a) {
             // The key masks attributes the header does not declare, so such a read gets (0,0,0,1)

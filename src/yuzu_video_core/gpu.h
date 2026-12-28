@@ -289,7 +289,8 @@ public:
     void SwapBuffers(const Tegra::FramebufferConfig* framebuffer);
 
     /// Notify rasterizer that any caches of the specified region should be flushed to Switch memory
-    [[nodiscard]] RasterizerDownloadArea OnCPURead(DAddr addr, uint64_t size);
+    [[nodiscard]] RasterizerDownloadArea OnCPURead(DAddr addr, uint64_t size,
+                                                   bool release = false);
     /// Returns true when a shared page is left inaccessible until an asynchronous copy is
     /// published, instead of waiting for the GPU.
     bool OnNativeCPURead(DAddr addr, uint64_t size, bool shared_page = false);

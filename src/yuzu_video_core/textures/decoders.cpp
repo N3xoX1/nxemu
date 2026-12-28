@@ -137,11 +137,7 @@ void SwizzleImpl(std::span<uint8_t> output, std::span<const uint8_t> input, uint
 template <bool TO_LINEAR, uint32_t BYTES_PER_PIXEL>
 void SwizzleSubrectImpl(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t width, uint32_t height,
                         uint32_t depth, uint32_t origin_x, uint32_t origin_y, uint32_t extent_x, uint32_t num_lines,
-                        uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear) {
-    // The origin of the transformation can be configured here, leave it as zero as the current API
-    // doesn't expose it.
-    static constexpr uint32_t origin_z = 0;
-
+                        uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear, uint32_t origin_z) {
     // We can configure here a custom pitch
     // As it's not exposed 'width * BYTES_PER_PIXEL' will be the expected pitch.
     const uint32_t pitch = pitch_linear;
@@ -156,10 +152,22 @@ void SwizzleSubrectImpl(std::span<uint8_t> output, std::span<const uint8_t> inpu
     const uint32_t block_depth_mask = (1U << block_depth) - 1;
     const uint32_t x_shift = GOB_SIZE_SHIFT + block_height + block_depth;
 
-    uint32_t unprocessed_lines = num_lines;
-    uint32_t extent_y = std::min(num_lines, height - origin_y);
+    // No line of the surface is at such an origin, and the lines left in a slice would wrap
+    if (origin_y >= height || origin_z >= depth) {
+        return;
+    }
+    // Pixels past the last GOB of a row belong to the next blocks, or to nothing after the last ones
+    const uint32_t row_pixels = stride / BYTES_PER_PIXEL;
+    if (origin_x >= row_pixels) {
+        return;
+    }
+    extent_x = std::min(extent_x, row_pixels - origin_x);
 
-    for (uint32_t slice = 0; slice < depth; ++slice) {
+    uint32_t unprocessed_lines = num_lines;
+    const uint32_t extent_y = std::min(num_lines, height - origin_y);
+    size_t slice_linear = 0;
+
+    for (uint32_t slice = 0; origin_z + slice < depth; ++slice) {
         const uint32_t z = slice + origin_z;
         const uint32_t offset_z = (z >> block_depth) * slice_size +
                              ((z & block_depth_mask) << (GOB_SIZE_SHIFT + block_height));
@@ -181,8 +189,8 @@ void SwizzleSubrectImpl(std::span<uint8_t> output, std::span<const uint8_t> inpu
                 const uint32_t base_swizzled_offset = offset_z + offset_y + offset_x;
                 const uint32_t swizzled_offset = base_swizzled_offset + (swizzled_x | swizzled_y);
 
-                const uint32_t unswizzled_offset =
-                    slice * pitch * height + line * pitch + column * BYTES_PER_PIXEL;
+                const size_t unswizzled_offset =
+                    slice_linear + size_t{line} * pitch + column * BYTES_PER_PIXEL;
 
                 uint8_t* const dst = &output[TO_LINEAR ? swizzled_offset : unswizzled_offset];
                 const uint8_t* const src = &input[TO_LINEAR ? unswizzled_offset : swizzled_offset];
@@ -191,6 +199,7 @@ void SwizzleSubrectImpl(std::span<uint8_t> output, std::span<const uint8_t> inpu
             }
         }
         unprocessed_lines -= lines_in_y;
+        slice_linear += size_t{lines_in_y} * pitch;
         if (unprocessed_lines == 0) {
             return;
         }
@@ -268,13 +277,13 @@ void SwizzleTexture(std::span<uint8_t> output, std::span<const uint8_t> input, u
 
 void SwizzleSubrect(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel, uint32_t width,
                     uint32_t height, uint32_t depth, uint32_t origin_x, uint32_t origin_y, uint32_t extent_x, uint32_t extent_y,
-                    uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear) {
+                    uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear, uint32_t origin_z) {
     switch (bytes_per_pixel) {
 #define BPP_CASE(x)                                                                                \
     case x:                                                                                        \
         return SwizzleSubrectImpl<true, x>(output, input, width, height, depth, origin_x,          \
                                            origin_y, extent_x, extent_y, block_height,             \
-                                           block_depth, pitch_linear);
+                                           block_depth, pitch_linear, origin_z);
         BPP_CASE(1)
         BPP_CASE(2)
         BPP_CASE(3)
@@ -292,13 +301,14 @@ void SwizzleSubrect(std::span<uint8_t> output, std::span<const uint8_t> input, u
 
 void UnswizzleSubrect(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel,
                       uint32_t width, uint32_t height, uint32_t depth, uint32_t origin_x, uint32_t origin_y, uint32_t extent_x,
-                      uint32_t extent_y, uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear) {
+                      uint32_t extent_y, uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear,
+                      uint32_t origin_z) {
     switch (bytes_per_pixel) {
 #define BPP_CASE(x)                                                                                \
     case x:                                                                                        \
         return SwizzleSubrectImpl<false, x>(output, input, width, height, depth, origin_x,         \
                                             origin_y, extent_x, extent_y, block_height,            \
-                                            block_depth, pitch_linear);
+                                            block_depth, pitch_linear, origin_z);
         BPP_CASE(1)
         BPP_CASE(2)
         BPP_CASE(3)
@@ -317,12 +327,12 @@ void UnswizzleSubrect(std::span<uint8_t> output, std::span<const uint8_t> input,
 std::size_t CalculateSize(bool tiled, uint32_t bytes_per_pixel, uint32_t width, uint32_t height, uint32_t depth,
                           uint32_t block_height, uint32_t block_depth) {
     if (tiled) {
-        const uint32_t aligned_width = Common::AlignUpLog2(width * bytes_per_pixel, GOB_SIZE_X_SHIFT);
-        const uint32_t aligned_height = Common::AlignUpLog2(height, GOB_SIZE_Y_SHIFT + block_height);
-        const uint32_t aligned_depth = Common::AlignUpLog2(depth, GOB_SIZE_Z_SHIFT + block_depth);
+        const size_t aligned_width = Common::AlignUpLog2(width * bytes_per_pixel, GOB_SIZE_X_SHIFT);
+        const size_t aligned_height = Common::AlignUpLog2(height, GOB_SIZE_Y_SHIFT + block_height);
+        const size_t aligned_depth = Common::AlignUpLog2(depth, GOB_SIZE_Z_SHIFT + block_depth);
         return aligned_width * aligned_height * aligned_depth;
     } else {
-        return width * height * depth * bytes_per_pixel;
+        return size_t{width} * height * depth * bytes_per_pixel;
     }
 }
 

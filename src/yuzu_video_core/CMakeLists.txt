@@ -391,6 +391,8 @@ add_library(video_core STATIC
     shader_environment.cpp
     shader_environment.h
     snapshot_memory_budget.h
+    load_progress.h
+    native_compile.h
     shader_notify.cpp
     shader_notify.h
     smaa_area_tex.h

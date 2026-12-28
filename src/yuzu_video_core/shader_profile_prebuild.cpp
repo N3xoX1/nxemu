@@ -106,7 +106,7 @@ void StaticPrebuild::WaitWhileLoading(std::stop_token stop, const VideoCore::Dis
         else if (std::chrono::steady_clock::now() - start > SearchLimit)
         {
             LOG_INFO(Render, "Game shaders: the search takes long, the game starts before its end");
-            return;
+            break;
         }
         lock.unlock();
         callback(now, shown_done, shown_total);
@@ -115,8 +115,14 @@ void StaticPrebuild::WaitWhileLoading(std::stop_token stop, const VideoCore::Dis
     }
     const bool handoff = foreground_finished && !finished;
     lock.unlock();
-    if (stop.stop_requested()) Stop();
-    else if (handoff) ContinueInBackground();
+    if (stop.stop_requested())
+    {
+        Stop();
+        return;
+    }
+    // The game starts: whatever is left, the loading screen does not come back to it at the next starts.
+    UpdateReceipt([](Receipt & now) { now.ready = true; });
+    if (handoff) ContinueInBackground();
 }
 
 void StaticPrebuild::ContinueInBackground()
@@ -128,17 +134,12 @@ void StaticPrebuild::ContinueInBackground()
         likely_ready = foreground_finished;
         CountInBackground();
     }
-    if (likely_ready) LikelyReady();
+    if (likely_ready) Save();
 }
 
 bool StaticPrebuild::Save() const
 {
     return !options.save || options.save();
-}
-
-void StaticPrebuild::LikelyReady()
-{
-    if (Save()) UpdateReceipt([](Receipt & now) { now.ready = true; });
 }
 
 void StaticPrebuild::UpdateReceipt(const std::function<void(Receipt &)> & change)
@@ -277,7 +278,7 @@ size_t StaticPrebuild::Compile(std::stop_token stop, std::vector<Recipe> recipes
                 }
                 if (counted) notify.MarkBackgroundWarmupDone();
             }
-            if (likely_ready) LikelyReady();
+            if (likely_ready) Save();
         }
     };
     {
