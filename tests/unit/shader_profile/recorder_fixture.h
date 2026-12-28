@@ -10,6 +10,7 @@ struct GraphicsPipelineCacheKey {
 };
 }
 #include "yuzu_video_core/renderer_vulkan/guest_pipeline_recorder.h"
+#include "draw_blocks_fixture.h"
 #include <cstdint>
 #include <iostream>
 VideoSettings videoSettings{};

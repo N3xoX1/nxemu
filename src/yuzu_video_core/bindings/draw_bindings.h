@@ -12,6 +12,7 @@
 // compact per-pipeline watched slots (typically 3-8) against bind versions and the recent CBData
 // write ring, with zero eager per-draw stage scans and zero GpuToCpuAddress calls.
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -605,5 +606,36 @@ struct GeometryStamp {
 
     bool operator==(const GeometryStamp&) const noexcept = default;
 };
+
+/// A uniform that a draw copied and then wrote itself has stale bytes in the copy, unlike one bound
+/// from its host buffer: the next draw binds it again. Called only when the content signal moved
+/// while the draw was bound; version is the ContentVersion() before that. rebound holds the watched
+/// slots the draw bound, the others count as copied. Returns true when such a uniform was found:
+/// the content stamp that the draw publishes must then precede the writes.
+template <typename BufferCache>
+[[nodiscard]] bool ExpireWrittenEphemeralUniforms(WatchedVersions& uniforms,
+                                                  const WatchedSlotTable& watched,
+                                                  const BufferCache& buffer_cache, uint64_t version,
+                                                  uint64_t rebound) noexcept {
+    const size_t count = std::min(watched.slots.size(), uniforms.slots.size());
+    bool expired = false;
+    for (size_t i = 0; i < count; ++i) {
+        const WatchedSlot w = watched.slots[i];
+        if ((w.flags & WatchedSlot::FLAG_UNIFORM) == 0 ||
+            !buffer_cache.UniformContentChangedSince(w.stage, w.slot, version)) {
+            continue;
+        }
+        // The last bind of the slot is this draw's when it bound it again; an earlier draw's
+        // bind is not known and counts as a copy
+        if (i < 64 && ((rebound >> i) & 1) != 0 &&
+            !buffer_cache.IsUniformEphemeral(w.stage, w.slot)) {
+            continue;
+        }
+        // Write versions only grow: the next draw finds this one changed and binds the slot
+        --uniforms.slots[i].write_version;
+        expired = true;
+    }
+    return expired;
+}
 
 } // namespace VideoCommon::Bindings

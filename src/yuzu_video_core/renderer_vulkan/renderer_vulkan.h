@@ -11,6 +11,7 @@
 
 #include "common/dynamic_library.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
+#include "yuzu_video_core/incomplete_frame_hold.h"
 #include "yuzu_video_core/renderer_base.h"
 #include "yuzu_video_core/renderer_vulkan/vk_blit_screen.h"
 #include "yuzu_video_core/renderer_vulkan/vk_display.h"
@@ -80,7 +81,6 @@ public:
     }
 
 private:
-    bool HoldIncompleteFrame();
     void InitializeWatermark();
     void CleanupWatermark();
     void RenderWatermark(Frame & frame);
@@ -98,12 +98,7 @@ private:
     Tegra::MaxwellDeviceMemoryManager& device_memory;
     Tegra::GPU& gpu;
     watermark_vk wm;
-    /// Start of the run of frames missing draws whose pipelines are still compiling
-    std::optional<std::chrono::steady_clock::time_point> incomplete_since;
-    /// Last time an image was drawn to for the first time, which marks a scene change
-    std::optional<std::chrono::steady_clock::time_point> last_new_render_target;
-    bool hold_incomplete = false;
-    bool presented_once = false;
+    VideoCommon::IncompleteFrameHold incomplete_frames;
 
     Display& display;
     const Device& device;

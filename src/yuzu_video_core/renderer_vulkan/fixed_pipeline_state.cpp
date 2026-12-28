@@ -592,89 +592,6 @@ void FixedPipelineState::SaveMaskedFields(MaskedFields& fields) const noexcept {
     }
 }
 
-void GuestPipelineState::Track(Tegra::Engines::Maxwell3D::DirtyState & dirty)
-{
-    using Regs = Tegra::Engines::Maxwell3D::Regs;
-    Tegra::Engines::Maxwell3D::DirtyState::Table & mask = dirty.shader_profile_registers;
-#define TRACK(field) std::fill_n(mask.begin() + offsetof(Regs, field) / 4, sizeof(Regs{}.field) / 4, uint8_t{1})
-#define TRACK_GROUP(field, group) std::fill_n(mask.begin() + offsetof(Regs, field) / 4, sizeof(Regs{}.field) / 4, uint8_t{group})
-    TRACK_GROUP(transform_feedback.controls, Xfb);
-    TRACK_GROUP(stream_out_layout, Xfb);
-    TRACK_GROUP(transform_feedback_enabled, Xfb);
-    TRACK(depth_mode);
-    TRACK(polygon_mode_front);
-    TRACK(tessellation.params);
-    TRACK(patch_vertices);
-    TRACK(anti_alias_samples_mode);
-    TRACK(alpha_test_enabled);
-    TRACK(alpha_test_func);
-    TRACK(alpha_test_ref);
-    TRACK(mandated_early_z);
-    TRACK(zeta_enable);
-    TRACK(zeta.format);
-    TRACK(window_origin);
-    TRACK(provoking_vertex);
-    TRACK(conservative_raster_enable);
-    TRACK(line_anti_alias_enable);
-    TRACK(anti_alias_alpha_control);
-    TRACK(point_size);
-    TRACK_GROUP(vertex_attrib_format, VertexInput);
-    TRACK_GROUP(vertex_stream_instances, VertexInput);
-    TRACK_GROUP(blend.color_op, Blend);
-    TRACK_GROUP(blend.color_source, Blend);
-    TRACK_GROUP(blend.color_dest, Blend);
-    TRACK_GROUP(blend.alpha_op, Blend);
-    TRACK_GROUP(blend.alpha_source, Blend);
-    TRACK_GROUP(blend.alpha_dest, Blend);
-    TRACK_GROUP(blend.enable, Blend);
-    // separate_alpha, color-key/ROP controls and padding are not read by the
-    // canonical pipeline projection; changes to them must not trigger capture.
-    for(size_t i=0;i<Regs::NumRenderTargets;++i)
-        for(size_t field:{offsetof(Regs::BlendPerTarget,color_op),offsetof(Regs::BlendPerTarget,color_source),
-            offsetof(Regs::BlendPerTarget,color_dest),offsetof(Regs::BlendPerTarget,alpha_op),
-            offsetof(Regs::BlendPerTarget,alpha_source),offsetof(Regs::BlendPerTarget,alpha_dest)})
-            mask[(offsetof(Regs,blend_per_target)+i*sizeof(Regs::BlendPerTarget)+field)/4]=Blend;
-    TRACK_GROUP(blend_per_target_enabled, Blend);
-    TRACK_GROUP(color_mask, Blend);
-    TRACK_GROUP(color_mask_common, Blend);
-    TRACK_GROUP(stencil_front_op, Dynamic);
-    TRACK_GROUP(stencil_back_op, Dynamic);
-    TRACK_GROUP(stencil_two_side_enable, Dynamic);
-    TRACK_GROUP(stencil_enable, Dynamic);
-    TRACK_GROUP(depth_write_enabled, Dynamic);
-    TRACK_GROUP(depth_bounds_enable, Dynamic);
-    TRACK_GROUP(depth_test_enable, Dynamic);
-    TRACK_GROUP(depth_test_func, Dynamic);
-    TRACK_GROUP(gl_front_face, Dynamic);
-    TRACK_GROUP(gl_cull_face, Dynamic);
-    TRACK_GROUP(gl_cull_test_enabled, Dynamic);
-    TRACK_GROUP(logic_op, Dynamic);
-    TRACK_GROUP(rasterize_enable, Dynamic);
-    TRACK_GROUP(primitive_restart.enabled, Dynamic);
-    TRACK_GROUP(polygon_offset_point_enable, Dynamic);
-    TRACK_GROUP(polygon_offset_line_enable, Dynamic);
-    TRACK_GROUP(polygon_offset_fill_enable, Dynamic);
-    TRACK_GROUP(viewport_clip_control, Dynamic);
-    for (size_t i = 0; i < Regs::NumVertexArrays; ++i)
-    {
-        mask[(offsetof(Regs, vertex_streams) + i * sizeof(Regs::VertexStream)) / 4] = Strides;
-        mask[(offsetof(Regs, vertex_streams) + i * sizeof(Regs::VertexStream) + offsetof(Regs::VertexStream, frequency)) / 4] = VertexInput;
-    }
-    TRACK(rt_control);
-    for (size_t i = 0; i < Regs::NumRenderTargets; ++i) {
-        using Target = Regs::RenderTargetConfig;
-        const size_t base = offsetof(Regs, rt) + i * sizeof(Target);
-        mask[(base + offsetof(Target, format)) / 4] = 1;
-        mask[(base + offsetof(Target, address_low)) / 4] = 1;
-        mask[(base + offsetof(Target, address_high)) / 4] = 1;
-    }
-    for (size_t i = 0; i < 16; ++i)
-        mask[(offsetof(Regs, viewport_transform) + i * sizeof(Regs{}.viewport_transform[0]) + offsetof(std::remove_reference_t<decltype(Regs{}.viewport_transform[0])>, swizzle)) / 4] = Viewport;
-#undef TRACK
-#undef TRACK_GROUP
-    dirty.UpdateRegisterEffects();
-}
-
 GuestPipelineState GuestPipelineState::Capture(const Maxwell & regs,
                                                Maxwell::PrimitiveTopology topology, Tegra::Engines::Maxwell3D::EngineHint hint)
 {
@@ -687,6 +604,33 @@ GuestPipelineState GuestPipelineState::Capture(const Maxwell & regs,
         }
     }
     return result;
+}
+
+GuestPipelineState GuestPipelineState::Capture(const IR::DrawBlocks& blocks) {
+    GuestPipelineState result;
+    result.Refresh(blocks, ~IR::GroupMask{});
+    return result;
+}
+
+void GuestPipelineState::Refresh(const IR::DrawBlocks& blocks, IR::GroupMask changes) {
+    using IR::StateGroup;
+    const bool blending =
+        (changes & IR::GroupRange(StateGroup::ColorMasks, StateGroup::BlendEquations)) != 0;
+    FixedPipelineState::RefreshFlags dirty{
+        (changes & IR::GroupRange(StateGroup::VertexInput, StateGroup::VertexNumbers)) != 0,
+        (changes & IR::GroupBit(StateGroup::ViewportSwizzles)) != 0, blending, blending};
+    complete.RefreshFromBlocks(blocks, DynamicFeatures{}, dirty);
+    if (complete.xfb_enabled == 0) {
+        complete.xfb_state = {};
+    }
+    if ((changes & IR::GroupBit(StateGroup::VertexStrides)) != 0) {
+        enabled_vertex_streams = 0;
+        for (size_t index = 0; index < blocks.vertex_buffers->buffers.size(); ++index) {
+            if (blocks.vertex_buffers->buffers[index].address != 0) {
+                enabled_vertex_streams |= 1U << index;
+            }
+        }
+    }
 }
 
 FixedPipelineState GuestPipelineState::Project(const DynamicFeatures& features) const {

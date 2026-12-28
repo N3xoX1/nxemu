@@ -2,15 +2,17 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <limits>
 #include <unordered_map>
 
+#include "yuzu_video_core/shader_environment.h"
 #include <cstdint>
 #include "yuzu_video_core/texture_cache/hash.h"
 
-namespace Vulkan {
+namespace VideoCommon {
 
 template <typename Key, typename Cache, typename Unreplaced>
 typename Cache::mapped_type FindUnreplacedPipelineAlias(const Key& key, const Cache& cache,
@@ -75,6 +77,37 @@ public:
         }
     }
 
+    /// True when the dependencies of a shader of the graphics key are not known yet
+    template <typename GraphicsKey>
+    bool HasUnknown(const GraphicsKey& key) const {
+        return std::ranges::any_of(key.unique_hashes,
+                                   [this](uint64_t hash) { return !IsKnown(hash); });
+    }
+
+    /// Clears the sizes that no shader of the graphics key depends on
+    template <typename GraphicsKey>
+    void NormalizeGraphics(GraphicsKey& key) const {
+        uint32_t all{};
+        for (size_t stage = 0; stage < key.cbuf_sizes.size(); ++stage) {
+            const uint32_t mask =
+                Mask(key.unique_hashes[stage + 1]) | (stage == 0 ? Mask(key.unique_hashes[0]) : 0);
+            Normalize(key.cbuf_sizes[stage], mask);
+            all |= mask;
+        }
+        if ((all & TEXTURE_POOL_SIZE_BIT) == 0) {
+            key.texture_pool = {};
+        }
+    }
+
+    /// Clears all the sizes of a graphics key, to find it before its dependencies are known
+    template <typename GraphicsKey>
+    static void ClearGraphicsSizes(GraphicsKey& key) {
+        for (std::array<uint32_t, 18>& sizes : key.cbuf_sizes) {
+            sizes.fill(0);
+        }
+        key.texture_pool = {};
+    }
+
 private:
     std::unordered_map<uint64_t, uint32_t, Common::IdentityHash<uint64_t>> masks;
     uint64_t revision{};
@@ -136,6 +169,22 @@ public:
         }
     }
 
+    /// Refreshes the sizes of a graphics key that the shaders of the current draw depend on
+    template <typename GraphicsKey, typename Engine, typename ResourceTables>
+    void RefreshKey(GraphicsKey& key, const CbufSizeDependencies& dependencies,
+                    const Engine& engine, const ResourceTables& tables) {
+        Refresh(key.cbuf_sizes, key.unique_hashes, dependencies, [&](size_t stage, size_t bank) {
+            const Tegra::Engines::ConstBufferInfo& buffer =
+                engine.state.shader_stages[stage].const_buffers[bank];
+            return buffer.enabled ? static_cast<uint32_t>(buffer.size) : 0U;
+        });
+        key.texture_pool = {};
+        if ((ExtraMask() & TEXTURE_POOL_SIZE_BIT) != 0) {
+            const Shader::TexturePoolInfo pool = GraphicsTexturePoolInfo(tables);
+            key.texture_pool = {pool.num_textures, pool.linked_samplers ? 0U : pool.num_samplers};
+        }
+    }
+
     // Dependency bits above the bank range, combined over the current stages.
     uint32_t ExtraMask() const noexcept { return extra_mask; }
 
@@ -150,4 +199,4 @@ private:
     uint64_t revision{std::numeric_limits<uint64_t>::max()};
 };
 
-} // namespace Vulkan
+} // namespace VideoCommon

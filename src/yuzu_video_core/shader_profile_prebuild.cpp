@@ -92,6 +92,8 @@ void StaticPrebuild::WaitWhileLoading(std::stop_token stop, const VideoCore::Dis
 {
     if (!wait) return;
     const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point progress = start;
+    std::optional<size_t> last_done; // none before it compiles
     std::unique_lock lock{mutex};
     while (!finished && !foreground_finished && !stop.stop_requested() && !notify.BackgroundWarmupRequested())
     {
@@ -102,6 +104,16 @@ void StaticPrebuild::WaitWhileLoading(std::stop_token stop, const VideoCore::Dis
             // The small ones come first: a plain count would make the time left look far too short.
             shown_total = foreground_total;
             shown_done = foreground_work_total ? static_cast<size_t>(foreground_work_done * foreground_total / foreground_work_total) : foreground_done;
+            if (last_done != done)
+            {
+                last_done = done;
+                progress = std::chrono::steady_clock::now();
+            }
+            else if (std::chrono::steady_clock::now() - progress > options.stall_limit)
+            {
+                LOG_WARNING(Render, "Game shaders: one takes long, the game starts with {} of {} ready", foreground_done, foreground_total);
+                break;
+            }
         }
         else if (std::chrono::steady_clock::now() - start > SearchLimit)
         {

@@ -26,6 +26,7 @@
 #include "yuzu_shader_recompiler/frontend/ir/program.h"
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
 #include "yuzu_shader_recompiler/object_pool.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "yuzu_video_core/pipeline_cache_store.h"
 #include "yuzu_video_core/renderer_vulkan/driver_pipeline_cache_io.h"
 #include "yuzu_video_core/renderer_vulkan/native_pipeline_build_queue.h"
@@ -289,22 +290,31 @@ void TestRotation(const std::filesystem::path& path) {
 }
 
 void TestPressureThreshold() {
-    using Vulkan::SpeculativeBuildsUnderPressure;
+    using VideoCommon::MemoryBudget;
     constexpr uint64_t MiB = 1024 * 1024;
-    Require(!SpeculativeBuildsUnderPressure(~uint64_t{}, 0)); // Unknown budget.
-    Require(!SpeculativeBuildsUnderPressure(0, 1));
+    Require(!MemoryBudget::HoldsBackSpeculation(~uint64_t{}, 0)); // Unknown budget.
+    Require(!MemoryBudget::HoldsBackSpeculation(0, 1));
     for (uint64_t budget = 1024 * MiB; budget <= 48 * 1024 * MiB; budget += 256 * MiB) {
-        // critical_memory in texture_cache.h.
+        // The levels the caches had when each computed its own
         const int64_t local = static_cast<int64_t>(budget);
-        const int64_t vacancy = 2 * std::min<int64_t>(local, 4096 * MiB) / 10;
-        const uint64_t critical = static_cast<uint64_t>(std::max<int64_t>(
-            std::min<int64_t>(local - vacancy, local - 512 * MiB), 1649 * MiB));
+        const int64_t target = std::min<int64_t>(local, 4096 * MiB);
+        const auto level = [&](int64_t vacancy, int64_t spacing, int64_t floor) {
+            return static_cast<uint64_t>(std::max<int64_t>(std::min<int64_t>(local - vacancy, local - spacing * MiB), floor * MiB));
+        };
+        const MemoryBudget textures = MemoryBudget::From(budget, {.expected = 1149 * MiB, .critical = 1649 * MiB});
+        const MemoryBudget buffers = MemoryBudget::From(budget, {.expected = 512 * MiB, .critical = 1024 * MiB});
+        const uint64_t critical = level(2 * target / 10, 512, 1649);
+        Require(textures.critical == critical && textures.expected == level(6 * target / 10, 1024, 1149));
+        Require(buffers.critical == level(2 * target / 10, 512, 1024) &&
+                buffers.expected == level(6 * target / 10, 1024, 512));
+        Require(textures.minimum == static_cast<uint64_t>((local - target) / 2));
+        Require(textures.emergency == std::max(critical, static_cast<uint64_t>(std::max<int64_t>(local - 256 * MiB, 0))));
         if (critical <= budget) {
-            Require(SpeculativeBuildsUnderPressure(critical, budget));
+            Require(MemoryBudget::HoldsBackSpeculation(critical, budget));
         }
         // But not while a third of a small budget, or 1.1 GiB, is still free.
         const uint64_t vacant = std::min<uint64_t>(budget / 3, 1127 * MiB);
-        Require(!SpeculativeBuildsUnderPressure(budget - vacant, budget));
+        Require(!MemoryBudget::HoldsBackSpeculation(budget - vacant, budget));
     }
 }
 

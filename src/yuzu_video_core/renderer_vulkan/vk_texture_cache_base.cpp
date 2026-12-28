@@ -3,6 +3,7 @@
 
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
+#include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/texture_cache/texture_cache.h"
 
 namespace VideoCommon {

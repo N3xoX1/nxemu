@@ -7,9 +7,10 @@
 #include <tuple>
 #include "nxemu-video/video_settings.h"
 #include "common/bit_util.h"
+#include "common/div_ceil.h"
 #include "yuzu_video_core/address_types.h"
-#include <array>
 #include <cstdint>
+#include <array>
 #include "common/scope_exit.h"
 #include "common/asserts.h"
 #include "yuzu_video_core/dirty_flags.h"
@@ -37,45 +38,33 @@ constexpr uint32_t MacroRegistersStart = 0xE00;
 /// Stream size at which the decode thread hands a block to the GPU thread
 constexpr size_t PublishWords = 4096;
 
+/// Shadow scratch register where the driver keeps the mask of the instance counts it draws
+constexpr uint32_t InstanceMaskRegister = 0xD1B;
+
 struct LongQueryReport
 {
     uint64_t value;
     uint64_t timestamp;
 };
 
-namespace
-{
-std::FILE * SplitVerifyFile()
-{
-    static std::FILE * const file = []() -> std::FILE * {
-        const char * const path = std::getenv("NXEMU_GPU_SPLIT_VERIFY");
-        if (path == nullptr || path[0] == '\0')
-        {
-            return nullptr;
-        }
-        return std::fopen(path, "w");
-    }();
-    return file;
-}
-} // namespace
-
 Maxwell3D::Maxwell3D(MemoryManager & memory_manager_) :
-    draw_manager(std::make_unique<DrawManager>(this)),
+    draw_manager(std::make_unique<DrawManager>(*this)),
+    ir_frontend(std::make_unique<VideoCommon::IR::MaxwellFrontend>(regs)),
     memory_manager(memory_manager_),
     macro_engine(GetMacroEngine(*this)),
-    upload_state(memory_manager, regs.upload)
+    upload_state(memory_manager, upload_regs)
 {
     // Before anything writes the decode registers
     ir_uses = VideoCommon::IR::DecodeRegisterUses();
     ir_dirty = VideoCommon::IR::AllUses;
-    ir_decode = std::make_unique<VideoCommon::IR::DecodeFrontend>(draw_manager->IrFrontend().Programs());
+    ir_decode = std::make_unique<VideoCommon::IR::DecodeFrontend>(ir_frontend->Programs());
+    verify_registers = VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify;
     dirty.flags.flip();
     execution_mask.reset();
     for (size_t i = 0; i < execution_mask.size(); i++)
     {
         execution_mask[i] = IsMethodExecutable(static_cast<uint32_t>(i));
     }
-    InitializeUndeclaredMethods();
     InitializeRegisterDefaults();
     method_sink.reserve(256);
     macro_params.reserve(64);
@@ -99,89 +88,6 @@ void Maxwell3D::BindRasterizer(VideoCore::RasterizerInterface * rasterizer_)
 {
     rasterizer = rasterizer_;
     upload_state.BindRasterizer(rasterizer_);
-}
-
-void Maxwell3D::InitializeUndeclaredMethods()
-{
-    // Plain registers are covered by the GPU IR blocks; executable methods release draw locks,
-    // and only methods that may mutate memory or bindings outside declared signals raise
-    // UndeclaredEffects.
-    DirtyState::Table& kinds = dirty.undeclared_methods;
-    kinds.fill(0);
-    for (size_t i = 0; i < kinds.size(); ++i) {
-        if (execution_mask[i]) {
-            kinds[i] = DirtyState::MethodUndeclared | DirtyState::MethodReleaseLocks;
-        }
-    }
-    const auto clear = [&kinds](size_t offset, size_t size) {
-        std::fill_n(kinds.begin() + offset / sizeof(uint32_t), size / sizeof(uint32_t), uint8_t{0});
-    };
-    // Binds and uploads raise the signals of the slots they change
-    clear(offsetof(Regs, const_buffer), sizeof(Regs::const_buffer));
-    for (size_t i = 0; i < Regs::MaxShaderStage; ++i) {
-        const size_t group = offsetof(Regs, bind_groups) + i * sizeof(Regs::BindGroup);
-        clear(group + offsetof(Regs::BindGroup, raw_config), sizeof(uint32_t));
-    }
-
-    // Each draw binds its index buffer again, and the draw state holds its topology
-    clear(offsetof(Regs, index_buffer), sizeof(Regs::index_buffer));
-    clear(offsetof(Regs, vertex_buffer), sizeof(Regs::vertex_buffer));
-    clear(offsetof(Regs, draw), sizeof(Regs::draw));
-    for (const size_t method : {
-             MAXWELL3D_REG_INDEX(index_buffer32_first), MAXWELL3D_REG_INDEX(index_buffer16_first),
-             MAXWELL3D_REG_INDEX(index_buffer8_first),
-             MAXWELL3D_REG_INDEX(index_buffer32_subsequent),
-             MAXWELL3D_REG_INDEX(index_buffer16_subsequent),
-             MAXWELL3D_REG_INDEX(index_buffer8_subsequent),
-             MAXWELL3D_REG_INDEX(vertex_array_instance_first),
-             MAXWELL3D_REG_INDEX(vertex_array_instance_subsequent),
-             MAXWELL3D_REG_INDEX(topology_override)}) {
-        kinds[method] = 0;
-    }
-
-    // Declared methods that release draw locks (barriers, clears, queries, conditional rendering,
-    // syncpoints, macro loads, inline index pushes) without invalidating published draw bindings.
-    // Query writes report their exact written device range in ProcessQueryGet().
-    for (const size_t method : {
-             MAXWELL3D_REG_INDEX(clear_surface),
-             MAXWELL3D_REG_INDEX(wait_for_idle),
-             MAXWELL3D_REG_INDEX(fragment_barrier),
-             MAXWELL3D_REG_INDEX(tiled_cache_barrier),
-             MAXWELL3D_REG_INDEX(invalidate_texture_data_cache),
-             MAXWELL3D_REG_INDEX(report_semaphore.query),
-             MAXWELL3D_REG_INDEX(clear_report_value),
-             MAXWELL3D_REG_INDEX(render_enable.address_high),
-             MAXWELL3D_REG_INDEX(render_enable.address_low),
-             MAXWELL3D_REG_INDEX(render_enable.mode),
-             MAXWELL3D_REG_INDEX(render_enable_override),
-             MAXWELL3D_REG_INDEX(sync_info),
-             MAXWELL3D_REG_INDEX(shadow_ram_control),
-             MAXWELL3D_REG_INDEX(load_mme.instruction_ptr),
-             MAXWELL3D_REG_INDEX(load_mme.instruction),
-             MAXWELL3D_REG_INDEX(load_mme.start_address),
-             MAXWELL3D_REG_INDEX(draw_texture.src_y0),
-             MAXWELL3D_REG_INDEX(draw_inline_index),
-             MAXWELL3D_REG_INDEX(inline_index_2x16.even),
-             MAXWELL3D_REG_INDEX(inline_index_4x8.index0)}) {
-        kinds[method] &= static_cast<uint8_t>(~DirtyState::MethodUndeclared);
-    }
-
-    dirty.ir_uses_table = VideoCommon::IR::RegisterUses();
-    dirty.allow_drop_ir_regs = VideoCommon::IR::GetMode() != VideoCommon::IR::Mode::Verify &&
-                               !VideoCommon::IR::Stress() && SplitVerifyFile() == nullptr;
-    dirty.UpdateRegisterEffects();
-}
-
-void Maxwell3D::SyncIrOnlyRegs() noexcept
-{
-    const VideoCommon::IR::RegisterUse * const uses = VideoCommon::IR::RegisterUses();
-    for (size_t i = 0; i < Regs::NUM_REGS; ++i)
-    {
-        if ((uses[i] & VideoCommon::IR::IrOnlyBit) != 0)
-        {
-            regs.reg_array[i] = front_regs.reg_array[i];
-        }
-    }
 }
 
 void Maxwell3D::InitializeRegisterDefaults()
@@ -274,7 +180,6 @@ void Maxwell3D::InitializeRegisterDefaults()
 
     shadow_state = regs;
     front_regs = regs;
-    stale_count = 0;
 }
 
 bool Maxwell3D::IsMethodExecutable(uint32_t method)
@@ -287,9 +192,6 @@ bool Maxwell3D::IsMethodExecutable(uint32_t method)
     {
     case MAXWELL3D_REG_INDEX(draw.end):
     case MAXWELL3D_REG_INDEX(draw.begin):
-    case MAXWELL3D_REG_INDEX(vertex_buffer.first):
-    case MAXWELL3D_REG_INDEX(vertex_buffer.count):
-    case MAXWELL3D_REG_INDEX(index_buffer.first):
     case MAXWELL3D_REG_INDEX(index_buffer.count):
     case MAXWELL3D_REG_INDEX(draw_inline_index):
     case MAXWELL3D_REG_INDEX(index_buffer32_subsequent):
@@ -330,7 +232,6 @@ bool Maxwell3D::IsMethodExecutable(uint32_t method)
     case MAXWELL3D_REG_INDEX(bind_groups[2].raw_config):
     case MAXWELL3D_REG_INDEX(bind_groups[3].raw_config):
     case MAXWELL3D_REG_INDEX(bind_groups[4].raw_config):
-    case MAXWELL3D_REG_INDEX(topology_override):
     case MAXWELL3D_REG_INDEX(clear_surface):
     case MAXWELL3D_REG_INDEX(report_semaphore.query):
     case MAXWELL3D_REG_INDEX(render_enable_override):
@@ -416,8 +317,7 @@ void Maxwell3D::RefreshParametersImpl(const std::vector<std::pair<GPUVAddr, size
 
 uint32_t Maxwell3D::GetMaxCurrentVertices()
 {
-    draw_manager->IrFrontend().Update();
-    const VideoCommon::IR::DrawBlocks & blocks = draw_manager->IrFrontend().Blocks();
+    const VideoCommon::IR::DrawBlocks & blocks = ir_frontend->Blocks();
     const VideoCommon::IR::VertexBuffersBlock & buffers = *blocks.vertex_buffers;
     const VideoCommon::IR::VertexInputBlock & input = *blocks.vertex_input;
     uint32_t num_vertices = 0;
@@ -449,9 +349,10 @@ uint32_t Maxwell3D::GetMaxCurrentVertices()
 
 size_t Maxwell3D::IndexBufferLayoutSize()
 {
-    const GPUVAddr start_address = regs.index_buffer.StartAddress();
-    const GPUVAddr end_address = regs.index_buffer.EndAddress();
-    const size_t byte_size = regs.index_buffer.FormatSizeInBytes();
+    const Regs::IndexBuffer & index_buffer = back_hle->registers.index_buffer;
+    const GPUVAddr start_address = index_buffer.StartAddress();
+    const GPUVAddr end_address = index_buffer.EndAddress();
+    const size_t byte_size = index_buffer.FormatSizeInBytes();
     const size_t address_size = static_cast<size_t>(end_address - start_address);
     // The pages of a sparse allocation are mapped one part at a time, the indices can be anywhere
     // in the allocation
@@ -464,12 +365,13 @@ size_t Maxwell3D::IndexBufferLayoutSize()
 
 size_t Maxwell3D::EstimateIndexBufferSize()
 {
-    GPUVAddr start_address = regs.index_buffer.StartAddress();
-    GPUVAddr end_address = regs.index_buffer.EndAddress();
+    const Regs::IndexBuffer & index_buffer = back_hle->registers.index_buffer;
+    const GPUVAddr start_address = index_buffer.StartAddress();
+    const GPUVAddr end_address = index_buffer.EndAddress();
     static constexpr std::array<size_t, 3> max_sizes = {std::numeric_limits<uint8_t>::max(),
                                                         std::numeric_limits<uint16_t>::max(),
                                                         std::numeric_limits<uint32_t>::max()};
-    const size_t byte_size = regs.index_buffer.FormatSizeInBytes();
+    const size_t byte_size = index_buffer.FormatSizeInBytes();
     const size_t log2_byte_size = Common::Log2Ceil64(byte_size);
     const size_t max_vertices = GetMaxCurrentVertices();
     const size_t range = static_cast<size_t>(end_address - start_address);
@@ -510,23 +412,8 @@ void Maxwell3D::PushMethod(uint32_t method, uint32_t argument)
 template <typename Values>
 void Maxwell3D::FrontWriteRun(uint32_t method, size_t count, Values && values)
 {
-    if (stale_count != 0 && method <= stale_max &&
-        method + static_cast<uint32_t>(count) > stale_min) [[unlikely]]
-    {
-        for (size_t i = 0; i < count; ++i)
-        {
-            FrontWrite(method + static_cast<uint32_t>(i), values(i));
-        }
-        return;
-    }
-    // Same as FrontWrite for each register, with the stream position kept out of memory
+    // Same as FrontWrite for each register
     uint32_t * const registers = &front_regs.reg_array[method];
-    const bool drop_ir = dirty.drop_ir_regs.load(std::memory_order_relaxed);
-    const bool no_plain_effects = !dirty.has_plain_effects.load(std::memory_order_relaxed);
-    // Reserve lazily: runs of unchanged or IR-only registers write nothing to the stream
-    uint32_t * out = nullptr;
-    uint32_t * run = nullptr;
-    uint32_t next = stream_run_next;
     const uint8_t * const use_indices = ir_uses.indices + method;
     const VideoCommon::IR::RegisterUse * const use_values = ir_uses.uses;
     VideoCommon::IR::RegisterUse written = 0;
@@ -538,44 +425,10 @@ void Maxwell3D::FrontWriteRun(uint32_t method, size_t count, Values && values)
             continue;
         }
         registers[i] = value;
-        const VideoCommon::IR::RegisterUse use = use_values[use_indices[i]];
-        written |= use;
-        if (drop_ir && (use & VideoCommon::IR::IrOnlyBit) != 0)
+        written |= use_values[use_indices[i]];
+        if (verify_registers) [[unlikely]]
         {
-            continue;
-        }
-        if (out == nullptr)
-        {
-            // A register alone takes the two words of its own entry
-            out = stream.Reserve((count - i) * 2);
-            run = stream_run_open ? &stream[stream_run_pos] : nullptr;
-        }
-        const uint32_t reg = method + static_cast<uint32_t>(i);
-        if (run != nullptr && reg == next)
-        {
-            *run += OneRegister;
-        }
-        else if (run != nullptr && reg < next && no_plain_effects && reg >= MethodOf(*run))
-        {
-            run[1 + reg - MethodOf(*run)] = value;
-            continue;
-        }
-        else
-        {
-            run = out;
-            *out++ = MethodHeader(StreamRegs, reg) + OneRegister;
-        }
-        *out++ = value;
-        next = reg + 1;
-    }
-    if (out != nullptr)
-    {
-        stream.Commit(out);
-        if (run != nullptr)
-        {
-            stream_run_open = true;
-            stream_run_pos = static_cast<size_t>(run - stream.Data());
-            stream_run_next = next;
+            stream.Push(StreamRegister | (method + static_cast<uint32_t>(i)) << 8, value);
         }
     }
     ir_dirty |= written;
@@ -631,141 +484,6 @@ void Maxwell3D::ConsumeSinkImpl()
     }
 }
 
-void Maxwell3D::ProcessDirtyRegisters(uint32_t method, uint32_t argument)
-{
-    const uint32_t old_value = regs.reg_array[method];
-    if (old_value == argument)
-    {
-        return;
-    }
-    regs.reg_array[method] = argument;
-    const uint8_t effects = dirty.register_effects[method];
-    if (effects == 0) [[likely]]
-    {
-        return;
-    }
-    if ((effects & DirtyState::UndeclaredEffect) != 0)
-    {
-        undeclared_effects.Raise();
-    }
-    if ((effects & DirtyState::InShaderProfile) != 0)
-    {
-        dirty.MarkShaderProfileRegister(method, old_value, argument);
-    }
-    if ((effects & DirtyState::InDirtyTables) == 0) [[likely]]
-    {
-        return;
-    }
-
-    static_assert(std::tuple_size_v<DirtyState::Tables> == 2);
-    const uint8_t first = dirty.tables[0][method];
-    const uint8_t second = dirty.tables[1][method];
-    if (first < 64 && second < 64) {
-        dirty.flags |= DirtyState::Flags{(uint64_t{1} << first) | (uint64_t{1} << second)};
-    } else {
-        dirty.flags[first] = true;
-        if (first != second) {
-            dirty.flags[second] = true;
-        }
-    }
-}
-
-void Maxwell3D::ProcessMethodCall(uint32_t method, uint32_t argument)
-{
-    // A method with side effects can change what the next draw reads without changing a value
-    const uint8_t method_flags = dirty.undeclared_methods[method];
-    if (method_flags != 0)
-    {
-        if ((method_flags & DirtyState::MethodUndeclared) != 0)
-        {
-            undeclared_effects.Raise();
-        }
-        if ((method_flags & DirtyState::MethodReleaseLocks) != 0)
-        {
-            rasterizer->ReleaseDrawLocks();
-        }
-    }
-    switch (method)
-    {
-    case MAXWELL3D_REG_INDEX(wait_for_idle):
-        return rasterizer->Synchronize({VideoCommon::IR::SyncOperation::WaitForIdle});
-    // The decode side runs these, see FrontMethodCall
-    case MAXWELL3D_REG_INDEX(shadow_ram_control):
-    case MAXWELL3D_REG_INDEX(load_mme.instruction_ptr):
-    case MAXWELL3D_REG_INDEX(load_mme.instruction):
-        return;
-    case MAXWELL3D_REG_INDEX(load_mme.start_address):
-        // Keep the pointer equal to the decode side one
-        regs.load_mme.start_address_ptr++;
-        return;
-    case MAXWELL3D_REG_INDEX(falcon[4]):
-        return ProcessFirmwareCall4();
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer):
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 1:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 2:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 3:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 4:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 5:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 6:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 7:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 8:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 9:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 10:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 11:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 12:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 13:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 14:
-    case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 15:
-        return ProcessCBData(argument);
-    case MAXWELL3D_REG_INDEX(bind_groups[0].raw_config):
-        return ProcessCBBind(0);
-    case MAXWELL3D_REG_INDEX(bind_groups[1].raw_config):
-        return ProcessCBBind(1);
-    case MAXWELL3D_REG_INDEX(bind_groups[2].raw_config):
-        return ProcessCBBind(2);
-    case MAXWELL3D_REG_INDEX(bind_groups[3].raw_config):
-        return ProcessCBBind(3);
-    case MAXWELL3D_REG_INDEX(bind_groups[4].raw_config):
-        return ProcessCBBind(4);
-    case MAXWELL3D_REG_INDEX(report_semaphore.query):
-        return ProcessQueryGet();
-    case MAXWELL3D_REG_INDEX(render_enable.address_high):
-    case MAXWELL3D_REG_INDEX(render_enable.address_low):
-        if (regs.render_enable_override == Regs::RenderEnable::Override::UseRenderEnable &&
-            regs.render_enable.mode != Regs::RenderEnable::Mode::True &&
-            regs.render_enable.mode != Regs::RenderEnable::Mode::False)
-        {
-            ProcessQueryCondition();
-        }
-        return;
-    case MAXWELL3D_REG_INDEX(render_enable_override):
-    case MAXWELL3D_REG_INDEX(render_enable.mode):
-        return ProcessQueryCondition();
-    case MAXWELL3D_REG_INDEX(clear_report_value):
-        return ProcessCounterReset();
-    case MAXWELL3D_REG_INDEX(sync_info):
-        return ProcessSyncPoint();
-    case MAXWELL3D_REG_INDEX(launch_dma):
-        return upload_state.ProcessExec(regs.launch_dma.memory_layout.Value() ==
-                                        Regs::LaunchDMA::Layout::Pitch);
-    case MAXWELL3D_REG_INDEX(inline_data):
-        upload_state.ProcessData(argument);
-        return;
-    case MAXWELL3D_REG_INDEX(fragment_barrier):
-        return rasterizer->Synchronize({VideoCommon::IR::SyncOperation::FragmentBarrier});
-    case MAXWELL3D_REG_INDEX(invalidate_texture_data_cache):
-        // CPU writes are harvested when the list starts and after each semaphore acquire: the
-        // ones it may depend on are already reported. Harvesting here again re-protects every
-        // page written since, and the next store to each faults again.
-        return rasterizer->Synchronize({VideoCommon::IR::SyncOperation::WaitForIdle});
-    case MAXWELL3D_REG_INDEX(tiled_cache_barrier):
-        return rasterizer->Synchronize({VideoCommon::IR::SyncOperation::TiledCacheBarrier});
-    default:
-        draw_manager->ProcessMethodCall(method, argument);
-        break;
-    }
-}
-
 void Maxwell3D::CallMacroMethod(uint32_t method, const std::vector<uint32_t> & parameters)
 {
     // Reset the current macro.
@@ -778,18 +496,7 @@ void Maxwell3D::CallMacroMethod(uint32_t method, const std::vector<uint32_t> & p
     // Execute the current macro.
     macro_engine->Execute(macro_positions[entry], parameters);
 
-    // The execute side runs the deferred instanced draw
-    // An instance queued since the last blocks, in this macro or before it, may draw here
-    if (ir_draw_queued && (ir_dirty & VideoCommon::IR::AllKinds) != 0) [[unlikely]]
-    {
-        EmitIrBlocks();
-    }
-    // The deferred draw below consumes any queued instance
-    ir_draw_queued = false;
-    if (std::exchange(stream_instance_queued, false))
-    {
-        StreamHeader(StreamDeferred, 0);
-    }
+    draw_manager->DrawDeferred();
 }
 
 void Maxwell3D::CallMethod(uint32_t method, uint32_t method_argument, bool is_last_call)
@@ -820,46 +527,7 @@ void Maxwell3D::CallMethod(uint32_t method, uint32_t method_argument, bool is_la
         FrontWrite(method, argument);
         return;
     }
-    if (stale_count != 0) [[unlikely]]
-    {
-        FrontStaleMethod(method);
-    }
-    front_regs.reg_array[method] = argument;
-    if (const VideoCommon::IR::RegisterUse kinds = ir_uses[method]; kinds != 0) [[unlikely]]
-    {
-        ir_dirty |= kinds & VideoCommon::IR::AllUses;
-        if ((kinds & VideoCommon::IR::DrawMethodBit) != 0)
-        {
-            if ((ir_dirty & VideoCommon::IR::AllKinds) != 0)
-            {
-                EmitIrBlocks();
-            }
-            ir_draw_queued = true;
-        }
-        else if ((kinds & VideoCommon::IR::StateUseBit) != 0)
-        {
-            if ((ir_dirty & VideoCommon::IR::AllKinds) != 0)
-            {
-                EmitIrBlocks();
-            }
-        }
-        else if ((kinds & VideoCommon::IR::DeferredFlushBit) != 0 && ir_draw_queued)
-        {
-            if ((ir_dirty & VideoCommon::IR::AllKinds) != 0)
-            {
-                EmitIrBlocks();
-            }
-            if (method == MAXWELL3D_REG_INDEX(render_enable_override) ||
-                method == MAXWELL3D_REG_INDEX(render_enable.mode))
-            {
-                // ProcessQueryCondition unconditionally flushes DrawDeferred()
-                ir_draw_queued = false;
-            }
-        }
-    }
-    stream_run_open = false;
-    stream.Push(MethodHeader(StreamCall, method), argument);
-    FrontMethodCall(method, argument, method_argument);
+    FrontCallMethod(method, argument, method_argument);
     // Hand work to the GPU thread regularly so it runs while this side decodes
     if (stream.Size() >= PublishWords && IsThreaded())
     {
@@ -867,16 +535,14 @@ void Maxwell3D::CallMethod(uint32_t method, uint32_t method_argument, bool is_la
     }
 }
 
-void Maxwell3D::FrontCallMethod(uint32_t method, uint32_t argument)
+void Maxwell3D::FrontCallMethod(uint32_t method, uint32_t argument, uint32_t nonshadow_argument)
 {
     front_regs.reg_array[method] = argument;
-    stream_run_open = false;
-    stream.Push(MethodHeader(StreamCall, method), argument);
-    FrontMethodCall(method, argument, argument);
-}
-
-void Maxwell3D::FrontMethodCall(uint32_t method, uint32_t argument, uint32_t nonshadow_argument)
-{
+    if (verify_registers) [[unlikely]]
+    {
+        stream.Push(StreamRegister | method << 8, argument);
+    }
+    using VideoCommon::IR::SyncOperation;
     switch (method)
     {
     case MAXWELL3D_REG_INDEX(shadow_ram_control):
@@ -889,17 +555,12 @@ void Maxwell3D::FrontMethodCall(uint32_t method, uint32_t argument, uint32_t non
     case MAXWELL3D_REG_INDEX(load_mme.instruction):
         return macro_engine->AddCode(front_regs.load_mme.instruction_ptr, argument);
     case MAXWELL3D_REG_INDEX(load_mme.start_address):
-        return ProcessMacroBind(argument);
-    case MAXWELL3D_REG_INDEX(falcon[4]):
-        front_regs.shadow_scratch[0] = 1;
+        macro_positions[front_regs.load_mme.start_address_ptr++] = argument;
         return;
-    case MAXWELL3D_REG_INDEX(draw.begin):
-    case MAXWELL3D_REG_INDEX(index_buffer32_subsequent):
-    case MAXWELL3D_REG_INDEX(index_buffer16_subsequent):
-    case MAXWELL3D_REG_INDEX(index_buffer8_subsequent):
-    case MAXWELL3D_REG_INDEX(vertex_array_instance_first):
-    case MAXWELL3D_REG_INDEX(vertex_array_instance_subsequent):
-        stream_instance_queued = true;
+    case MAXWELL3D_REG_INDEX(falcon[4]):
+        // Firmware call 4 is a blob that changes some registers depending on its parameters.
+        // These registers don't affect emulation and so are stubbed by setting 0xd00 to 1.
+        FrontWrite(MAXWELL3D_REG_INDEX(shadow_scratch), 1);
         return;
     case MAXWELL3D_REG_INDEX(const_buffer.buffer):
     case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 1:
@@ -917,30 +578,7 @@ void Maxwell3D::FrontMethodCall(uint32_t method, uint32_t argument, uint32_t non
     case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 13:
     case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 14:
     case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 15:
-        FrontMemoryWrite(front_regs.const_buffer.Address() + front_regs.const_buffer.offset,
-                         sizeof(uint32_t));
-        front_regs.const_buffer.offset += static_cast<uint32_t>(sizeof(uint32_t));
-        stream_writes_memory = true;
-        return;
-    case MAXWELL3D_REG_INDEX(report_semaphore.query):
-    {
-        const uint64_t report_size =
-            front_regs.report_semaphore.query.short_query != 0 ? sizeof(uint32_t) : sizeof(LongQueryReport);
-        FrontMemoryWrite(front_regs.report_semaphore.Address(), report_size);
-        stream_writes_memory = true;
-        return;
-    }
-    case MAXWELL3D_REG_INDEX(sync_info):
-        if (decode_syncpoints != nullptr)
-        {
-            decode_syncpoints->IncrementHostAtDecode(front_regs.sync_info.sync_point.Value());
-        }
-        return;
-    case MAXWELL3D_REG_INDEX(launch_dma):
-    case MAXWELL3D_REG_INDEX(inline_data):
-        stream_writes_anywhere = true;
-        stream_writes_memory = true;
-        return;
+        return FrontConstBufferData({&argument, 1});
     case MAXWELL3D_REG_INDEX(bind_groups[0].raw_config):
         return FrontBindUniform(0);
     case MAXWELL3D_REG_INDEX(bind_groups[1].raw_config):
@@ -951,9 +589,185 @@ void Maxwell3D::FrontMethodCall(uint32_t method, uint32_t argument, uint32_t non
         return FrontBindUniform(3);
     case MAXWELL3D_REG_INDEX(bind_groups[4].raw_config):
         return FrontBindUniform(4);
+    case MAXWELL3D_REG_INDEX(report_semaphore.query):
+        return FrontQuery();
+    case MAXWELL3D_REG_INDEX(clear_report_value):
+        FrontFeedback();
+        return StreamHeader(StreamCounterReset, static_cast<uint32_t>(VideoCommon::IR::LowerCounterReset(front_regs)));
+    case MAXWELL3D_REG_INDEX(render_enable.address_high):
+    case MAXWELL3D_REG_INDEX(render_enable.address_low):
+        if (VideoCommon::IR::LowerPredicate(front_regs).ReadsMemory())
+        {
+            FrontRenderCondition();
+        }
+        return;
+    case MAXWELL3D_REG_INDEX(render_enable_override):
+    case MAXWELL3D_REG_INDEX(render_enable.mode):
+        return FrontRenderCondition();
+    case MAXWELL3D_REG_INDEX(sync_info):
+    {
+        const uint32_t sync_point = front_regs.sync_info.sync_point.Value();
+        if (decode_syncpoints != nullptr)
+        {
+            decode_syncpoints->IncrementHostAtDecode(sync_point);
+            return FrontSync(SyncOperation::SignalAtDecode, sync_point);
+        }
+        return FrontSync(SyncOperation::Signal, sync_point);
+    }
+    case MAXWELL3D_REG_INDEX(wait_for_idle):
+    case MAXWELL3D_REG_INDEX(invalidate_texture_data_cache):
+        // CPU writes are harvested when the list starts and after each semaphore acquire: the
+        // ones it may depend on are already reported. Harvesting here again re-protects every
+        // page written since, and the next store to each faults again.
+        return FrontSync(SyncOperation::WaitForIdle);
+    case MAXWELL3D_REG_INDEX(fragment_barrier):
+        return FrontSync(SyncOperation::FragmentBarrier);
+    case MAXWELL3D_REG_INDEX(tiled_cache_barrier):
+        return FrontSync(SyncOperation::TiledCacheBarrier);
+    case MAXWELL3D_REG_INDEX(launch_dma):
+        stream_writes_anywhere = true;
+        stream_writes_memory = true;
+        return FrontUpload();
+    case MAXWELL3D_REG_INDEX(inline_data):
+        stream_writes_anywhere = true;
+        stream_writes_memory = true;
+        stream.Push(StreamInline | 1U << 8, argument);
+        return;
     default:
+        return draw_manager->ProcessMethodCall(method, argument);
+    }
+}
+
+void Maxwell3D::FrontDraw(const VideoCommon::IR::DrawArgs & args, std::span<const uint32_t> inline_indices)
+{
+    FrontState();
+    const size_t header = stream.Size();
+    stream.PushCommand(StreamDraw, args);
+    if (!inline_indices.empty()) [[unlikely]]
+    {
+        stream.Append(inline_indices);
+        stream[header] += static_cast<uint32_t>(inline_indices.size() << 8);
+    }
+}
+
+void Maxwell3D::FrontClear(uint32_t layer_count)
+{
+    FrontState();
+    stream.PushCommand(StreamClear, VideoCommon::IR::LowerClear(front_regs, layer_count));
+}
+
+void Maxwell3D::FrontDrawTexture()
+{
+    FrontState();
+    stream.PushCommand(StreamDrawTexture, VideoCommon::IR::LowerDrawTexture(front_regs));
+}
+
+void Maxwell3D::FrontFeedback()
+{
+    using namespace VideoCommon::IR;
+    const RegisterUse changed = ir_dirty & RegisterUse{FeedbackBit | FeedbackSessionBit};
+    if (changed == 0)
+    {
         return;
     }
+    ir_dirty &= ~changed;
+    FeedbackState next = LowerFeedback(front_regs);
+    // The capture may have stopped and started again since: only this bit tells
+    next.session = front_feedback.session + ((changed & FeedbackSessionBit) != 0 ? 1 : 0);
+    if (next != front_feedback)
+    {
+        front_feedback = next;
+        stream.PushCommand(StreamFeedback, next);
+    }
+}
+
+void Maxwell3D::FrontQuery()
+{
+    // The queue must know what a query writes before the block is published
+    const uint64_t report_size =
+        front_regs.report_semaphore.query.short_query != 0 ? sizeof(uint32_t) : sizeof(LongQueryReport);
+    FrontMemoryWrite(front_regs.report_semaphore.Address(), report_size);
+    stream_writes_memory = true;
+    FrontFeedback();
+    if (const std::optional<VideoCommon::IR::QueryCommand> query = VideoCommon::IR::LowerQuery(front_regs))
+    {
+        stream.PushCommand(StreamQuery, *query);
+    }
+}
+
+void Maxwell3D::FrontRenderCondition()
+{
+    // Deferred instances still belong to the previous condition.
+    draw_manager->DrawDeferred();
+    stream.PushCommand(StreamCondition, VideoCommon::IR::LowerPredicate(front_regs));
+}
+
+void Maxwell3D::FrontUpload()
+{
+    const bool is_linear = front_regs.launch_dma.memory_layout.Value() == Regs::LaunchDMA::Layout::Pitch;
+    stream.PushCommand(StreamUpload, Upload::Command{front_regs.upload, is_linear ? 1U : 0U});
+}
+
+void Maxwell3D::FrontSync(VideoCommon::IR::SyncOperation operation, uint32_t value)
+{
+    FrontFeedback();
+    stream.PushCommand(StreamSync, VideoCommon::IR::SyncCommand{operation, value});
+}
+
+void Maxwell3D::FrontConstBufferData(std::span<const uint32_t> words)
+{
+    Regs::ConstantBuffer & buffer = front_regs.const_buffer;
+    ASSERT(buffer.Address() != 0);
+    // Don't allow writing past the end of the buffer.
+    ASSERT(buffer.offset <= buffer.size);
+
+    const GPUVAddr address = buffer.Address() + buffer.offset;
+    const uint32_t size = static_cast<uint32_t>(words.size_bytes());
+    FrontMemoryWrite(address, size);
+    stream_writes_memory = true;
+    buffer.offset += size;
+    if (stream.Size() == cb_data_end && address == cb_data_next)
+    {
+        stream[cb_data_header] += static_cast<uint32_t>(words.size() << 8);
+    }
+    else
+    {
+        cb_data_header = stream.Size();
+        stream.Push(StreamCBData | static_cast<uint32_t>(words.size() << 8), static_cast<uint32_t>(address),
+                    static_cast<uint32_t>(address >> 32));
+    }
+    stream.Append(words);
+    cb_data_end = stream.Size();
+    cb_data_next = address + size;
+}
+
+void Maxwell3D::FrontInlineUpload(GPUVAddr address, uint32_t size, const uint32_t * data)
+{
+    constexpr uint32_t linear_launch = 0x1011; // Pitch layout
+    FrontWrite(MAXWELL3D_REG_INDEX(upload.line_length_in), size);
+    FrontWrite(MAXWELL3D_REG_INDEX(upload.line_count), 1);
+    FrontWrite(MAXWELL3D_REG_INDEX(upload.dest.address_high), static_cast<uint32_t>(address >> 32));
+    FrontWrite(MAXWELL3D_REG_INDEX(upload.dest.address_low), static_cast<uint32_t>(address));
+    FrontWrite(MAXWELL3D_REG_INDEX(launch_dma), linear_launch);
+    FrontUpload();
+    const uint32_t words = Common::DivCeil(size, static_cast<uint32_t>(sizeof(uint32_t)));
+    if (data != nullptr)
+    {
+        StreamHeader(StreamInline, words);
+        stream.Append({data, words});
+    }
+    else
+    {
+        // An entry counts at most 24 bits of words
+        constexpr uint32_t max_words = 1U << 20;
+        for (uint32_t done = 0; done < words; done += max_words)
+        {
+            StreamHeader(StreamInlineZeros, std::min(max_words, words - done));
+        }
+    }
+    // Unlike the launches of the guest, this one tells the range it writes
+    FrontMemoryWrite(address, size);
+    stream_writes_memory = true;
 }
 
 void Maxwell3D::FrontBindUniform(size_t stage)
@@ -964,13 +778,18 @@ void Maxwell3D::FrontBindUniform(size_t stage)
     {
         return;
     }
+    const GPUVAddr address = front_regs.const_buffer.Address();
+    const uint32_t size = front_regs.const_buffer.size;
+    const uint32_t enabled = group.valid != 0 ? 1 : 0;
+    StreamHeader(StreamCBBind, static_cast<uint32_t>(stage) | index << 3 | enabled << 8);
+    stream.Push(static_cast<uint32_t>(address), static_cast<uint32_t>(address >> 32), size);
     FrontUniform & uniform = front_uniforms[stage][index];
-    if (group.valid == 0)
+    if (enabled == 0)
     {
         uniform = {};
         return;
     }
-    uniform = {front_regs.const_buffer.Address(), front_regs.const_buffer.size};
+    uniform = {address, size};
     FrontPrefetchUniform(stage, index);
 }
 
@@ -1050,9 +869,11 @@ bool Maxwell3D::StopUniformPrefetch()
 void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<uint32_t> & parameters,
                               uint32_t method)
 {
-    // Parameters the GPU may still write are read again later, so those keep the macro call
-    if (!current_macro_dirty && !current_macro_payload && program->LowerToWrites(parameters))
+    if (program->OnlyWrites())
     {
+        // Like a low level macro: it runs here, with the parameters the GPU may have written
+        FrontRefreshParameters();
+        program->Execute(parameters, method);
         return;
     }
     if (hle_count == hle_calls.size())
@@ -1067,246 +888,41 @@ void Maxwell3D::FrontHLEMacro(CachedMacro * program, const std::vector<uint32_t>
     call.addresses.assign(macro_addresses.begin(), macro_addresses.end());
     call.dirty = current_macro_dirty;
     call.recheck = current_macro_payload && IsThreaded();
-    if ((ir_dirty & VideoCommon::IR::AllKinds) != 0 && (program->Draws() || ir_draw_queued)) [[unlikely]]
-    {
-        // HLE macros draw and clear with the registers queued before them
-        EmitIrBlocks();
-    }
+    call.registers = {
+        .index_buffer = front_regs.index_buffer,
+        .topology = VideoCommon::IR::TopologyOverride(front_regs),
+        .instance_mask = front_regs.reg_array[InstanceMaskRegister],
+        .const_buffer = front_regs.const_buffer.Address(),
+    };
+    FrontState();
     StreamHeader(StreamHLE, static_cast<uint32_t>(hle_count));
-    stream_instance_queued = true;
     ++hle_count;
-    if (!program->FrontMemoryWrites(parameters, !current_macro_dirty && !current_macro_payload))
+    if (!program->FrontMemoryWrites(parameters, AreFrontParametersFinal()))
     {
         stream_writes_anywhere = true;
     }
     stream_writes_memory = true;
-
-    const std::span<const uint32_t> effect_registers = program->FrontEffectRegisters();
-    if (!effect_registers.empty())
-    {
-        if (!current_macro_dirty && !current_macro_payload &&
-            program->FrontKeepsEffectRegisters(parameters))
-        {
-            // Execute leaves them as they are for these parameters on this backend
-            return;
-        }
-        // Only execution knows whether an indirect draw falls back, it keeps the register
-        // effects it actually had
-        if (!IsThreaded())
-        {
-            Publish(false);
-            for (const uint32_t reg : effect_registers)
-            {
-                front_regs.reg_array[reg] = regs.reg_array[reg];
-            }
-            MarkIrKnown(effect_registers);
-            return;
-        }
-        // Decode reads them back only when it needs them
-        MarkStale(effect_registers);
-        return;
-    }
 
     const bool threaded = IsThreaded();
     if ((threaded ? current_macro_payload : current_macro_dirty) &&
         program->FrontEffectsUseParameters())
     {
         // The register effects need the parameters the GPU wrote. The call is published here.
-        ASSERT(program->FrontEffectRegisters().empty());
-        Publish(false);
+        Publish();
         std::vector<uint32_t> refreshed(parameters.begin(), parameters.end());
-        bool dirty = current_macro_dirty;
-        back_queue->RunExclusive([&]() {
-            if (threaded)
-            {
-                dirty = AnySegmentDirty(macro_segments) || dirty;
-            }
-            RefreshParametersImpl(macro_segments, refreshed);
-        });
-        FrontEffectsKnown(program, refreshed, dirty);
+        back_queue->RunExclusive([&]() { RefreshParametersImpl(macro_segments, refreshed); });
+        program->FrontEffects(refreshed);
         return;
     }
-    FrontEffectsKnown(program, parameters, current_macro_dirty);
+    program->FrontEffects(parameters);
 }
 
 void Maxwell3D::EmitIrBlocks()
 {
     static_assert(StreamBlocks == VideoCommon::IR::StreamKindBlocks);
-    // A kind with a stale register is unknown here: the GPU thread builds it from its own
-    VideoCommon::IR::RegisterUse unknown = 0;
-    for (uint32_t i = 0; i < stale_count; ++i)
-    {
-        unknown |= ir_uses[stale_regs[i]];
-    }
-    unknown &= VideoCommon::IR::AllKinds;
-    const VideoCommon::IR::RegisterUse dirty = ir_dirty;
-    ir_dirty = 0;
-    // ir_draw_queued stays: an instanced draw queued before these blocks is still pending until
-    // the end of the next macro runs it, and registers written after this point must reach it
-    stream_run_open = false;
-    ir_decode->Emit(front_regs,
-                    static_cast<VideoCommon::IR::KindMask>(dirty & ~unknown & VideoCommon::IR::AllKinds),
-                    static_cast<VideoCommon::IR::KindMask>(dirty & unknown), dirty, stream);
-}
-
-void Maxwell3D::MarkIrKnown(std::span<const uint32_t> registers)
-{
-    for (const uint32_t reg : registers)
-    {
-        ir_dirty |= ir_uses[reg] & VideoCommon::IR::AllUses;
-    }
-}
-
-void Maxwell3D::FrontEffectsKnown(CachedMacro * program, const std::vector<uint32_t> & parameters,
-                                  bool dirty)
-{
-    // Its effects write the decode registers directly, without FrontWrite
-    ir_dirty |= VideoCommon::IR::UsesOf(static_cast<VideoCommon::IR::KindMask>(program->WrittenIrKinds() & VideoCommon::IR::AllKinds));
-    if (stale_count == 0) [[likely]]
-    {
-        program->FrontEffects(parameters, dirty);
-        return;
-    }
-    // A stale register these effects set is known from then on. One set to the value decode
-    // already holds stays stale: the execute side may hold another one.
-    std::array<uint32_t, 8> before{};
-    for (uint32_t i = 0; i < stale_count; ++i)
-    {
-        before[i] = front_regs.reg_array[stale_regs[i]];
-    }
-    program->FrontEffects(parameters, dirty);
-    for (uint32_t i = stale_count; i-- > 0;)
-    {
-        if (front_regs.reg_array[stale_regs[i]] != before[i])
-        {
-            ir_dirty |= ir_uses[stale_regs[i]] & VideoCommon::IR::AllUses;
-            --stale_count;
-            stale_regs[i] = stale_regs[stale_count];
-            before[i] = before[stale_count];
-        }
-    }
-    if (stale_count == 0)
-    {
-        stale_min = ~uint32_t{0};
-        stale_max = 0;
-    }
-    else
-    {
-        stale_min = stale_regs[0];
-        stale_max = stale_regs[0];
-        for (uint32_t i = 1; i < stale_count; ++i)
-        {
-            stale_min = std::min(stale_min, stale_regs[i]);
-            stale_max = std::max(stale_max, stale_regs[i]);
-        }
-    }
-}
-
-bool Maxwell3D::IsStale(uint32_t method) const
-{
-    for (uint32_t i = 0; i < stale_count; ++i)
-    {
-        if (stale_regs[i] == method)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool Maxwell3D::ClearStale(uint32_t method)
-{
-    for (uint32_t i = 0; i < stale_count; ++i)
-    {
-        if (stale_regs[i] == method)
-        {
-            stale_regs[i] = stale_regs[--stale_count];
-            if (stale_count == 0)
-            {
-                stale_min = ~uint32_t{0};
-                stale_max = 0;
-            }
-            else if (method == stale_min || method == stale_max)
-            {
-                stale_min = stale_regs[0];
-                stale_max = stale_regs[0];
-                for (uint32_t j = 1; j < stale_count; ++j)
-                {
-                    stale_min = std::min(stale_min, stale_regs[j]);
-                    stale_max = std::max(stale_max, stale_regs[j]);
-                }
-            }
-            return true;
-        }
-    }
-    return false;
-}
-
-void Maxwell3D::MarkStale(std::span<const uint32_t> registers)
-{
-    for (const uint32_t reg : registers)
-    {
-        if (dirty.ir_uses_table != nullptr)
-        {
-            // Stale registers can force GPU-thread IR rebuilds from regs; never mark an elided
-            // IR-only register stale.
-            ASSERT((dirty.ir_uses_table[reg] & VideoCommon::IR::IrOnlyBit) == 0);
-        }
-        if (IsStale(reg))
-        {
-            continue;
-        }
-        if (stale_count == stale_regs.size()) [[unlikely]]
-        {
-            SyncStaleRegisters();
-        }
-        stale_regs[stale_count++] = reg;
-        stale_min = std::min(stale_min, reg);
-        stale_max = std::max(stale_max, reg);
-    }
-}
-
-void Maxwell3D::SyncStaleRegisters()
-{
-    // The macros that left them stale run first
-    Publish(false);
-    back_queue->RunExclusive([this]() {
-        for (uint32_t i = 0; i < stale_count; ++i)
-        {
-            front_regs.reg_array[stale_regs[i]] = regs.reg_array[stale_regs[i]];
-        }
-    });
-    MarkIrKnown(std::span<const uint32_t>{stale_regs.data(), stale_count});
-    stale_count = 0;
-    stale_min = ~uint32_t{0};
-    stale_max = 0;
-}
-
-void Maxwell3D::FrontStaleMethod(uint32_t method)
-{
-    constexpr uint32_t cb_offset = MAXWELL3D_REG_INDEX(const_buffer.offset);
-    constexpr uint32_t cb_first = MAXWELL3D_REG_INDEX(const_buffer.buffer);
-    if (method >= cb_first && method < cb_first + 16 && IsStale(cb_offset))
-    {
-        // The upload goes where the execute side left the offset. Read it back before this
-        // method is queued, its execution moves the offset again.
-        SyncStaleRegisters();
-        return;
-    }
-    ClearStale(method);
-}
-
-void Maxwell3D::FrontReadStale(uint32_t method)
-{
-    if (IsStale(method))
-    {
-        SyncStaleRegisters();
-    }
-}
-
-size_t Maxwell3D::StaleCountOffset()
-{
-    return offsetof(Maxwell3D, stale_count);
+    using namespace VideoCommon::IR;
+    const RegisterUse written = std::exchange(ir_dirty, 0);
+    ir_decode->Emit(front_regs, static_cast<KindMask>(written & AllKinds), written, stream);
 }
 
 bool Maxwell3D::IsMacroRangeContiguous(size_t index, size_t count) const
@@ -1381,20 +997,13 @@ void Maxwell3D::SyncBack()
     }
     Publish();
     back_queue->WaitIdle();
-    // The GPU thread is idle: the stale registers can be read back without waiting
-    for (uint32_t i = 0; i < stale_count; ++i)
-    {
-        front_regs.reg_array[stale_regs[i]] = regs.reg_array[stale_regs[i]];
-    }
-    MarkIrKnown(std::span<const uint32_t>{stale_regs.data(), stale_count});
-    stale_count = 0;
 }
 
-void Maxwell3D::Publish(bool verify)
+void Maxwell3D::Publish()
 {
     if (!IsThreaded())
     {
-        DrainStream(verify);
+        DrainStream();
         return;
     }
     if (stream.Empty())
@@ -1418,11 +1027,7 @@ void Maxwell3D::Publish(bool verify)
     }
     std::swap(block->words, stream);
     std::swap(block->hle, hle_calls);
-    block->hle_count = hle_count;
-    stream.Clear();
-    hle_count = 0;
-    stream_run_open = false;
-    stream_writes_memory = false;
+    ClearStream();
     if (back_queue->IsThreaded())
     {
         // Remaps wait for the queue to drain, so these device ranges hold until the writes run
@@ -1433,20 +1038,6 @@ void Maxwell3D::Publish(bool verify)
     const VideoCommon::GPUThread::BackQueue::Writes writes = std::exchange(stream_writes_anywhere, false)
                             ? VideoCommon::GPUThread::BackQueue::Writes::Anywhere
                             : VideoCommon::GPUThread::BackQueue::Writes::AddedRanges;
-    if (verify && SplitVerifyFile() != nullptr) [[unlikely]]
-    {
-        if (!block->front)
-        {
-            block->front = std::make_unique<Regs>();
-        }
-        *block->front = front_regs;
-        block->front_stale = stale_regs;
-        block->front_stale_count = stale_count;
-    }
-    else if (block->front)
-    {
-        block->front.reset();
-    }
     back_queue->Push([this, block]() { RunBlock(block); }, writes);
 }
 
@@ -1517,60 +1108,23 @@ void Maxwell3D::FrontMemoryWrite(GPUVAddr address, uint64_t size)
 void Maxwell3D::RunBlock(StreamBlock * block)
 {
     RunWords(block->words.Data(), block->words.Size(), block->hle);
-    ++stream_drains;
-    if (block->front) [[unlikely]]
-    {
-        VerifyAgainst(*block->front,
-                      std::span{block->front_stale.data(), block->front_stale_count});
-    }
     std::scoped_lock lock{block_mutex};
     free_blocks.push_back(block);
 }
 
-void Maxwell3D::BackCallMethod(uint32_t method, uint32_t argument, bool is_last_call)
-{
-    if (const VideoCommon::IR::KindMask kinds = static_cast<VideoCommon::IR::KindMask>(ir_uses[method] & VideoCommon::IR::AllKinds); kinds != 0) [[unlikely]]
-    {
-        draw_manager->IrFrontend().MarkWritten(kinds);
-    }
-    ProcessDirtyRegisters(method, argument);
-    ProcessMethodCall(method, argument);
-}
-
-void Maxwell3D::BackCallMultiMethod(uint32_t method, const uint32_t * base_start, uint32_t amount)
-{
-    if (method == MAXWELL3D_REG_INDEX(inline_data))
-    {
-        upload_state.ProcessData(base_start, amount);
-        return;
-    }
-    for (uint32_t i = 0; i < amount; i++)
-    {
-        BackCallMethod(method, base_start[i], i + 1 == amount);
-    }
-}
-
-void Maxwell3D::DrainStream(bool verify)
+void Maxwell3D::DrainStream()
 {
     if (stream.Empty() || stream_draining)
     {
         return;
     }
     stream_draining = true;
-    stream_run_open = false;
     RunWords(stream.Data(), stream.Size(), hle_calls);
     rasterizer->ReleaseDrawLocks();
-    stream.Clear();
-    hle_count = 0;
-    stream_writes_memory = false;
+    ClearStream();
     ClearWriteRanges();
     stream_writes_anywhere = false;
     stream_draining = false;
-    ++stream_drains;
-    if (verify && SplitVerifyFile() != nullptr) [[unlikely]]
-    {
-        VerifyRegisters();
-    }
 }
 
 void Maxwell3D::RunWords(const uint32_t * words, size_t size, std::vector<HLECall> & calls)
@@ -1582,56 +1136,39 @@ void Maxwell3D::RunWords(const uint32_t * words, size_t size, std::vector<HLECal
         const uint32_t count = header >> 8;
         switch (static_cast<StreamKind>(header & 0xFF))
         {
-        case StreamRegs:
-        {
-            const uint32_t method = MethodOf(header);
-            const uint32_t registers = header / OneRegister;
-            if (!dirty.has_plain_effects.load(std::memory_order_relaxed)) [[likely]]
-            {
-                if (registers == 1)
-                {
-                    regs.reg_array[method] = words[pos];
-                }
-                else
-                {
-                    std::memcpy(&regs.reg_array[method], &words[pos], registers * sizeof(uint32_t));
-                }
-            }
-            else
-            {
-                for (uint32_t i = 0; i < registers; ++i)
-                {
-                    ProcessDirtyRegisters(method + i, words[pos + i]);
-                }
-            }
-            pos += registers;
+        case StreamBlocks:
+            ir_frontend->Apply(words + pos, count);
+            pos += count;
             break;
-        }
-        case StreamCall:
+        case StreamDraw:
         {
-            const uint32_t method = MethodOf(header);
-            const uint32_t argument = words[pos++];
-            if (!dirty.has_plain_effects.load(std::memory_order_relaxed)) [[likely]]
+            constexpr uint32_t args_words = sizeof(VideoCommon::IR::DrawArgs) / sizeof(uint32_t);
+            if (execute_on)
             {
-                regs.reg_array[method] = argument;
+                const VideoCommon::IR::DrawArgs args =
+                    ReadCommand<VideoCommon::IR::DrawArgs>(words + pos);
+                ir_frontend->OnDraw(args, {reinterpret_cast<const uint8_t *>(words + pos + args_words),
+                                           (count - args_words) * sizeof(uint32_t)});
+                rasterizer->Draw(args.indexed != 0, args.instance_count);
+                ir_frontend->OnDrawEnd();
             }
-            else
-            {
-                ProcessDirtyRegisters(method, argument);
-            }
-            ProcessMethodCall(method, argument);
+            pos += count;
             break;
         }
         case StreamCBData:
-            ProcessCBMultiData(words + pos, count);
-            pos += count;
+        {
+            const GPUVAddr address = GPUVAddr{words[pos]} | GPUVAddr{words[pos + 1]} << 32;
+            BackConstBufferData(address, {words + pos + 2, count});
+            pos += 2 + count;
             break;
-        case StreamInline:
-            rasterizer->ReleaseDrawLocks();
-            undeclared_effects.Raise();
-            upload_state.ProcessData(words + pos, count);
-            pos += count;
+        }
+        case StreamCBBind:
+        {
+            const GPUVAddr address = GPUVAddr{words[pos]} | GPUVAddr{words[pos + 1]} << 32;
+            ProcessCBBind(count & 7, count >> 3 & 0x1F, (count >> 8) != 0, address, words[pos + 2]);
+            pos += 3;
             break;
+        }
         case StreamHLE:
         {
             // The dirty state was taken when the parameters were fetched. DmaPusher drains the
@@ -1646,35 +1183,82 @@ void Maxwell3D::RunWords(const uint32_t * words, size_t size, std::vector<HLECal
                 call.dirty = call.dirty || AnySegmentDirty(call.segments);
                 RefreshParametersImpl(call.segments, call.params, !call.dirty);
             }
-            // Execute writes registers directly, before and after its draws
-            const bool changes_draw_state = call.program->ChangesDrawState();
-            if (changes_draw_state)
+            if (call.dirty)
             {
-                undeclared_effects.Raise();
-            }
-            // Reading parameters the GPU wrote may wait for it
-            if (changes_draw_state || call.dirty || call.program->ReleasesDrawLocks())
-            {
+                // Reading parameters the GPU wrote may wait for it
                 rasterizer->ReleaseDrawLocks();
             }
             back_hle = &call;
             call.program->Execute(call.params, call.method);
             back_hle = nullptr;
-            // It writes registers directly: the IR builds their blocks again
-            draw_manager->IrFrontend().MarkWritten(static_cast<VideoCommon::IR::KindMask>(
-                call.program->WrittenIrKinds() & VideoCommon::IR::AllKinds));
-            if (changes_draw_state)
-            {
-                undeclared_effects.Raise();
-            }
             break;
         }
-        case StreamDeferred:
-            draw_manager->DrawDeferred();
-            break;
-        case StreamBlocks:
-            draw_manager->IrFrontend().Apply(words + pos, count);
+        case StreamFeedback:
+            feedback = ReadCommand<VideoCommon::IR::FeedbackState>(words + pos);
             pos += count;
+            break;
+        // The entries below use memory or bindings in ways draws do not declare, or wait for the
+        // host: they run without the locks that draws keep
+        case StreamClear:
+            rasterizer->ReleaseDrawLocks();
+            if (ShouldExecuteClear())
+            {
+                ir_frontend->Update();
+                rasterizer->Clear(ReadCommand<VideoCommon::IR::ClearCommand>(words + pos));
+            }
+            pos += count;
+            break;
+        case StreamDrawTexture:
+            rasterizer->ReleaseDrawLocks();
+            ir_frontend->Update();
+            rasterizer->DrawTexture(ReadCommand<VideoCommon::IR::DrawTextureCommand>(words + pos));
+            pos += count;
+            break;
+        case StreamQuery:
+            rasterizer->ReleaseDrawLocks();
+            ProcessQuery(ReadCommand<VideoCommon::IR::QueryCommand>(words + pos));
+            pos += count;
+            break;
+        case StreamCounterReset:
+            rasterizer->ReleaseDrawLocks();
+            rasterizer->ResetCounter(static_cast<VideoCommon::QueryType>(count));
+            break;
+        case StreamCondition:
+            rasterizer->ReleaseDrawLocks();
+            ProcessRenderCondition(ReadCommand<VideoCommon::IR::Predicate>(words + pos));
+            pos += count;
+            break;
+        case StreamSync:
+            rasterizer->ReleaseDrawLocks();
+            rasterizer->Synchronize(ReadCommand<VideoCommon::IR::SyncCommand>(words + pos));
+            pos += count;
+            break;
+        case StreamUpload:
+        {
+            rasterizer->ReleaseDrawLocks();
+            const Upload::Command command = ReadCommand<Upload::Command>(words + pos);
+            upload_regs = command.regs;
+            upload_state.ProcessExec(command.is_linear != 0);
+            pos += count;
+            break;
+        }
+        case StreamInline:
+            rasterizer->ReleaseDrawLocks();
+            undeclared_effects.Raise();
+            upload_state.ProcessData(words + pos, count);
+            pos += count;
+            break;
+        case StreamInlineZeros:
+            rasterizer->ReleaseDrawLocks();
+            undeclared_effects.Raise();
+            if (zero_words.size() < count)
+            {
+                zero_words.resize(count);
+            }
+            upload_state.ProcessData(zero_words.data(), count);
+            break;
+        case StreamRegister:
+            regs.reg_array[count] = words[pos++];
             break;
         case StreamPrefetch:
         {
@@ -1709,34 +1293,6 @@ void Maxwell3D::RunWords(const uint32_t * words, size_t size, std::vector<HLECal
     }
 }
 
-void Maxwell3D::VerifyRegisters()
-{
-    VerifyAgainst(front_regs);
-}
-
-void Maxwell3D::VerifyAgainst(const Regs & front_file, std::span<const uint32_t> stale)
-{
-    // Reports each register the first time the two sides differ after a drain
-    static std::bitset<Regs::NUM_REGS> reported;
-    static uint32_t total = 0;
-    std::FILE * const file = SplitVerifyFile();
-    for (uint32_t method = 0; method < Regs::NUM_REGS; ++method)
-    {
-        const uint32_t front = front_file.reg_array[method];
-        const uint32_t back = regs.reg_array[method];
-        if (front == back || reported[method] || total >= 4096 ||
-            std::find(stale.begin(), stale.end(), method) != stale.end())
-        {
-            continue;
-        }
-        reported[method] = true;
-        ++total;
-        std::fprintf(file, "drain=%llu reg=0x%03X front=0x%08X back=0x%08X\n",
-                     static_cast<unsigned long long>(stream_drains), method, front, back);
-        std::fflush(file);
-    }
-}
-
 void Maxwell3D::CallMultiMethod(uint32_t method, const uint32_t * base_start, uint32_t amount,
                                 uint32_t methods_pending)
 {
@@ -1765,16 +1321,7 @@ void Maxwell3D::CallMultiMethod(uint32_t method, const uint32_t * base_start, ui
     case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 13:
     case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 14:
     case MAXWELL3D_REG_INDEX(const_buffer.buffer) + 15:
-        if (stale_count != 0) [[unlikely]]
-        {
-            FrontStaleMethod(method);
-        }
-        FrontMemoryWrite(front_regs.const_buffer.Address() + front_regs.const_buffer.offset,
-                         amount * sizeof(uint32_t));
-        front_regs.const_buffer.offset += amount * static_cast<uint32_t>(sizeof(uint32_t));
-        StreamHeader(StreamCBData, amount);
-        stream.Append({base_start, amount});
-        stream_writes_memory = true;
+        FrontConstBufferData({base_start, amount});
         break;
     case MAXWELL3D_REG_INDEX(inline_data):
         StreamHeader(StreamInline, amount);
@@ -1791,130 +1338,57 @@ void Maxwell3D::CallMultiMethod(uint32_t method, const uint32_t * base_start, ui
     }
 }
 
-void Maxwell3D::ProcessMacroUpload(uint32_t data)
+void Maxwell3D::BackDraw(VideoCommon::IR::DrawArgs args)
 {
-    macro_engine->AddCode(regs.load_mme.instruction_ptr++, data);
-}
-
-void Maxwell3D::ProcessMacroBind(uint32_t data)
-{
-    macro_positions[front_regs.load_mme.start_address_ptr++] = data;
-}
-
-void Maxwell3D::ProcessFirmwareCall4()
-{
-    LOG_DEBUG(HW_GPU, "(STUBBED) called");
-
-    // Firmware call 4 is a blob that changes some registers depending on its parameters.
-    // These registers don't affect emulation and so are stubbed by setting 0xd00 to 1.
-    regs.shadow_scratch[0] = 1;
-}
-
-void Maxwell3D::ProcessQueryGet()
-{
-    VideoCommon::QueryPropertiesFlags flags{};
-    if (regs.report_semaphore.query.short_query == 0)
+    if (!execute_on)
     {
-        flags |= VideoCommon::QueryPropertiesFlags::HasTimeout;
-    }
-    const GPUVAddr sequence_address{regs.report_semaphore.Address()};
-    const VideoCommon::QueryType query_type =
-        static_cast<VideoCommon::QueryType>(regs.report_semaphore.query.report.Value());
-    const uint32_t payload = regs.report_semaphore.payload;
-    const uint32_t subreport = regs.report_semaphore.query.sub_report;
-    const auto report_query_write = [&]() {
-        const uint64_t write_size = regs.report_semaphore.query.short_query != 0 ? 4ULL : 16ULL;
-        if (const std::optional<DAddr> dev = memory_manager.GpuToCpuAddress(sequence_address)) {
-            uniform_signals.PushWrite(*dev, write_size);
-        } else {
-            uniform_signals.PushUntrackedWrite();
-        }
-    };
-    switch (regs.report_semaphore.query.operation)
-    {
-    case Regs::ReportSemaphore::Operation::Release:
-        if (regs.report_semaphore.query.short_query != 0)
-        {
-            flags |= VideoCommon::QueryPropertiesFlags::IsAFence;
-        }
-        report_query_write();
-        rasterizer->Query({sequence_address, query_type, flags, payload, subreport});
-        break;
-    case Regs::ReportSemaphore::Operation::Acquire:
-        // TODO(Blinkhawk): Under this operation, the GPU waits for the CPU to write a value that
-        // matches the current payload.
-        UNIMPLEMENTED_MSG("Unimplemented query operation ACQUIRE");
-        break;
-    case Regs::ReportSemaphore::Operation::ReportOnly:
-        report_query_write();
-        rasterizer->Query({sequence_address, query_type, flags, payload, subreport});
-        break;
-    case Regs::ReportSemaphore::Operation::Trap:
-        UNIMPLEMENTED_MSG("Unimplemented query operation TRAP");
-        break;
-    default:
-        UNIMPLEMENTED_MSG("Unknown query operation");
-        break;
-    }
-}
-
-void Maxwell3D::ProcessQueryCondition()
-{
-    // Deferred instances still belong to the previous CPU and host predicate.
-    draw_manager->DrawDeferred();
-    render_condition_skipped = false;
-    if (rasterizer->AccelerateConditionalRendering())
-    {
-        execute_on = true;
         return;
     }
-    switch (regs.render_enable_override)
+    if (const std::optional<Regs::PrimitiveTopology> topology = back_hle->registers.topology)
     {
-    case Regs::RenderEnable::Override::AlwaysRender:
-        execute_on = true;
-        break;
-    case Regs::RenderEnable::Override::NeverRender:
-        execute_on = false;
-        break;
-    case Regs::RenderEnable::Override::UseRenderEnable:
-        execute_on = RenderConditionPasses(videoSettings.skip_conditional_render_wait);
-        break;
+        args.topology = static_cast<VideoCommon::IR::Topology>(*topology);
     }
+    args.host_draw_parameters = engine_state == EngineHint::OnHLEMacro ? 1 : 0;
+    ir_frontend->OnDraw(args);
+    rasterizer->Draw(args.indexed != 0, args.instance_count);
 }
 
-VideoCommon::IR::FeedbackState Maxwell3D::CurrentFeedback() const
+bool Maxwell3D::BackDrawIndirect(VideoCommon::IR::DrawArgs args,
+                                 const VideoCommon::IR::IndirectArgs & indirect)
 {
-    VideoCommon::IR::FeedbackState state{};
-    state.enabled = regs.transform_feedback_enabled != 0;
-    state.topology = static_cast<VideoCommon::IR::Topology>(draw_manager->GetDrawState().topology);
-    static_assert(Regs::NumTransformFeedbackBuffers == state.buffers.size());
-    for (size_t i = 0; i < state.buffers.size(); ++i)
+    if (!execute_on)
     {
-        const Regs::TransformFeedback::Control & control = regs.transform_feedback.controls[i];
-        state.buffers[i] = {control.stream, control.stride, regs.transform_feedback.buffers[i].enable != 0};
+        return true;
     }
-    return state;
+    if (const std::optional<Regs::PrimitiveTopology> topology = back_hle->registers.topology)
+    {
+        args.topology = static_cast<VideoCommon::IR::Topology>(*topology);
+    }
+    args.host_draw_parameters = engine_state == EngineHint::OnHLEMacro ? 1 : 0;
+    ir_frontend->OnIndirectDraw(args, indirect);
+    return rasterizer->DrawIndirect();
 }
 
-VideoCommon::IR::Predicate Maxwell3D::CurrentPredicate() const
+void Maxwell3D::ProcessQuery(const VideoCommon::IR::QueryCommand & command)
 {
-    using Predicate = VideoCommon::IR::Predicate;
-    if (regs.render_enable_override != Regs::RenderEnable::Override::UseRenderEnable)
+    const bool is_long = True(command.flags & VideoCommon::QueryPropertiesFlags::HasTimeout);
+    if (const std::optional<DAddr> address = memory_manager.GpuToCpuAddress(command.gpu_addr))
     {
-        return {};
+        uniform_signals.PushWrite(*address, is_long ? sizeof(LongQueryReport) : sizeof(uint32_t));
     }
-    const GPUVAddr address = regs.render_enable.Address();
-    switch (regs.render_enable.mode)
+    else
     {
-    case Regs::RenderEnable::Mode::Conditional:
-        return {address, Predicate::Mode::Conditional};
-    case Regs::RenderEnable::Mode::IfEqual:
-        return {address, Predicate::Mode::IfEqual};
-    case Regs::RenderEnable::Mode::IfNotEqual:
-        return {address, Predicate::Mode::IfNotEqual};
-    default:
-        return {};
+        uniform_signals.PushUntrackedWrite();
     }
+    rasterizer->Query(command);
+}
+
+void Maxwell3D::ProcessRenderCondition(const VideoCommon::IR::Predicate & next)
+{
+    predicate = next;
+    render_condition_skipped = false;
+    execute_on = rasterizer->AccelerateConditionalRendering() ||
+                 RenderConditionPasses(videoSettings.skip_conditional_render_wait);
 }
 
 bool Maxwell3D::ShouldExecuteClear()
@@ -1922,7 +1396,6 @@ bool Maxwell3D::ShouldExecuteClear()
     if (render_condition_skipped)
     {
         // A clear erases what the GPU drew, so unlike a draw it waits for the result
-        draw_manager->DrawDeferred();
         render_condition_skipped = false;
         execute_on = RenderConditionPasses(false);
     }
@@ -1931,38 +1404,37 @@ bool Maxwell3D::ShouldExecuteClear()
 
 bool Maxwell3D::RenderConditionPasses(bool skip_pending)
 {
-    switch (regs.render_enable.mode)
+    using Mode = VideoCommon::IR::Predicate::Mode;
+    switch (predicate.mode)
     {
-    case Regs::RenderEnable::Mode::True:
+    case Mode::Disabled:
         return true;
-    case Regs::RenderEnable::Mode::False:
+    case Mode::Never:
         return false;
-    case Regs::RenderEnable::Mode::Conditional:
+    case Mode::Conditional:
     {
         const std::optional<Regs::ReportSemaphore::Compare> cmp = ReadRenderCondition(skip_pending, false);
         return !cmp || (cmp->initial_sequence != 0U && cmp->initial_mode != 0U);
     }
-    case Regs::RenderEnable::Mode::IfEqual:
+    case Mode::IfEqual:
     {
         const std::optional<Regs::ReportSemaphore::Compare> cmp = ReadRenderCondition(skip_pending, true);
         return !cmp || (cmp->initial_sequence == cmp->current_sequence && cmp->initial_mode == cmp->current_mode);
     }
-    case Regs::RenderEnable::Mode::IfNotEqual:
+    case Mode::IfNotEqual:
     {
         const std::optional<Regs::ReportSemaphore::Compare> cmp = ReadRenderCondition(skip_pending, true);
         return !cmp || cmp->initial_sequence != cmp->current_sequence || cmp->initial_mode != cmp->current_mode;
     }
-    default:
-        UNIMPLEMENTED_MSG("Uninplemented Condition Mode!");
-        return true;
     }
+    return true;
 }
 
 std::optional<Maxwell3D::Regs::ReportSemaphore::Compare> Maxwell3D::ReadRenderCondition(bool skip_pending, bool compares_current)
 {
     using Compare = Regs::ReportSemaphore::Compare;
     constexpr uint64_t OperandSize = sizeof(Compare::initial_sequence) + sizeof(Compare::initial_mode);
-    const GPUVAddr initial_address{regs.render_enable.Address()};
+    const GPUVAddr initial_address{predicate.address};
     const GPUVAddr current_address{initial_address + offsetof(Compare, current_sequence)};
     const auto awaits_gpu = [&](GPUVAddr operand) {
         // Per word: an operand can straddle two GPU pages
@@ -1992,98 +1464,40 @@ std::optional<Maxwell3D::Regs::ReportSemaphore::Compare> Maxwell3D::ReadRenderCo
     return condition;
 }
 
-void Maxwell3D::ProcessCounterReset()
+void Maxwell3D::ProcessCBBind(size_t stage, uint32_t slot, bool is_enabled, GPUVAddr address, uint32_t size)
 {
-    const auto query_type = [clear_report = regs.clear_report_value]() {
-        switch (clear_report)
-        {
-        case Tegra::Engines::Maxwell3D::Regs::ClearReport::ZPassPixelCount:
-            return VideoCommon::QueryType::ZPassPixelCount64;
-        case Tegra::Engines::Maxwell3D::Regs::ClearReport::StreamingPrimitivesSucceeded:
-            return VideoCommon::QueryType::StreamingPrimitivesSucceeded;
-        case Tegra::Engines::Maxwell3D::Regs::ClearReport::PrimitivesGenerated:
-            return VideoCommon::QueryType::PrimitivesGenerated;
-        case Tegra::Engines::Maxwell3D::Regs::ClearReport::VtgPrimitivesOut:
-            return VideoCommon::QueryType::VtgPrimitivesOut;
-        default:
-            LOG_DEBUG(HW_GPU, "Unimplemented counter reset={}", clear_report);
-            return VideoCommon::QueryType::Payload;
-        }
-    }();
-    rasterizer->ResetCounter(query_type);
-}
-
-void Maxwell3D::ProcessSyncPoint()
-{
-    const uint32_t sync_point = regs.sync_info.sync_point.Value();
-    [[maybe_unused]] const uint32_t cache_flush = regs.sync_info.clean_l2.Value();
-    if (decode_syncpoints != nullptr)
-    {
-        rasterizer->Synchronize({VideoCommon::IR::SyncOperation::SignalAtDecode, sync_point});
-        return;
-    }
-    rasterizer->Synchronize({VideoCommon::IR::SyncOperation::Signal, sync_point});
-}
-
-void Maxwell3D::ProcessCBBind(size_t stage_index)
-{
-    // Bind the buffer currently in CB_ADDRESS to the specified index in the desired shader
-    // stage.
-    const Regs::BindGroup & bind_data = regs.bind_groups[stage_index];
-    ConstBufferInfo & buffer = state.shader_stages[stage_index].const_buffers[bind_data.shader_slot];
-    const bool resized = buffer.enabled != (bind_data.valid.Value() != 0) ||
-                         buffer.size != regs.const_buffer.size;
+    ConstBufferInfo & buffer = state.shader_stages[stage].const_buffers[slot];
+    const bool resized = buffer.enabled != is_enabled || buffer.size != size;
     // Some shaders depend on the sizes. When the pipeline stays the same, this is only one more
     // buffer to bind.
     dirty.pipeline_key_changed |= resized;
-    if (resized || buffer.address != regs.const_buffer.Address())
+    if (resized || buffer.address != address)
     {
-        uniform_signals.Rebind(stage_index, bind_data.shader_slot, bind_data.valid.Value() != 0);
+        uniform_signals.Rebind(stage, slot, is_enabled);
     }
-    buffer.enabled = bind_data.valid.Value() != 0;
-    buffer.address = regs.const_buffer.Address();
-    buffer.size = regs.const_buffer.size;
-
-    const bool is_enabled = bind_data.valid.Value() != 0;
+    buffer.enabled = is_enabled;
+    buffer.address = address;
+    buffer.size = size;
     if (!is_enabled)
     {
-        rasterizer->DisableGraphicsUniformBuffer(stage_index, bind_data.shader_slot);
+        rasterizer->DisableGraphicsUniformBuffer(stage, slot);
         return;
     }
-    const GPUVAddr gpu_addr = regs.const_buffer.Address();
-    const uint32_t size = regs.const_buffer.size;
-    rasterizer->BindGraphicsUniformBuffer(stage_index, bind_data.shader_slot, gpu_addr, size);
+    rasterizer->BindGraphicsUniformBuffer(stage, slot, address, size);
 }
 
-void Maxwell3D::ProcessCBMultiData(const uint32_t * start_base, uint32_t amount)
+void Maxwell3D::BackConstBufferData(GPUVAddr address, std::span<const uint32_t> words)
 {
-    // Write the input value to the current const buffer at the current position.
-    const GPUVAddr buffer_address = regs.const_buffer.Address();
-    ASSERT(buffer_address != 0);
-
-    // Don't allow writing past the end of the buffer.
-    ASSERT(regs.const_buffer.offset <= regs.const_buffer.size);
-
-    const GPUVAddr address{buffer_address + regs.const_buffer.offset};
-    const size_t copy_size = amount * sizeof(uint32_t);
     const std::optional<DAddr> device_addr =
-        memory_manager.WriteConstBufferCached(address, start_base, copy_size);
+        memory_manager.WriteConstBufferCached(address, words.data(), words.size_bytes());
     if (device_addr)
     {
-        uniform_signals.PushWrite(*device_addr, copy_size);
+        uniform_signals.PushWrite(*device_addr, words.size_bytes());
     }
     else
     {
         uniform_signals.PushUntrackedWrite();
     }
-
-    // Increment the current buffer position.
-    regs.const_buffer.offset += static_cast<uint32_t>(copy_size);
-}
-
-void Maxwell3D::ProcessCBData(uint32_t value)
-{
-    ProcessCBMultiData(&value, 1);
 }
 
 void Maxwell3D::InvalidateBindingSignals()
@@ -2101,30 +1515,6 @@ void Maxwell3D::InvalidateBindingSignals()
     }
     uniform_signals.RebindAll(bound);
     uniform_signals.PushUntrackedWrite();
-}
-
-Texture::TICEntry Maxwell3D::GetTICEntry(uint32_t tic_index) const
-{
-    const GPUVAddr tic_address_gpu{regs.tex_header.Address() +
-                                   tic_index * sizeof(Texture::TICEntry)};
-    Texture::TICEntry tic_entry;
-    memory_manager.ReadBlockUnsafe(tic_address_gpu, &tic_entry, sizeof(Texture::TICEntry));
-    return tic_entry;
-}
-
-Texture::TSCEntry Maxwell3D::GetTSCEntry(uint32_t tsc_index) const
-{
-    const GPUVAddr tsc_address_gpu{regs.tex_sampler.Address() +
-                                   tsc_index * sizeof(Texture::TSCEntry)};
-    Texture::TSCEntry tsc_entry;
-    memory_manager.ReadBlockUnsafe(tsc_address_gpu, &tsc_entry, sizeof(Texture::TSCEntry));
-    return tsc_entry;
-}
-
-uint32_t Maxwell3D::GetRegisterValue(uint32_t method) const
-{
-    ASSERT_MSG(method < Regs::NUM_REGS, "Invalid Maxwell3D register");
-    return regs.reg_array[method];
 }
 
 void Maxwell3D::SetHLEReplacementAttributeType(uint32_t bank, uint32_t offset,

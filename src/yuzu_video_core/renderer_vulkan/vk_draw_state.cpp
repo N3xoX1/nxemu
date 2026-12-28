@@ -298,18 +298,6 @@ void RasterizerVulkan::UpdateScissorsState(const IR::ViewportsBlock& block) {
     });
 }
 
-float RasterizerVulkan::ScaleD24DepthBias(float units) const {
-    if (device.SupportsD24DepthBuffer() || program_id != 0x1006A800016E000ULL) {
-        return units;
-    }
-    // Only activate this in Super Smash Brothers Ultimate
-    // the base formulas can be obtained from here:
-    //   https://docs.microsoft.com/en-us/windows/win32/direct3d11/d3d10-graphics-programming-guide-output-merger-stage-depth-bias
-    const double rescale_factor =
-        static_cast<double>(1ULL << (32 - 24)) / (static_cast<double>(0x1.ep+127));
-    return static_cast<float>(static_cast<double>(units) * rescale_factor);
-}
-
 void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
     const IR::RasterBlock& raster = *blocks.raster;
     const IR::DepthStencilBlock& depth_stencil = *blocks.depth_stencil;
@@ -332,8 +320,8 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
     UpdateScissorsState(*blocks.viewports);
     if (state_tracker.TouchDepthBias()) {
         float units = raster.depth_bias_constant;
-        if (IR::IsD24(blocks.targets->depth_format)) {
-            units = ScaleD24DepthBias(units);
+        if (!device.SupportsD24DepthBuffer() && IR::IsD24(blocks.targets->depth_format)) {
+            units = IR::D24DepthBiasUnits(units, program_id);
         }
         scheduler.Record([units, clamp = raster.depth_bias_clamp,
                           slope = raster.depth_bias_slope](vk::CommandBuffer cmdbuf) {

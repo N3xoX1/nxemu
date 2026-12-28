@@ -246,6 +246,7 @@ struct VideoManager::Impl
             return;
         }
         LOG_INFO(Render, "GPU accuracy features: {}", Settings::DescribeGpuAccuracy());
+        LOG_INFO(Render, "GPU synchronization level: {}", Settings::DescribeGpuSyncLevel());
         m_initStop = std::stop_source{};
         // An import session loads the game only to import its shaders.
         std::string import_file = g_settings->GetString(NXCoreSetting::ShaderImportFile);

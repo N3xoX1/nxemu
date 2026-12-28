@@ -15,12 +15,17 @@ add_executable(test_gpu_accuracy gpu_accuracy.cpp)
 target_include_directories(test_gpu_accuracy PRIVATE "${CMAKE_SOURCE_DIR}/src")
 nxemu_unit_test(test_gpu_accuracy LINUX)
 
+add_executable(test_gpu_sync_level gpu_sync_level.cpp)
+target_include_directories(test_gpu_sync_level PRIVATE "${CMAKE_SOURCE_DIR}/src")
+nxemu_unit_test(test_gpu_sync_level LINUX)
+
 add_executable(test_coherence_lifetime coherence/coherence_lifetime_test.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/manager.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/physical_dependencies.cpp")
 target_include_directories(test_coherence_lifetime PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
+target_compile_definitions(test_coherence_lifetime PRIVATE NXEMU_DEPENDENCY_TRACKER=1)
 target_link_libraries(test_coherence_lifetime PRIVATE nxemu_test_support yuzu_common fmt::fmt Threads::Threads)
 nxemu_unit_test(test_coherence_lifetime LINUX)
 
@@ -30,6 +35,7 @@ add_executable(test_physical_dependencies coherence/physical_dependencies_test.c
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/physical_dependencies.cpp")
 target_include_directories(test_physical_dependencies PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
+target_compile_definitions(test_physical_dependencies PRIVATE NXEMU_DEPENDENCY_TRACKER=1)
 target_link_libraries(test_physical_dependencies PRIVATE nxemu_test_support yuzu_common fmt::fmt Threads::Threads)
 nxemu_unit_test(test_physical_dependencies LINUX)
 
@@ -360,9 +366,30 @@ target_include_directories(test_lock_both PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_lock_both PRIVATE common Threads::Threads)
 nxemu_unit_test(test_lock_both)
 
+add_executable(test_lock_order lock_order/lock_order.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lock_order.cpp")
+target_compile_definitions(test_lock_order PRIVATE NXEMU_CHECK_LOCK_ORDER=1)
+target_include_directories(test_lock_order PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_lock_order PRIVATE common Threads::Threads)
+nxemu_unit_test(test_lock_order LINUX)
+
+add_executable(test_process_barrier process_barrier/process_barrier.cpp)
+target_include_directories(test_process_barrier PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_process_barrier PRIVATE common Threads::Threads)
+nxemu_unit_test(test_process_barrier LINUX)
+
+add_executable(test_buffer_runtime buffer_runtime/buffer_runtime.cpp)
+target_include_directories(test_buffer_runtime PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_buffer_runtime PRIVATE common)
+nxemu_unit_test(test_buffer_runtime LINUX)
+
+add_executable(test_memory_tracker memory_tracker/memory_tracker.cpp)
+target_include_directories(test_memory_tracker PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_memory_tracker PRIVATE common)
+nxemu_unit_test(test_memory_tracker LINUX)
+
 add_executable(test_query_fences query_fences/fences.cpp
-    "${CMAKE_SOURCE_DIR}/src/common/spin_lock.cpp"
-    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/lifetime/resource_lifetime.cpp")
+    "${CMAKE_SOURCE_DIR}/src/common/spin_lock.cpp")
 target_include_directories(test_query_fences BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/query_fences/stubs" "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
@@ -370,6 +397,16 @@ target_link_libraries(test_query_fences PRIVATE nxemu_test_support Threads::Thre
 target_compile_options(test_query_fences PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
 nxemu_unit_test(test_query_fences)
+
+add_executable(test_fence_profile query_fences/profile.cpp)
+target_include_directories(test_fence_profile PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_fence_profile PRIVATE fmt::fmt)
+nxemu_unit_test(test_fence_profile LINUX)
+
+add_executable(test_transfer_profile query_fences/transfers.cpp)
+target_include_directories(test_transfer_profile PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_transfer_profile PRIVATE fmt::fmt)
+nxemu_unit_test(test_transfer_profile LINUX)
 
 add_executable(test_query_pending_results query_fences/pending_results.cpp)
 target_include_directories(test_query_pending_results PRIVATE "${CMAKE_SOURCE_DIR}/src")
@@ -820,14 +857,14 @@ nxemu_unit_test(test_rasterizer_write_threads)
 set(_upload_reorder_dir "${CMAKE_CURRENT_BINARY_DIR}/upload_reorder")
 set(_upload_reorder_vulkan "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan")
 file(MAKE_DIRECTORY "${_upload_reorder_dir}")
-add_custom_command(OUTPUT "${_upload_reorder_dir}/upload_reorder.inc"
+add_custom_command(OUTPUT "${_upload_reorder_dir}/upload_reorder.inc" "${_upload_reorder_dir}/image_copy.inc"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/upload_reorder/extract.py"
         "${CMAKE_SOURCE_DIR}" "${_upload_reorder_dir}/upload_reorder.inc"
     DEPENDS upload_reorder/extract.py "${_upload_reorder_vulkan}/vk_buffer_cache.cpp"
-        "${_upload_reorder_vulkan}/vk_rasterizer.cpp" "${_upload_reorder_vulkan}/vk_query_cache.cpp"
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/accelerate_dma.h" "${_upload_reorder_vulkan}/vk_query_cache.cpp"
     VERBATIM)
 add_executable(test_upload_reorder upload_reorder/upload_reorder.cpp
-    "${_upload_reorder_dir}/upload_reorder.inc")
+    "${_upload_reorder_dir}/upload_reorder.inc" "${_upload_reorder_dir}/image_copy.inc")
 target_include_directories(test_upload_reorder PRIVATE "${_upload_reorder_dir}"
     "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_upload_reorder PRIVATE nxemu_test_support Vulkan::Headers)
@@ -847,7 +884,7 @@ foreach(_part engine runtime)
     add_executable(test_conditional_${_part} conditional_rendering/${_part}.cpp
         "${_conditional_generated}/${_part}.inc")
     target_include_directories(test_conditional_${_part} PRIVATE "${_conditional_generated}"
-        "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/boost"
+        "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
         "${CMAKE_SOURCE_DIR}/external/fmt/include")
     target_link_libraries(test_conditional_${_part} PRIVATE nxemu_test_support Vulkan::Headers)
     if(NOT MSVC)
@@ -857,6 +894,10 @@ foreach(_part engine runtime)
     endif()
     nxemu_unit_test(test_conditional_${_part})
 endforeach()
+target_sources(test_conditional_engine PRIVATE
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/state_changes.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp")
 
 # NCE write fault coalescing: production write streams and BufferCache::WriteMemoryAhead
 # against a page model
@@ -947,12 +988,15 @@ add_custom_command(
     VERBATIM)
 add_executable(test_gpu_commands gpu_commands/commands.cpp gpu_commands/queue_tests.cpp
     gpu_commands/command_stream.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/state_changes.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp"
     "${_gpu_commands_generated}/engine.inc" "${_gpu_commands_generated}/dma.inc"
     "${_gpu_commands_generated}/baseline.inc" "${_gpu_commands_generated}/stream.inc"
         "${_gpu_commands_generated}/queue.inc" "${_gpu_commands_generated}/stop.inc"
         "${_gpu_commands_generated}/writes.inc")
 target_include_directories(test_gpu_commands PRIVATE "${_gpu_commands_generated}"
-    "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
 target_link_libraries(test_gpu_commands PRIVATE nxemu_test_support)
 if(NOT MSVC)
@@ -962,6 +1006,17 @@ if(NOT MSVC)
 endif()
 nxemu_unit_test(test_gpu_commands)
 set_tests_properties(test_gpu_commands PROPERTIES TIMEOUT 30)
+
+# The production Maxwell3D without a GPU: the commands the rasterizer gets. Not on macOS, where
+# linking the whole video core with the test stubs is not checked.
+if(NOT APPLE)
+    add_executable(test_engine_commands gpu_commands/engine_commands.cpp)
+    target_include_directories(test_engine_commands PRIVATE "${CMAKE_SOURCE_DIR}/src"
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/src/nxemu-video"
+        "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
+    target_link_libraries(test_engine_commands PRIVATE nxemu_test_support video_core)
+    nxemu_unit_test(test_engine_commands)
+endif()
 
 set(_texture_hotpaths_generated "${CMAKE_CURRENT_BINARY_DIR}/texture_hotpaths")
 add_custom_command(
@@ -1038,6 +1093,16 @@ target_link_libraries(test_lot6_texture_updates PRIVATE nxemu_test_support
     $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common>
     fmt bc_decoder stb_dxt)
 nxemu_unit_test(test_lot6_texture_updates)
+
+add_executable(test_reinterpret_copies reinterpret_copies/reinterpret_copies.cpp)
+target_include_directories(test_reinterpret_copies PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/external/fmt/include"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+add_dependencies(test_reinterpret_copies video_core yuzu_common common)
+target_link_libraries(test_reinterpret_copies PRIVATE nxemu_test_support
+    $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common>
+    fmt bc_decoder stb_dxt)
+nxemu_unit_test(test_reinterpret_copies)
 
 add_executable(test_array_mip_footprint array_mip_footprint/footprint.cpp)
 target_include_directories(test_array_mip_footprint PRIVATE "${CMAKE_SOURCE_DIR}/src"

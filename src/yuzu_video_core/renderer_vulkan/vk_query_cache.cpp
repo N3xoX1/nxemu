@@ -14,16 +14,17 @@
 #include <vector>
 
 #include "common/bit_util.h"
+#include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/address_types.h"
-#include <array>
 #include <cstdint>
-#include "yuzu_video_core/engines/draw_manager.h"
+#include <array>
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/query_cache/query_cache.h"
 #include "yuzu_video_core/query_cache/query_bank_operations.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_copy.h"
 #include "yuzu_video_core/renderer_vulkan/vk_resource_pool.h"
@@ -661,7 +662,7 @@ private:
     VideoCommon::HostQueryBase* current_query;
     bool has_started{};
     bool counter_enabled{};
-    std::mutex flush_guard;
+    Common::NamedMutex flush_guard{"query stream flushes"};
 
     std::unique_ptr<QueriesPrefixScanPass> queries_prefix_scan_pass;
 };
@@ -1039,7 +1040,7 @@ private:
         last_queries_stride.fill(1);
         runtime.ViewFeedback([this](const VideoCommon::IR::FeedbackState& tf) {
             buffers_count = 0;
-            out_topology = static_cast<Maxwell3D::Regs::PrimitiveTopology>(tf.topology);
+            out_topology = runtime.DrawTopology();
             for (const VideoCommon::IR::FeedbackState::Buffer& buffer : tf.buffers) {
                 if (!buffer.enable) {
                     continue;
@@ -1130,7 +1131,7 @@ private:
     std::deque<StagingBufferRef> download_buffers;
     std::deque<std::vector<size_t>> pending_flush_sets;
     std::vector<StagingBufferRef> free_queue;
-    std::mutex flush_guard;
+    Common::NamedMutex flush_guard{"query stream flushes"};
 
     // state machine
     bool has_started{};
@@ -1312,7 +1313,7 @@ private:
     // flush levels
     std::vector<size_t> pending_flush_queries;
     std::deque<std::vector<size_t>> pending_flush_sets;
-    std::mutex flush_guard;
+    Common::NamedMutex flush_guard{"query stream flushes"};
 };
 
 } // namespace
@@ -1419,7 +1420,12 @@ void QueryCacheRuntime::Bind3DEngine(Maxwell3D* maxwell3d) {
 }
 
 bool QueryCacheRuntime::IsTransformFeedbackEnabled() const noexcept {
-    return impl->maxwell3d && impl->maxwell3d->IsTransformFeedbackEnabled();
+    return impl->maxwell3d && impl->maxwell3d->CurrentFeedback().enabled != 0;
+}
+
+Maxwell3D::Regs::PrimitiveTopology QueryCacheRuntime::DrawTopology() const {
+    return static_cast<Maxwell3D::Regs::PrimitiveTopology>(
+        impl->maxwell3d->IrFrontend().Blocks().command.args.topology);
 }
 
 template <typename Func>

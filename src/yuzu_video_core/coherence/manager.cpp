@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_video_core/coherence/manager.h"
+#include "yuzu_video_core/lock_order.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -21,21 +22,17 @@ constexpr std::uint64_t BitRange(std::uint32_t begin, std::uint32_t end) {
     return (all << begin) & (all >> (64 - end));
 }
 
+#ifdef NXEMU_DEPENDENCY_TRACKER
 bool EnvFlagEnabled(const char* name) noexcept {
     const char* value = std::getenv(name);
     return value != nullptr && value[0] != '\0' && std::strcmp(value, "0") != 0;
 }
-
-bool EnvIrVerifyEnabled() noexcept {
-    const char* value = std::getenv("NXEMU_GPU_IR");
-    return value != nullptr && std::strcmp(value, "verify") == 0;
-}
+#endif
 
 } // namespace
 
 Manager::Manager(bool enable_verify_tracking)
-    : m_gpu_write_history(std::make_unique<GpuWriteHistory<>>()),
-      m_compute_writes(std::make_unique<ComputeWriteHistory>()),
+    : m_compute_writes(std::make_unique<ComputeWriteHistory>()),
       m_gpu_modified_device_pages(std::make_unique<AtomicPageBits<>>()),
       m_query_active_async_pages(std::make_unique<AtomicPageBits<34, 12>>()),
       m_query_protected_result_pages(std::make_unique<AtomicPageBits<34, 12>>()),
@@ -44,9 +41,9 @@ Manager::Manager(bool enable_verify_tracking)
         m_active_page_bits = std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords);
         m_alias_page_bits = std::make_unique<std::atomic<std::uint64_t>[]>(kBitmapWords);
     }
+#ifdef NXEMU_DEPENDENCY_TRACKER
     const bool enable_prune = EnvFlagEnabled("NXEMU_DEP_PRUNE");
-    const bool enable_deps =
-        EnvIrVerifyEnabled() || EnvFlagEnabled("NXEMU_DEP_VERIFY") || enable_prune;
+    const bool enable_deps = EnvFlagEnabled("NXEMU_DEP_VERIFY") || enable_prune;
     if (enable_deps) {
         m_dependencies = std::make_unique<PhysicalDependencyTracker>();
         m_dependencies->SetEnabled(true);
@@ -65,13 +62,16 @@ Manager::Manager(bool enable_verify_tracking)
         }
         SetActiveDependencyTracker(m_dependencies.get());
     }
+#endif
     InstallBufferRangePageCallback();
 }
 
 Manager::~Manager() {
+#ifdef NXEMU_DEPENDENCY_TRACKER
     if (m_dependencies) {
         ClearActiveDependencyTracker(m_dependencies.get());
     }
+#endif
 }
 
 void Manager::InstallBufferRangePageCallback() {
@@ -511,27 +511,9 @@ void Manager::WaitProtectedDownload(ProtectedDomain domain, std::uint64_t device
         if (!hit) {
             return;
         }
+        Common::LockOrder::Wait(this, Common::LockOrder::FenceThread);
         lane.epoch.wait(epoch, std::memory_order_acquire);
     }
-}
-
-bool Manager::IsRangeProtected(ProtectedDomain domain, std::uint64_t start,
-                               std::uint64_t end) const {
-    if (end <= start) {
-        return true;
-    }
-    const ProtectedLane& lane = m_protected[static_cast<std::size_t>(domain)];
-    std::scoped_lock lk{lane.mutex};
-    std::uint64_t cursor = start;
-    lane.ranges.ForEachInRange(start, end - start,
-                               [&](std::uint64_t begin, std::uint64_t last, std::int32_t) {
-                                   if (begin > cursor) {
-                                       cursor = 0; // force failure
-                                   } else {
-                                       cursor = std::max(cursor, last);
-                                   }
-                               });
-    return cursor >= end;
 }
 
 void Manager::OnFrame(std::uint64_t report_interval) {

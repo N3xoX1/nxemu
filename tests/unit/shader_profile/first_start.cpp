@@ -73,6 +73,22 @@ void CheckOrder() {
     Require(order(played) == "ecb|da", "order of the sets");
 }
 
+// A program far larger than any a game draws waits for the game to draw it.
+void CheckHugeProgram() {
+    std::string bytes = Code(0);
+    LooseFiles files;
+    files.romfs.push_back({"/game.bin", bytes.size(), [&](uint64_t offset, uint64_t size) { return bytes.substr(static_cast<size_t>(offset), static_cast<size_t>(size)); }});
+    StaticPipelines found = MakeStaticPipelines(HarvestPrograms(files));
+    Require(StaticRecipes(found).size() == 1, "a program of a common size is made ready");
+    StaticShader & shader = found.shaders.begin()->second;
+    std::string code = *shader.code;
+    code.resize(MaxPreparedProgram + 1024);
+    shader.environment["guest_read_highest"] = shader.environment["guest_read_lowest"].asUInt64() + code.size() - 8;
+    shader.code = std::make_shared<const std::string>(std::move(code));
+    size_t foreground{1};
+    Require(StaticRecipes(found, {}, &foreground).empty() && foreground == 0, "a huge program is left to the game");
+}
+
 // A fetch from a 1D texture is taken as one from a buffer, which is what games use it for.
 void CheckFetches() {
     std::string bytes = Code(0);
@@ -254,6 +270,33 @@ void CheckStarts(const std::filesystem::path & root) {
         std::this_thread::sleep_for(200ms);
     }
 }
+// A shader that never ends does not hold the loading screen, and the others still get ready.
+void CheckStall(const std::filesystem::path & root) {
+    constexpr size_t Sets = 12;
+    const std::filesystem::path receipt = root / "game-shaders.json";
+    std::filesystem::remove(receipt);
+    std::atomic<size_t> compiled{};
+    std::atomic<bool> released{};
+    StaticPrebuild::Options options;
+    options.title_id = 0x1000;
+    options.game = "game"; options.driver = "driver"; options.build = "stall"; options.receipt = receipt;
+    options.threads = 2;
+    options.stall_limit = 300ms;
+    options.compile = [&](const Recipe &) {
+        if (compiled++ == 0) while (!released) std::this_thread::sleep_for(5ms);
+        return Built::Ready;
+    };
+    VideoCore::ShaderNotify notify;
+    const std::unique_ptr<StaticPrebuild> prebuild = StaticPrebuild::Start([&] { ActiveGameFiles files; files.base.reset(new OpenNca(Game(Sets))); return files; }, notify, std::move(options));
+    const std::chrono::steady_clock::time_point begin = std::chrono::steady_clock::now();
+    prebuild->WaitWhileLoading({}, [](VideoCore::LoadCallbackStage, size_t, size_t) {});
+    const std::chrono::steady_clock::duration waited = std::chrono::steady_clock::now() - begin;
+    const bool ready = ReadVersionFile(receipt)["ready"].asBool();
+    prebuild->ContinueInBackground();
+    released = true;
+    Require(waited >= 300ms && waited < 10s, "a shader that never ends does not hold the game");
+    Require(compiled >= Sets && ready, "the others are ready, and the next start does not wait for that one");
+}
 // Starts that do not end well: what is left is tried again, but not for ever.
 void CheckBadEnds(const std::filesystem::path & root) {
     const std::filesystem::path receipt = root / "game-shaders.json", copy = root / "copy.json";
@@ -314,8 +357,10 @@ int main(int argc, char ** argv) try {
     const std::filesystem::path root = std::filesystem::u8path(argv[1]) / std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     std::filesystem::create_directories(root);
     CheckOrder();
+    CheckHugeProgram();
     CheckFetches();
     CheckStarts(root);
+    CheckStall(root);
     CheckBadEnds(root);
     CheckGentleReads();
     std::filesystem::remove_all(root);

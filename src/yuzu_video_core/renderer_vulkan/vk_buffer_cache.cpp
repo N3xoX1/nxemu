@@ -15,7 +15,8 @@
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/ir/buffer_transfer_batch.h"
 #include "common/alignment.h"
-#include "yuzu_video_core/buffer_cache/readback_reference.h"
+#include "yuzu_video_core/buffer_cache/index_expansion.h"
+#include "yuzu_video_core/buffer_cache/readback_shadow.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
@@ -29,21 +30,6 @@
 #include "video_settings.h"
 
 namespace Vulkan {
-struct ReadbackShadowBudget {
-    std::atomic<uint64_t> used{};
-    uint64_t capacity{};
-};
-struct ReadbackShadow {
-    std::shared_ptr<ReadbackShadowBudget> budget;
-    uint64_t bytes;
-    vk::Buffer buffer;
-    Common::ReadbackReference reference;
-    std::shared_ptr<Common::ReadbackCpuReference> cpu_reference;
-    ReadbackShadow(std::shared_ptr<ReadbackShadowBudget> budget_, uint64_t bytes_, vk::Buffer buffer_)
-        : budget{std::move(budget_)}, bytes{bytes_}, buffer{std::move(buffer_)},
-          cpu_reference{std::make_shared<Common::ReadbackCpuReference>(bytes_)} {}
-    ~ReadbackShadow() { budget->used.fetch_sub(bytes, std::memory_order_relaxed); }
-};
 namespace {
 VkBufferCopy MakeBufferCopy(const VideoCommon::BufferCopy& copy) {
     return VkBufferCopy{
@@ -457,18 +443,17 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& m
                                        GuestDescriptorQueue& guest_descriptor_queue_,
                                        ComputePassDescriptorQueue& compute_pass_descriptor_queue,
                                        DescriptorPool& descriptor_pool)
-    : device{device_}, memory_allocator{memory_allocator_}, scheduler{scheduler_},
-      staging_pool{staging_pool_}, guest_descriptor_queue{guest_descriptor_queue_},
+    : HostRuntimeCore{scheduler_, staging_pool_}, device{device_},
+      memory_allocator{memory_allocator_}, guest_descriptor_queue{guest_descriptor_queue_},
       quad_index_pass(device, scheduler, descriptor_pool, staging_pool,
                       compute_pass_descriptor_queue),
+      readback_shadows{GetDeviceLocalMemory()},
       readback_descriptor_queue{compute_pass_descriptor_queue},
       readback_descriptor_pool{descriptor_pool} {
     // vkCmdBindVertexBuffers2EXT already updates strides with extended dynamic state.
     // Without it, vkCmdSetVertexInputEXT must update strides when they actually change.
     track_vertex_input_strides =
         SupportsDirectVertexInput(device) && !device.IsExtExtendedDynamicStateSupported();
-    readback_shadow_budget = std::make_shared<ReadbackShadowBudget>();
-    readback_shadow_budget->capacity = std::min<uint64_t>(512ULL << 20, GetDeviceLocalMemory() / 16);
     if (device.GetDriverID() != VK_DRIVER_ID_QUALCOMM_PROPRIETARY) {
         // TODO: FixMe: Uint8Pass compute shader does not build on some Qualcomm drivers.
         uint8_pass = std::make_unique<Uint8Pass>(device, scheduler, descriptor_pool, staging_pool,
@@ -479,7 +464,7 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& m
             .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
             .pNext = nullptr,
             .flags = 0,
-            .size = PrefetchRingSize,
+            .size = prefetch_ring.SIZE,
             .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
             .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
             .queueFamilyIndexCount = 0,
@@ -488,50 +473,27 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& m
         MemoryUsage::Stream);
     // The decode thread writes copies without flushing them for the GPU
     if (prefetch_buffer.IsHostCoherent()) {
-        prefetch_span = prefetch_buffer.Mapped();
+        prefetch_ring.Initialize(prefetch_buffer.Mapped(),
+                                 std::max<uint64_t>(64, device.GetUniformBufferAlignment()));
     }
-    prefetch_alignment = std::max<uint64_t>(64, device.GetUniformBufferAlignment());
     quad_array_index_buffer = std::make_shared<QuadArrayIndexBuffer>(device_, memory_allocator_,
                                                                      scheduler_, staging_pool_);
     quad_strip_index_buffer = std::make_shared<QuadStripIndexBuffer>(device_, memory_allocator_,
                                                                      scheduler_, staging_pool_);
 }
 
-StagingBufferRef BufferCacheRuntime::UploadStagingBuffer(size_t size) {
-    return staging_pool.Request(size, MemoryUsage::Upload);
+bool BufferCacheRuntime::AllocatePrefetch(uint32_t size, uint32_t& offset, uint8_t*& pointer) {
+    return prefetch_ring.Allocate(size, offset, pointer, scheduler.GetMasterSemaphore());
 }
 
-StagingBufferRef BufferCacheRuntime::DownloadStagingBuffer(size_t size, bool deferred) {
-    return staging_pool.Request(size, MemoryUsage::Download, deferred);
+void BufferCacheRuntime::ReleasePrefetch(uint64_t position) {
+    prefetch_ring.Release(position, scheduler.CurrentTick());
 }
 
 bool BufferCacheRuntime::CanDifferentialReadback(const Buffer& buffer,
                                                 const VideoCommon::BufferCopy& copy) const {
-    if (!differential_readback_enabled) return false;
-
-    if (copy.size < (1ULL << 20) ||
-        copy.size > Common::ReadbackReference::MaxCopySize ||
-        ((copy.src_offset | copy.dst_offset | copy.size) & 3) != 0 ||
-        copy.size + device.GetStorageBufferAlignment() > device.GetMaxStorageBufferRange()) {
-        return false;
-    }
-    if (buffer.SizeBytes() > (128ULL << 20)) {
-        return false;
-    }
-    if (buffer.readback_shadow) return true;
-    const uint64_t used = readback_shadow_budget->used.load(std::memory_order_relaxed);
-    const bool fits = used <= readback_shadow_budget->capacity &&
-                      buffer.SizeBytes() <= readback_shadow_budget->capacity - used;
-    return fits;
-}
-
-void BufferCacheRuntime::InvalidateReadbackReference(Buffer& buffer, uint64_t offset, uint64_t size) {
-    if (buffer.readback_shadow) buffer.readback_shadow->reference.Invalidate(offset, size);
-}
-
-std::shared_ptr<Common::ReadbackCpuReference>
-BufferCacheRuntime::GetReadbackCpuReference(const Buffer& buffer) const {
-    return buffer.readback_shadow->cpu_reference;
+    return copy.size + device.GetStorageBufferAlignment() <= device.GetMaxStorageBufferRange() &&
+           readback_shadows.CanCompare(buffer, copy);
 }
 
 bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBufferRef& data,
@@ -544,22 +506,11 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
             readback_delta_pass = std::make_unique<ReadbackDeltaPass>(
                 device, scheduler, readback_descriptor_pool, readback_descriptor_queue);
         }
-        if (!buffer.readback_shadow) {
-            const uint64_t bytes = buffer.SizeBytes();
-            uint64_t used = readback_shadow_budget->used.load(std::memory_order_relaxed);
-            do {
-                if (used > readback_shadow_budget->capacity ||
-                    bytes > readback_shadow_budget->capacity - used) return false;
-            } while (!readback_shadow_budget->used.compare_exchange_weak(
-                used, used + bytes, std::memory_order_relaxed));
-            try {
-                buffer.readback_shadow = std::make_shared<ReadbackShadow>(
-                    readback_shadow_budget, bytes, CreateBuffer(device, memory_allocator, staging_pool, bytes));
-            } catch (...) {
-                readback_shadow_budget->used.fetch_sub(bytes, std::memory_order_relaxed);
-                throw;
-            }
-            has_readback_references = true;
+        if (!readback_shadows.Ensure(buffer, [&](VideoCommon::ReadbackShadowLease lease, uint64_t bytes) {
+                return std::make_shared<ReadbackShadow>(
+                    std::move(lease), CreateBuffer(device, memory_allocator, staging_pool, bytes));
+            })) {
+            return false;
         }
         Common::ReadbackReference& reference = buffer.readback_shadow->reference;
         const Common::ReadbackReference::Mask valid = reference.ValidMask(copy.src_offset, copy.size);
@@ -571,18 +522,13 @@ bool BufferCacheRuntime::DifferentialReadback(Buffer& buffer, const StagingBuffe
         return true;
     } catch (const vk::Exception& exception) {
         LOG_WARNING(Render_Vulkan, "Differential GPU readback disabled: {}", exception.what());
-        differential_readback_enabled = false;
+        readback_shadows.Disable();
         return false;
     } catch (const std::bad_alloc&) {
         LOG_WARNING(Render_Vulkan, "Differential GPU readback disabled: host reference allocation failed");
-        differential_readback_enabled = false;
+        readback_shadows.Disable();
         return false;
     }
-}
-
-void BufferCacheRuntime::FreeDeferredStagingBuffer(StagingBufferRef& ref) {
-    // The cache only frees readbacks it waited for and copied to guest memory.
-    staging_pool.FreeCompleted(ref);
 }
 
 BufferCacheRuntime::~BufferCacheRuntime() {
@@ -606,46 +552,6 @@ BufferCacheRuntime::~BufferCacheRuntime() {
         }
     }
 }
-bool BufferCacheRuntime::AllocatePrefetch(uint32_t size, uint32_t& offset, uint8_t*& pointer) {
-    if (prefetch_span.empty() || size == 0 || size > PrefetchRingSize / 8) {
-        return false;
-    }
-    uint64_t start = Common::AlignUp(prefetch_head, prefetch_alignment);
-    if (start % PrefetchRingSize + size > PrefetchRingSize) {
-        start = Common::AlignUp(start, PrefetchRingSize);
-    }
-    if (start + size - prefetch_tail > PrefetchRingSize) {
-        MasterSemaphore& master = scheduler.GetMasterSemaphore();
-        master.Refresh();
-        std::scoped_lock lock{prefetch_mutex};
-        while (!prefetch_releases.empty() && master.IsFree(prefetch_releases.front().tick)) {
-            prefetch_tail = std::max(prefetch_tail, prefetch_releases.front().position);
-            prefetch_releases.pop_front();
-        }
-        if (start + size - prefetch_tail > PrefetchRingSize) {
-            return false;
-        }
-    }
-    prefetch_head = start + size;
-    offset = static_cast<uint32_t>(start % PrefetchRingSize);
-    pointer = prefetch_span.data() + offset;
-    return true;
-}
-
-void BufferCacheRuntime::ReleasePrefetch(uint64_t position) {
-    if (position <= prefetch_released) {
-        return;
-    }
-    prefetch_released = position;
-    const uint64_t tick = scheduler.CurrentTick();
-    std::scoped_lock lock{prefetch_mutex};
-    if (!prefetch_releases.empty() && prefetch_releases.back().tick == tick) {
-        prefetch_releases.back().position = position;
-        return;
-    }
-    prefetch_releases.push_back({position, tick});
-}
-
 namespace {
 [[nodiscard]] bool HostImportNeedsPinnedBacking(VkDriverId driver_id) noexcept {
 #ifdef __linux__
@@ -893,10 +799,6 @@ void BufferCacheRuntime::TickFrame(Common::SlotVector<Buffer>& slot_buffers) noe
     slot_buffers.ForEachOccupied([](Buffer& buffer) { buffer.ResetUsageTracking(); });
 }
 
-void BufferCacheRuntime::MarkHostWrite(const Buffer& buffer) {
-    scheduler.MarkBufferWrite(buffer.Handle());
-}
-
 VkBuffer BufferCacheRuntime::WriteTrackBitmap() {
     if (!write_track_bitmap) {
         constexpr uint64_t size = Shader::Backend::SPIRV::WRITE_TRACK_WORDS * sizeof(uint32_t);
@@ -917,7 +819,7 @@ VkBuffer BufferCacheRuntime::WriteTrackBitmap() {
 bool BufferCacheRuntime::CanTrackedReadback(const VideoCommon::BufferCopy& copy,
                                             DAddr device_addr) const {
     // No page has been marked before the first tracking shader bound the bitmap
-    return write_track_bitmap && ((device_addr | copy.src_offset | copy.dst_offset | copy.size) & 3) == 0 &&
+    return write_track_bitmap && VideoCommon::IsWordCopy(copy) && (device_addr & 3) == 0 &&
            copy.size + device.GetStorageBufferAlignment() <= device.GetMaxStorageBufferRange();
 }
 
@@ -965,22 +867,6 @@ void BufferCacheRuntime::TrackedReadback(Buffer& buffer, const StagingBufferRef&
                                 flags.offset + flag_offset, flags.offset + flags.mapped_span.size(),
                                 Shader::Backend::SPIRV::WRITE_TRACK_WORDS * sizeof(uint32_t),
                                 device_addr);
-}
-
-uint64_t BufferCacheRuntime::CurrentTick() const noexcept {
-    return scheduler.CurrentTick();
-}
-
-bool BufferCacheRuntime::IsFree(uint64_t tick) const noexcept {
-    return scheduler.IsFree(tick);
-}
-
-void BufferCacheRuntime::Wait(uint64_t tick) {
-    scheduler.Wait(tick);
-}
-
-void BufferCacheRuntime::Finish() {
-    scheduler.Finish();
 }
 
 void BufferCacheRuntime::NotifyRecorded(uint64_t start_tick) noexcept {
@@ -1273,13 +1159,8 @@ void BufferCacheRuntime::BindHostUint8IndexBuffer(std::span<const uint8_t> indic
         staging = staging_pool.Request(prefix + indices.size() * sizeof(uint16_t), MemoryUsage::Upload);
         widened = reinterpret_cast<uint16_t*>(staging.mapped_span.data()) + skip;
     }
-    if (primitive_restart) {
-        // Vulkan only restarts on the all-ones value of the index type
-        std::ranges::transform(indices, widened,
-                               [](uint8_t index) { return index == 0xFF ? uint16_t{0xFFFF} : uint16_t{index}; });
-    } else {
-        std::ranges::copy(indices, widened);
-    }
+    // Vulkan only restarts on the all-ones value of the index type
+    VideoCommon::WidenIndices(indices, primitive_restart, 0xFF, widened);
     scheduler.InvalidateIndexBinding();
     scheduler.Record([buffer = staging.buffer, offset = staging.offset](vk::CommandBuffer cmdbuf) {
         cmdbuf.BindIndexBuffer(buffer, offset, VK_INDEX_TYPE_UINT16);
@@ -1289,18 +1170,14 @@ void BufferCacheRuntime::BindHostUint8IndexBuffer(std::span<const uint8_t> indic
 void BufferCacheRuntime::BindHostQuadIndexBuffer(std::span<const uint8_t> indices,
                                                  IndexFormat index_format, uint32_t base_vertex,
                                                  uint32_t num_indices, bool is_strip) {
-    // Mirrors vulkan_quad_indexed.comp exactly, corner order included: reversing it
-    // flips the facing and the quad is culled.
-    static constexpr std::array<uint32_t, 6> QUAD_CORNERS{0, 1, 2, 0, 2, 3};
-    static constexpr std::array<uint32_t, 6> STRIP_CORNERS{0, 3, 1, 0, 2, 3};
     const uint32_t index_size = index_format == IndexFormat::UnsignedByte    ? 1
                            : index_format == IndexFormat::UnsignedShort ? 2
                                                                         : 4;
-    const size_t available_indices = indices.size() / index_size;
-    const size_t bounded_indices = std::min<size_t>(num_indices, available_indices);
-    const size_t primitives =
-        bounded_indices < 4 ? 0 : (is_strip ? (bounded_indices - 2) / 2 : bounded_indices / 4);
-    if (primitives == 0) {
+    const uint32_t count = static_cast<uint32_t>(std::min<size_t>(num_indices, indices.size() / index_size));
+    const VideoCommon::IndexExpansion expansion = is_strip ? VideoCommon::IndexExpansion::QuadStrip
+                                                           : VideoCommon::IndexExpansion::Quads;
+    const size_t expanded = VideoCommon::ExpandedIndexCount(expansion, count);
+    if (expanded == 0) {
         ReserveNullBuffer();
         scheduler.InvalidateIndexBinding();
         scheduler.Record([this](vk::CommandBuffer cmdbuf) {
@@ -1308,47 +1185,10 @@ void BufferCacheRuntime::BindHostQuadIndexBuffer(std::span<const uint8_t> indice
         });
         return;
     }
-    const size_t num_tri_vertices = primitives * 6;
-    StagingBufferRef staging = staging_pool.Request(num_tri_vertices * sizeof(uint32_t), MemoryUsage::Upload);
-    uint32_t* const out = reinterpret_cast<uint32_t*>(staging.mapped_span.data());
-    const uint8_t* const src = indices.data();
-    const auto read = [src, index_size](size_t at) -> uint32_t {
-        switch (index_size) {
-        case 1:
-            return src[at];
-        case 2: {
-            uint16_t value;
-            std::memcpy(&value, src + at * 2, sizeof(value));
-            return value;
-        }
-        default: {
-            uint32_t value;
-            std::memcpy(&value, src + at * 4, sizeof(value));
-            return value;
-        }
-        }
-    };
-    const std::array<uint32_t, 6>& corners = is_strip ? STRIP_CORNERS : QUAD_CORNERS;
-    const size_t stride = is_strip ? 2 : 4;
-    if (!is_strip && index_size == 4) {
-        for (size_t id = 0; id < primitives; ++id) {
-            uint32_t q[4];
-            std::memcpy(q, src + id * 16, sizeof(q));
-            uint32_t* const tri = out + id * 6;
-            tri[0] = q[0] + base_vertex;
-            tri[1] = q[1] + base_vertex;
-            tri[2] = q[2] + base_vertex;
-            tri[3] = q[0] + base_vertex;
-            tri[4] = q[2] + base_vertex;
-            tri[5] = q[3] + base_vertex;
-        }
-    } else {
-        for (size_t id = 0; id < primitives; ++id) {
-            for (size_t k = 0; k < 6; ++k) {
-                out[id * 6 + k] = read(id * stride + corners[k]) + base_vertex;
-            }
-        }
-    }
+    const StagingBufferRef staging =
+        staging_pool.Request(expanded * sizeof(uint32_t), MemoryUsage::Upload);
+    VideoCommon::ExpandGuestIndices(expansion, indices.data(), index_size, count, base_vertex,
+                                    reinterpret_cast<uint32_t*>(staging.mapped_span.data()));
     scheduler.InvalidateIndexBinding();
     scheduler.Record([buffer = staging.buffer, offset = staging.offset](vk::CommandBuffer cmdbuf) {
         cmdbuf.BindIndexBuffer(buffer, offset, VK_INDEX_TYPE_UINT32);

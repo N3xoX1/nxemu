@@ -395,7 +395,7 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, uint64_t virtual_address, s
     }
     // Queued releases, and a batch another thread is applying, must reach the pages they were
     // queued for: no batch is applied until the new backing is in place
-    std::unique_lock<std::mutex> release_lk = LockReleasesForMappingChange();
+    std::unique_lock<Common::NamedMutex> release_lk = LockReleasesForMappingChange();
     DetachReadCachedHolds(address, size);
     std::optional<Common::ScopedRangeLock> counter_lk(std::in_place, counter_guard, address, size);
     MoveCachedWatches(address, size, false);
@@ -469,7 +469,7 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
     // After the invalidation: the caches queue nothing more for the region, and what they
     // queued before, even a batch another thread is applying, must reach the pages it was
     // queued for
-    std::unique_lock<std::mutex> release_lk = LockReleasesForMappingChange();
+    std::unique_lock<Common::NamedMutex> release_lk = LockReleasesForMappingChange();
     DetachReadCachedHolds(address, size);
     Common::ScopedRangeLock counter_lk(counter_guard, address, size);
     MoveCachedWatches(address, size, false);

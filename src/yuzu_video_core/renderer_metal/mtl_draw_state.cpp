@@ -8,6 +8,7 @@
 #include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
 #include "yuzu_video_core/renderer_metal/mtl_buffer_cache.h"
 #include "yuzu_video_core/renderer_metal/mtl_draw_state.h"
+#include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
 
 namespace Metal {
 namespace {

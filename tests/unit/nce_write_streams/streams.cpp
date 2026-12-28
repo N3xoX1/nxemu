@@ -74,35 +74,12 @@ struct BufferCache {
         return false;
     }
 
-    struct Tracker {
-        BufferCache* cache;
-        bool IsRegionGpuModified(DAddr addr, uint64_t size) const {
-            return cache->AnyGpuData(addr, size);
-        }
-    } memory_tracker{this};
-    struct Ranges {
-        bool Empty() const {
-            return false;
-        }
-    } gpu_modified_ranges;
-    struct History {
-        bool MayHaveWrites(DAddr, uint64_t) const {
-            return true;
-        }
-    } gpu_write_history;
-
-    bool HasGpuModifiedRanges() const {
-        return !gpu_modified_ranges.Empty();
-    }
-    bool MayHaveGpuWriteHistory(DAddr addr, uint64_t size) const {
-        return gpu_write_history.MayHaveWrites(addr, size);
+    bool MayHaveGpuWrites(DAddr addr, uint64_t size) const {
+        return AnyGpuData(addr, size);
     }
 
     bool AwaitsProtectedDownload(DAddr, uint64_t) const {
         return false;
-    }
-    bool IsRegionGpuModified(DAddr addr, uint64_t size) const {
-        return AnyGpuData(addr, size);
     }
     // Production InvalidateMemory drops the GPU data of the range and marks it CPU-modified
     void InvalidateMemory(DAddr addr, uint64_t size) {

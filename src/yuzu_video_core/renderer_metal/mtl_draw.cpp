@@ -311,7 +311,7 @@ uint32_t IndexOffset(const IndexBufferBinding& binding, const DrawParams& params
 } // Anonymous namespace
 
 void RasterizerMetal::TakeBlockChanges() {
-    IR::MaxwellFrontend& frontend = maxwell3d->draw_manager->IrFrontend();
+    IR::MaxwellFrontend& frontend = maxwell3d->IrFrontend();
     if (frontend.HasChanges()) {
         VideoCommon::Dirty::AddChanges(*maxwell3d, frontend.TakeChanges(), GROUP_FLAGS, 0);
     }
@@ -331,8 +331,7 @@ bool RasterizerMetal::DrawIndirect() {
         return true;
     }
     TakeBlockChanges();
-    const Tegra::Engines::DrawManager::IndirectParams& params =
-        maxwell3d->draw_manager->GetIndirectParams();
+    const IR::IndirectArgs& params = ir_draw->command.indirect;
     if (ir_draw->transform_feedback->enable != 0 && Metal::Options::TransformFeedback()) {
         // Transform feedback capture runs as compute and needs concrete vertex counts on the CPU.
         return false;
@@ -495,7 +494,7 @@ bool RasterizerMetal::PrepareDrawTargets() {
 }
 
 bool RasterizerMetal::SelectDrawPipeline(DrawContext& draw) {
-    ++m_frame_draws;
+    ++frame_draws;
     struct SkipCheckCtx {
         RasterizerMetal* self;
         const IndirectDraw* indirect;
@@ -525,7 +524,7 @@ bool RasterizerMetal::SelectDrawPipeline(DrawContext& draw) {
     GraphicsPipeline* const pipeline =
         m_pipeline_cache.CurrentGraphicsPipeline(can_skip_draw, &skip_ctx);
     if (pipeline == nullptr && m_pipeline_cache.SkippedUnfinished()) {
-        ++m_frame_skipped_draws;
+        ++frame_skipped_draws;
         return false;
     }
     if (pipeline == nullptr) {
@@ -959,9 +958,8 @@ bool RasterizerMetal::ResolveIndirectDraw(DrawContext& draw) {
                     indirect_draw.offset = patched.offset;
                     indirect_draw.stride = patched.stride;
                 } else if (gpu_memory != nullptr) {
-                    const Tegra::Engines::DrawManager::IndirectParams& params =
-                        maxwell3d->draw_manager->GetIndirectParams();
-                    const uint32_t count = gpu_memory->Read<uint32_t>(params.count_start_address);
+                    const uint32_t count =
+                        gpu_memory->Read<uint32_t>(ir_draw->command.indirect.count_start_address);
                     indirect_draw.count = (std::min)(count, indirect_draw.count);
                 }
             }
@@ -1154,8 +1152,11 @@ void RasterizerMetal::OpenDrawPass(DrawContext& draw) {
 }
 
 void RasterizerMetal::UpdateDynamicState(DrawContext& draw) {
-    const DynamicState state =
+    DynamicState state =
         MakeDynamicState(*ir_draw->raster, *ir_draw->depth_stencil, *ir_draw->blend, draw.topology);
+    if (!m_device.SupportsDepth24Stencil8() && IR::IsD24(ir_draw->targets->depth_format)) {
+        state.depth_bias[0] = IR::D24DepthBiasUnits(state.depth_bias[0], program_id);
+    }
     draw.dynamic_changed = !m_dynamic_recorded || m_recorded_dynamic != state;
     if (draw.dynamic_changed) {
         m_dynamic_recorded = true;

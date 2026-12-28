@@ -189,10 +189,6 @@ void StateTracker::AddChanges(Maxwell3D& maxwell3d, const IR::StateChanges& chan
     VideoCommon::Dirty::AddChanges(maxwell3d, changes, GROUP_FLAGS, dynamic_groups);
 }
 
-void StateTracker::SetupTables(Tegra::Control::ChannelState& channel_state) {
-    TakeChangesFromBlocks(channel_state.maxwell_3d->dirty);
-}
-
 void StateTracker::ChangeChannel(Tegra::Control::ChannelState& channel_state) {
     flags = &channel_state.maxwell_3d->dirty.flags;
 }

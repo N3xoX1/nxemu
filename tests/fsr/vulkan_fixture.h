@@ -14,7 +14,7 @@
 #include "yuzu_video_core/host_shaders/vulkan_present_rcas_fp16_frag_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_present_rcas_fp32_frag_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_present_vert_spv.h"
-#include "yuzu_video_core/renderer_vulkan/present/present_push_constants.h"
+#include "yuzu_video_core/present_push_constants.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

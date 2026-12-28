@@ -45,14 +45,12 @@ struct TestRasterizer : VideoCore::RasterizerInterface {
     void BindGraphicsUniformBuffer(size_t stage, uint32_t index, GPUVAddr gpu_addr, uint32_t size) override {}
     void DisableGraphicsUniformBuffer(size_t stage, uint32_t index) override {}
     void SignalFence(std::function<void()>&& func) override {}
-    void SignalMemoryOperationFence(std::function<void()>&& func) override {}
     void WaitForFence() override {}
     void SyncOperation(std::function<void()>&& func) override {}
     void SignalSyncPoint(uint32_t value) override {}
     void SignalSyncPointPassedAtDecode(uint32_t value) override {}
     void SignalReference() override {}
     void ReleaseFences(bool force) override {}
-    void FlushAll() override {}
     RasterizerDownloadArea GetFlushArea(DAddr addr, uint64_t size) override {
         return {};
     }

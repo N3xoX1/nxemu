@@ -3,6 +3,7 @@
 
 #include "nxemu-core/video/fsr_sharpness.h"
 #include "nxemu-module-spec/video.h"
+#include "yuzu_video_core/present.h"
 
 enum class PresentSharpening
 {
@@ -23,4 +24,26 @@ constexpr PresentSharpening GetPresentSharpening(ScalingFilter requested, int ca
                                                               : PresentSharpening::Rcas;
     }
     return SharpeningStrength::FromPercent(cas).IsOff() ? PresentSharpening::None : PresentSharpening::Cas;
+}
+
+// A frame that is not upscaled is sharpened by the pass that draws it.
+constexpr ScalingFilter ResolvePresentFilter(const PresentScaleSelection & selection, PresentSharpening sharpening)
+{
+    if (selection.mode == PresentScaleMode::Upscale || sharpening == PresentSharpening::None) return selection.filter;
+    return sharpening == PresentSharpening::Cas ? ScalingFilter::CasBilinear : ScalingFilter::Fsr;
+}
+
+// Whether that pass must read the frame already reduced to the output size, never the original
+// high-resolution texels. Bilinear+CAS already reconstructs its output-pixel cross in one pass.
+// Area is evaluated once per output pixel; RCAS needs texelFetch on an actual output-sized image,
+// so it also needs a copy when a 1:1 crop is not texel-aligned.
+static inline bool NeedsPresentDownscalePass(const PresentScaleSelection & selection, PresentSharpening sharpening,
+                                             uint32_t width, uint32_t height, const Common::Rectangle<float> & crop)
+{
+    if (selection.mode == PresentScaleMode::Native)
+    {
+        return sharpening == PresentSharpening::Rcas && !IsPresentCropTexelAligned(width, height, crop);
+    }
+    return selection.mode == PresentScaleMode::Downscale && sharpening != PresentSharpening::None &&
+           (selection.filter == ScalingFilter::Area || sharpening == PresentSharpening::Rcas);
 }

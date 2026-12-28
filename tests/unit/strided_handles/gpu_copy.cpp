@@ -336,7 +336,6 @@ int main(int argc, char **argv) {
   channel.kepler_compute =
       std::make_unique<Tegra::Engines::KeplerCompute>(memory.gpu);
   Vulkan::StateTracker state;
-  state.SetupTables(channel);
   state.ChangeChannel(channel);
   Vulkan::Scheduler scheduler{device, state};
   Vulkan::MemoryAllocator allocator{device};
