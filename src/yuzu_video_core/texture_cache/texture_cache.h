@@ -181,6 +181,39 @@ bool TextureCache<P>::QueueGCReadback(ImageId id)
     }
 }
 
+// Sorts the ranges
+inline bool RangesCover(std::span<std::pair<DAddr, DAddr>> ranges, DAddr begin, DAddr end)
+{
+    std::ranges::sort(ranges);
+    for (const std::pair<DAddr, DAddr> & range : ranges)
+    {
+        if (range.first > begin)
+        {
+            break;
+        }
+        begin = std::max(begin, range.second);
+    }
+    return !ranges.empty() && begin >= end;
+}
+
+template <class P>
+bool TextureCache<P>::IsCoveredByNewerWrites(ImageId id, const ImageBase & image)
+{
+    if (True(image.flags & ImageFlagBits::Sparse))
+    {
+        return false;
+    }
+    boost::container::small_vector<std::pair<DAddr, DAddr>, 8> ranges;
+    ForEachImageInRegion(image.cpu_addr, image.guest_size_bytes, [&](ImageId other_id, ImageBase & other) {
+        if (other_id != id && True(other.flags & ImageFlagBits::GpuModified) &&
+            False(other.flags & ImageFlagBits::Sparse) && other.gpu_write_tick > image.gpu_write_tick)
+        {
+            ranges.emplace_back(other.cpu_addr, other.cpu_addr_end);
+        }
+    });
+    return RangesCover(ranges, image.cpu_addr, image.cpu_addr_end);
+}
+
 template <class P>
 void TextureCache<P>::PollGCReadbacks()
 {
@@ -205,7 +238,6 @@ void TextureCache<P>::PollGCReadbacks()
             // newer: every GC pass would cancel and requeue it without retiring it.
             const bool unchanged =
                 image.IsSafeDownload() &&
-                False(image.flags & ImageFlagBits::BadOverlap) &&
                 image.modification_tick == readback.modification_tick &&
                 lru_cache.GetTick(image.lru_index) == readback.last_use_tick &&
                 owner != address_spaces.end() &&
@@ -435,15 +467,15 @@ void TextureCache<P>::RunGarbageCollector()
                 }
             }
         }
-        const bool is_cheap_evict = is_bad_overlap || is_superseded_alias;
-        if (!high_priority_mode && !is_cheap_evict &&
-            True(image.flags & ImageFlagBits::GpuModified) &&
-            False(image.flags & ImageFlagBits::CpuModified))
-        {
-            return false;
-        }
+        const bool holds_gpu_writes = True(image.flags & ImageFlagBits::GpuModified) &&
+                                      False(image.flags & ImageFlagBits::CpuModified);
+        const bool is_cheap_evict =
+            is_superseded_alias ||
+            (is_bad_overlap && (!holds_gpu_writes || IsCoveredByNewerWrites(image_id, image)));
         const bool must_download = image.IsSafeDownload() && !is_cheap_evict;
-        if (!high_priority_mode && must_download)
+        // Without memory pressure, only the overlapping images dynamic resolution leaves behind
+        // are worth a readback
+        if (!high_priority_mode && !is_cheap_evict && holds_gpu_writes && !(is_bad_overlap && must_download))
         {
             return false;
         }
@@ -473,6 +505,10 @@ void TextureCache<P>::RunGarbageCollector()
             must_download ? ImageGpuMemory(image) : nullptr;
         if (image_gpu_memory)
         {
+            if (!high_priority_mode)
+            {
+                return false;
+            }
             if constexpr (SUPPORTS_ASYNC_GC)
             {
                 if (!aggressive_mode && image.unswizzled_size_bytes > 0 &&
@@ -3635,19 +3671,9 @@ TextureCache<P>::NewerOverlapGuard::NewerOverlapGuard(TextureCache & cache_, Ima
                                    }
                                });
     // Saving and restoring ranges that span the whole image only copies bytes for nothing
-    std::sort(ranges.begin(), ranges.end());
-    DAddr covered_end = image.cpu_addr;
-    for (const auto & [lo, hi] : ranges)
+    covered = RangesCover(ranges, image.cpu_addr, image.cpu_addr_end);
+    if (covered)
     {
-        if (lo > covered_end)
-        {
-            break;
-        }
-        covered_end = std::max(covered_end, hi);
-    }
-    if (!ranges.empty() && covered_end >= image.cpu_addr_end)
-    {
-        covered = true;
         return;
     }
     for (const auto & [lo, hi] : ranges)

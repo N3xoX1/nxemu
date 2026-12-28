@@ -4,9 +4,11 @@
 // A backend without a GPU for the production texture cache. Images keep the two storages the
 // Vulkan and Metal ones switch between when they are rescaled, and views remember theirs.
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <span>
 #include <vector>
 
@@ -41,6 +43,9 @@ struct Image;
 
 struct Runtime {
     std::vector<uint8_t> staging;
+    /// Kept until the end: the cache reads them back several frames later
+    std::deque<std::vector<uint8_t>> deferred_staging;
+    uint64_t submission{1};
     uint32_t max_image_dimension{16384};
 
     uint64_t GetDeviceLocalMemory() const {
@@ -53,12 +58,31 @@ struct Runtime {
         return false;
     }
     void TickFrame() {}
-    void Finish() {}
+    void Finish() {
+        ++submission;
+        ++finishes;
+    }
+    uint32_t finishes{};
+    uint64_t CurrentTick() const {
+        return submission;
+    }
+    bool IsFree(uint64_t tick) const {
+        return tick < submission;
+    }
+    void Wait(uint64_t tick) {
+        submission = std::max(submission, tick + 1);
+    }
+    void Flush() {
+        ++submission;
+    }
     AsyncBuffer UploadStagingBuffer(size_t size) {
         staging.resize(size);
         return {staging};
     }
-    AsyncBuffer DownloadStagingBuffer(size_t size, bool = false) {
+    AsyncBuffer DownloadStagingBuffer(size_t size, bool deferred = false) {
+        if (deferred) {
+            return {deferred_staging.emplace_back(size)};
+        }
         staging.resize(size);
         return {staging};
     }
@@ -132,7 +156,13 @@ struct Image : VideoCommon::ImageBase {
             last_uploaded_row = std::max(last_uploaded_row, end);
         }
     }
-    void DownloadMemory(const AsyncBuffer&, std::span<const VideoCommon::BufferImageCopy>) {}
+    /// What every download reads
+    static constexpr uint8_t HOST_CONTENTS = 0x5A;
+    static inline uint32_t downloads{};
+    void DownloadMemory(const AsyncBuffer& map, std::span<const VideoCommon::BufferImageCopy>) {
+        ++downloads;
+        std::ranges::fill(map.mapped_span, HOST_CONTENTS);
+    }
 };
 
 struct ImageView : VideoCommon::ImageViewBase {

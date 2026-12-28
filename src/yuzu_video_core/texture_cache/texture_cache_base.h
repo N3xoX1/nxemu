@@ -992,6 +992,8 @@ private:
     void CancelAsyncDecode(ImageId image_id);
     void TickAsyncDecode();
     bool QueueGCReadback(ImageId id);
+    /// Images the GPU wrote later cover all the guest memory of the image
+    [[nodiscard]] bool IsCoveredByNewerWrites(ImageId id, const ImageBase& image);
     void PollGCReadbacks();
     void CancelPendingDownloads(ImageId id);
     /// CancelPendingDownloads for several images, in one walk of the queued downloads
