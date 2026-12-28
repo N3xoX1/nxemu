@@ -125,10 +125,8 @@ public:
         return 0;
     }
 
-    /// HLE macros only. Applies to the decode side registers the register writes that Execute
-    /// leaves on the execute side registers.
-    virtual void FrontEffects([[maybe_unused]] const std::vector<uint32_t>& parameters,
-                              [[maybe_unused]] bool params_dirty) {}
+    /// HLE macros only. Leaves the registers as the macro of the guest does: Execute only draws.
+    virtual void FrontEffects([[maybe_unused]] const std::vector<uint32_t>& parameters) {}
 
     /// HLE macros only. True when FrontEffects needs the parameters refreshed from memory
     /// when they may have been written by the GPU.
@@ -136,48 +134,11 @@ public:
         return true;
     }
 
-    /// HLE macros only. Registers whose value after Execute depends on the path Execute takes at
-    /// run time. Decode waits for Execute and copies these actual results before continuing.
-    virtual std::span<const uint32_t> FrontEffectRegisters() const {
-        return {};
-    }
-
-    /// HLE macros only. True when, for these final parameters, Execute never changes the
-    /// FrontEffectRegisters on this backend. Otherwise decode marks them stale and reads them
-    /// back from the execute side when it needs them.
-    virtual bool FrontKeepsEffectRegisters([[maybe_unused]] const std::vector<uint32_t>& parameters) const {
+    /// HLE macros only. True when Execute runs on the decode side with final parameters, and
+    /// queues what it does as register writes and commands. The other functions here are for the
+    /// macros that draw with arguments the GPU may have written: they run on the execute side.
+    virtual bool OnlyWrites() const {
         return false;
-    }
-
-    /// HLE macros only. Decode side: when Execute only writes plain registers, queues them as
-    /// register writes instead of a macro call and returns true. The parameters are final.
-    /// Returning false must leave nothing queued, so decide before the first write.
-    virtual bool LowerToWrites([[maybe_unused]] const std::vector<uint32_t>& parameters) {
-        return false;
-    }
-
-    /// HLE macros only. False when Execute writes only registers whose effects the GPU IR
-    /// declares, or raises Maxwell3D's undeclared effects itself.
-    virtual bool ChangesDrawState() const {
-        return true;
-    }
-
-    /// HLE macros only. True when Execute must run without the rasterizer's draw locks held, like
-    /// a clear method does. Macros that change draw state release them too.
-    virtual bool ReleasesDrawLocks() const {
-        return ChangesDrawState();
-    }
-
-    /// HLE macros only. False when Execute never draws or clears: the GPU IR queues its blocks
-    /// only before the macros that do.
-    virtual bool Draws() const {
-        return true;
-    }
-
-    /// HLE macros only. KindMask of the GPU IR blocks (see ir_types.h) that read a register
-    /// Execute leaves changed.
-    virtual uint32_t WrittenIrKinds() const {
-        return ~0U;
     }
 
     /// Passes every write Execute makes to Maxwell3D::FrontMemoryWrite, false when it can't name them

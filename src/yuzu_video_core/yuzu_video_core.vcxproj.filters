@@ -34,7 +34,6 @@
     <ClCompile Include="shader_profile_guest_state.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="shader_profile_journal.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="renderer_vulkan\guest_pipeline_recorder.h"><Filter>Header Files\renderer_vulkan</Filter></ClInclude>
-    <ClInclude Include="renderer_vulkan\guest_recipe_input_cache.h"><Filter>Header Files\renderer_vulkan</Filter></ClInclude>
     <ClInclude Include="pipeline_cache_store.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="shader_profile_audit.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="shader_profile_location.h"><Filter>Header Files</Filter></ClInclude>
@@ -286,6 +285,18 @@
     <ClInclude Include="buffer_cache\usage_tracker.h">
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>
+    <ClInclude Include="buffer_cache\transfer_profile.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="buffer_cache\uniform_prefetch_ring.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="buffer_cache\readback_shadow.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="buffer_cache\index_expansion.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
     <ClInclude Include="buffer_cache\view_index.h">
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>
@@ -439,6 +450,33 @@
     <ClInclude Include="capture.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="incomplete_frame_hold.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="shader_resources.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="gpu_ticks.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="written_buffers.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="completed_keys.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="program_match.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="shader_runtime_state.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="stage_translation.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="vtg_draw.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="cdma_pusher.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -458,6 +496,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="fence_manager.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="fence_profile.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="rare_readbacks.h">
@@ -500,6 +541,15 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="rasterizer_download_area.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="accelerate_dma.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="host_runtime_core.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="rasterizer_core.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="rasterizer_interface.h">
@@ -583,14 +633,14 @@
     <ClInclude Include="renderer_vulkan\descriptor_payload.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
-    <ClInclude Include="renderer_vulkan\descriptor_lookup.h">
-      <Filter>Header Files\renderer_vulkan</Filter>
+    <ClInclude Include="descriptor_lookup.h">
+      <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\numeric_type_variants.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
-    <ClInclude Include="renderer_vulkan\cbuf_size_dependencies.h">
-      <Filter>Header Files\renderer_vulkan</Filter>
+    <ClInclude Include="cbuf_size_dependencies.h">
+      <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_compute_pipeline.h">
       <Filter>Header Files\renderer_vulkan</Filter>
@@ -605,6 +655,9 @@
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_gpu_timer.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\vk_pass_counters.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_pass_profile.h">
@@ -637,8 +690,8 @@
     <ClInclude Include="renderer_vulkan\vk_resource_pool.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
-    <ClInclude Include="renderer_vulkan\upload_order_tracker.h">
-      <Filter>Header Files\renderer_vulkan</Filter>
+    <ClInclude Include="upload_order_tracker.h">
+      <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_scheduler.h">
       <Filter>Header Files\renderer_vulkan</Filter>
@@ -694,8 +747,8 @@
     <ClInclude Include="renderer_vulkan\present\layer.h">
       <Filter>Header Files\renderer_vulkan\present</Filter>
     </ClInclude>
-    <ClInclude Include="renderer_vulkan\present\present_push_constants.h">
-      <Filter>Header Files\renderer_vulkan\present</Filter>
+    <ClInclude Include="present_push_constants.h">
+      <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\present\smaa.h">
       <Filter>Header Files\renderer_vulkan\present</Filter>
@@ -752,6 +805,9 @@
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
     <ClInclude Include="texture_cache\expand_format.h">
+      <Filter>Header Files\texture_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="texture_cache\reinterpret_copies.h">
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
     <ClInclude Include="texture_cache\util.h">
@@ -886,7 +942,13 @@
     <ClInclude Include="recursive_mutex.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="lock_order.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="slot_vector.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="staging_buffer_pool.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="texture_cache\hash.h">
@@ -1011,6 +1073,12 @@
     <ClCompile Include="renderer_null\renderer_null.cpp">
       <Filter>Source Files\renderer_null</Filter>
     </ClCompile>
+    <ClCompile Include="shader_runtime_state.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="stage_translation.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="cdma_pusher.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -1042,6 +1110,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="memory_manager.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="lock_order.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="renderer_base.cpp">
@@ -1105,9 +1176,6 @@
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_draw_verify.cpp">
-      <Filter>Source Files\renderer_vulkan</Filter>
-    </ClCompile>
-    <ClCompile Include="renderer_vulkan\vk_fence_manager.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_gpu_timer.cpp">
@@ -1216,6 +1284,9 @@
       <Filter>Source Files\texture_cache</Filter>
     </ClCompile>
     <ClCompile Include="texture_cache\expand_format.cpp">
+      <Filter>Source Files\texture_cache</Filter>
+    </ClCompile>
+    <ClCompile Include="texture_cache\reinterpret_copies.cpp">
       <Filter>Source Files\texture_cache</Filter>
     </ClCompile>
     <ClCompile Include="texture_cache\util.cpp">

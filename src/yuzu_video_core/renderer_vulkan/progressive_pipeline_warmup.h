@@ -15,18 +15,6 @@
 
 namespace Vulkan {
 
-// True when speculative builds should leave the video memory to the game. The budget is the one the texture and
-// buffer caches work with: from their critical level (a fifth of it, of 4 GiB at most, left free) they evict what is
-// still in use. This stops a little before. A fixed share would be past that level on a 4 GiB budget, and would leave
-// several GiB unused on a large one.
-[[nodiscard]] constexpr bool SpeculativeBuildsUnderPressure(std::uint64_t usage, std::uint64_t budget) noexcept {
-    constexpr std::uint64_t MiB = 1024 * 1024;
-    if (budget == 0) return false; // Unknown.
-    const std::uint64_t critical_vacancy = std::min<std::uint64_t>(budget, 4096 * MiB) / 5;
-    const std::uint64_t margin = std::min<std::uint64_t>(budget / 16, 256 * MiB);
-    return usage >= budget - critical_vacancy - margin;
-}
-
 // Holds admission back while under_pressure answers true. It is asked on the admission thread, without the lock.
 // Nothing queued or built is discarded, and Demand never waits for it.
 struct WarmupPressurePolicy {

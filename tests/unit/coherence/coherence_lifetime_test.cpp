@@ -219,11 +219,6 @@ void TestCoherenceVerifyAndAliases() {
     }
 
     // Wave R1: unified lock-free device-space hints.
-    assert(!cm.MayHaveGpuWriteHistory(0x100000, 4096));
-    cm.MarkGpuWriteHistory(0x100000, 4096);
-    assert(cm.MayHaveGpuWriteHistory(0x100000, 4096));
-    assert(!cm.MayHaveGpuWriteHistory(0x200000, 4096));
-
     const std::uint64_t ce0 = cm.ComputeWriteEpoch();
     assert(!cm.MayHaveComputeWrites(0x300000, 4096));
     cm.MarkComputeWrite(0x300000, 4096);
@@ -244,10 +239,7 @@ void TestCoherenceVerifyAndAliases() {
     assert(!cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Buffer, 0x500000, 64));
     cm.ProtectDownloads(Manager::ProtectedDomain::Buffer, p_ranges);
     assert(cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Buffer, 0x500000, 64));
-    assert(cm.AwaitsAnyProtectedDownload(0x500000, 64));
     assert(!cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Image, 0x500000, 64));
-    assert(cm.IsRangeProtected(Manager::ProtectedDomain::Buffer, 0x500000, 0x500080));
-    assert(!cm.IsRangeProtected(Manager::ProtectedDomain::Buffer, 0x500000, 0x500100));
 
     // Releasing only the first sub-range MUST keep the page protected because the second sub-range
     // on the same 4 KiB page is still in flight.
@@ -255,7 +247,6 @@ void TestCoherenceVerifyAndAliases() {
     const std::array<std::pair<std::uint64_t, std::uint64_t>, 1> r_second{p_ranges[1]};
     cm.ReleaseProtectedDownloads(Manager::ProtectedDomain::Buffer, r_first);
     assert(cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Buffer, 0x500200, 64));
-    assert(!cm.IsRangeProtected(Manager::ProtectedDomain::Buffer, 0x500000, 0x500080));
     cm.ReleaseProtectedDownloads(Manager::ProtectedDomain::Buffer, r_second);
     assert(!cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Buffer, 0x500000, 4096));
 }
@@ -342,7 +333,7 @@ void TestWaveR2BufferRangeRetirement() {
     cm.AddBufferGpuModifiedRange(0x40200, 128);
     assert(page_add_count == 1);
     assert(page_sub_count == 0);
-    assert(cm.HasBufferGpuModifiedRanges());
+    assert(cm.IsBufferRegionGpuModified(0, 1ULL << 33));
     assert(cm.AnyGpuModifiedDevicePages(0x40000, 4096));
     assert(cm.IsBufferRegionGpuModified(0x40000, 64));
     assert(!cm.IsBufferRegionGpuModified(0x40100, 64));
@@ -382,7 +373,7 @@ void TestWaveR2BufferRangeRetirement() {
     cm.CancelBufferPendingGpuRanges(0x40200, 128);
     assert(!cm.HasUncommittedBufferFlushes());
     cm.SubtractBufferGpuModifiedRangeDeferred(0x40200, 128);
-    assert(!cm.HasBufferGpuModifiedRanges());
+    assert(!cm.IsBufferRegionGpuModified(0, 1ULL << 33));
     assert(cm.AnyGpuModifiedDevicePages(0x40000, 4096));
     cm.SyncBufferGpuModifiedDevicePages(0x40200, 128);
     assert(!cm.AnyGpuModifiedDevicePages(0x40000, 4096));
@@ -402,7 +393,6 @@ void TestWaveR5QueryPageTracking() {
     assert(!cm.AnyQueryActiveAsyncPages(0x60000, 4096));
     assert(!cm.AnyQueryProtectedResultPages(0x60000, 4096));
     assert(!cm.IsQueryHeldResultPage(0x60000));
-    assert(!cm.AwaitsAnyProtectedDownload(0x60000, 16));
 
     cm.SetQueryActiveAsyncPage(0x60000);
     cm.SetQueryHeldResultPage(0x60000);
@@ -410,12 +400,9 @@ void TestWaveR5QueryPageTracking() {
     assert(cm.AnyQueryActiveAsyncPages(0x60000, 16));
     assert(cm.AnyQueryProtectedResultPages(0x60000, 16));
     assert(cm.IsQueryHeldResultPage(0x60000));
-    assert(cm.AwaitsAnyProtectedDownload(0x60000, 16));
-    assert(!cm.AwaitsProtectedBufferOrImageDownload(0x60000, 16));
 
     cm.ClearQueryProtectedResultPage(0x60000);
     assert(!cm.AnyQueryProtectedResultPages(0x60000, 16));
-    assert(!cm.AwaitsAnyProtectedDownload(0x60000, 16));
     assert(cm.IsQueryHeldResultPage(0x60000));
 
     cm.ClearQueryHeldResultPage(0x60000);

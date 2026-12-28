@@ -158,12 +158,11 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
         return;
     }
 
-    if (HoldIncompleteFrame()) {
+    if (m_incomplete_frames.Hold(m_rasterizer.TakeFrameDraws())) {
         m_scheduler.Record([](CommandContext& context) { context.EndEncoding(); });
         m_scheduler.Flush();
         return;
     }
-    m_presented_once = true;
 
     const Layout::FramebufferLayout& layout = render_window.GetFramebufferLayout();
     if (layout.width == 0 || layout.height == 0) {
@@ -222,8 +221,7 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
         m_blit_screen.Draw(source, target, width, height, crop.left, crop.top, crop.right,
                            crop.bottom, config.blending, !drew_any, layout.screen,
                            /*apply_post_processing=*/true,
-                           True(config.transform_flags &
-                                Service::android::BufferTransformFlags::Rotate90));
+                           config.transform_flags);
         drew_any = true;
     }
     VideoCore::PublishPresentationStatus(false, screen_width, screen_height,
@@ -262,32 +260,6 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
     RenderScreenshot(framebuffers);
 }
 
-bool RendererMetal::HoldIncompleteFrame() {
-    // A scene that just loaded compiles many pipelines at once, and its first frames miss many
-    // draws. Those frames are not shown: the screen keeps the previous frame, often the
-    // transition, while emulation goes on. During play, a few missing draws are better than a
-    // frozen screen, so frames are held only right after a scene change, and never for long.
-    constexpr std::chrono::milliseconds scene_change_window{1000};
-    constexpr std::chrono::milliseconds max_hold{1500};
-    constexpr uint32_t incomplete_percent = 10;
-    const RasterizerMetal::FrameDraws draws = m_rasterizer.TakeFrameDraws();
-    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-    if (draws.new_render_targets) {
-        m_last_new_render_target = now;
-    }
-    const bool incomplete =
-        draws.skipped > 0 && draws.skipped * 100 >= draws.total * incomplete_percent;
-    if (!incomplete) {
-        m_incomplete_since.reset();
-    } else if (!m_incomplete_since) {
-        m_incomplete_since = now;
-        m_hold_incomplete =
-            m_last_new_render_target && now - *m_last_new_render_target < scene_change_window;
-    }
-    return incomplete && m_hold_incomplete && m_presented_once &&
-           now - *m_incomplete_since < max_hold;
-}
-
 void RendererMetal::RenderScreenshot(std::span<const Tegra::FramebufferConfig> framebuffers) {
     if (!renderer_settings.screenshot_requested) {
         return;
@@ -313,8 +285,8 @@ void RendererMetal::RenderScreenshot(std::span<const Tegra::FramebufferConfig> f
         }
         MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::alloc()->init();
         descriptor->setTextureType(MTL::TextureType2D);
-        // sRGB like the drawable, so the bytes read back are the ones that are displayed.
-        descriptor->setPixelFormat(MTL::PixelFormatBGRA8Unorm_sRGB);
+        // Like the display's frames, so the bytes read back are the ones that are displayed.
+        descriptor->setPixelFormat(MTL::PixelFormatBGRA8Unorm);
         descriptor->setWidth(width);
         descriptor->setHeight(height);
         descriptor->setMipmapLevelCount(1);
@@ -359,8 +331,7 @@ void RendererMetal::RenderScreenshot(std::span<const Tegra::FramebufferConfig> f
         m_blit_screen.Draw(source, m_screenshot_texture.get(), width, height, crop.left, crop.top,
                            crop.right, crop.bottom, config.blending, !drew_any, layout.screen,
                            /*apply_post_processing=*/true,
-                           True(config.transform_flags &
-                                Service::android::BufferTransformFlags::Rotate90));
+                           config.transform_flags);
         drew_any = true;
     }
     if (!drew_any) {
@@ -401,8 +372,8 @@ void RendererMetal::RenderCaptureLayerLocked(
         MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::alloc()->init();
         descriptor->setTextureType(MTL::TextureType2D);
         // VideoCore::Capture::Format is A8B8G8R8_UNORM (RGBA, sRGB-encoded bytes).
-        // Rendering into RGBA8Unorm_sRGB keeps the display transfer curve intact.
-        descriptor->setPixelFormat(MTL::PixelFormatRGBA8Unorm_sRGB);
+        // The filters keep the display transfer curve of the guest's bytes.
+        descriptor->setPixelFormat(MTL::PixelFormatRGBA8Unorm);
         descriptor->setWidth(LinearWidth);
         descriptor->setHeight(LinearHeight);
         descriptor->setMipmapLevelCount(1);
@@ -433,8 +404,7 @@ void RendererMetal::RenderCaptureLayerLocked(
         m_blit_screen.Draw(source, m_capture_texture.get(), LinearWidth, LinearHeight, crop.left,
                            crop.top, crop.right, crop.bottom, config.blending, !drew_any, {},
                            /*apply_post_processing=*/false,
-                           True(config.transform_flags &
-                                Service::android::BufferTransformFlags::Rotate90));
+                           config.transform_flags);
         drew_any = true;
     }
 }

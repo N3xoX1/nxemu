@@ -22,6 +22,7 @@
 #include "yuzu_video_core/framebuffer_config.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/gpu.h"
+#include "yuzu_video_core/lock_order.h"
 
 namespace Tegra {
 struct FramebufferConfig;
@@ -185,9 +186,9 @@ struct SynchState final {
     using CommandQueue = Common::MPSCQueue<CommandDataContainer>;
     // Mapping notifications may download images and record renderer commands.
     // They must not race the GPU command/composite producer.
-    std::recursive_mutex execution_mutex;
+    Common::NamedRecursiveMutex execution_mutex{Common::LockOrder::GpuExecution};
     /// Held by the decode thread while it runs a command
-    std::recursive_mutex decode_mutex;
+    Common::NamedRecursiveMutex decode_mutex{"GPU decode"};
     BackQueue back;
     std::mutex write_lock;
     CommandQueue queue;

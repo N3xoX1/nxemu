@@ -23,6 +23,7 @@
 #include "yuzu_video_core/texture_cache/hash.h"
 #include "common/literals.h"
 #include "yuzu_video_core/lru_cache.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "common/polyfill_ranges.h"
 #include "common/range_sets.h"
 #include "yuzu_video_core/recursive_mutex.h"
@@ -142,23 +143,20 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
 
     static constexpr size_t UNSET_CHANNEL{std::numeric_limits<size_t>::max()};
 
-    static constexpr int64_t TARGET_THRESHOLD = 4_GiB;
-    static constexpr int64_t DEFAULT_EXPECTED_MEMORY = 1_GiB + 125_MiB;
-    static constexpr int64_t DEFAULT_CRITICAL_MEMORY = 1_GiB + 625_MiB;
+    static constexpr MemoryBudget::Floor MEMORY_FLOOR{.expected = 1_GiB + 125_MiB, .critical = 1_GiB + 625_MiB};
     static constexpr size_t GC_EMERGENCY_COUNTS = 2;
     static constexpr uint64_t COSTLY_KEEP_TICKS = 300;
 
     using Runtime = typename P::Runtime;
     static constexpr bool SUPPORTS_ASYNC_GC =
         IMPLEMENTS_ASYNC_DOWNLOADS && requires(Runtime& backend, uint64_t tick) {
-            backend.GetReadbackTick();
-            backend.IsReadbackReady(tick);
-            backend.WaitReadback(tick);
-            backend.SubmitReadbacks();
+            backend.CurrentTick();
+            backend.IsFree(tick);
+            backend.Wait(tick);
+            backend.Flush();
         };
     using Image = typename P::Image;
     using ImageAlloc = typename P::ImageAlloc;
-    using ImageView = typename P::ImageView;
     using Sampler = typename P::Sampler;
     using Framebuffer = typename P::Framebuffer;
     using AsyncBuffer = typename P::AsyncBuffer;
@@ -172,6 +170,8 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
     };
 
 public:
+    using ImageView = typename P::ImageView;
+
     /// The render targets and the descriptor tables come from these blocks, set by the rasterizer.
     const VideoCommon::IR::DrawBlocks* ir_draw{};
 
@@ -634,9 +634,6 @@ public:
     /// Return true when there are uncommitted images to be downloaded
     [[nodiscard]] bool HasUncommittedFlushes() const noexcept;
 
-    /// Return true when the caller should wait for async downloads
-    [[nodiscard]] bool ShouldWaitAsyncFlushes() const noexcept;
-
     /// Return true when the last committed downloads could be read by the CPU before they are
     /// published
     [[nodiscard]] bool LastCommitUnprotected() const noexcept {
@@ -736,7 +733,7 @@ public:
     void PrepareImage(ImageId image_id, bool is_modification, bool invalidate,
                       const SubresourceRange* write = nullptr, uint32_t width = 0);
 
-    Common::RecursiveMutex mutex;
+    Common::RecursiveMutex mutex{"texture cache"};
     /// Set when a render target with PreemtiveDownload is unbound so the rasterizer
     /// can commit its readback copy promptly instead of waiting for the next guest fence.
     std::atomic<bool> has_pending_readback_commit{false};
@@ -1042,16 +1039,16 @@ private:
     {
         if constexpr (requires { runtime.ReadbackTickSource(); })
         {
-            // The same tick GetReadbackTick() returns, without a call on every draw
+            // The same tick CurrentTick() returns, without a call on every draw
             if (!readback_tick_source) [[unlikely]]
             {
                 readback_tick_source = runtime.ReadbackTickSource();
             }
             return readback_tick_source->load(std::memory_order_acquire);
         }
-        else if constexpr (requires { runtime.GetReadbackTick(); })
+        else if constexpr (requires { runtime.CurrentTick(); })
         {
-            return runtime.GetReadbackTick();
+            return runtime.CurrentTick();
         }
         else
         {
@@ -1078,10 +1075,7 @@ private:
     uint32_t current_visit_pass = 0;
     uint64_t total_used_memory = 0;
     uint64_t dimensions_memory = 0;
-    uint64_t minimum_memory;
-    uint64_t expected_memory;
-    uint64_t critical_memory;
-    uint64_t emergency_memory;
+    MemoryBudget memory_levels;
 
     bool PublishObservedReadback(const ImageBase& image, std::span<const BufferImageCopy> copies,
                                  std::span<const uint8_t> memory, uint64_t observation_serial,

@@ -49,6 +49,9 @@
     <ClInclude Include="video_settings_identifiers.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="gpu_sync_level.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="video_enum_strings.h">
       <Filter>Header Files</Filter>
     </ClInclude>

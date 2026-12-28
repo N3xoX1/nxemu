@@ -404,7 +404,7 @@ void DmaPusher::ArmMemoryOperationSync()
     memory_operation_sync_ready.store(false, std::memory_order_relaxed);
     memory_operation_sync_state = MemoryOperationSyncState::Armed;
     PostBack([this]() {
-        rasterizer->SignalMemoryOperationFence([this]() {
+        rasterizer->SignalFence([this]() {
             memory_operation_sync_ready.store(true, std::memory_order_release);
             memory_operation_sync_ready.notify_one();
         });

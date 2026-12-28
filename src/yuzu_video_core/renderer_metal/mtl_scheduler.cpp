@@ -181,13 +181,7 @@ Scheduler::~Scheduler() {
 }
 
 void Scheduler::AcquireNewChunk() {
-    std::scoped_lock lock{reserve_mutex};
-    if (chunk_reserve.empty()) {
-        chunk = std::make_unique<CommandChunk>();
-        return;
-    }
-    chunk = std::move(chunk_reserve.back());
-    chunk_reserve.pop_back();
+    chunk = chunk_reserve.Take();
 }
 
 void Scheduler::CreateMetal4Bindings() {
@@ -502,8 +496,7 @@ void Scheduler::WorkerBeginUpload() {
     mtl4_upload_has_work = false;
     mtl4_upload_table_bound = false;
     mtl4_upload_dispatched = false;
-    upload_written_ranges.clear();
-    upload_buffer_bounds.clear();
+    upload_order.Reset();
 }
 
 MTL4::CommandBuffer* Scheduler::WorkerFinishUpload() {
@@ -693,8 +686,7 @@ uint64_t Scheduler::FlushLocked(std::unique_lock<std::mutex>& lock,
     pass_storage_writes.store(false, std::memory_order_relaxed);
     flush_at_pass_boundary.store(false, std::memory_order_relaxed);
     passes_since_flush.store(0, std::memory_order_relaxed);
-    written_buffers.clear();
-    all_buffers_written = false;
+    written_buffers.Clear();
     DispatchWorkLocked();
     lock.unlock();
     return signal_tick;
@@ -707,20 +699,8 @@ bool Scheduler::IsCurrentRenderPass(const RenderPassState& state) const noexcept
 }
 
 void Scheduler::MarkBufferWrite(const MTL::Buffer* buffer) {
-    static constexpr size_t MAX_WRITTEN_BUFFERS = 64;
-    if (buffer == nullptr) {
-        return;
-    }
     std::scoped_lock lock{chunk_mutex};
-    if (all_buffers_written ||
-        std::ranges::find(written_buffers, buffer) != written_buffers.end()) {
-        return;
-    }
-    if (written_buffers.size() == MAX_WRITTEN_BUFFERS) {
-        all_buffers_written = true;
-        return;
-    }
-    written_buffers.push_back(buffer);
+    written_buffers.Mark(buffer);
 }
 
 bool Scheduler::IsBufferWritten(const MTL::Buffer* buffer) const noexcept {
@@ -728,13 +708,12 @@ bool Scheduler::IsBufferWritten(const MTL::Buffer* buffer) const noexcept {
         return false;
     }
     std::scoped_lock lock{chunk_mutex};
-    return all_buffers_written ||
-           std::ranges::find(written_buffers, buffer) != written_buffers.end();
+    return written_buffers.Contains(buffer);
 }
 
 bool Scheduler::HasWrittenBuffers() const noexcept {
     std::scoped_lock lock{chunk_mutex};
-    return all_buffers_written || !written_buffers.empty();
+    return !written_buffers.Empty();
 }
 
 uint64_t Scheduler::Flush(std::function<void()> after_commit) {
@@ -928,11 +907,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
                 if (has_submit) {
                     AllocateNewCommandBuffer();
                 }
-                std::scoped_lock reserve_lock{reserve_mutex};
-                constexpr size_t MAX_RESERVED_CHUNKS = 64;
-                if (chunk_reserve.size() < MAX_RESERVED_CHUNKS) {
-                    chunk_reserve.emplace_back(std::move(work));
-                }
+                chunk_reserve.Give(std::move(work));
                 continue;
             }
             quick_idles = (quick_idles << 1) | 1U;
@@ -967,11 +942,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
             }
         }
 
-        std::scoped_lock reserve_lock{reserve_mutex};
-        constexpr size_t MAX_RESERVED_CHUNKS = 64;
-        if (chunk_reserve.size() < MAX_RESERVED_CHUNKS) {
-            chunk_reserve.emplace_back(std::move(work));
-        }
+        chunk_reserve.Give(std::move(work));
     }
 
     WorkerEndEncoding();

@@ -4,12 +4,16 @@
 #include "yuzu_video_core/host_shaders/present_area_frag_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_present_frag_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_present_vert_spv.h"
-#include "yuzu_video_core/renderer_vulkan/present/present_push_constants.h"
+#include "yuzu_video_core/present_push_constants.h"
 #include "yuzu_video_core/renderer_vulkan/present/util.h"
 #include "yuzu_video_core/renderer_vulkan/vk_shader_util.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 
 namespace Vulkan {
+using VideoCore::MakeOrthographicTransform;
+using VideoCore::PresentPushConstants;
+using VideoCore::ScreenRectVertex;
+
 CatmullPass::CatmullPass(const Device &device_, MemoryAllocator &allocator, size_t image_count,
                          VkExtent2D output_extent, ScalingFilter filter)
     : device(device_), extent(output_extent),

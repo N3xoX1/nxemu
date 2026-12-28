@@ -7,6 +7,8 @@
 #include <cstddef>
 #include <cstring>
 
+#include "common/asserts.h"
+#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/textures/decoders.h"
 
@@ -324,6 +326,198 @@ ClearCommand LowerClear(const MaxwellRegs& regs, std::uint32_t layers) {
     result.viewport_clip = regs.clear_control.use_viewport_clip0 != 0;
     result.upper_left = regs.window_origin.mode == MaxwellRegs::WindowOrigin::Mode::UpperLeft;
     return result;
+}
+
+DrawTextureCommand LowerDrawTexture(const MaxwellRegs& regs) {
+    DrawTextureCommand result{};
+    result.dst_x0 = static_cast<float>(regs.draw_texture.dst_x0) / 4096.f;
+    result.dst_y0 = static_cast<float>(regs.draw_texture.dst_y0) / 4096.f;
+    const float dst_width = static_cast<float>(regs.draw_texture.dst_width) / 4096.f;
+    const float dst_height = static_cast<float>(regs.draw_texture.dst_height) / 4096.f;
+    const bool lower_left = regs.window_origin.mode != MaxwellRegs::WindowOrigin::Mode::UpperLeft;
+    if (lower_left) {
+        result.dst_y0 = static_cast<float>(regs.surface_clip.height) - result.dst_y0;
+    }
+    result.dst_x1 = result.dst_x0 + dst_width;
+    result.dst_y1 = result.dst_y0 + dst_height;
+    result.src_x0 = static_cast<float>(regs.draw_texture.src_x0) / 4096.f;
+    result.src_y0 = static_cast<float>(regs.draw_texture.src_y0) / 4096.f;
+    result.src_x1 = (static_cast<float>(regs.draw_texture.dx_du) / 4294967296.f) * dst_width +
+                    result.src_x0;
+    result.src_y1 = (static_cast<float>(regs.draw_texture.dy_dv) / 4294967296.f) * dst_height +
+                    result.src_y0;
+    result.src_sampler = regs.draw_texture.src_sampler;
+    result.src_texture = regs.draw_texture.src_texture;
+    return result;
+}
+
+Predicate LowerPredicate(const MaxwellRegs& regs) {
+    using RenderEnable = MaxwellRegs::RenderEnable;
+    using Mode = Predicate::Mode;
+    Mode mode = Mode::Disabled;
+    if (regs.render_enable_override == RenderEnable::Override::NeverRender) {
+        mode = Mode::Never;
+    } else if (regs.render_enable_override != RenderEnable::Override::AlwaysRender) {
+        switch (regs.render_enable.mode) {
+        case RenderEnable::Mode::True:
+            break;
+        case RenderEnable::Mode::False:
+            mode = Mode::Never;
+            break;
+        case RenderEnable::Mode::Conditional:
+            mode = Mode::Conditional;
+            break;
+        case RenderEnable::Mode::IfEqual:
+            mode = Mode::IfEqual;
+            break;
+        case RenderEnable::Mode::IfNotEqual:
+            mode = Mode::IfNotEqual;
+            break;
+        default:
+            UNIMPLEMENTED_MSG("Unimplemented render condition");
+            break;
+        }
+    }
+    return {.address = regs.render_enable.Address(), .mode = mode, .pad = 0};
+}
+
+FeedbackState LowerFeedback(const MaxwellRegs& regs) {
+    FeedbackState state{};
+    state.enabled = regs.transform_feedback_enabled != 0 ? 1 : 0;
+    static_assert(MaxwellRegs::NumTransformFeedbackBuffers == state.buffers.size());
+    for (std::size_t i = 0; i < state.buffers.size(); ++i) {
+        const MaxwellRegs::TransformFeedback::Control& control =
+            regs.transform_feedback.controls[i];
+        state.buffers[i] = {control.stream, control.stride,
+                            ToFlag(regs.transform_feedback.buffers[i].enable)};
+    }
+    return state;
+}
+
+std::optional<QueryCommand> LowerQuery(const MaxwellRegs& regs) {
+    using Operation = MaxwellRegs::ReportSemaphore::Operation;
+    const MaxwellRegs::ReportSemaphore& report = regs.report_semaphore;
+    QueryPropertiesFlags flags{};
+    if (report.query.short_query == 0) {
+        flags |= QueryPropertiesFlags::HasTimeout;
+    }
+    switch (report.query.operation) {
+    case Operation::Release:
+        if (report.query.short_query != 0) {
+            flags |= QueryPropertiesFlags::IsAFence;
+        }
+        break;
+    case Operation::ReportOnly:
+        break;
+    case Operation::Acquire:
+        // TODO(Blinkhawk): Under this operation, the GPU waits for the CPU to write a value that
+        // matches the current payload.
+        UNIMPLEMENTED_MSG("Unimplemented query operation ACQUIRE");
+        return std::nullopt;
+    case Operation::Trap:
+        UNIMPLEMENTED_MSG("Unimplemented query operation TRAP");
+        return std::nullopt;
+    default:
+        UNIMPLEMENTED_MSG("Unknown query operation");
+        return std::nullopt;
+    }
+    return QueryCommand{
+        .gpu_addr = report.Address(),
+        .type = static_cast<QueryType>(report.query.report.Value()),
+        .flags = flags,
+        .payload = report.payload,
+        .subreport = report.query.sub_report,
+    };
+}
+
+QueryType LowerCounterReset(const MaxwellRegs& regs) {
+    using ClearReport = MaxwellRegs::ClearReport;
+    switch (regs.clear_report_value) {
+    case ClearReport::ZPassPixelCount:
+        return QueryType::ZPassPixelCount64;
+    case ClearReport::StreamingPrimitivesSucceeded:
+        return QueryType::StreamingPrimitivesSucceeded;
+    case ClearReport::PrimitivesGenerated:
+        return QueryType::PrimitivesGenerated;
+    case ClearReport::VtgPrimitivesOut:
+        return QueryType::VtgPrimitivesOut;
+    default:
+        LOG_DEBUG(HW_GPU, "Unimplemented counter reset={}", regs.clear_report_value);
+        return QueryType::Payload;
+    }
+}
+
+namespace {
+Topology ToTopology(MaxwellRegs::PrimitiveTopology topology) {
+    // The IR enum follows the hardware order, checked here so a reorder breaks the build
+    static_assert(static_cast<int>(Topology::Patches) ==
+                  static_cast<int>(MaxwellRegs::PrimitiveTopology::Patches));
+    return static_cast<Topology>(static_cast<std::uint32_t>(topology));
+}
+
+IndexFormat ToIndexFormat(MaxwellRegs::IndexFormat format) {
+    switch (format) {
+    case MaxwellRegs::IndexFormat::UnsignedByte:
+        return IndexFormat::U8;
+    case MaxwellRegs::IndexFormat::UnsignedShort:
+        return IndexFormat::U16;
+    case MaxwellRegs::IndexFormat::UnsignedInt:
+    default:
+        return IndexFormat::U32;
+    }
+}
+} // namespace
+
+DrawArgs LowerArrayDraw(MaxwellRegs::PrimitiveTopology topology, std::uint32_t first,
+                        std::uint32_t count, std::uint32_t base_instance,
+                        std::uint32_t instance_count) {
+    DrawArgs args{};
+    args.first = first;
+    args.count = count;
+    args.base_instance = base_instance;
+    args.instance_count = instance_count;
+    args.topology = ToTopology(topology);
+    args.index_format = IndexFormat::U8;
+    return args;
+}
+
+DrawArgs LowerIndexedDraw(MaxwellRegs::PrimitiveTopology topology,
+                          const MaxwellRegs::IndexBuffer& buffer, std::uint32_t first,
+                          std::uint32_t count, std::uint32_t base_vertex,
+                          std::uint32_t base_instance, std::uint32_t instance_count) {
+    DrawArgs args{};
+    args.index_address = buffer.StartAddress();
+    args.index_limit = buffer.EndAddress();
+    args.first = first;
+    args.count = count;
+    args.base_vertex = static_cast<std::int32_t>(base_vertex);
+    args.base_instance = base_instance;
+    args.instance_count = instance_count;
+    args.topology = ToTopology(topology);
+    args.index_format = ToIndexFormat(buffer.format);
+    args.indexed = 1;
+    return args;
+}
+
+std::optional<MaxwellRegs::PrimitiveTopology> TopologyOverride(const MaxwellRegs& regs) {
+    using Topology = MaxwellRegs::PrimitiveTopology;
+    using Override = MaxwellRegs::PrimitiveTopologyOverride;
+    if (regs.primitive_topology_control !=
+        MaxwellRegs::PrimitiveTopologyControl::UseSeparateState) {
+        return std::nullopt;
+    }
+    switch (regs.topology_override) {
+    case Override::None:
+        return std::nullopt;
+    case Override::Points:
+        return Topology::Points;
+    case Override::Lines:
+        return Topology::Lines;
+    case Override::LineStrip:
+        return Topology::LineStrip;
+    default:
+        return static_cast<Topology>(regs.topology_override);
+    }
 }
 
 void Lower(const MaxwellRegs& regs, TargetsBlock& block) {
@@ -798,6 +992,14 @@ std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses() {
     mark(IR_FIELD(transform_feedback), BlockKind::TransformFeedback);
     mark(IR_FIELD(transform_feedback_enabled), BlockKind::TransformFeedback);
     mark(IR_FIELD(stream_out_layout), BlockKind::TransformFeedback);
+    // What LowerFeedback reads
+    const auto mark_feedback = [&table](std::size_t first, std::size_t bytes, RegisterUse use) {
+        for (std::size_t i = first; i < first + bytes / 4; ++i) {
+            table[i] |= use;
+        }
+    };
+    mark_feedback(IR_FIELD(transform_feedback), FeedbackBit);
+    mark_feedback(IR_FIELD(transform_feedback_enabled), RegisterUse{FeedbackBit | FeedbackSessionBit});
 #undef IR_FIELD
     return table;
 }

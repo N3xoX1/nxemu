@@ -10,6 +10,7 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -26,6 +27,7 @@
 #include "yuzu_shader_recompiler/backend/bindings.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_shader_recompiler/stage.h"
+#include "yuzu_video_core/descriptor_lookup.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
 
@@ -86,56 +88,24 @@ struct MslShader {
     uint32_t table_argument_buffer_slots{};
 };
 
-/// Compact subset of Shader::Info retained on compiled pipelines after MSL
-/// translation finishes. Shader::Info embeds large static_vectors for every
-/// descriptor kind (~15 KiB per stage); replacing them with exact-sized
-/// std::vectors cuts per-pipeline host RAM dramatically.
-struct CompactStageInfo {
-    std::vector<Shader::StorageBufferDescriptor> storage_buffers_descriptors;
-    std::vector<Shader::TextureBufferDescriptor> texture_buffer_descriptors;
-    std::vector<Shader::ImageBufferDescriptor> image_buffer_descriptors;
-    std::vector<Shader::TextureDescriptor> texture_descriptors;
-    std::vector<Shader::ImageDescriptor> image_descriptors;
-    std::vector<Shader::PointerTableDescriptor> pointer_table_descriptors;
+/// What Metal needs on top, to pick the variant of a fragment shader and to bind its scaling uniform
+struct CompactStageInfo : VideoCommon::CompactStageInfo {
     std::array<bool, 8> stores_frag_color{};
     std::array<bool, 8> stores_frag_alpha{};
-    uint32_t constant_buffer_mask{};
-    uint32_t input_attachment_mask{};
-    uint32_t runtime_sampler_count{};
-    uint32_t runtime_image_write_mask_words{};
-    uint32_t write_tracking_slots{};
     bool stores_frag_depth{};
-    bool uses_render_area{};
     bool uses_rescaling_uniform{};
     bool uses_typeless_image_writes{};
     bool uses_global_memory{};
     bool stores_global_memory{};
-    bool uses_pointer_windows{};
 
     CompactStageInfo() = default;
     explicit CompactStageInfo(const Shader::Info& src)
-        : storage_buffers_descriptors(src.storage_buffers_descriptors.begin(),
-                                      src.storage_buffers_descriptors.end()),
-          texture_buffer_descriptors(src.texture_buffer_descriptors.begin(),
-                                     src.texture_buffer_descriptors.end()),
-          image_buffer_descriptors(src.image_buffer_descriptors.begin(),
-                                   src.image_buffer_descriptors.end()),
-          texture_descriptors(src.texture_descriptors.begin(), src.texture_descriptors.end()),
-          image_descriptors(src.image_descriptors.begin(), src.image_descriptors.end()),
-          pointer_table_descriptors(src.pointer_table_descriptors.begin(),
-                                    src.pointer_table_descriptors.end()),
-          stores_frag_color{src.stores_frag_color}, stores_frag_alpha{src.stores_frag_alpha},
-          constant_buffer_mask{src.constant_buffer_mask},
-          input_attachment_mask{src.input_attachment_mask},
-          runtime_sampler_count{src.runtime_sampler_count},
-          runtime_image_write_mask_words{src.runtime_image_write_mask_words},
-          write_tracking_slots{src.write_tracking_slots}, stores_frag_depth{src.stores_frag_depth},
-          uses_render_area{src.uses_render_area},
+        : VideoCommon::CompactStageInfo(src), stores_frag_color{src.stores_frag_color},
+          stores_frag_alpha{src.stores_frag_alpha}, stores_frag_depth{src.stores_frag_depth},
           uses_rescaling_uniform{src.uses_rescaling_uniform},
           uses_typeless_image_writes{src.uses_typeless_image_writes},
           uses_global_memory{src.uses_global_memory},
-          stores_global_memory{src.stores_global_memory},
-          uses_pointer_windows{src.uses_pointer_windows} {}
+          stores_global_memory{src.stores_global_memory} {}
 };
 
 /// Translates a SPIR-V module to MSL. Throws Exception when SPIRV-Cross can't
@@ -190,6 +160,17 @@ constexpr uint32_t CAPTURE_DRAW_BASE_SLOT = BindingMap::MAX_BUFFER_SLOTS;
 
 /// Compiles MSL source into a Metal library. Returns null and logs on failure.
 [[nodiscard]] Owned<MTL::Library> BuildLibrary(const Device& device, const MslShader& shader);
+
+/// Compiles a shader of host_shaders for Metal, so both renderers run the same one. Resources
+/// keep their Vulkan binding as Metal index, push constants take the buffer at
+/// @p push_constant_index, and the sizes of unsized arrays are read from the buffer at
+/// HOST_SHADER_SIZES_INDEX, one per buffer index. @p specialization replaces the default of
+/// every specialization constant. The entry point is "main0". Returns null and logs on failure.
+[[nodiscard]] Owned<MTL::Library> BuildHostLibrary(const Device& device,
+                                                   std::span<const uint32_t> spirv,
+                                                   const char* name, uint32_t push_constant_index,
+                                                   std::optional<uint32_t> specialization = {});
+constexpr uint32_t HOST_SHADER_SIZES_INDEX = 8;
 
 /// Clears cached Metal libraries (for a specific device registry ID, or all when 0)
 /// so compiled libraries do not retain MTL::Device across game sessions.

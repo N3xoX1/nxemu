@@ -36,10 +36,12 @@
 #include "yuzu_shader_recompiler/frontend/maxwell/translate_program.h"
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
 #include "yuzu_shader_recompiler/program_header.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/native_compile.h"
+#include "yuzu_video_core/program_match.h"
 #include "yuzu_video_core/shader_profile_limits.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/driver_pipeline_cache_io.h"
@@ -78,6 +80,7 @@
 #include "yuzu_video_core/shader_profile_synthetic_budget.h"
 #include "yuzu_video_core/renderer_vulkan/startup_pipeline_variants.h"
 #include "yuzu_video_core/shader_notify.h"
+#include "yuzu_video_core/shader_runtime_state.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -125,37 +128,6 @@ Shader::OutputTopology MaxwellToOutputTopology(Maxwell::PrimitiveTopology topolo
     default:
         return Shader::OutputTopology::TriangleStrip;
     }
-}
-
-Shader::CompareFunction MaxwellToCompareFunction(Maxwell::ComparisonOp comparison) {
-    switch (comparison) {
-    case Maxwell::ComparisonOp::Never_D3D:
-    case Maxwell::ComparisonOp::Never_GL:
-        return Shader::CompareFunction::Never;
-    case Maxwell::ComparisonOp::Less_D3D:
-    case Maxwell::ComparisonOp::Less_GL:
-        return Shader::CompareFunction::Less;
-    case Maxwell::ComparisonOp::Equal_D3D:
-    case Maxwell::ComparisonOp::Equal_GL:
-        return Shader::CompareFunction::Equal;
-    case Maxwell::ComparisonOp::LessEqual_D3D:
-    case Maxwell::ComparisonOp::LessEqual_GL:
-        return Shader::CompareFunction::LessThanEqual;
-    case Maxwell::ComparisonOp::Greater_D3D:
-    case Maxwell::ComparisonOp::Greater_GL:
-        return Shader::CompareFunction::Greater;
-    case Maxwell::ComparisonOp::NotEqual_D3D:
-    case Maxwell::ComparisonOp::NotEqual_GL:
-        return Shader::CompareFunction::NotEqual;
-    case Maxwell::ComparisonOp::GreaterEqual_D3D:
-    case Maxwell::ComparisonOp::GreaterEqual_GL:
-        return Shader::CompareFunction::GreaterThanEqual;
-    case Maxwell::ComparisonOp::Always_D3D:
-    case Maxwell::ComparisonOp::Always_GL:
-        return Shader::CompareFunction::Always;
-    }
-    UNIMPLEMENTED_MSG("Unimplemented comparison op={}", comparison);
-    return {};
 }
 
 Shader::AttributeType CastAttributeType(const FixedPipelineState::VertexAttribute& attr) {
@@ -226,13 +198,7 @@ void FindColorAttachmentReads(Shader::IR::Program& program, const GraphicsPipeli
             mask |= 1U << index;
         }
     }
-    if (mask == 0) {
-        for (Shader::TextureDescriptor& desc : program.info.texture_descriptors) {
-            desc.pixel_local_read = Shader::PixelLocalRead::None;
-        }
-        return;
-    }
-    program.info.input_attachment_mask = mask;
+    VideoCommon::SetInputAttachments(program, mask);
 }
 
 Shader::RuntimeInfo MakeRuntimeInfo(std::span<const Shader::IR::Program> programs,
@@ -240,15 +206,7 @@ Shader::RuntimeInfo MakeRuntimeInfo(std::span<const Shader::IR::Program> program
                                     const Shader::IR::Program& program,
                                     const Shader::IR::Program* previous_program) {
     Shader::RuntimeInfo info;
-    if (previous_program) {
-        info.previous_stage_stores = previous_program->info.stores;
-        info.previous_stage_legacy_stores_mapping = previous_program->info.legacy_stores_mapping;
-        if (previous_program->is_geometry_passthrough) {
-            info.previous_stage_stores.mask |= previous_program->info.passthrough.mask;
-        }
-    } else {
-        info.previous_stage_stores.mask.set();
-    }
+    VideoCommon::SetPreviousStage(info, previous_program);
     const Shader::Stage stage{program.stage};
     const bool has_geometry{key.unique_hashes[4] != 0 && !programs[4].is_geometry_passthrough};
     const bool gl_ndc{key.state.ndc_minus_one_to_one != 0};
@@ -278,32 +236,11 @@ Shader::RuntimeInfo MakeRuntimeInfo(std::span<const Shader::IR::Program> program
         break;
     case Shader::Stage::TessellationEval:
         info.tess_clockwise = key.state.tessellation_clockwise != 0;
-        info.tess_primitive = [&key] {
-            const uint32_t raw{key.state.tessellation_primitive.Value()};
-            switch (static_cast<Maxwell::Tessellation::DomainType>(raw)) {
-            case Maxwell::Tessellation::DomainType::Isolines:
-                return Shader::TessPrimitive::Isolines;
-            case Maxwell::Tessellation::DomainType::Triangles:
-                return Shader::TessPrimitive::Triangles;
-            case Maxwell::Tessellation::DomainType::Quads:
-                return Shader::TessPrimitive::Quads;
-            }
-            ASSERT(false);
-            return Shader::TessPrimitive::Triangles;
-        }();
-        info.tess_spacing = [&] {
-            const uint32_t raw{key.state.tessellation_spacing};
-            switch (static_cast<Maxwell::Tessellation::Spacing>(raw)) {
-            case Maxwell::Tessellation::Spacing::Integer:
-                return Shader::TessSpacing::Equal;
-            case Maxwell::Tessellation::Spacing::FractionalOdd:
-                return Shader::TessSpacing::FractionalOdd;
-            case Maxwell::Tessellation::Spacing::FractionalEven:
-                return Shader::TessSpacing::FractionalEven;
-            }
-            ASSERT(false);
-            return Shader::TessSpacing::Equal;
-        }();
+        info.tess_primitive = VideoCommon::ToTessPrimitive(
+            static_cast<Maxwell::Tessellation::DomainType>(
+                key.state.tessellation_primitive.Value()));
+        info.tess_spacing = VideoCommon::ToTessSpacing(
+            static_cast<Maxwell::Tessellation::Spacing>(key.state.tessellation_spacing.Value()));
         break;
     case Shader::Stage::Geometry:
         if (program.output_topology == Shader::OutputTopology::PointList) {
@@ -318,7 +255,7 @@ Shader::RuntimeInfo MakeRuntimeInfo(std::span<const Shader::IR::Program> program
         info.convert_depth_mode = gl_ndc;
         break;
     case Shader::Stage::Fragment:
-        info.alpha_test_func = MaxwellToCompareFunction(
+        info.alpha_test_func = VideoCommon::ToCompareFunction(
             key.state.UnpackComparisonOp(key.state.alpha_test_func.Value()));
         info.alpha_test_reference = Common::BitCast<float>(key.state.alpha_test_ref);
         info.alpha_to_coverage_dither = key.state.EmulatesAlphaToCoverageDither();
@@ -343,33 +280,7 @@ Shader::RuntimeInfo MakeRuntimeInfo(std::span<const Shader::IR::Program> program
     default:
         break;
     }
-    switch (key.state.topology) {
-    case Maxwell::PrimitiveTopology::Points:
-        info.input_topology = Shader::InputTopology::Points;
-        break;
-    case Maxwell::PrimitiveTopology::Lines:
-    case Maxwell::PrimitiveTopology::LineLoop:
-    case Maxwell::PrimitiveTopology::LineStrip:
-        info.input_topology = Shader::InputTopology::Lines;
-        break;
-    case Maxwell::PrimitiveTopology::Triangles:
-    case Maxwell::PrimitiveTopology::TriangleStrip:
-    case Maxwell::PrimitiveTopology::TriangleFan:
-    case Maxwell::PrimitiveTopology::Quads:
-    case Maxwell::PrimitiveTopology::QuadStrip:
-    case Maxwell::PrimitiveTopology::Polygon:
-    case Maxwell::PrimitiveTopology::Patches:
-        info.input_topology = Shader::InputTopology::Triangles;
-        break;
-    case Maxwell::PrimitiveTopology::LinesAdjacency:
-    case Maxwell::PrimitiveTopology::LineStripAdjacency:
-        info.input_topology = Shader::InputTopology::LinesAdjacency;
-        break;
-    case Maxwell::PrimitiveTopology::TrianglesAdjacency:
-    case Maxwell::PrimitiveTopology::TriangleStripAdjacency:
-        info.input_topology = Shader::InputTopology::TrianglesAdjacency;
-        break;
-    }
+    info.input_topology = VideoCommon::ToInputTopology(key.state.topology);
     info.force_early_z = key.state.early_z != 0;
     info.y_negate = key.state.y_negate != 0;
     return info;
@@ -393,41 +304,6 @@ size_t GetTotalPipelineWorkers(const Device& device) {
 #else
     return max_core_threads;
 #endif
-}
-
-std::optional<Shader::VtgTopology> MaxwellToVtgTopology(Maxwell::PrimitiveTopology topology) {
-    switch (topology) {
-    case Maxwell::PrimitiveTopology::Points:
-        return Shader::VtgTopology::Points;
-    case Maxwell::PrimitiveTopology::Lines:
-        return Shader::VtgTopology::Lines;
-    case Maxwell::PrimitiveTopology::LineLoop:
-        return Shader::VtgTopology::LineLoop;
-    case Maxwell::PrimitiveTopology::LineStrip:
-        return Shader::VtgTopology::LineStrip;
-    case Maxwell::PrimitiveTopology::Triangles:
-        return Shader::VtgTopology::Triangles;
-    case Maxwell::PrimitiveTopology::TriangleStrip:
-        return Shader::VtgTopology::TriangleStrip;
-    case Maxwell::PrimitiveTopology::TriangleFan:
-    case Maxwell::PrimitiveTopology::Polygon:
-        return Shader::VtgTopology::TriangleFan;
-    case Maxwell::PrimitiveTopology::Quads:
-        return Shader::VtgTopology::Quads;
-    case Maxwell::PrimitiveTopology::QuadStrip:
-        return Shader::VtgTopology::QuadStrip;
-    case Maxwell::PrimitiveTopology::LinesAdjacency:
-        return Shader::VtgTopology::LinesAdjacency;
-    case Maxwell::PrimitiveTopology::LineStripAdjacency:
-        return Shader::VtgTopology::LineStripAdjacency;
-    case Maxwell::PrimitiveTopology::TrianglesAdjacency:
-        return Shader::VtgTopology::TrianglesAdjacency;
-    case Maxwell::PrimitiveTopology::TriangleStripAdjacency:
-        return Shader::VtgTopology::TriangleStripAdjacency;
-    case Maxwell::PrimitiveTopology::Patches:
-        break;
-    }
-    return std::nullopt;
 }
 
 /// Where transform feedback captures each output attribute, from the guest layouts
@@ -771,7 +647,7 @@ private:
         // Without VK_EXT_memory_budget the usage is unknown: never wait.
         if (device.CanReportMemoryUsage()) {
             policy.under_pressure = [&device] {
-                return SpeculativeBuildsUnderPressure(device.GetDeviceMemoryUsage(), device.GetDeviceLocalMemory());
+                return VideoCommon::MemoryBudget::HoldsBackSpeculation(device.GetDeviceMemoryUsage(), device.GetDeviceLocalMemory());
             };
         }
         return policy;
@@ -1178,7 +1054,6 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(bool is_indirect) {
     fast_lookup_pipeline = nullptr;
     const bool key_changed = maxwell3d->dirty.pipeline_key_changed;
     maxwell3d->dirty.pipeline_key_changed = false;
-    maxwell3d->dirty.dynamic_state_changed = false;
     if (key_changed || fixed_state_engine != maxwell3d || fixed_state_topology != topology ||
         fixed_state_host_draw_parameters != host_draw_parameters) {
         fixed_state_engine = nullptr;
@@ -1200,7 +1075,7 @@ bool PipelineCache::CanReuseLastLookup(VideoCommon::IR::Topology topology,
     // The Shaders flag tells every other program of this channel, and fast_lookup_engine
     // detects channel switches.
     // Recipes hold the state that is dynamic here: the frames the recorder looks at need all of it
-    const bool observed = dirty.dynamic_state_changed && guest_recipe_recorder &&
+    const bool observed = dirty.recipe_changes != 0 && guest_recipe_recorder &&
                           guest_recipe_recorder->IsObserving();
     return !dirty.pipeline_key_changed && !observed && !dirty.flags[VideoCommon::Dirty::Shaders] &&
            !shader_infos_stale.load(std::memory_order_relaxed) &&
@@ -1230,24 +1105,12 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
                                 ? shader_infos[1]->vertex_input_type_mask
                                 : ~0ULL};
     graphics_key.state.MaskUnusedState(vertex_inputs);
-    graphics_cbuf_size_state.Refresh(graphics_key.cbuf_sizes, graphics_key.unique_hashes,
-        cbuf_size_dependencies, [&](size_t stage, size_t bank) {
-            const Tegra::Engines::ConstBufferInfo& buffer = maxwell3d->state.shader_stages[stage].const_buffers[bank];
-            return buffer.enabled ? buffer.size : 0;
-        });
-    graphics_key.texture_pool = {};
-    if ((graphics_cbuf_size_state.ExtraMask() & VideoCommon::TEXTURE_POOL_SIZE_BIT) != 0) {
-        const Shader::TexturePoolInfo pool =
-            VideoCommon::GraphicsTexturePoolInfo(*ir_draw->resource_tables);
-        graphics_key.texture_pool = {pool.num_textures,
-                                     pool.linked_samplers ? 0U : pool.num_samplers};
-    }
+    graphics_cbuf_size_state.RefreshKey(graphics_key, cbuf_size_dependencies, *maxwell3d,
+                                        *ir_draw->resource_tables);
 
-    // Recipes hold the registers, not the key of this device: their probe and recorder read them
+    // Recipes hold all the state, not the key of this device
     if (guest_recipe_probe) {
-        guest_recipe_probe->Observe(maxwell3d->regs, maxwell3d->draw_manager->GetDrawState().topology,
-                                    maxwell3d->engine_state, graphics_key, dynamic_features,
-                                    vertex_inputs);
+        guest_recipe_probe->Observe(*ir_draw, graphics_key, dynamic_features, vertex_inputs);
     }
 
     uint64_t* recipe_prefix{};
@@ -1257,8 +1120,8 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
                                      recipe_prefix)
             : nullptr};
     if (guest_recipe_recorder) {
-        guest_recipe_recorder->Observe(*maxwell3d, graphics_key, dynamic_features, recipe_prefix,
-                                       vertex_inputs);
+        guest_recipe_recorder->Observe(maxwell3d, *ir_draw, maxwell3d->dirty.recipe_changes,
+                                       graphics_key, dynamic_features, recipe_prefix, vertex_inputs);
     }
     if (next) {
         current_pipeline = next;
@@ -2035,18 +1898,7 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
                 try {
                     const JsonValue decoded = VideoCommon::ShaderProfile::DecodeCompact(VideoCommon::ShaderProfile::Unpack(
                         ReadLimitedFile(std::filesystem::u8path(import_path), VideoCommon::ShaderProfile::MaxProfileFileBytes)), title_id);
-                    // Other versions get only the numbers the file gives: they name the version and its exports.
-                    for (const auto& [context, entries] : imported_entries) {
-                        if (context == game_context || !decoded["versions"].isMember(context)) continue;
-                        const JsonValue& numbers = decoded["versions"][context];
-                        try {
-                            if (const JsonValue version = VideoCommon::ShaderProfile::ImportedVersion(title_id, context,
-                                    numbers["base"].asString(), numbers["update"].asString()); !version.isNull())
-                                VideoCommon::ShaderProfile::SaveImportedVersion(base_dir, version);
-                        } catch (const std::exception& error) {
-                            LOG_WARNING(Render_Vulkan, "Imported version not named: {}", error.what());
-                        }
-                    }
+                    VideoCommon::ShaderProfile::SaveImportedVersions(base_dir, title_id, decoded, imported_entries, game_context);
                     const JsonValue& shaders = decoded["shaders"];
                     std::map<std::string, JsonValue> references;
                     std::unordered_set<const void*> seen_programs;
@@ -2653,14 +2505,9 @@ bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key) {
     if (pending_graphics.size() >= MaxPending) {
         return false;
     }
-    uint32_t stage_mask{};
-    for (size_t index = 0; index < key.unique_hashes.size(); ++index) {
-        if (key.unique_hashes[index]) {
-            stage_mask |= 1U << (index == 0 ? 0 : index - 1);
-        }
-    }
     std::shared_ptr<const VideoCommon::GraphicsEnvironment::Snapshot> snapshot = VideoCommon::GraphicsEnvironment::CaptureSnapshot(
-        *maxwell3d, *gpu_memory, *ir_draw, stage_mask, snapshot_cache);
+        *maxwell3d, *gpu_memory, *ir_draw, VideoCommon::GraphicsStageMask(key.unique_hashes),
+        snapshot_cache);
     if (!snapshot) {
         return false;
     }
@@ -2672,7 +2519,7 @@ bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key) {
         }
     }
     job->key = key;
-    if (HasUnknownSizes(key)) {
+    if (cbuf_size_dependencies.HasUnknown(key)) {
         pending_unknown_sizes.try_emplace(WithoutSizes(key), job);
     }
     pending_graphics.emplace(key, job);
@@ -2687,9 +2534,7 @@ bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key) {
                 })) {
                 return;
             }
-            std::scoped_lock lock{completed_mutex};
-            completed_graphics.push_back(key);
-            has_completed_graphics.store(true, std::memory_order_release);
+            completed_graphics.Push(key);
         }, false);
     } catch (...) {
         pending_graphics.erase(key);
@@ -2745,7 +2590,7 @@ void PipelineCache::FinishGraphicsPipeline(const GraphicsPipelineCacheKey& key) 
         if (pipeline) {
             GraphicsPipelineCacheKey normalized_key{key};
             NormalizeCbufSizes(normalized_key);
-            if (PublishNormalizedPipelineAlias(key, normalized_key, pipeline,
+            if (VideoCommon::PublishNormalizedPipelineAlias(key, normalized_key, pipeline,
                                                graphics_cache, hle_unreplaced_keys)) {
                 pipeline->SetSharedKey(normalized_key);
             }
@@ -2786,16 +2631,7 @@ bool PipelineCache::WithdrawGraphicsPipeline(const std::shared_ptr<PendingGraphi
 }
 
 void PipelineCache::FinalizeReadyGraphicsPipelines() {
-    if (!has_completed_graphics.load(std::memory_order_acquire)) {
-        return;
-    }
-    std::vector<GraphicsPipelineCacheKey> ready;
-    {
-        std::scoped_lock lock{completed_mutex};
-        ready.swap(completed_graphics);
-        has_completed_graphics.store(false, std::memory_order_release);
-    }
-    for (const GraphicsPipelineCacheKey& key : ready) {
+    for (const GraphicsPipelineCacheKey& key : completed_graphics.Take()) {
         FinishGraphicsPipeline(key);
     }
 }
@@ -2822,20 +2658,12 @@ bool PipelineCache::TryReuseGraphics() {
     GraphicsEnvironments live;
     GetGraphicsEnvironments(live,graphics_key.unique_hashes);
     for(const std::shared_ptr<ForeignGraphics> candidate:found->second) {
-        bool equivalent=true;size_t index{};
-        try {
-            for(size_t slot=0;slot<graphics_key.unique_hashes.size();++slot)if(graphics_key.unique_hashes[slot]) {
-                const VideoCommon::FileEnvironment& source=candidate->environments.at(index++);
-                GraphicsEnvironment& target=live.envs[slot];
-                target.SetQueryRecording(false);
-                if(!source.HasReusableProgramLayout() || !program_equivalence.MatchDigest(source.ProgramDigest(),source.ProgramBytes(),target.CachedProgram()) ||
-                   !source.ReuseProof().Matches(target,source.StartAddress()!=target.StartAddress() &&
-                       source.ReusableAt(target.StartAddress()))) {equivalent=false;break;}
-            }
-            equivalent=equivalent && index==candidate->environments.size();
-        } catch(const std::exception&) {equivalent=false;}
-        if(!equivalent){++cross_version_rejected;continue;}
-        const GraphicsPipelineCacheKey original=graphics_key;index=0;
+        if (!VideoCommon::MatchesLivePrograms(program_equivalence, candidate->environments,
+                                              graphics_key.unique_hashes, live.envs)) {
+            ++cross_version_rejected;
+            continue;
+        }
+        const GraphicsPipelineCacheKey original=graphics_key;size_t index{};
         for(uint64_t hash:graphics_key.unique_hashes)if(hash)
             cbuf_size_dependencies.Observe(hash,candidate->environments[index++].CbufSizeMask());
         NormalizeCbufSizes(graphics_key);
@@ -2861,15 +2689,11 @@ ComputePipeline* PipelineCache::TryReuseCompute(const VideoCommon::IR::ComputeCo
     if(found==foreign_compute.end())return nullptr;
     ComputeEnvironment live{qmd, *gpu_memory, qmd.program_base, qmd.program_start};
     live.SetCachedCode(shader->code,shader->size_bytes);
-    live.SetQueryRecording(false);
     for(const std::shared_ptr<ForeignCompute> candidate:found->second) {
-        bool equivalent{};
-        try {
-            equivalent=candidate->environment.HasReusableProgramLayout() && program_equivalence.MatchDigest(candidate->environment.ProgramDigest(),candidate->environment.ProgramBytes(),live.CachedProgram()) &&
-                candidate->environment.ReuseProof().Matches(live,candidate->environment.StartAddress()!=live.StartAddress() &&
-                    candidate->environment.ReusableAt(live.StartAddress()));
-        }catch(const std::exception&){equivalent=false;}
-        if(!equivalent){++cross_version_rejected;continue;}
+        if (!VideoCommon::MatchesLiveProgram(program_equivalence, candidate->environment, live)) {
+            ++cross_version_rejected;
+            continue;
+        }
         cbuf_size_dependencies.Observe(key.unique_hash,candidate->environment.CbufSizeMask());
         CbufSizeDependencies::Normalize(key.cbuf_sizes,cbuf_size_dependencies.Mask(key.unique_hash));
         ComputePipeline* result=candidate->pipeline.get();
@@ -3007,7 +2831,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
         // became narrower while it builds, after another pipeline translated the same shaders.
         if (const PendingGraphicsMap::iterator it = pending_unknown_sizes.find(WithoutSizes(graphics_key));
             it != pending_unknown_sizes.end() &&
-            (HasUnknownSizes(graphics_key) || Normalized(it->second->key) == graphics_key)) {
+            (cbuf_size_dependencies.HasUnknown(graphics_key) || Normalized(it->second->key) == graphics_key)) {
             const std::shared_ptr<PendingGraphicsPipeline> job = it->second;
             bool withdrawn{};
             if (!job->build.IsComplete() && ShouldWaitForAsyncPipeline()) {
@@ -3059,7 +2883,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
         if (graphics_key.state.app_stage == EngineHint::None) {
             GraphicsPipelineCacheKey twin = graphics_key;
             twin.state.app_stage.Assign(EngineHint::OnHLEMacro);
-            pipeline = FindUnreplacedPipelineAlias(twin, graphics_cache, hle_unreplaced_keys);
+            pipeline = VideoCommon::FindUnreplacedPipelineAlias(twin, graphics_cache, hle_unreplaced_keys);
             if (pipeline) {
                 pipeline->SetSharedKey(graphics_key);
             }
@@ -3116,7 +2940,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
         // must find this pipeline instead of building it again.
         GraphicsPipelineCacheKey normalized_key{graphics_key};
         NormalizeCbufSizes(normalized_key);
-        if (PublishNormalizedPipelineAlias(graphics_key, normalized_key, pipeline,
+        if (VideoCommon::PublishNormalizedPipelineAlias(graphics_key, normalized_key, pipeline,
                                            graphics_cache, hle_unreplaced_keys)) {
             pipeline->SetSharedKey(normalized_key);
         }
@@ -3130,16 +2954,8 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
 
 GraphicsPipelineCacheKey PipelineCache::WithoutSizes(GraphicsPipelineCacheKey key) {
     key.state.NormalizeInactiveFields();
-    for (std::array<uint32_t, 18>& sizes : key.cbuf_sizes) {
-        sizes.fill(0);
-    }
-    key.texture_pool = {};
+    CbufSizeDependencies::ClearGraphicsSizes(key);
     return key;
-}
-
-bool PipelineCache::HasUnknownSizes(const GraphicsPipelineCacheKey& key) const {
-    return std::ranges::any_of(key.unique_hashes,
-                               [this](uint64_t hash) { return !cbuf_size_dependencies.IsKnown(hash); });
 }
 
 GraphicsPipelineCacheKey PipelineCache::Normalized(GraphicsPipelineCacheKey key) const {
@@ -3151,16 +2967,7 @@ void PipelineCache::NormalizeCbufSizes(GraphicsPipelineCacheKey& key) const {
     // Also canonicalize keys read from caches captured before inactive-state
     // normalization; the import and live paths must use the same identity.
     key.state.NormalizeInactiveFields();
-    for (size_t stage = 0; stage < key.cbuf_sizes.size(); ++stage) {
-        const uint32_t mask = cbuf_size_dependencies.Mask(key.unique_hashes[stage + 1]) |
-            (stage == 0 ? cbuf_size_dependencies.Mask(key.unique_hashes[0]) : 0);
-        CbufSizeDependencies::Normalize(key.cbuf_sizes[stage], mask);
-    }
-    if (std::ranges::none_of(key.unique_hashes, [this](uint64_t hash) {
-            return (cbuf_size_dependencies.Mask(hash) & VideoCommon::TEXTURE_POOL_SIZE_BIT) != 0;
-        })) {
-        key.texture_pool = {};
-    }
+    cbuf_size_dependencies.NormalizeGraphics(key);
 }
 
 GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline) noexcept {
@@ -3190,7 +2997,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     size_t hash = key.Hash();
     LOG_INFO(Render_Vulkan, "0x{:016x}", hash);
     size_t env_index{0};
-    std::array<Shader::IR::Program, Maxwell::MaxShaderProgram> programs;
+    VideoCommon::GraphicsPrograms programs;
     const bool uses_vertex_a{key.unique_hashes[0] != 0};
     const bool uses_vertex_b{key.unique_hashes[1] != 0};
 
@@ -3217,20 +3024,9 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
             vertex_env = &env;
         }
 
-        const uint32_t cfg_offset{static_cast<uint32_t>(env.StartAddress() + sizeof(Shader::ProgramHeader))};
-        Shader::Maxwell::Flow::CFG cfg(env, pools.flow_block, cfg_offset, index == 0);
         Shader::ScaleTrace::shader_hash = key.unique_hashes[index];
-        if (!uses_vertex_a || index != 1) {
-            // Normal path
-            programs[index] =
-                TranslateProgram(pools.inst, pools.block, env, cfg, graphics_host_info);
-        } else {
-            // VertexB path when VertexA is present.
-            Shader::IR::Program& program_va{programs[0]};
-            Shader::IR::Program program_vb{
-                TranslateProgram(pools.inst, pools.block, env, cfg, graphics_host_info)};
-            programs[index] = MergeDualVertexPrograms(program_va, program_vb, env);
-        }
+        VideoCommon::TranslateGraphicsProgram(pools, env, graphics_host_info, programs, index,
+                                              uses_vertex_a);
         if (!VideoCommon::FitsTextureBufferLimit(programs[index].info)) {
             LOG_WARNING(Render_Vulkan, "Skipping pipeline {:016x}: stage {} has more than {} buffers",
                         hash, index, VideoCommon::NUM_TEXTURE_BUFFERS);
@@ -3260,20 +3056,11 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     if (skip_build && (*skip_build)()) {
         return nullptr;
     }
-    // Without host geometry shaders, a geometry shader that only selects the layer of the
-    // triangle it forwards is folded into the vertex shader
     std::optional<Shader::IR::Attribute> forwarded_layer;
     const size_t geometry_index{static_cast<size_t>(Maxwell::ShaderType::Geometry)};
-    if (!device.IsGeometryShaderSupported() && device.IsExtShaderViewportIndexLayerSupported() &&
-        key.unique_hashes[geometry_index] != 0 && key.unique_hashes[2] == 0 &&
-        key.unique_hashes[3] == 0 && uses_vertex_b) {
-        const uint32_t input_vertices{Shader::InputTopologyVertices::vertices(
-            MakeRuntimeInfo(programs, key, programs[geometry_index], nullptr).input_topology)};
-        forwarded_layer = Shader::Optimization::FindForwardedLayerAttribute(
-            programs[geometry_index], input_vertices);
-        if (forwarded_layer) {
-            programs[1].info.stores.Set(Shader::IR::Attribute::Layer);
-        }
+    if (!device.IsGeometryShaderSupported() && device.IsExtShaderViewportIndexLayerSupported()) {
+        forwarded_layer =
+            VideoCommon::FoldLayerGeometry(programs, key.unique_hashes, key.state.topology);
     }
     std::array<const Shader::Info*, Maxwell::MaxShaderStage> infos{};
     std::array<vk::ShaderModule, Maxwell::MaxShaderStage> modules;
@@ -3287,7 +3074,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     std::unique_ptr<VtgPipelineInfo> vtg_info;
     Shader::IR::Program vtg_passthrough;
     const std::optional<Shader::VtgTopology> vtg_topology{
-        MaxwellToVtgTopology(key.state.topology)};
+        VideoCommon::ToVtgTopology(key.state.topology)};
     if (!device.IsGeometryShaderSupported() && !forwarded_layer && vtg_topology &&
         key.unique_hashes[geometry_index] != 0 && key.unique_hashes[2] == 0 &&
         key.unique_hashes[3] == 0 && uses_vertex_b && key.state.dynamic_vertex_input == 0 &&

@@ -21,6 +21,7 @@
 #include "common/virtual_buffer.h"
 #include "yuzu_video_core/cache_types.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/pte_kind.h"
 
 namespace VideoCore {
@@ -295,7 +296,7 @@ private:
     boost::container::small_vector<std::pair<DAddr, std::size_t>, 32> page_stash{};
     boost::container::small_vector<std::pair<DAddr, std::size_t>, 32> page_stash2{};
 
-    mutable std::mutex guard;
+    mutable Common::NamedMutex guard{"GPU address space"};
     mutable std::shared_mutex dependency_mapping_mutex;
 
     static constexpr size_t continuous_bits = 64;

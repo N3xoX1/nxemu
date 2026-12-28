@@ -1,4 +1,5 @@
 #include "video_settings.h"
+#include "gpu_sync_level.h"
 #include "presentation_settings.h"
 #include "video_enum_strings.h"
 #include "video_settings_identifiers.h"
@@ -82,6 +83,25 @@ std::string DescribeGpuAccuracy()
     result += "dma_accuracy=";
     result += DmaAccuracyNames[static_cast<int32_t>(videoSettings.dma_accuracy)];
     return result;
+}
+
+std::string DescribeGpuSyncLevel()
+{
+    const auto isActive = [](const GpuSyncSetting & setting) {
+        // On by default, but only some configurations skip the wait
+        return strcmp(setting.active, NXVideoSetting::GameSkipReadbackWait) == 0 ? IsReadbackWaitSkipped() : g_settings->GetBool(setting.active);
+    };
+    std::string result = GpuSyncLevelName(ResolveGpuSyncLevel(isActive));
+    for (const GpuSyncSetting & setting : GpuSyncSettings)
+    {
+        if (setting.loosest != GpuSyncLevel::Exact && isActive(setting) != setting.strict)
+        {
+            result += result.find('(') == std::string::npos ? " (" : ", ";
+            result += setting.name;
+            result += setting.strict ? "=off" : "=on";
+        }
+    }
+    return result.find('(') == std::string::npos ? result : result + ")";
 }
 
 bool IsLegacyFsrEnabled()

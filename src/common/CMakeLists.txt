@@ -10,6 +10,7 @@ add_library(common STATIC
     path.cpp
     path_finder.cpp
     platform.cpp
+    process_barrier.cpp
     sha256.cpp
     shell_open.cpp
     spin_lock.cpp

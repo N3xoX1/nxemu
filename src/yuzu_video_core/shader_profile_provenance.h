@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
+#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/shader_profile_context.h"
 #include "yuzu_video_core/shader_profile_export.h"
 #include "yuzu_video_core/shader_profile.h"
@@ -135,6 +136,21 @@ inline void SaveImportedVersion(const std::filesystem::path & cache, const JsonV
         !directory.empty() && std::filesystem::exists(directory / "version.json"))
         return;
     PublishVersionFile(ImportedVersionPath(VersionDirectory(cache, context, ShortVersionLabel(value))), value);
+}
+// Other versions of an imported file get only the numbers it gives: they name the version and its
+// exports. decoded is the file, entries what it holds for each version.
+template <typename Entries>
+void SaveImportedVersions(const std::filesystem::path & cache, uint64_t title, const JsonValue & decoded, const Entries & entries, std::string_view current_context) {
+    for (const auto & [context, unused] : entries) {
+        if (context == current_context || !decoded["versions"].isMember(context)) continue;
+        const JsonValue & numbers = decoded["versions"][context];
+        try {
+            if (const JsonValue version = ImportedVersion(title, context, numbers["base"].asString(), numbers["update"].asString()); !version.isNull())
+                SaveImportedVersion(cache, version);
+        } catch (const std::exception & error) {
+            LOG_WARNING(HW_GPU, "Imported version not named: {}", error.what());
+        }
+    }
 }
 inline std::string RecordedVersionLabel(const JsonValue & provenance) {
     if (provenance.isNull()) return "Recorded version metadata unavailable";
