@@ -928,7 +928,7 @@ ConvertedIndices BufferCacheRuntime::ConvertIndicesOnHost(PrimitiveTopology topo
     if (ref.buffer == nullptr || ref.mapped_span.size() < bytes || (ref.offset & 3u) != 0) {
         return {};
     }
-    VideoCommon::ExpandGuestIndices(expansion, base + source_offset, index_size, num_indices, 0,
+    VideoCommon::ExpandGuestIndices(expansion, false, base + source_offset, index_size, num_indices, 0,
                                     reinterpret_cast<uint32_t*>(ref.mapped_span.data()));
     MemoryAllocator::FlushRange(ref.buffer, ref.offset, bytes);
     return ConvertedIndices{
@@ -1165,7 +1165,7 @@ bool BufferCacheRuntime::BindGeneratedIndexBuffer(PrimitiveTopology topology, ui
 
     // The mapped span is only byte aligned, and an unaligned uint32_t store is undefined.
     boost::container::small_vector<uint32_t, 256> indices(num_indices);
-    VideoCommon::ExpandIndices(expansion, count, indices.data(),
+    VideoCommon::ExpandIndices(expansion, false, count, indices.data(),
                                [first](uint32_t vertex) { return first + vertex; });
     std::memcpy(ref.mapped_span.data(), indices.data(), bytes);
     // Required on a discrete Mac, where Managed storage keeps separate copies.

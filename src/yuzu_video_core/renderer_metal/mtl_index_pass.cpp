@@ -203,7 +203,7 @@ kernel void convert_indices(device const uchar* src [[buffer(0)]],
         return;
     }
 
-    // Quads and quad strips, with the corners of index_expansion.h: reverse them and the facing flips
+    // Quads and quad strips, with the corners of QuadCorners(): reverse them and the facing flips
     // and the quad is culled.
     uint corners[6];
     uint stride;
