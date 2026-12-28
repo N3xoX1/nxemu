@@ -4,7 +4,6 @@
 #pragma once
 
 #include <cstdint>
-#include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/textures/texture.h"

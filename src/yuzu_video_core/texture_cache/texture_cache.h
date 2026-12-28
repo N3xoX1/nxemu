@@ -3087,7 +3087,6 @@ bool TextureCache<P>::BlitImage(const VideoCommon::IR::BlitSurface & dst,
         region.end.y = resolution.ScaleUp(region.end.y);
     };
 
-    // TODO: Deduplicate
     const SubresourceRange src_range{.base = src_base.value(), .extent = {1, 1}};
     const ImageViewInfo src_view_info(ImageViewType::e2D, images.src_format, src_range);
     const ImageViewId src_view_id = FindOrEmplaceImageView(src_id, src_view_info);
@@ -3129,7 +3128,6 @@ template <class P>
 std::pair<typename P::ImageView *, bool> TextureCache<P>::TryFindFramebufferImageView(
     const Tegra::FramebufferConfig & config, DAddr cpu_addr)
 {
-    // TODO: Properly implement this
     const TextureCacheCPUMap::iterator it = page_table.find(cpu_addr >> YUZU_PAGEBITS);
     if (it == page_table.end())
     {

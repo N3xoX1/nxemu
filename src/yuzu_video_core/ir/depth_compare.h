@@ -16,7 +16,7 @@ constexpr bool IsD24(VideoCore::Surface::PixelFormat format) {
 
 /// The depth offset that lets ordered, read-only depth tests pass on values a 24-bit buffer would
 /// store as equal
-// TODO: confirm on AMD for safety
+// Not yet confirmed on AMD.
 constexpr float D24CompareOffset(const TargetsBlock& targets, const DepthStencilBlock& state) {
     if (state.depth_test == 0 || state.depth_write != 0 || !IsD24(targets.depth_format)) {
         return 0.0f;

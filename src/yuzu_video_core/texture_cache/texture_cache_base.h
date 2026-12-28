@@ -1130,8 +1130,6 @@ private:
     Common::SlotVector<Sampler> slot_samplers;
     Common::SlotVector<Framebuffer> slot_framebuffers;
 
-    // TODO: This data structure is not optimal and it should be reworked
-
     std::vector<PendingDownload> uncommitted_downloads;
     std::deque<std::vector<PendingDownload>> committed_downloads;
     // Per committed download list: the pages kept unreadable (or tracked for store ordering)

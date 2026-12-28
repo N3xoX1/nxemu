@@ -7,7 +7,6 @@
 #include "yuzu_video_core/shader_profile.h"
 #include "yuzu_video_core/shader_profile_identity.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_video_core/guest_pipeline_state.h"
 #include "video_settings.h"
 #include "yuzu_video_core/capture.h"
 #include "yuzu_video_core/capture/gpu_capture.h"
