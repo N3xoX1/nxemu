@@ -2,10 +2,12 @@
 // Compile and execute real AArch64 blocks with every GPR and SIMD register live.
 #include "dynarmic/interface/A64/a64.h"
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
+#include <vector>
 
 namespace {
 using namespace Dynarmic;
@@ -20,9 +22,12 @@ void Require(bool ok, const char *message) {
 struct Environment final : UserCallbacks {
     Jit *jit{};
     size_t rounds{1}, compilations{}, svc_calls{};
+    std::vector<std::uint32_t> program; // Replaces the generated blocks when not empty
     Clock::time_point start;
     std::chrono::nanoseconds compilation_time{};
     std::optional<std::uint32_t> MemoryReadCode(VAddr address) override {
+        if (!program.empty())
+            return address / 4 < program.size() ? program[address / 4] : 0xd4000001; // SVC #0
         const auto index = (address & 4095) / 4;
         const auto operation = index % 63;
         const auto salt = (address >> 12) % 29;
@@ -133,10 +138,50 @@ void Run(size_t blocks, size_t rounds, OptimizationFlag optimizations) {
                 rounds, cold, std::chrono::duration<double, std::milli>(compilation_time).count(),
                 warm);
 }
+
+// UCVTF S0, X0 has two paths at run time. A register spilled on only one of them loses its
+// value on the other. Hosts with AVX-512 convert in one instruction and cannot fail here.
+void TestUnsignedToSingleUnderPressure() {
+    Environment env;
+    const auto add = [](std::uint32_t d, std::uint32_t m) {
+        return 0x8b000000 | (m << 16) | (d << 5) | d; // ADD Xd, Xd, Xm
+    };
+    for (std::uint32_t i = 1; i <= 15; ++i)
+        env.program.push_back(add(i, 16 + i % 15));
+    env.program.push_back(0x9e230000); // UCVTF S0, X0
+    for (std::uint32_t i = 1; i <= 15; ++i)
+        env.program.push_back(add(i, 16 + (i + 3) % 15));
+
+    UserConfig config{};
+    config.callbacks = &env;
+    config.optimizations = Dynarmic::all_safe_optimizations;
+    Jit jit(config);
+    env.jit = &jit;
+    constexpr std::array<std::uint64_t, 5> inputs{0, 1, 0x7fffffffffffffff, 0x8000000000000001,
+                                                  0xffffffffffffffff};
+    constexpr std::array<float, 5> results{0.0f, 1.0f, 0x1p63f, 0x1p63f, 0x1p64f};
+    for (size_t test = 0; test < inputs.size(); ++test) {
+        std::array<std::uint64_t, 31> registers{};
+        for (size_t i = 1; i < registers.size(); ++i)
+            registers[i] = 0x1111000000000000 + i * 0x123456789;
+        registers[0] = inputs[test];
+        auto expected = registers;
+        for (size_t i = 1; i <= 15; ++i)
+            expected[i] += registers[16 + i % 15] + registers[16 + (i + 3) % 15];
+        jit.SetRegisters(registers);
+        jit.ClearHalt(CpuHaltReason::SupervisorCall);
+        jit.SetPC(0);
+        jit.Run();
+        Require(jit.GetVector(0) == Vector{std::bit_cast<std::uint32_t>(results[test]), 0},
+                "UCVTF result");
+        Require(jit.GetRegisters() == expected, "live GPR corrupted across UCVTF");
+    }
+}
 } // namespace
 int main(int argc, char **argv) {
     const bool bench = argc > 1 && std::string_view(argv[1]) == "--benchmark";
     Run(bench ? 10000 : 100, 1, Dynarmic::all_safe_optimizations);
     Run(bench ? 10000 : 100, 6, Dynarmic::all_safe_optimizations);
     Run(100, 3, Dynarmic::no_optimizations);
+    TestUnsignedToSingleUnderPressure();
 }
