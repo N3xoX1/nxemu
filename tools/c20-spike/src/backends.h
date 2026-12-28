@@ -58,9 +58,9 @@ struct OwnOptions {
     bool aapcs_abi = false;
     bool hle_mem = false;
     bool aggressive_alloc = false;
-    bool verified_abi = false;
     bool preempt_check = false;
     bool fastmem_traps = false;
+    bool float_traps = false;
     bool call_liveness = false;
     bool pin_x8 = false;
     bool local_branch = false;

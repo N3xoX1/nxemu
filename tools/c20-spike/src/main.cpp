@@ -321,7 +321,7 @@ struct Runtime {
         entries[pc] = host;
         NxCpu::Aot::AotDispatchTable::Target& t = targets.emplace_back();
         t.pc = pc;
-        t.host = host;
+        t.host = t.fast_host = host;
         dispatch.Publish(t);
     }
 };
@@ -440,6 +440,7 @@ void InitState(GuestState& st, const TestCase& t, u64 iterations, GuestMemory& m
     st.mem_fallback = reinterpret_cast<u64>(&SpikeMemFallback);
     st.crc32_ieee_table = NxCpu::Aot::AotCrc32IeeeTable();
     st.hle_math_table = NxCpu::Aot::AotHleMathTable();
+    NxCpu::Aot::UsePrivateReservations(st);
 }
 
 void WriteDriver(GuestMemory& m, const TestCase& t) {
@@ -594,7 +595,7 @@ struct Result {
 // Compile only: the hottest functions of the profile (hot.txt: entry, samples), every backend.
 // Coverage, compile time and code size on real code, and what each backend still lacks.
 int RunCorpus(const std::string& path, const std::string& dump, const CodeReader& read, const FunctionTable& table,
-              std::vector<std::unique_ptr<Backend>>& backends, const std::function<void(FunctionIR&)>& annotate) {
+              std::vector<std::unique_ptr<Backend>>& backends) {
     std::FILE* f = std::fopen(path.c_str(), "r");
     if (!f) {
         std::fprintf(stderr, "cannot read %s\n", path.c_str());
@@ -654,9 +655,6 @@ int RunCorpus(const std::string& path, const std::string& dump, const CodeReader
         total += samples;
         SlotTable slots;
         FunctionIR fn = BuildFunction(entry, 0, read, slots, [&](u64 pc) { return table.IsStart(pc); });
-        if (fn.error.empty()) {
-            annotate(fn);
-        }
         if (out) {
             std::fprintf(out, "%llx,%llu,%zu,%u,%zu,%.3f,%s", (unsigned long long)entry, (unsigned long long)samples, fn.blocks.size(), fn.guest_insts,
                          fn.insts.size(), fn.front_ms, fn.error.c_str());
@@ -834,6 +832,7 @@ struct FuzzEnv final : Dynarmic::A64::UserCallbacks {
             error = why;
         }
         jit->HaltExecution(CpuHaltReason::BreakLoop);
+        jit->HaltExecution(CpuHaltReason::DataAbort);  // or an atomic repeats a refused write
     }
     template<typename T>
     T Load(u64 a) {
@@ -1070,6 +1069,7 @@ int RunFuzz(GuestMemory& mem, CodeArena& arena, Backend& be, u64 count, u64 seed
         st.mem_fallback = reinterpret_cast<u64>(&SpikeMemFallback);
         st.crc32_ieee_table = NxCpu::Aot::AotCrc32IeeeTable();
         st.hle_math_table = NxCpu::Aot::AotHleMathTable();
+        NxCpu::Aot::UsePrivateReservations(st);
         if (const char* fz_env = std::getenv("C20_FUZZ_FPCR"); fz_env && *fz_env) {
             st.fpcr = static_cast<u32>(std::strtoul(fz_env, nullptr, 0));
         }
@@ -1197,8 +1197,9 @@ int RunFuzz(GuestMemory& mem, CodeArena& arena, Backend& be, u64 count, u64 seed
             VirtualProtect(mem.base + kFuzzStack, kFuzzWindow, PAGE_READWRITE, &prot_old);
         }
 #else
-        reinterpret_cast<CompiledFn>(rt.entries.at(kDriver))(&st, mem.base);
+        reinterpret_cast<CompiledFn>(const_cast<u8*>(rt.entries.at(kDriver)))(&st, mem.base);
 #endif
+        st.nzcv = NxCpu::Aot::ArmFlags(st.nzcv);
         g_fuzz_seq = nullptr;
 #ifdef _WIN32
         if (!ran_ok) {
@@ -1640,7 +1641,7 @@ int RunNvnProto(GuestMemory& mem, CodeArena& arena, const CodeReader& read, cons
             InitState(st, t, t.iterations, mem);
             st.fast_table = rt.dispatch.FastTable();
             const double t0 = Now();
-            reinterpret_cast<void (*)(GuestState*, u8*)>(cc_drv.code)(&st, mem.base);
+            reinterpret_cast<void (*)(GuestState*, u8*)>(const_cast<u8*>(cc_drv.code))(&st, mem.base);
             best_aot = std::min(best_aot, Now() - t0);
         }
         arena.Rewind(mark);
@@ -1725,7 +1726,9 @@ int main(int argc, char** argv) {
     });
 #endif
     if (argc < 2) {
-        std::fprintf(stderr, "usage: c20-spike <dump dir> [--iters-scale X] [--only name] [--ir] [--csv file] [--reps N]\n");
+        std::fprintf(stderr, "usage: c20-spike <dump dir> [--iters-scale X] [--only name] [--ir] [--csv file] [--reps N]\n"
+                             "       c20-spike <dump dir, or - for none> --fuzz-seconds N [--seed N] [--fuzz-mode mode] [--fault-pages] [--test-unmapped]\n"
+                             "                 [--recomp] [--hot] [--backend-only] [--threads N] [--out-repro dir]\n");
         return 2;
     }
     const std::string dump = argv[1];
@@ -1739,6 +1742,7 @@ int main(int argc, char** argv) {
     MassiveFuzzConfig massive_cfg;
     bool dump_ir = false;
     bool full_closure = false;  // also compile direct callees the test does not reach
+    bool fuzz_hot = false;
     bool run_recomp = false;    // also benchmark own-recomp (HW-WT + Fast-NaN + AAPCS64 + HLE memcpy + global alloc)
     bool run_nvn_proto = false; // Axis 3: verify & benchmark native NVN BindVertexStreamState prototype
     double scale = 1.0;
@@ -1751,6 +1755,8 @@ int main(int argc, char** argv) {
             full_closure = true;
         } else if (a == "--recomp") {
             run_recomp = true;
+        } else if (a == "--hot") {
+            fuzz_hot = true;
         } else if (a == "--nvn-proto") {
             run_nvn_proto = true;
         } else if (a == "--ir") {
@@ -1798,6 +1804,8 @@ int main(int argc, char** argv) {
             massive_cfg.threads = std::atoi(argv[++i]);
         } else if (a == "--states" && i + 1 < argc) {
             massive_cfg.states_per_prog = std::atoi(argv[++i]);
+        } else if (a == "--backend-only") {
+            massive_cfg.tier = false;
         } else if (a == "--fault-pages") {
             massive_cfg.fault_pages = true;
         } else if (a == "--checked-access") {
@@ -1817,13 +1825,18 @@ int main(int argc, char** argv) {
 
     GuestMemory mem;
     FunctionTable table;
-    if (!mem.Init() || !table.Load(dump + "/functions.txt")) {
+    const bool no_dump = dump == "-";  // fuzz only: random programs, no function of a game
+    if (no_dump && !massive_fuzz && !fuzz_count) {
+        std::fprintf(stderr, "a dump is needed without a fuzz mode\n");
+        return 2;
+    }
+    if (!mem.Init() || (!no_dump && !table.Load(dump + "/functions.txt"))) {
         std::fprintf(stderr, "cannot reserve memory or read %s/functions.txt\n", dump.c_str());
         return 1;
     }
     bool ok = mem.Commit(kHeap, kHeapSize) && mem.Commit(kStackLow, kStackTop - kStackLow) && mem.Commit(kTls, 0x10000) && mem.Commit(kDriver, 0x1000)
               && mem.Commit(0x80000000, 0x83AE6000 - 0x80000000) && mem.Commit(kSdkBase, 0xB86000 + (8u << 20));
-    ok = ok && mem.LoadFile(dump + "/main.bin", kMainBase) && mem.LoadFile(dump + "/sdk.bin", kSdkBase);
+    ok = ok && (no_dump || (mem.LoadFile(dump + "/main.bin", kMainBase) && mem.LoadFile(dump + "/sdk.bin", kSdkBase)));
     if (!ok) {
         std::fprintf(stderr, "cannot load the images from %s\n", dump.c_str());
         return 1;
@@ -1831,28 +1844,18 @@ int main(int argc, char** argv) {
     mem.Snapshot();
     const CodeReader read = [&](u64 pc) -> std::optional<u32> { return mem.Read32(pc); };
 
-    // Verified ABI facts (AbiScan): one scanner per image, over its text segment
-    struct Image {
+    struct Image {  // a text segment
         u64 base = 0, size = 0;
-        std::unique_ptr<NxCpu::Aot::AbiScan::Scanner> scan;
     };
     std::vector<Image> images;
-    const auto in_text = [&](u64 pc) {
-        for (const Image& im : images) {
-            if (pc >= im.base && pc + 4 <= im.base + im.size) return true;
-        }
-        return false;
-    };
-    const NxCpu::Aot::AbiScan::Summarize summarize = [&](u64 pc, NxCpu::Aot::AbiScan::Block& out) {
-        return in_text(pc) && SummarizeBlock(pc, read, out);
-    };
-    const auto load_images = [&](bool scan_abi) {
+    const auto load_images = [&] {
+        if (no_dump) return;
         for (const auto& [name, base] : {std::pair<std::string, u64>{"main", kMainBase}, {"sdk", kSdkBase}}) {
             std::ifstream f(dump + "/" + name + ".segs");
             std::string line;
             unsigned long long off = 0, vaddr = 0, size = 0;
             if (!std::getline(f, line) || std::sscanf(line.c_str(), "[(%llu, %llu, %llu", &off, &vaddr, &size) != 3) {
-                std::fprintf(stderr, "cannot read %s.segs: no verified ABI facts\n", name.c_str());
+                std::fprintf(stderr, "cannot read %s.segs\n", name.c_str());
                 images.clear();
                 return;
             }
@@ -1863,14 +1866,7 @@ int main(int argc, char** argv) {
                 images.clear();
                 return;
             }
-            images.push_back(Image{base + vaddr, size, nullptr});
-        }
-        if (!scan_abi) return;
-        for (Image& im : images) {
-            const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-            im.scan = std::make_unique<NxCpu::Aot::AbiScan::Scanner>(mem.base + im.base, im.base, im.size, summarize);
-            std::printf("abi scan %llx: %zu function starts, index %.1f ms\n", (unsigned long long)im.base, im.scan->NumStarts(),
-                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+            images.push_back(Image{base + vaddr, size});
         }
     };
 #ifdef C20_PRODUCTION_COMPILER
@@ -1878,7 +1874,7 @@ int main(int argc, char** argv) {
     if (!corpus_path.empty() && std::getenv("C20_PROD_CORPUS")) {
         namespace Aot = NxCpu::Aot;
         using Clock = std::chrono::steady_clock;
-        load_images(false);
+        load_images();
         if (images.empty()) return 1;
         Aot::HotFunctionProfiler profiler;
         const std::chrono::steady_clock::time_point start = Clock::now();
@@ -1890,22 +1886,7 @@ int main(int argc, char** argv) {
             profiler.RegisterModule(im.base, im.size, Aot::MakeModuleKey(text, im.size, im.base), std::move(bits));
         }
         const std::chrono::steady_clock::time_point indexed = Clock::now();
-        NxCpu::Aot::AotCompilerOptions opts = run_recomp ? Aot::AotCompilerOptions::Recomp() : Aot::AotCompilerOptions::Strict();
-        opts.preempt_check = opts.fastmem_traps = true;
-        opts.hw_write_track = false;
-        const auto enabled = [](const char* name) {
-            const char* value = std::getenv(name);
-            return value && std::strcmp(value, "1") == 0;
-        };
-        opts.inline_leaves = enabled("NXEMU_AOT_INLINE_LEAVES");
-        opts.local_branch = enabled("NXEMU_AOT_LOCAL_BR");
-        opts.group_imports = enabled("NXEMU_AOT_GROUP_IMPORTS");
-        opts.run_until_exit = opts.group_imports;
-        opts.group_leaves = enabled("NXEMU_AOT_GROUP_LEAVES");
-        opts.pin_x8 = enabled("NXEMU_AOT_PIN_X8");
-        opts.call_liveness = enabled("NXEMU_AOT_CALL_LIVENESS");
-        opts.resume_entries = enabled("NXEMU_AOT_RESUME_ENTRIES");
-        opts.join_suffixes = enabled("NXEMU_AOT_JOIN_SUFFIXES");
+        const Aot::AotCompilerOptions opts = Aot::AotCompilerOptions::Production(run_recomp);
         const Aot::CodeBlockReader read_block = [&](u64 addr, void* dst, size_t sz) -> bool {
             for (const Region& r : mem.regions) {
                 if (addr >= r.base && sz <= r.size && addr - r.base <= r.size - sz) {
@@ -1925,7 +1906,7 @@ int main(int argc, char** argv) {
             std::optional<NxCpu::Aot::HotFunctionJob> job = profiler.ResolveAddress(pc);
             Aot::AotEntry entry;
             std::string err;
-            if (!job || !compiler.CompileFunction(*job, read, {}, 0, entry, &err, nullptr, read_block)) {
+            if (!job || !compiler.CompileFunction(*job, read, {}, 0, entry, &err, read_block)) {
                 std::printf("skip %llx: %s\n", (unsigned long long)pc, job ? err.c_str() : "outside text");
                 continue;
             }
@@ -1945,27 +1926,6 @@ int main(int argc, char** argv) {
         return 0;
     }
 #endif
-    const auto annotate = [&](FunctionIR& fn) {
-        for (Image& im : images) {
-            if (fn.entry < im.base || fn.entry >= im.base + im.size) continue;
-            const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
-            NxCpu::Aot::AbiScan::Annotate<FunctionIR, BlockKind>(fn, *im.scan);
-            int calls = 0, calls_clean = 0;
-            for (const auto& [ret_pc, r] : fn.call_keep) {
-                ++calls;
-                calls_clean += r.Empty();
-            }
-            if (std::getenv("C20_ABI_DEBUG")) {
-                for (const auto& [site, r] : im.scan->ExplainRetKeep(fn.entry)) {
-                    std::printf("    %s %llx: x %08x q %08x nzcv %d\n", (site >> 63) ? "tail" : "bl", (unsigned long long)(site & ~(u64{1} << 63)), r.x, r.q, r.nzcv ? 1 : 0);
-                }
-            }
-            std::printf("  abi %llx: keep at return x %08x q %08x nzcv %d; calls %d (%d with nothing to keep); %.2f ms, %zu blocks translated\n",
-                        (unsigned long long)fn.entry, fn.ret_keep.x, fn.ret_keep.q, fn.ret_keep.nzcv ? 1 : 0, calls, calls_clean,
-                        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), im.scan->BlocksTranslated());
-        }
-    };
-
     CodeArena arena;
     std::vector<std::unique_ptr<Backend>> backends;
     // C20_OWN_SAFE=1|p|t: the emulator's safety code (preempt checks, fastmem fault stubs) in `own`
@@ -1978,7 +1938,7 @@ int main(int argc, char** argv) {
     backends.push_back(MakeOwnBackend(arena, so));
     if (run_recomp) {
         OwnOptions ro;
-        // C20_RECOMP_OPTS=hw,nan,aapcs,hle,aggr,vabi,safe picks the options. Default: the exact ones the
+        // C20_RECOMP_OPTS=hw,nan,aapcs,hle,aggr,safe picks the options. Default: the exact ones the
         // emulator uses with a write-track map (Vulkan reactive flushing): hle only.
         const char* sel = std::getenv("C20_RECOMP_OPTS");
         const std::string opt_list = sel ? sel : "hle";
@@ -1988,28 +1948,28 @@ int main(int argc, char** argv) {
         ro.aapcs_abi = has("aapcs");
         ro.hle_mem = has("hle");
         ro.aggressive_alloc = has("aggr");
-        ro.verified_abi = has("vabi");
         ro.preempt_check = ro.fastmem_traps = has("safe");
         ro.call_liveness = has("calllive");
         ro.pin_x8 = has("pinx8");
         ro.name = "own-recomp";
-        if (ro.verified_abi) {
-            load_images(true);
-        }
         backends.push_back(MakeOwnBackend(arena, ro));
     }
 
     if (massive_fuzz) {
         massive_cfg.seed = fuzz_seed;
-        // Exact production options from cpu_manager.cpp (Recomp + safe + call_liveness + pin_x8 + hle)
+        massive_cfg.recomp = run_recomp;
+        massive_cfg.hot = fuzz_hot;
+        load_images();
+        for (const Image& im : images) massive_cfg.real_modules.push_back({im.base, im.size});
+        // --backend-only: options beyond those of the emulator (pin_x8, native memcpy)
         massive_cfg.backend_opts.hw_write_track = false;
         massive_cfg.backend_opts.fast_nan = false;
         massive_cfg.backend_opts.aapcs_abi = false;
         massive_cfg.backend_opts.hle_mem = true;
         massive_cfg.backend_opts.aggressive_alloc = true;
-        massive_cfg.backend_opts.verified_abi = false;
         massive_cfg.backend_opts.preempt_check = true;
         massive_cfg.backend_opts.fastmem_traps = true;
+        massive_cfg.backend_opts.float_traps = !std::getenv("C20_NO_FLOAT_TRAPS") && NxCpu::Aot::FloatTrapsWork();
         massive_cfg.backend_opts.call_liveness = true;
         massive_cfg.backend_opts.pin_x8 = true;
         massive_cfg.backend_opts.local_branch = true;
@@ -2068,7 +2028,7 @@ int main(int argc, char** argv) {
         return RunNvnProto(mem, arena, read, table, *backends[0], reps);
     }
     if (!corpus_path.empty()) {
-        return RunCorpus(corpus_path, dump, read, table, backends, annotate);
+        return RunCorpus(corpus_path, dump, read, table, backends);
     }
 
     std::vector<Result> results;
@@ -2132,7 +2092,6 @@ int main(int argc, char** argv) {
                 continue;
             }
             FunctionIR fn = BuildFunction(e, 0, read, slots, [&](u64 pc) { return table.IsStart(pc); });
-            annotate(fn);
             for (const BlockRec& b : fn.blocks) {
                 if (full_closure && (b.kind == static_cast<u32>(BlockKind::Call) || b.kind == static_cast<u32>(BlockKind::TailCall))) {
                     work.push_back(b.call_target);
@@ -2215,7 +2174,7 @@ int main(int argc, char** argv) {
                 }
             }
             arena.SyncSlots(rt.slots);
-            const CompiledFn driver = reinterpret_cast<CompiledFn>(rt.entries.at(kDriver));
+            const CompiledFn driver = reinterpret_cast<CompiledFn>(const_cast<u8*>(rt.entries.at(kDriver)));
             // Check
             restore();
             GuestState st{};
@@ -2226,6 +2185,7 @@ int main(int argc, char** argv) {
                 std::fill(mem.write_track.begin(), mem.write_track.end(), u8{0});
             }
             driver(&st, mem.base);
+            st.nzcv = NxCpu::Aot::ArmFlags(st.nzcv);
             std::string diff;
             if (check_marks) {  // every page the check run changed must be marked
                 for (size_t ri = 0; ri < mem.regions.size() && diff.empty(); ++ri) {

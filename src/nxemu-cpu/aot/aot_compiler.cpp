@@ -300,25 +300,35 @@ int64_t NXEMU_AOT_CALLBACK AotHleLz4DecompressSafe(AotGuestState* st, uint8_t* m
     return static_cast<int64_t>(out_len);
 }
 
-struct AotCompiler::AbiFactsCache {
-    std::mutex mutex;
-    std::map<uint64_t, std::unique_ptr<AbiScan::Scanner>> scanners;  // by module base
-};
-
 AotCompiler::AotCompiler(AotCompilerOptions opts) : m_opts(opts) {}
 
 bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& read, const StartPredicate& is_start,
-                                  uint32_t fpcr, AotEntry& out_entry, std::string* out_error, AbiFactsCache* abi,
+                                  uint32_t fpcr, AotEntry& out_entry, std::string* out_error,
                                   const CodeBlockReader& read_block) const {
     Internal::SlotTable slots;
-    const bool strict_regs = !m_opts.verified_abi && !m_opts.aapcs_abi;
+    const bool strict_regs = !m_opts.aapcs_abi;
+    // The module of an address, for the functions copied from another one
+    const auto module_at = [&](uint64_t pc) -> const RegisteredModule* {
+        for (const RegisteredModule& m : job.modules) {
+            if (pc - m.base_addr < m.size && m.size - (pc - m.base_addr) >= 4) return &m;
+        }
+        return nullptr;
+    };
+    const auto is_target = [&](const CallTargets& targets, uint64_t offset) {
+        const uint64_t word = offset >> 8;
+        return targets && word < targets->size() && ((*targets)[word] & (uint64_t{1} << ((offset >> 2) & 63))) != 0;
+    };
     const auto boundary = [&](uint64_t pc) {
         const uint64_t offset = pc - job.module_base;
         if (job.module_size && offset >= job.module_size) return true;
         if (is_start && is_start(pc)) return true;
-        const uint64_t word = offset >> 8;
-        return job.targets && word < job.targets->size() &&
-               ((*job.targets)[word] & (uint64_t{1} << ((offset >> 2) & 63))) != 0;
+        return is_target(job.targets, offset);
+    };
+    // The same without the module: a copied function can be in another one
+    const auto starts = [&](uint64_t pc) {
+        if (pc - job.module_base < job.module_size) return boundary(pc);
+        const RegisteredModule* m = module_at(pc);
+        return !m || is_target(m->targets, pc - m->base_addr) || (is_start && is_start(pc));
     };
     // Never stitch past this module or scan an unbounded branch graph on a worker.
     constexpr size_t page_bytes = 4096;
@@ -356,7 +366,8 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
     std::array<uint32_t, 6> header{};
     const auto bounded_read = [&](uint64_t pc) -> std::optional<uint32_t> {
         const uint64_t offset = pc - job.module_base;
-        if (!budget || (pc & 3) || (job.module_size && (job.module_size < 4 || offset > job.module_size - 4))) {
+        const bool outside = job.module_size && (job.module_size < 4 || offset > job.module_size - 4);
+        if (!budget || (pc & 3) || (outside && !module_at(pc))) {
             if (!truncated) {
                 truncated_why = !budget ? "instruction budget" : (pc & 3) ? "unaligned pc" : "outside module";
                 truncated_pc = pc;
@@ -366,7 +377,7 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
         }
         --budget;
         const uint64_t base = pc & ~uint64_t{page_bytes - 1};
-        if (read_block && cached_page != base && job.module_size >= page_bytes &&
+        if (read_block && !outside && cached_page != base && job.module_size >= page_bytes &&
             base - job.module_base <= job.module_size - page_bytes) {
             cached_page = read_block(base, page.data(), page_bytes) ? base : ~uint64_t{0};
         }
@@ -391,7 +402,7 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
     const bool groups = (m_opts.ToIrOptionFlags() & IrOptGroupLeaves) != 0;
     if (strict_regs && (m_opts.inline_leaves || groups || imports) && job.module_size >= 4) {
         peek = [&](uint64_t pc) -> std::optional<uint32_t> {
-            if ((pc & 3) || pc - job.module_base > job.module_size - 4) return std::nullopt;
+            if ((pc & 3) || (pc - job.module_base > job.module_size - 4 && !module_at(pc))) return std::nullopt;
             if (pc - cached_page < page_bytes && cached_page != ~uint64_t{0})
                 return page[(pc - cached_page) / 4];
             return read(pc);
@@ -414,14 +425,17 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
         };
     }
     Internal::FunctionIR fn = Internal::BuildFunction(job.guest_pc, fpcr, bounded_read, slots, boundary,
-                                                      strict_regs && m_opts.integer_regions, peek,
-                                                      strict_regs && m_opts.compact_regions ? 256u : 0u,
-                                                      strict_regs ? job.linked : nullptr, strict_regs,
-                                                      strict_regs && m_opts.join_suffixes, groups, imports, m_opts.inline_leaves,
-                                                      (m_opts.ToIrOptionFlags() & IrOptLocalBranch) != 0,
-                                                      table_reader, m_opts.guest);
+                                                       strict_regs && m_opts.integer_regions, peek,
+                                                       strict_regs && m_opts.compact_regions ? 256u : 0u,
+                                                       strict_regs ? job.linked : nullptr, strict_regs,
+                                                       strict_regs && m_opts.join_suffixes, groups, imports, m_opts.inline_leaves,
+                                                       (m_opts.ToIrOptionFlags() & IrOptLocalBranch) != 0,
+                                                       table_reader, starts, job.profile.get(),
+                                                       (m_opts.ToIrOptionFlags() & IrOptLearnTargets) != 0,
+                                                       job.hot_pgo, m_opts.guest);
     if (strict_regs && m_opts.hle_mem) fn.byte_loop = RecognizeByteLoop(fn, header);
     fn.needs_default_fpcr |= !strict_regs;
+    fn.fpcr_zero_only = strict_regs && job.hot_pgo && job.fpcr_zero_only;
     if (truncated) {
         char why[96];
         std::snprintf(why, sizeof(why), "function exceeds module or translation budget (%s at %llx)", truncated_why,
@@ -431,36 +445,6 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
     if (!fn.error.empty()) {
         if (out_error) *out_error = fn.error;
         return false;
-    }
-    if (m_opts.verified_abi && job.allow_abi && abi && job.module_size >= 4) {
-        std::lock_guard lock(abi->mutex);
-        std::unique_ptr<AbiScan::Scanner>& scan = abi->scanners[job.module_base];
-        if (!scan) {  // first function of this module: index its BL sites
-            const uint64_t base = job.module_base, size = job.module_size & ~uint64_t{3};
-            std::vector<uint8_t> code(size);
-            // Never infer dead registers from a partial caller index.
-            constexpr uint64_t chunk = 64 * 1024;
-            for (uint64_t off = 0; off < size; off += chunk) {
-                const uint64_t bytes = std::min(chunk, size - off);
-                if (read_block && read_block(base + off, code.data() + off, bytes)) continue;
-                for (uint64_t i = off; i < off + bytes; i += 4) {
-                    const std::optional<uint32_t> w = read(base + i);
-                    if (!w) return false;
-                    std::memcpy(code.data() + i, &*w, 4);
-                }
-            }
-            scan = std::make_unique<AbiScan::Scanner>(
-                code.data(), base, size,
-                [read, base, size, guest = m_opts.guest](uint64_t pc, AbiScan::Block & out) {
-                    return pc >= base && pc + 4 <= base + size && Internal::SummarizeBlock(pc, read, out, guest);
-                },
-                [read, table_reader, base, size,
-                 guest = m_opts.guest](uint64_t pc, uint32_t bound) {
-                    return Internal::ResolveSwitchBlock(pc, bound, read, table_reader, base, size,
-                                                        guest);
-                });
-        }
-        AbiScan::Annotate<Internal::FunctionIR, Internal::BlockKind>(fn, *scan);
     }
     Internal::CompiledBlob blob;
     const uint32_t guest_insts = fn.guest_insts;
@@ -495,7 +479,8 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
         };
     }
     const Internal::AccessChecks checks{job.module_base, job.checked_sites, false};
-    std::string err = Internal::CompileFunctionX64(std::move(fn), m_opts, blob, false, read_literal, &checks);
+    std::string err = Internal::CompileFunctionX64(std::move(fn), m_opts, blob, false, read_literal, &checks,
+                                                   job.summary_of ? &job.summary_of : nullptr);
     if (!err.empty()) {
         if (out_error) *out_error = std::move(err);
         return false;
@@ -531,6 +516,10 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
     out_entry.entry_offset = blob.entry_offset;
     out_entry.fast_entry_offset = blob.fast_entry_offset;
     out_entry.guest_inst_count = guest_insts;
+    out_entry.summary = blob.summary;
+    if (job.hot_pgo) out_entry.summary.flags |= AotCalleeSummary::kHotPgo;
+    out_entry.summary_deps = std::move(blob.summary_deps);
+    out_entry.missing_summary_callees = std::move(blob.missing_summary_callees);
     out_entry.code = std::move(blob.code);
     for (AotResumeSite& site : blob.resumes) site.guest_pc_offset -= job.module_base;
     out_entry.resume_sites = std::move(blob.resumes);
@@ -540,11 +529,12 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
     // Record slot table relative to module_base
     out_entry.slots.reserve(slots.pcs.size());
     for (size_t i = 0; i < slots.pcs.size(); ++i) {
-        const uint64_t raw = slots.pcs[i];
+        const bool cell = slots.pcs[i] & 1;
+        const uint64_t raw = slots.pcs[i] & ~uint64_t{1};
         const bool is_rel = raw >= job.module_base && (!job.module_size || raw - job.module_base < job.module_size);
         const uint64_t target_off = is_rel ? (raw - job.module_base) : raw;
         out_entry.slots.push_back(
-            AotSlot{static_cast<uint32_t>(i), SlotKind::DirectCall, static_cast<uint16_t>(is_rel ? 1 : 0), target_off});
+            AotSlot{static_cast<uint32_t>(i), cell ? SlotKind::TargetCell : SlotKind::DirectCall, static_cast<uint16_t>(is_rel ? 1 : 0), target_off});
     }
     out_entry.relocations.reserve(blob.relocs.size());
     for (const Internal::RelocRec& r : blob.relocs) {
@@ -562,15 +552,14 @@ bool AotCompiler::CompileFunction(const HotFunctionJob& job, const CodeReader& r
 CompileCallback AotCompiler::MakeCompileCallback(CodeReader read, StartPredicate is_start, uint32_t fpcr,
                                                    CodeBlockReader read_block) const {
     const AotCompilerOptions opts = m_opts;
-    std::shared_ptr<AbiFactsCache> abi = opts.verified_abi ? std::make_shared<AbiFactsCache>() : nullptr;
-    return [opts, abi, read = std::move(read), is_start = std::move(is_start), fpcr,
+    return [opts, read = std::move(read), is_start = std::move(is_start), fpcr,
             read_block = std::move(read_block)](const HotFunctionJob& job, AotEntry& out_entry) {
         AotCompiler compiler(opts);
         // NXEMU_AOT_FAIL_LOG=<file>: one line per failed function, "pc|reason|module base"
         static const char* const fail_log = std::getenv("NXEMU_AOT_FAIL_LOG");
         std::string error;
         const bool ok = compiler.CompileFunction(job, read, is_start, fpcr, out_entry, fail_log ? &error : nullptr,
-                                                 abi.get(), read_block);
+                                                 read_block);
         if (!ok && fail_log) {
             static std::mutex log_mutex;
             std::lock_guard lock(log_mutex);
@@ -719,7 +708,7 @@ uint32_t AotCompiler::MemFallback(AotGuestState* st, uint64_t vaddr, uint64_t in
 
 bool AotCompiler::InstallTrampoline(AotBackgroundTier& tier) {
     std::vector<uint8_t> code;
-    if (!Internal::EmitHostEntryTrampoline(code, tier.RunUntilExit(), tier.PinX8()) || code.empty()) {
+    if (!Internal::EmitHostEntryTrampoline(code, tier.RunUntilExit(), tier.PinX8(), tier.FloatTraps()) || code.empty()) {
         return false;
     }
     std::vector<uint8_t> access;
@@ -727,6 +716,13 @@ bool AotCompiler::InstallTrampoline(AotBackgroundTier& tier) {
         return false;
     }
     return tier.InstallTrampoline(code.data(), code.size(), access);
+}
+
+void UsePrivateReservations(AotGuestState& st) {
+    static thread_local uint64_t slots[kExclusiveSlots];
+    static thread_local volatile int lock = 0;
+    st.excl_slots = st.excl_own = slots;
+    st.excl_lock = &lock;
 }
 
 uint64_t AotCompiler::Execute(AotBackgroundTier& tier, AotGuestState& st, uint8_t* membase, const uint8_t* host_entry,
@@ -737,6 +733,7 @@ uint64_t AotCompiler::Execute(AotBackgroundTier& tier, AotGuestState& st, uint8_
     st.mark_page = &AotCompiler::MarkWriteTrackPage;
     st.checked_access = tier.CheckedAccessThunk();
     st.nan_fixup = &AotCompiler::NanFixup;
+    if (!st.excl_slots) UsePrivateReservations(st);
     if (!st.hle_math_table) st.hle_math_table = AotHleMathTable();
     if (!st.hle_lz4_decompress) st.hle_lz4_decompress = &AotHleLz4DecompressSafe;
     if (!st.crc32_ieee_table) {
@@ -755,7 +752,12 @@ uint64_t AotCompiler::Execute(AotBackgroundTier& tier, AotGuestState& st, uint8_
     uint32_t* const prev_fpsr = g_active_fpsr;
     g_active_fpcr = st.fpcr;
     g_active_fpsr = &st.fpsr;
+    if (st.fpcr & 0x01000000u) tier.NoteFpcrFz();
     const uint64_t ret = tier.ExecuteRaw(&st, membase, host_entry);
+    if (ret == 0 && st.exit == AotExitFpcr && (st.fpcr & 0x01000000u) != 0) {
+        tier.NoteFpcrFz(st.pc);
+    }
+    st.nzcv = ArmFlags(st.nzcv);
     st.wt_pages = saved_pages;
     g_active_fpcr = prev_fpcr;
     g_active_fpsr = prev_fpsr;
