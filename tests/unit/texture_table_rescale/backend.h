@@ -47,15 +47,18 @@ struct Runtime {
     std::deque<std::vector<uint8_t>> deferred_staging;
     uint64_t submission{1};
     uint32_t max_image_dimension{16384};
+    uint64_t device_local_memory{0};
+    uint64_t device_memory_usage{0};
+    bool reports_memory_usage{false};
 
     uint64_t GetDeviceLocalMemory() const {
-        return 0;
+        return device_local_memory;
     }
     uint64_t GetDeviceMemoryUsage() const {
-        return 0;
+        return device_memory_usage;
     }
     bool CanReportMemoryUsage() const {
-        return false;
+        return reports_memory_usage;
     }
     void TickFrame() {}
     void Finish() {

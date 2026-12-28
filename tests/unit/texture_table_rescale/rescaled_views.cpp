@@ -733,12 +733,45 @@ void EvictedCoveredOverlap() {
     EvictOverlap(WIDTH, 3, true);
 }
 
+/// Evicting a texture updates the shared memory account right away and counts a later re-upload.
+void EvictedReuploadAndAccount() {
+    Fixture f;
+    videoSettings.resolution_info = {};
+    VideoCommon::MemoryUsageAccount account;
+    account.Configure(4ULL << 30, false);
+    account.SetBufferBytes(100ULL << 20);
+    f.cache->SetMemoryUsageAccount(&account);
+
+    TICEntry texture = MakeLinearTexture(64, 64, 256);
+    f.WriteTexture(0, texture);
+    f.LookUpTexture(0);
+    f.cache->TickFrame();
+    const uint64_t usage_before = account.CurrentUsage();
+    Check(usage_before > (100ULL << 20), "texture and buffer bytes are both counted once");
+
+    // Advance past the 300-frame normal eviction window so the collector evicts the idle texture.
+    for (uint32_t frame = 0; frame < 350; ++frame) {
+        f.cache->TickFrame();
+    }
+    const VideoCommon::EvictionReuploadCounter::Stats after_evict = f.cache->EvictionStats();
+    Check(after_evict.evictions >= 1 && after_evict.reuploads == 0,
+          "the collector records the texture eviction");
+    Check(account.CurrentUsage() < usage_before && account.CurrentUsage() == (100ULL << 20),
+          "the shared account reflects the texture eviction for the buffer cache");
+
+    // Sampling the same guest texture again forces a re-upload and increments the counter.
+    f.LookUpTexture(0);
+    const VideoCommon::EvictionReuploadCounter::Stats after_reupload = f.cache->EvictionStats();
+    Check(after_reupload.reuploads == 1 && after_reupload.reuploaded_bytes > 0,
+          "re-uploading an evicted texture increments the re-upload counter");
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 21> SCENARIOS{{
+constexpr std::array<Scenario, 22> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -760,6 +793,7 @@ constexpr std::array<Scenario, 21> SCENARIOS{{
     {"read_back_target", ReadBackTarget},
     {"evicted_overlap", EvictedOverlap},
     {"evicted_covered_overlap", EvictedCoveredOverlap},
+    {"evicted_reupload_and_account", EvictedReuploadAndAccount},
 }};
 
 } // namespace
