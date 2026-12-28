@@ -2849,6 +2849,27 @@ std::optional<RasterizerDownloadArea> TextureCache<P>::GetFlushArea(DAddr cpu_ad
 }
 
 template <class P>
+bool TextureCache<P>::ReleasePublishedImages(DAddr cpu_addr, uint64_t size)
+{
+    bool all_published = true;
+    ForEachImageInRegion(cpu_addr, size, [&](ImageId image_id, ImageBase & image) {
+        if (!image.IsSafeDownload())
+        {
+            return;
+        }
+        if (image.published_tick < image.modification_tick || image.published_observed_pages)
+        {
+            all_published = false;
+            return;
+        }
+        image.flags &= ~ImageFlagBits::GpuModified;
+        ++gpu_modified_clears;
+        UpdateNativeReadTracking(image, image_id);
+    });
+    return all_published;
+}
+
+template <class P>
 void TextureCache<P>::UnmapMemory(DAddr cpu_addr, size_t size)
 {
     if (OverlapsDescriptorTables(cpu_addr, size))
@@ -3822,7 +3843,8 @@ void TextureCache<P>::PopAsyncFlushes()
 }
 
 template <class P>
-ImageId TextureCache<P>::DmaImageId(const VideoCommon::IR::ImageOperand & operand, bool is_upload)
+ImageId TextureCache<P>::DmaImageId(const VideoCommon::IR::ImageCopy & copy_info,
+                                    const VideoCommon::IR::ImageOperand & operand, bool is_upload)
 {
     const ImageInfo dst_info(operand);
     const ImageId dst_id = FindDMAImage(dst_info, operand.address);
@@ -3849,6 +3871,15 @@ ImageId TextureCache<P>::DmaImageId(const VideoCommon::IR::ImageOperand & operan
     }
     const std::optional<SubresourceBase> base = image.TryFindBase(operand.address);
     if (!base)
+    {
+        return NULL_IMAGE_ID;
+    }
+    // The guest can reuse the memory of a smaller image: a host copy must stay inside the image.
+    const uint64_t bpp = BytesPerBlock(image.info.format);
+    const uint64_t right = (uint64_t{operand.params.origin.x} + copy_info.length_x) * operand.bytes_per_pixel;
+    const uint64_t bottom = uint64_t{operand.params.origin.y} + copy_info.length_y;
+    if (right > uint64_t{std::max(image.info.size.width >> base->level, 1U)} * bpp ||
+        bottom > std::max(image.info.size.height >> base->level, 1U))
     {
         return NULL_IMAGE_ID;
     }
@@ -4368,7 +4399,13 @@ ImageViewId TextureCache<P>::CreateImageView(const TICEntry & config)
         return NULL_IMAGE_VIEW_ID;
     }
     ImageBase & image = slot_images[image_id];
-    const SubresourceBase base = image.TryFindBase(config.Address()).value();
+    const std::optional<SubresourceBase> found_base = image.TryFindBase(config.Address());
+    if (!found_base) {
+        LOG_WARNING(HW_GPU, "No subresource of the image at {:#x} starts at {:#x}", image.gpu_addr,
+                    config.Address());
+        return NULL_IMAGE_VIEW_ID;
+    }
+    const SubresourceBase base = *found_base;
     ASSERT(base.level == 0);
     const ImageViewInfo view_info(config, base.layer);
     const ImageViewId image_view_id = FindOrEmplaceImageView(image_id, view_info);
@@ -5405,6 +5442,7 @@ ImageViewId TextureCache<P>::FindColorBuffer(size_t index, const VideoCommon::IR
         if (reg_target != info.has_value() ||
             (reg_target &&
              (rt.Address() != surface.address ||
+              (info->type != ImageType::Linear && rt.base_layer != surface.base_layer) ||
               !SameRenderTargetInfo(ImageInfo(rt, regs.anti_alias_samples_mode), *info))))
         {
             VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
@@ -5446,7 +5484,9 @@ ImageViewId TextureCache<P>::FindColorBuffer(size_t index, const VideoCommon::IR
         }
     }
     return FindRenderTargetView(*info, surface.address,
-                                CanDiscardOnClear(*info, true, index, clear));
+                                surface.base_layer == 0 &&
+                                    CanDiscardOnClear(*info, true, index, clear),
+                                surface.base_layer);
 }
 
 template <class P>
@@ -5520,7 +5560,7 @@ bool TextureCache<P>::DepthBufferInfo(ImageInfo & out_info, GPUVAddr & out_addr)
 
 template <class P>
 ImageViewId TextureCache<P>::FindRenderTargetView(const ImageInfo & info, GPUVAddr gpu_addr,
-                                                  bool discard_contents)
+                                                  bool discard_contents, uint32_t base_layer)
 {
     if (info.size.width == 0 || info.size.height == 0 || info.size.depth == 0 ||
         info.resources.layers == 0)
@@ -5561,7 +5601,20 @@ ImageViewId TextureCache<P>::FindRenderTargetView(const ImageInfo & info, GPUVAd
     {
         base = image.TryFindBase(gpu_addr).value();
     }
-    const int32_t layers = image.info.type == ImageType::e3D ? info.size.depth : info.resources.layers;
+    int32_t layers = image.info.type == ImageType::e3D ? info.size.depth : info.resources.layers;
+    if (image.info.type != ImageType::Linear && base_layer != 0)
+    {
+        // Draws go to the layers, or slices of a volume, from base_layer on. The depth of the
+        // target counts them from the start of the image, so the view has the ones left.
+        const int32_t image_layers = image.info.type == ImageType::e3D ? image.info.size.depth
+                                                                   : image.info.resources.layers;
+        if (base_layer < static_cast<uint32_t>(image_layers - base.layer))
+        {
+            const int32_t first = static_cast<int32_t>(base_layer);
+            base.layer += first;
+            layers = std::max(1, std::min(layers - first, image_layers - base.layer));
+        }
+    }
     const SubresourceRange range{
         .base = base,
         .extent = {.levels = 1, .layers = layers},

@@ -713,6 +713,9 @@ void Inst::ClearArgs() {
 }
 
 void Inst::ReplaceUsesWith(Value replacement) {
+    // An identity of an identity would make every reader walk the chain
+    replacement = replacement.ResolveIdentity();
+
     Invalidate();
 
     op = Opcode::Identity;

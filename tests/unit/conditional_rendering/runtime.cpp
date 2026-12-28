@@ -54,6 +54,8 @@ struct CommandBuffer {
 }
 struct Scheduler {
     Commands commands;
+    u64 tick{1};
+    u64 CurrentTick() const { return tick; }
     bool IsInsideRenderPass() const { return commands.render_pass != 0; }
     template<class F> void Record(F f) { f(vk::CommandBuffer{commands}); }
 };
@@ -75,7 +77,12 @@ struct Buffer {
     void MarkUsage(u64 offset, u64 size) { used.emplace(offset, size); }
     std::set<std::pair<u64, u64>> used;
 };
+struct BufferCacheRuntime {
+    std::vector<u64> recorded_since;
+    void NotifyRecorded(u64 start_tick) { recorded_since.push_back(start_tick); }
+};
 struct BufferCache {
+    BufferCacheRuntime runtime;
     std::mutex mutex;
     std::set<DAddr> modified;
     Buffer buffer;
@@ -105,6 +112,7 @@ struct Impl {
         VK_STRUCTURE_TYPE_CONDITIONAL_RENDERING_BEGIN_INFO_EXT};
     VkBuffer hcr_buffer{};
     size_t hcr_offset{};
+    u64 hcr_tick{};
     bool hcr_is_set{}, is_hcr_running{}, is_hcr_recorded{};
     void RecordHostConditionalRendering(bool begin);
 };
@@ -168,6 +176,28 @@ int main() {
         runtime.EndHostConditionalRendering();
         Check(impl.scheduler.commands.ends == 2 && impl.scheduler.commands.render_pass == 2,
               "predicate did not end inside the pass");
+    });
+    Test("a predicate kept over a submission is used by the later tick", [&] {
+        Impl impl;
+        QueryCacheRuntime runtime{&impl};
+        std::vector<u64>& since = impl.buffer_cache.runtime.recorded_since;
+        impl.scheduler.tick = 5;
+        runtime.HostConditionalRenderingCompareValue(LookupData{0x100, &impl}, true);
+        Check(since == std::vector<u64>{5}, "the first pass must report the tick of the mark");
+        EndPass(runtime, impl);
+        impl.scheduler.tick = 6;
+        BeginPass(runtime, impl, 2);
+        Check(since == std::vector<u64>{5, 5}, "a later pass must report the tick of the mark");
+        runtime.HostConditionalRenderingCompareValue(LookupData{0x100, &impl}, true);
+        EndPass(runtime, impl);
+        BeginPass(runtime, impl, 3);
+        Check(since == std::vector<u64>{5, 5, 6}, "setting the predicate again marks it again");
+        since.clear();
+        impl.scheduler.commands.render_pass = 3;
+        runtime.HostConditionalRenderingCompareBCImpl(0x200, true);
+        EndPass(runtime, impl);
+        BeginPass(runtime, impl, 4);
+        Check(since.empty(), "the resolved predicate is not in a guest buffer");
     });
     Test("predicate set outside a pass starts with the next pass", [&] {
         Impl impl;

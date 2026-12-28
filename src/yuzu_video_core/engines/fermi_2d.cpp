@@ -36,8 +36,10 @@ void Fermi2D::BindRasterizer(VideoCore::RasterizerInterface* rasterizer_) {
 }
 
 void Fermi2D::CallMethod(uint32_t method, uint32_t method_argument, bool is_last_call) {
-    ASSERT_MSG(method < Regs::NUM_REGS,
-               "Invalid Fermi2D register, increase the size of the Regs structure");
+    if (method >= Regs::NUM_REGS) {
+        LOG_ERROR(HW_GPU, "Invalid Fermi2D register 0x{:x}", method);
+        return;
+    }
     regs.reg_array[method] = method_argument;
 
     if (method == FERMI2D_REG_INDEX(pixels_from_memory.src_y0) + 1) {
@@ -53,7 +55,9 @@ void Fermi2D::CallMultiMethod(uint32_t method, const uint32_t* base_start, uint3
 
 void Fermi2D::ConsumeSinkImpl() {
     for (auto [method, value] : method_sink) {
-        regs.reg_array[method] = value;
+        if (method < Regs::NUM_REGS) {
+            regs.reg_array[method] = value;
+        }
     }
     method_sink.clear();
 }

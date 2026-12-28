@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <array>
+#include <deque>
 #include <filesystem>
 #include <memory>
 #include <cstring>
@@ -15,6 +16,7 @@
 
 #include <pthread.h>
 
+#include "common/unique_function.h"
 #include "yuzu_common/common_funcs.h"
 #include <cstdint>
 #include "yuzu_common/thread_worker.h"
@@ -247,6 +249,17 @@ private:
                                         const VideoCommon::ShaderInfo& shader);
     struct ImportedPipelines;
     std::unique_ptr<ImportedPipelines> imported_pipelines;
+
+    /// Adds a built pipeline to the caches. The loader runs it under its lock, before the game
+    /// starts; afterwards only the GPU thread may.
+    using Publish = Common::UniqueFunction<void>;
+    /// Builds one stored pipeline on a worker. Its result is empty when there is nothing to add.
+    using StoredBuild = Common::UniqueFunction<Publish>;
+    struct BackgroundWarmup;
+    std::unique_ptr<BackgroundWarmup> background_warmup;
+    void StartBackgroundWarmup(std::deque<StoredBuild> builds);
+    void QueueBackgroundBuild();
+    void PublishBackgroundBuilds();
     std::filesystem::path portable_cache_filename;
     std::string capture_context;
     bool recording_enabled{false};

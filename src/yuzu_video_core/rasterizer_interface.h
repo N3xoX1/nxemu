@@ -16,6 +16,7 @@
 #include "common/polyfill_thread.h"
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
 #include "yuzu_video_core/cache_types.h"
+#include "yuzu_video_core/load_progress.h"
 #include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/ir/compute_command.h"
@@ -37,17 +38,6 @@ namespace VideoCore {
 enum class GpuThreadRole : uint8_t { None, Draw, Decode };
 inline thread_local GpuThreadRole gpu_thread_role{};
 
-enum class LoadCallbackStage {
-    Prepare,
-    Build,
-    Complete,
-    ReadProfile,
-    ImportProfile,
-    BuildProfile,
-    SearchGame, ///< Looks for shaders in the game's files.
-    BuildGame,  ///< Compiles the shaders found there.
-};
-using DiskResourceLoadCallback = std::function<void(LoadCallbackStage, std::size_t, std::size_t)>;
 // What a renderer needs of the loading game besides its shader cache, and the shader file to import
 // into the local cache, if any. The renderer sets imported, or explains in error why nothing was
 // imported.
@@ -223,6 +213,10 @@ public:
                                  VideoCommon::CacheType which = VideoCommon::CacheType::All) = 0;
 
     virtual RasterizerDownloadArea GetFlushArea(DAddr addr, uint64_t size) = 0;
+
+    /// Stop protecting the images of a region that guest memory already has a copy of. Returns
+    /// false when it still misses what the GPU wrote to one of them.
+    virtual bool ReleasePublishedImages(DAddr addr, uint64_t size) { return true; }
 
     /// Notify rasterizer that any caches of the specified region should be invalidated
     virtual void InvalidateRegion(DAddr addr, uint64_t size,

@@ -59,6 +59,7 @@ struct CropRect {
     float top;
     float right;
     float bottom;
+    float rotate; // 1: turn the image 90 degrees clockwise
 };
 
 vertex VertexOut present_vertex(uint vid [[vertex_id]],
@@ -71,8 +72,9 @@ vertex VertexOut present_vertex(uint vid [[vertex_id]],
     out.position = float4(positions[vid], 0.0, 1.0);
     // Map the unit UV through the crop rectangle so a framebuffer wider than
     // the visible area is cropped rather than squashed.
-    out.uv = float2(mix(crop.left, crop.right, uvs[vid].x),
-                    mix(crop.top,  crop.bottom, uvs[vid].y));
+    const float2 uv = crop.rotate != 0.0 ? float2(uvs[vid].y, 1.0 - uvs[vid].x) : uvs[vid];
+    out.uv = float2(mix(crop.left, crop.right, uv.x),
+                    mix(crop.top,  crop.bottom, uv.y));
     return out;
 }
 
@@ -1988,7 +1990,7 @@ MTL::Texture* BlitScreen::SmaaAntiAlias(MTL::Texture* source, bool ultra) {
 
     // Full-frame passes. The present pass applies the crop later, so all three
     // of these cover the whole intermediate.
-    const std::array<float, 4> crop{0.0f, 0.0f, 1.0f, 1.0f};
+    const std::array<float, 5> crop{0.0f, 0.0f, 1.0f, 1.0f, 0.0f};
     MTL::SamplerState* const sampler = sampler_linear.get();
 
     const auto run_pass = [&](MTL::Texture* target, MTL::RenderPipelineState* pipeline,
@@ -2317,7 +2319,7 @@ MTL::Texture* BlitScreen::Cmaa2AntiAlias(MTL::Texture* source) {
     pass.render_area_width = width;
     pass.render_area_height = height;
 
-    const std::array<float, 4> crop{0.0f, 0.0f, 1.0f, 1.0f};
+    const std::array<float, 5> crop{0.0f, 0.0f, 1.0f, 1.0f, 0.0f};
     const uint32_t item_count = cmaa2_item_bytes / (2u * sizeof(uint32_t));
 
     scheduler.NotifyRenderPassOpened(pass);
@@ -2544,7 +2546,7 @@ MTL::Texture* BlitScreen::FsrUpscale(MTL::Texture* source, uint32_t target_width
     pass.render_area_width = target_width;
     pass.render_area_height = target_height;
 
-    const std::array<float, 4> crop{crop_left, crop_top, crop_right, crop_bottom};
+    const std::array<float, 5> crop{crop_left, crop_top, crop_right, crop_bottom, 0.0f};
     // EASU reconstructs from the source's own texels, so it takes the linear
     // sampler for its gathers and does the sRGB decode in this pass. RCAS then
     // works on values that are already linear.
@@ -2634,7 +2636,7 @@ MTL::Texture* BlitScreen::AreaDownscale(MTL::Texture* source, uint32_t target_wi
     pass.render_area_width = target_width;
     pass.render_area_height = target_height;
 
-    const std::array<float, 4> crop{crop_left, crop_top, crop_right, crop_bottom};
+    const std::array<float, 5> crop{crop_left, crop_top, crop_right, crop_bottom, 0.0f};
     const uint32_t source_is_linear = IsSrgbFormat(source->pixelFormat()) ? 0u : 1u;
     const float cropped_width =
         std::abs(crop_right - crop_left) * static_cast<float>(source->width());
@@ -2748,7 +2750,7 @@ MTL::Texture* BlitScreen::FxaaAntiAlias(MTL::Texture* source) {
 
     // The whole source, uncropped. Cropping is the present pass's job, doing it
     // here would anti-alias one region and then crop a different one.
-    const std::array<float, 4> crop{0.0f, 0.0f, 1.0f, 1.0f};
+    const std::array<float, 5> crop{0.0f, 0.0f, 1.0f, 1.0f, 0.0f};
     const std::array<float, 4> filter_params{0.0f, 0.0f, 1.0f, 1.0f};
     // sRGB sources are hardware-decoded to linear on sample; pass that so FXAA
     // weighs luma in perceptual space consistently across sRGB and UNORM targets.
@@ -2795,7 +2797,8 @@ MTL::Texture* BlitScreen::FxaaAntiAlias(MTL::Texture* source) {
 void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, uint32_t target_width,
                       uint32_t target_height, float crop_left, float crop_top, float crop_right,
                       float crop_bottom, Tegra::BlendMode blending, bool is_base_layer,
-                      const Common::Rectangle<uint32_t>& screen, bool apply_post_processing) {
+                      const Common::Rectangle<uint32_t>& screen, bool apply_post_processing,
+                      bool rotate) {
     if (source == nullptr || target == nullptr) {
         return;
     }
@@ -2990,7 +2993,8 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, uint32_t targe
     pass.render_area_width = target_width;
     pass.render_area_height = target_height;
 
-    const std::array<float, 4> crop{crop_left, crop_top, crop_right, crop_bottom};
+    const std::array<float, 5> crop{crop_left, crop_top, crop_right, crop_bottom,
+                                  rotate ? 1.0f : 0.0f};
     // Whether the shader decodes the sample itself. A non-sRGB source hands back
     // bits that are already sRGB-encoded, so they need decoding before the sRGB
     // drawable re-encodes them. After EASU the intermediate is already linear

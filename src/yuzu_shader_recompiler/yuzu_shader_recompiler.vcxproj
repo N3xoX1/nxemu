@@ -221,6 +221,7 @@
     <ClCompile Include="ir_opt\dual_vertex_pass.cpp" />
     <ClCompile Include="ir_opt\global_memory_to_storage_buffer_pass.cpp" />
     <ClCompile Include="ir_opt\identity_removal_pass.cpp" />
+    <ClCompile Include="ir_opt\direct_output_write_pass.cpp" />
     <ClCompile Include="ir_opt\layer_pass.cpp" />
     <ClCompile Include="ir_opt\lower_fp16_to_fp32.cpp" />
     <ClCompile Include="ir_opt\lower_fp64_to_fp32.cpp" />

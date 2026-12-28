@@ -478,6 +478,9 @@
     <ClInclude Include="ui\views\hotkeys.h">
       <Filter>Header Files\ui\views</Filter>
     </ClInclude>
+    <ClInclude Include="ui\views\loading_continue_offer.h">
+      <Filter>Header Files\ui\views</Filter>
+    </ClInclude>
     <ClInclude Include="ui\views\load_stage.h">
       <Filter>Header Files\ui\views</Filter>
     </ClInclude>

@@ -71,6 +71,10 @@ std::optional<OutAttr> OutputAttrPointer(EmitContext& ctx, IR::Attribute attr) {
     }
     switch (attr) {
     case IR::Attribute::PointSize:
+        // A tessellation control program writes the point size of its own output vertex.
+        if (ctx.stage == Stage::TessellationControl) {
+            return OutputAccessChain(ctx, ctx.output_f32, ctx.output_point_size);
+        }
         return ctx.output_point_size;
     case IR::Attribute::PositionX:
     case IR::Attribute::PositionY:
@@ -636,6 +640,11 @@ Id EmitInvocationInfo(EmitContext& ctx) {
 
 Id EmitSampleId(EmitContext& ctx) {
     return ctx.OpLoad(ctx.U32[1], ctx.sample_id);
+}
+
+Id EmitSampleMaskIn(EmitContext& ctx) {
+    const Id pointer{ctx.OpAccessChain(ctx.input_u32, ctx.sample_mask_in, ctx.u32_zero_value)};
+    return ctx.OpLoad(ctx.U32[1], pointer);
 }
 
 Id EmitIsHelperInvocation(EmitContext& ctx) {

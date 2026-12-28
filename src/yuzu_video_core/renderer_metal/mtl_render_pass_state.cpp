@@ -34,6 +34,32 @@ MTL::StoreAction ToMtl(StoreAction action) {
     }
 }
 
+MTL::LoadAction ColorLoadAction(const ColorAttachment& color) {
+    if (color.load_action == LoadAction::Load && color.mixed_samples != nullptr &&
+        color.mixed_samples->load != nullptr) {
+        // The first draw of the pass writes it all
+        return MTL::LoadActionDontCare;
+    }
+    return ToMtl(color.load_action);
+}
+
+MTL::StoreAction ColorStoreAction(const ColorAttachment& color) {
+    if (color.mixed_samples == nullptr || color.store_action != StoreAction::Resolve) {
+        return ToMtl(color.store_action);
+    }
+    if (color.mixed_samples->resolve != nullptr) {
+        return MTL::StoreActionStore;
+    }
+    // The next pass loads the target, not the samples
+    return color.mixed_samples->load != nullptr ? MTL::StoreActionMultisampleResolve
+                                                : MTL::StoreActionStoreAndMultisampleResolve;
+}
+
+bool ResolvesInPass(const ColorAttachment& color) {
+    return color.store_action == StoreAction::Resolve &&
+           (color.mixed_samples == nullptr || color.mixed_samples->resolve == nullptr);
+}
+
 } // Anonymous namespace
 
 MTL::RenderPassDescriptor* BuildRenderPassDescriptor(const RenderPassState& state) {
@@ -58,13 +84,13 @@ MTL::RenderPassDescriptor* BuildRenderPassDescriptor(const RenderPassState& stat
         } else {
             descriptor_attachment->setSlice(attachment.slice);
         }
-        descriptor_attachment->setLoadAction(ToMtl(attachment.load_action));
-        descriptor_attachment->setStoreAction(ToMtl(attachment.store_action));
+        descriptor_attachment->setLoadAction(ColorLoadAction(attachment));
+        descriptor_attachment->setStoreAction(ColorStoreAction(attachment));
         descriptor_attachment->setClearColor(
             MTL::ClearColor::Make(attachment.clear_color[0], attachment.clear_color[1],
                                   attachment.clear_color[2], attachment.clear_color[3]));
 
-        if (attachment.store_action == StoreAction::Resolve) {
+        if (ResolvesInPass(attachment)) {
             descriptor_attachment->setResolveTexture(attachment.resolve_texture);
             descriptor_attachment->setResolveLevel(attachment.resolve_level);
             if (attachment.resolve_texture != nullptr &&
@@ -150,13 +176,13 @@ MTL4::RenderPassDescriptor* BuildMTL4RenderPassDescriptor(const RenderPassState&
         } else {
             descriptor_attachment->setSlice(attachment.slice);
         }
-        descriptor_attachment->setLoadAction(ToMtl(attachment.load_action));
-        descriptor_attachment->setStoreAction(ToMtl(attachment.store_action));
+        descriptor_attachment->setLoadAction(ColorLoadAction(attachment));
+        descriptor_attachment->setStoreAction(ColorStoreAction(attachment));
         descriptor_attachment->setClearColor(
             MTL::ClearColor::Make(attachment.clear_color[0], attachment.clear_color[1],
                                   attachment.clear_color[2], attachment.clear_color[3]));
 
-        if (attachment.store_action == StoreAction::Resolve) {
+        if (ResolvesInPass(attachment)) {
             descriptor_attachment->setResolveTexture(attachment.resolve_texture);
             descriptor_attachment->setResolveLevel(attachment.resolve_level);
             if (attachment.resolve_texture != nullptr &&

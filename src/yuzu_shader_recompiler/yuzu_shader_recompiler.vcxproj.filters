@@ -618,6 +618,9 @@
     <ClCompile Include="ir_opt\identity_removal_pass.cpp">
       <Filter>Source Files\ir_opt</Filter>
     </ClCompile>
+    <ClCompile Include="ir_opt\direct_output_write_pass.cpp">
+      <Filter>Source Files\ir_opt</Filter>
+    </ClCompile>
     <ClCompile Include="ir_opt\layer_pass.cpp">
       <Filter>Source Files\ir_opt</Filter>
     </ClCompile>

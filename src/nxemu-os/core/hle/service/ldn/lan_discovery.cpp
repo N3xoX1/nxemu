@@ -491,7 +491,11 @@ void LANDiscovery::ReceivePacket(const Network::LDNPacket& packet) {
 
         NetworkInfo info{};
         std::memcpy(&info, packet.data.data(), sizeof(NetworkInfo));
-        scan_results.insert({info.common.bssid, info});
+        // Anyone on the network can send these, and only the next scan clears them.
+        constexpr std::size_t ScanResultsMax = 256;
+        if (scan_results.size() < ScanResultsMax) {
+            scan_results.insert({info.common.bssid, info});
+        }
 
         break;
     }

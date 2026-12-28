@@ -11,6 +11,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <memory>
 #include <optional>
@@ -31,6 +32,24 @@ struct RegisteredModule {
     CallTargets targets;
 };
 
+// Where indirect calls and jumps go, by the address of the instruction: monomorphic (1 target),
+// bimorphic (primary + secondary targets), or kSeveralTargets (megamorphic). It only chooses what
+// to compile: the generated code always guards the address at runtime.
+inline constexpr uint64_t kSeveralTargets = 1;
+struct CallProfileTargets {
+    uint64_t primary = kSeveralTargets;
+    uint64_t secondary = 0;  // 0 when monomorphic or megamorphic
+
+    constexpr CallProfileTargets() = default;
+    constexpr CallProfileTargets(uint64_t p, uint64_t s = 0) : primary(p), secondary(s) {}
+
+    bool IsMonomorphic() const noexcept { return primary != kSeveralTargets && secondary == 0; }
+    bool IsBimorphic() const noexcept { return primary != kSeveralTargets && secondary != 0; }
+    bool IsMegamorphic() const noexcept { return primary == kSeveralTargets; }
+    bool operator==(const CallProfileTargets&) const = default;
+};
+using CallProfile = std::unordered_map<uint64_t, CallProfileTargets>;
+
 class AotDispatchTable;
 
 struct HotFunctionJob {
@@ -40,13 +59,26 @@ struct HotFunctionJob {
     AotModuleKey module_key;
     uint64_t module_size = 0;
     CallTargets targets;
-    bool allow_abi = true;
     // Worker-only hints. No host addresses are embedded in compiled code.
     const AotDispatchTable* linked = nullptr;
     // Set to recompile a published function whose accesses keep faulting (Fault::SiteId)
     std::vector<uint32_t> checked_sites;
     // A first compilation asked by a recipe: checked_sites are the checks to build in, not a recheck
     bool from_recipe = false;
+    // Set to recompile a published function now that the profile knows where its indirect calls go
+    bool from_profile = false;
+    // Set to recompile a published caller now that a direct callee has published a summary
+    bool from_summary = false;
+    // What the published code of a function reads and clobbers. Empty: rely on nothing.
+    std::function<AotCalleeSummary(uint64_t)> summary_of;
+    // Set on second launch / PGO upgrade for hot functions (enables multi-level inlining & Tier-3 opts)
+    bool hot_pgo = false;
+    // Set when replacing an already-published entry solely to upgrade it to hot_pgo
+    bool from_hot_pgo = false;
+    // Set when hot_pgo may specialize FMA NaN chaining for FPCR == 0 (guarded by cmp [r15+fpcr], 0)
+    bool fpcr_zero_only = false;
+    std::shared_ptr<const CallProfile> profile;
+    std::vector<RegisteredModule> modules;  // whose functions can be copied
 };
 
 enum class FuncState : uint8_t {
@@ -74,8 +106,8 @@ public:
     void UnregisterModule(uint64_t base_addr);
 
     // Resolves a guest PC to its owning module and relative offset.
-    bool OverlapsModule(uint64_t address, uint64_t size) const;
     std::optional<HotFunctionJob> ResolveAddress(uint64_t guest_pc) const;
+    std::vector<RegisteredModule> Modules() const;
 
     // Records a call to `guest_pc`. Returns a HotFunctionJob on the exact call
     // that crosses `hot_threshold` (guaranteed at-most-once promotion per PC).

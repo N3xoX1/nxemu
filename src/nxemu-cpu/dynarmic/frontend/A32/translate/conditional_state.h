@@ -13,7 +13,6 @@ enum class Cond;
 
 namespace Dynarmic::A32 {
 
-class IREmitter;
 struct TranslatorVisitor;
 
 enum class ConditionalState {
@@ -27,7 +26,7 @@ enum class ConditionalState {
     Trailing,
 };
 
-bool CondCanContinue(ConditionalState cond_state, const A32::IREmitter& ir);
+bool CondCanContinue(TranslatorVisitor& v);
 bool IsConditionPassed(TranslatorVisitor& v, IR::Cond cond);
 
 }  // namespace Dynarmic::A32

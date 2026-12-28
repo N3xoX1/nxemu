@@ -5,7 +5,9 @@
 #include <span>
 
 #include <array>
+#include <map>
 #include <optional>
+#include <string>
 #include <unordered_map>
 
 #include "yuzu_common/common_funcs.h"
@@ -55,6 +57,15 @@ public:
     /// could be encoded.
     bool ExpandToMultisample(MTL::Texture* dst, MTL::Texture* src,
                              MTL::Texture* src_stencil = nullptr);
+
+    /// Pipelines for color attachment @p index of a pass that draws into @p scratch and resolves
+    /// to the 1x @p target. @p formats has the format of every attachment of the pass.
+    [[nodiscard]] const MixedSamplesPipelines* GetMixedSamplesPipelines(
+        std::span<const MTL::PixelFormat> formats, uint32_t index, MTL::Texture* scratch,
+        MTL::Texture* target);
+
+    /// Whether Metal can not resolve @p format, which then takes a shader.
+    [[nodiscard]] static bool NeedsShaderResolve(MTL::PixelFormat format) noexcept;
 
     /// Unpacks every sample of a multisampled image into a larger single-sample
     /// image laid out in Maxwell's spatial sample grid (e.g. 1920x1080 4x -> 3840x2160 1x).
@@ -133,6 +144,10 @@ private:
     [[nodiscard]] MTL::RenderPipelineState* GetPipeline(MTL::PixelFormat format);
 
     /// Pipeline for an expand draw into a @p samples-sample @p format target.
+    [[nodiscard]] MTL::RenderPipelineState* GetMixedSamplesPipeline(
+        const std::string& fragment_name, std::span<const MTL::PixelFormat> formats,
+        uint32_t index, uint32_t samples);
+
     [[nodiscard]] MTL::RenderPipelineState* GetExpandPipeline(MTL::PixelFormat format, uint32_t samples,
                                                               bool copy_stencil = false);
 
@@ -154,6 +169,10 @@ private:
 
     Owned<MTL::ComputePipelineState> pack_depth_stencil_pipeline;
 
+    /// A library of their own, few games mix sample counts
+    Owned<MTL::Library> mixed_samples_library;
+    std::map<std::string, Owned<MTL::RenderPipelineState>> mixed_samples_pipelines;
+    std::map<std::array<MTL::RenderPipelineState*, 2>, MixedSamplesPipelines> mixed_samples_sets;
     std::unordered_map<uint32_t, Owned<MTL::RenderPipelineState>> expand_pipelines;
     std::unordered_map<uint32_t, Owned<MTL::RenderPipelineState>> unpack_pipelines;
     std::unordered_map<uint64_t, Owned<MTL::RenderPipelineState>> convert_pipelines;

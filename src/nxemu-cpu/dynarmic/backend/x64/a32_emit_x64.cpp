@@ -679,8 +679,10 @@ void A32EmitX64::EmitA32DataSynchronizationBarrier(A32EmitContext&, IR::Inst*) {
     code.lfence();
 }
 
-void A32EmitX64::EmitA32DataMemoryBarrier(A32EmitContext&, IR::Inst*) {
-    code.mfence();
+void A32EmitX64::EmitA32DataMemoryBarrier(A32EmitContext&, IR::Inst* inst) {
+    if (BarrierNeedsFence(inst->GetArg(0).GetU8())) {
+        code.mfence();
+    }
 }
 
 void A32EmitX64::EmitA32InstructionSynchronizationBarrier(A32EmitContext& ctx, IR::Inst*) {

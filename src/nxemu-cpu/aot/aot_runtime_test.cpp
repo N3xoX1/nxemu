@@ -15,6 +15,9 @@
 #include <filesystem>
 #include <thread>
 #include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 using namespace NxCpu::Aot;
 
@@ -137,7 +140,6 @@ void TestPromotionExecuteAndSecondBoot() {
 
 void TestTrapLookupAfterInvalidation() {
     BackgroundTierOptions opts;
-    opts.cache_config.ir_options |= IrOptVerifiedAbi; // memory only
     opts.hot_threshold = opts.worker_threads = 1;
     AotBackgroundTier tier(opts, [](const HotFunctionJob& job, AotEntry& entry) {
         entry.entry_offset = 16;
@@ -164,29 +166,6 @@ void TestTrapLookupAfterInvalidation() {
     // Revocation cannot discard trap metadata for code another core still runs.
     assert(tier.FindTrapSite(first + 32768, owner, site));
     assert(owner == first && site.kind == Fault::StoreGpr && site.resume_offset == 32772);
-}
-
-void TestCallerPatch() {
-    BackgroundTierOptions opts;
-    opts.cache_config.ir_options |= IrOptVerifiedAbi;
-    opts.hot_threshold = opts.worker_threads = 1;
-    std::atomic<bool> allowed{false};
-    AotBackgroundTier tier(opts, [&](const HotFunctionJob& job, AotEntry& entry) {
-        allowed.store(job.allow_abi);
-        entry.code = EmitAddImmX64(3);
-        return true;
-    });
-    constexpr uint64_t pc = 0x81000000;
-    tier.RegisterModule(pc, 0x2000, MakeKey(0x79));
-    tier.LookupOrProfile(pc);
-    tier.WaitIdle();
-    assert(allowed && tier.Lookup(pc));
-    assert(!tier.InvalidateRange(pc + 0x2000, 4) && tier.Lookup(pc));
-    assert(tier.InvalidateRange(pc + 0x1000, 4) == 1 && !tier.Lookup(pc));
-    tier.LookupOrProfile(pc);
-    tier.WaitIdle();
-    assert(!allowed && tier.Lookup(pc));
-    assert(tier.FlushToDisk() == 0);
 }
 
 void TestInvalidationDuringCompile() {
@@ -480,7 +459,38 @@ void TestReplacedCopyDropsResumes() {
     std::printf("PASS TestReplacedCopyDropsResumes\n");
 }
 
+#ifdef _WIN32
+// On a busy PC a worker below normal priority may get no time for minutes. Fine while it compiles,
+// not when a thread waits for it.
+void TestWaiterRaisesWorker() {
+    BackgroundTierOptions opts;
+    opts.hot_threshold = 1;
+    opts.worker_threads = 1;
+    opts.cache_config = MakeDefaultHostConfig(CodegenId::OwnSsaV1, 33, AbiId::OwnStrict, 0);
+    std::atomic<int> before{THREAD_PRIORITY_ERROR_RETURN}, during{THREAD_PRIORITY_ERROR_RETURN};
+    AotBackgroundTier tier(opts, [&](const HotFunctionJob& job, AotEntry& out) {
+        before = GetThreadPriority(GetCurrentThread());
+        for (int i = 0; i < 5000 && GetThreadPriority(GetCurrentThread()) != THREAD_PRIORITY_NORMAL; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        during = GetThreadPriority(GetCurrentThread());
+        out.module_offset = job.module_offset;
+        out.code = {0x90, 0xC3};
+        return true;
+    });
+    tier.RegisterModule(0x80000000, 0x10000, MakeKey(0x9A));
+    (void)tier.LookupOrProfile(0x80000000);
+    while (before == THREAD_PRIORITY_ERROR_RETURN) std::this_thread::yield();
+    tier.WaitIdle();
+    assert(before == THREAD_PRIORITY_BELOW_NORMAL && during == THREAD_PRIORITY_NORMAL);
+    assert(tier.Lookup(0x80000000) != nullptr);
+}
+#endif
+
 int main() {
+#ifdef _WIN32
+    TestWaiterRaisesWorker();
+#endif
     TestReplacedCopyDropsResumes();
     TestPromotionExecuteAndSecondBoot();
     TestRecipeRebuild();
@@ -509,15 +519,15 @@ int main() {
     {
         AotDispatchTable table;
         const uint8_t bytes[3]{};
-        const AotDispatchTable::Target a{0x80000000, bytes};
-        const AotDispatchTable::Target b{a.pc + 65536, bytes + 1};
-        const AotDispatchTable::Target c{a.pc + 4 * AotDispatchTable::kFastCount, bytes + 2};
+        const AotDispatchTable::Target a{0x80000000, bytes, 0, nullptr, bytes};
+        const AotDispatchTable::Target b{a.pc + 65536, bytes + 1, 0, nullptr, bytes + 1};
+        const AotDispatchTable::Target c{a.pc + 4 * AotDispatchTable::kFastCount, bytes + 2, 0, nullptr, bytes + 2};
         const std::atomic<const AotDispatchTable::Target*>* slots = static_cast<const std::atomic<const AotDispatchTable::Target*>*>(table.FastTable());
         table.Publish(a);
         table.Publish(b);
         assert(slots[0].load() == &a && slots[16384].load() == &b);
         table.Publish(c);
-        const AotDispatchTable::Target d{c.pc + 4 * AotDispatchTable::kFastCount, bytes};
+        const AotDispatchTable::Target d{c.pc + 4 * AotDispatchTable::kFastCount, bytes, 0, nullptr, bytes};
         table.Publish(d);
         table.Publish(c);
         assert(slots[0].load() == &a && a.next.load() == &c && c.next.load() == &d);
@@ -528,10 +538,25 @@ int main() {
         table.Revoke(a.pc);
         assert(slots[0].load() == &d && d.next.load() == &c);
         assert(table.RevokeRange(c.pc, d.pc - c.pc + 1) == 2);
-        assert(!slots[0].load() && table.Lookup(b.pc) == bytes + 1);
+        assert(table.Lookup(b.pc) == bytes + 1);
+        // Compiled code compares the PC of a bucket without a null check: no guest PC that reads
+        // an empty bucket may match it, not even 0 or 4.
+        const size_t mask = AotDispatchTable::kFastCount - 1;
+        for (size_t i = 0; i <= mask; ++i) {
+            const AotDispatchTable::Target* node = slots[i].load();
+            assert(node && (node == &b || (!node->host && !node->next.load() && ((node->pc >> 2) & mask) != i)));
+        }
+        assert(!table.Lookup(0) && !table.Lookup(4));
+        table.Revoke(0);
+        table.Revoke(4);
+        table.Revoke(b.pc);
+        assert(!table.Size() && slots[16384].load() && !slots[16384].load()->host && !table.Lookup(b.pc));
+        table.Publish(b);
+        table.Clear();
+        assert(!table.Size() && slots[16384].load() && !table.Lookup(b.pc));
     }
     {
-        // Only direct calls may bypass the dispatcher's entry poll.
+        // Only compiled callers may bypass the dispatcher's entry poll.
         AotDispatchTable table;
         ExecutableArena arena(65536);
         uint64_t slot_data[2]{};
@@ -539,7 +564,7 @@ int main() {
         const uint8_t bytes[3]{};
         AotDispatchTable::Target fast{0x81000000, bytes};
         fast.fast_host = bytes + 1;
-        const AotDispatchTable::Target normal{fast.pc + 4, bytes + 2};
+        const AotDispatchTable::Target normal{fast.pc + 4, bytes + 2, 0, nullptr, bytes + 2};
         table.Publish(fast);
         table.Publish(normal);
         const uint32_t first = slots.GetOrAllocDirectSlot(fast.pc, arena, table);
@@ -552,11 +577,65 @@ int main() {
         assert(arena.Contains(reinterpret_cast<const void*>(slot_data[first])));
     }
     {
+        // Where an indirect call goes: enough rounds, one usual target, two (bimorphic), or several (megamorphic), and no slot left
+        std::vector<uint64_t> slot_data(AotSlotTable::kMaxSlots);
+        AotSlotTable slots(slot_data.data());
+        const uint64_t none = reinterpret_cast<uint64_t>(AotDispatchTable::NoTarget());
+        const AotDispatchTable::Target a{0x81000000, nullptr}, b{0x81000100, nullptr}, c{0x81000200, nullptr};
+        const uint32_t one = slots.GetOrAllocTargetCell(0x1000, 0x900);
+        const uint32_t bi = slots.GetOrAllocTargetCell(0x2000, 0x1F00);
+        const uint32_t mega = slots.GetOrAllocTargetCell(0x3000, 0x4F00);
+        assert(slots.GetOrAllocTargetCell(0x2000, 0x3F00) == bi && slot_data[one] == none);
+        CallProfile settled;
+        std::vector<uint64_t> owners;
+        const auto rounds = [&](int count) {
+            for (int k = 0; k < count; ++k) {
+                slot_data[one] = reinterpret_cast<uint64_t>(k == 2 ? &b : &a);
+                slot_data[bi] = reinterpret_cast<uint64_t>(k & 1 ? &b : &a);
+                slot_data[mega] = reinterpret_cast<uint64_t>(k % 3 == 0 ? &a : (k % 3 == 1 ? &b : &c));
+                slots.SampleTargets(settled, owners);
+                assert(slot_data[one] == none);
+            }
+        };
+        rounds(7);
+        assert(slots.TakeTargets().empty() && settled.empty());
+        slots.ForgetTargets(0x1000, 0x2004);
+        rounds(7);
+        assert(slots.TakeTargets().empty());
+        slots.SampleTargets(settled, owners);  // nothing ran: no round
+        assert(slots.TakeTargets().empty() && settled.empty());
+        rounds(25);
+        const CallProfile want_settled{
+            {0x1000, CallProfileTargets{a.pc, 0}},
+            {0x2000, CallProfileTargets{a.pc, b.pc}},
+            {0x3000, CallProfileTargets{kSeveralTargets, 0}},
+        };
+        assert(settled == want_settled);
+        assert((owners == std::vector<uint64_t>{0x1F00, 0x3F00, 0x4F00}));
+        assert(slots.TakeTargets() == settled && slots.TakeTargets().empty());
+        slot_data[one] = reinterpret_cast<uint64_t>(&a);
+        slots.SampleTargets(settled, owners);
+        assert(slot_data[one] != none);  // settled: left alone
+        slots.UnbindAll();
+        assert(slot_data[one] == none);
+        uint32_t last = 0, shared = 0;
+        for (uint64_t site = 0x10000; site < 0x10000 + 4 * AotSlotTable::kMaxSlots; site += 4) {
+            last = shared;
+            shared = slots.GetOrAllocTargetCell(site, site);
+            if (shared == last) break;
+        }
+        assert(shared == last && shared != ~uint32_t{0} && shared != one && slots.GetOrAllocTargetCell(0x8, 0x8) == shared);
+        assert(slots.GetOrAllocTargetCell(0x2000, 0x1F00) == bi);
+        ExecutableArena arena(65536);
+        AotDispatchTable table;
+        assert(slots.GetOrAllocDirectSlot(0x5000, arena, table) != ~uint32_t{0});  // direct calls still have theirs
+    }
+    {
         // A resume adapter is no function boundary: the compiler must not link to it.
         AotDispatchTable table;
         const uint8_t bytes[2]{};
-        AotDispatchTable::Target function{0x82000000, bytes};
-        AotDispatchTable::Target adapter{function.pc + 0x40, bytes + 1};
+        AotDispatchTable::Target function{0x82000000, bytes, 0, nullptr, bytes};
+        AotDispatchTable::Target adapter{function.pc + 0x40, bytes + 1, 0, nullptr, bytes + 1};
         adapter.resume = true;
         table.Publish(function);
         table.Publish(adapter);
@@ -564,7 +643,6 @@ int main() {
         assert(table.LookupFunction(function.pc) == bytes);
     }
     TestTrapLookupAfterInvalidation();
-    TestCallerPatch();
     TestInvalidationDuringCompile();
     TestConcurrentDispatchAndPromotion();
     TestPlacedCodeReleasedFromHeap();
@@ -614,6 +692,120 @@ int main() {
         assert(tier.IsShutdown());
         tier.Shutdown();  // idempotent
         assert(tier.IsShutdown());
+        std::filesystem::remove_all(dir, ec);
+    }
+    {
+        // A slot made for a caller that relies on a summary only reaches code that keeps to it.
+        AotDispatchTable table;
+        ExecutableArena arena(65536);
+        uint64_t slot_data[8]{};
+        AotSlotTable slots(slot_data);
+        const uint8_t bytes[2]{};
+        const uint64_t pc = 0x83000000;
+        const AotCalleeSummary narrow{1, 1, 0, 0, 7, 0, AotCalleeSummary::kValid};
+        AotCalleeSummary wide = narrow;
+        wide.host_gpr_clobbered = 15;
+        const auto host = [](const uint8_t* p) { return reinterpret_cast<uint64_t>(p); };
+        const uint32_t any = slots.GetOrAllocDirectSlot(pc, arena, table);
+        const uint32_t strict = slots.GetOrAllocDirectSlot(pc, arena, table, narrow, {});
+        assert(any != strict && slots.GetOrAllocDirectSlot(pc, arena, table, narrow, {}) == strict);
+        const uint64_t stub = slot_data[any];
+        assert(arena.Contains(reinterpret_cast<const void*>(stub)) && slot_data[strict] == stub);
+        slots.BindTarget(pc, bytes, narrow);
+        assert(slot_data[any] == host(bytes) && slot_data[strict] == host(bytes));
+        slots.BindTarget(pc, bytes + 1, wide);
+        assert(slot_data[any] == host(bytes + 1) && slot_data[strict] == stub);
+        slots.BindTarget(pc, bytes, {});  // a resume adapter, or code without a summary
+        assert(slot_data[any] == host(bytes) && slot_data[strict] == stub);
+        slots.BindTarget(pc, bytes, narrow);
+        assert(slot_data[strict] == host(bytes));
+        slots.UnbindTarget(pc);
+        assert(slot_data[any] == stub && slot_data[strict] == stub);
+        // Allocated once the target is published
+        AotDispatchTable::Target target{pc + 4, bytes, 0, nullptr, bytes};
+        table.Publish(target);
+        assert(slot_data[slots.GetOrAllocDirectSlot(target.pc, arena, table, narrow, narrow)] == host(bytes));
+        AotCalleeSummary other = narrow;
+        other.gpr_read = 0;
+        assert(slot_data[slots.GetOrAllocDirectSlot(target.pc, arena, table, other, narrow)] != host(bytes));
+    }
+    // Callers of an invalidated callee stay, their calls wait for one that keeps to its summary.
+    {
+        const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nxemu_aot_summary_inval_test";
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+        BackgroundTierOptions opts;
+        opts.cache_dir = dir;
+        opts.hot_threshold = 1;
+        opts.worker_threads = 1;
+        opts.cache_config = MakeDefaultHostConfig(CodegenId::OwnSsaV1, 33, AbiId::OwnStrict, 0);
+        constexpr uint64_t kBase = 0x80000000;
+        constexpr uint64_t kLeaf = kBase + 0x1000;
+        constexpr uint64_t kMid = kBase + 0x2000;
+        constexpr uint64_t kTop = kBase + 0x3000;
+        AotCalleeSummary leaf_sum{};
+        leaf_sum.gpr_read = 1u << 0;
+        leaf_sum.gpr_written = 1u << 0;
+        leaf_sum.q_read = 0;
+        leaf_sum.q_written = 0;
+        leaf_sum.host_gpr_clobbered = 0x000Fu;
+        leaf_sum.host_xmm_clobbered = 0;
+        leaf_sum.flags = AotCalleeSummary::kValid | AotCalleeSummary::kNoFault;
+        AotCalleeSummary mid_sum = leaf_sum;
+        mid_sum.gpr_read |= 1u << 1;
+        mid_sum.flags = AotCalleeSummary::kValid;
+        const AotCalleeSummary first_leaf_sum = leaf_sum;
+        std::atomic<int> compiled_mid{0}, mid_without_summaries{0};
+        AotBackgroundTier tier(opts, [&](const HotFunctionJob& job, AotEntry& out) {
+            out.module_offset = job.module_offset;
+            out.entry_offset = 0;
+            out.fast_entry_offset = 0;
+            out.guest_inst_count = 4;
+            out.code = {0x90, 0xC3};
+            out.guest_ranges.push_back(AotCodeRange{job.module_offset, 16, 0, job.module_offset + 1});
+            if (job.guest_pc == kLeaf) {
+                out.summary = leaf_sum;
+            } else if (job.guest_pc == kMid) {
+                out.summary = mid_sum;
+                ++compiled_mid;
+                if (job.summary_of) out.summary_deps.push_back({kLeaf, first_leaf_sum});
+                else ++mid_without_summaries;
+            } else if (job.guest_pc == kTop) {
+                out.summary_deps.push_back({kMid, mid_sum});
+            }
+            return true;
+        });
+        tier.RegisterModule(kBase, 0x10000, MakeKey(0xA2));
+        // Publish bottom-up so each summary_dep verifies against the live callee summary.
+        (void)tier.LookupOrProfile(kLeaf);
+        tier.WaitIdle();
+        assert(tier.Lookup(kLeaf) != nullptr && tier.LookupSummary(kLeaf) == leaf_sum);
+        (void)tier.LookupOrProfile(kMid);
+        tier.WaitIdle();
+        assert(tier.Lookup(kMid) != nullptr && tier.LookupSummary(kMid) == mid_sum);
+        (void)tier.LookupOrProfile(kTop);
+        tier.WaitIdle();
+        assert(tier.Lookup(kTop) != nullptr);
+        const uint8_t* const mid = tier.Lookup(kMid);
+        const uint8_t* const top = tier.Lookup(kTop);
+        const auto publish_leaf = [&] {
+            assert(tier.InvalidateRange(kLeaf, 4) == 1);
+            assert(tier.Lookup(kLeaf) == nullptr && !tier.LookupSummary(kLeaf).Valid());
+            assert(tier.Lookup(kMid) == mid && tier.Lookup(kTop) == top);
+            compiled_mid = 0;
+            (void)tier.LookupOrProfile(kLeaf);
+            tier.WaitIdle();
+            assert(tier.LookupSummary(kLeaf) == leaf_sum);
+        };
+        publish_leaf();
+        assert(compiled_mid == 0);  // the same summary: nothing to do
+        // One that clobbers more: the caller is compiled again. This one never adapts, so it is given up
+        // after a few times and compiled once without any summary.
+        leaf_sum.gpr_written |= 1u << 5;
+        publish_leaf();
+        assert(compiled_mid > 1 && compiled_mid < 10 && mid_without_summaries == 1);
+        assert(tier.Lookup(kMid) != nullptr);
+        tier.Shutdown();
         std::filesystem::remove_all(dir, ec);
     }
     std::printf("ALL T7.2 AOT RUNTIME TESTS PASSED\n");

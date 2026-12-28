@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Differential test of the A64 JIT in nxemu-cpu.dll (see src/nxemu-cpu/jit_fuzz.cpp).
+"""Differential test of the A64 JIT in nxemu-cpu.dll, or in the jit-fuzz library of tools/c20-spike
+that builds without the emulator (see src/nxemu-cpu/jit_fuzz.cpp).
 
 Random A64 sequences run on two JITs that differ only by UserConfig::test_variant; a difference
 in registers, NZCV, FPSR or memory is a failure. Variant bits: 1 spills values instead of
@@ -71,13 +72,10 @@ import ctypes, os, sys
 
 def load(dll):
     dll = os.path.abspath(dll)
-    os.add_dll_directory(os.path.dirname(dll))
-    for up in (1, 2, 3):  # the package root, for the DLLs the module needs
-        root = os.path.dirname(dll)
-        for _ in range(up):
-            root = os.path.dirname(root)
-        if os.path.isdir(root):
-            os.add_dll_directory(root)
+    root = os.path.dirname(dll)
+    for _ in range(4 if os.name == 'nt' else 0):  # up to the package root, for the DLLs the module needs
+        os.add_dll_directory(root)
+        root = os.path.dirname(root)
     lib = ctypes.CDLL(dll)
     lib.nxemu_jit_fuzz.argtypes = [ctypes.c_uint64, ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int, ctypes.c_char_p]
     lib.nxemu_jit_fuzz.restype = ctypes.c_int

@@ -248,6 +248,23 @@ Result ILibraryAppletCreator::CreateStorage(Out<SharedPointer<IStorage>> out_sto
     R_SUCCEED();
 }
 
+namespace
+{
+
+// The storage reads and writes the memory behind the handle up to its size: past the transfer
+// memory, that is whatever the game mapped next.
+bool FitsTransferMemory(int64_t size, Kernel::KTransferMemory & transfer_memory)
+{
+    if (static_cast<uint64_t>(size) <= transfer_memory.GetSize())
+    {
+        return true;
+    }
+    LOG_ERROR(Service_AM, "size {:#x} is larger than the transfer memory ({:#x})", size, transfer_memory.GetSize());
+    return false;
+}
+
+} // Anonymous namespace
+
 Result ILibraryAppletCreator::CreateTransferMemoryStorage(Out<SharedPointer<IStorage>> out_storage, bool is_writable, int64_t size, InCopyHandle<Kernel::KTransferMemory> transfer_memory_handle)
 {
     LOG_DEBUG(Service_AM, "called, is_writable={} size={}", is_writable, size);
@@ -263,6 +280,7 @@ Result ILibraryAppletCreator::CreateTransferMemoryStorage(Out<SharedPointer<ISto
         LOG_ERROR(Service_AM, "transfer_memory_handle is null");
         R_THROW(ResultUnknown);
     }
+    R_UNLESS(FitsTransferMemory(size, *transfer_memory_handle.Get()), ResultUnknown);
 
     *out_storage = std::make_shared<IStorage>(system, AM::CreateTransferMemoryStorage(transfer_memory_handle->GetOwner()->GetCoreMemory(), transfer_memory_handle.Get(), is_writable, size));
     R_SUCCEED();
@@ -283,6 +301,7 @@ Result ILibraryAppletCreator::CreateHandleStorage(Out<SharedPointer<IStorage>> o
         LOG_ERROR(Service_AM, "transfer_memory_handle is null");
         R_THROW(ResultUnknown);
     }
+    R_UNLESS(FitsTransferMemory(size, *transfer_memory_handle.Get()), ResultUnknown);
 
     *out_storage = std::make_shared<IStorage>(system, AM::CreateHandleStorage(transfer_memory_handle->GetOwner()->GetCoreMemory(), transfer_memory_handle.Get(), size));
     R_SUCCEED();

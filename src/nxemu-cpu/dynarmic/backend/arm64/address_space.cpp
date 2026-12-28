@@ -67,14 +67,14 @@ CodePtr AddressSpace::GetOrEmit(IR::LocationDescriptor descriptor) {
     NotifyCompilation(true);
     SCOPE_EXIT { NotifyCompilation(false); };
     try {
-        return Emit(GenerateIR(descriptor)).entry_point;
+        return Emit(GenerateIR(descriptor));
     } catch (const CodeBufferExhausted&) {
         // Failed emission has not published any block. Re-enable write protection,
         // discard partial code and regenerate the IR before trying an empty cache.
         ProtectCodeMemory();
         ClearCache();
         try {
-            return Emit(GenerateIR(descriptor)).entry_point;
+            return Emit(GenerateIR(descriptor));
         } catch (const CodeBufferExhausted&) {
             ProtectCodeMemory();
             // Do not unwind a C++ exception through an executing JIT frame.
@@ -130,29 +130,35 @@ size_t AddressSpace::GetRemainingSize() {
     return code_cache_size - static_cast<size_t>(code.offset());
 }
 
-EmittedBlockInfo AddressSpace::Emit(IR::Block block) {
+CodePtr AddressSpace::Emit(IR::Block block) {
     if (GetRemainingSize() < 1024 * 1024) {
         ClearCache();
     }
 
     UnprotectCodeMemory();
 
-    EmittedBlockInfo block_info = EmitArm64(code, std::move(block), GetEmitConfig(), fastmem_manager, GetRemainingSize());
-    block_info.fastmem_patch_info.shrink_to_fit();
+    EmittedBlockInfo emitted = EmitArm64(code, std::move(block), GetEmitConfig(), fastmem_manager, GetRemainingSize());
+    emitted.fastmem_patch_info.shrink_to_fit();
+    emitted.block_relocations.shrink_to_fit();
 
-    ASSERT(block_entries.insert({block.Location(), block_info.entry_point}).second);
-    ASSERT(reverse_block_entries.insert({block_info.entry_point, block.Location()}).second);
-    ASSERT(block_infos.insert({block_info.entry_point, block_info}).second);
+    const CodePtr entry_point = emitted.entry_point;
+    ASSERT(block_entries.insert({block.Location(), entry_point}).second);
+    ASSERT(reverse_block_entries.insert({entry_point, block.Location()}).second);
+    const auto [stored, inserted] = block_infos.emplace(entry_point, std::move(emitted));
+    ASSERT(inserted);
+    EmittedBlockInfo& block_info = stored.value();
 
     Link(block_info);
-    RelinkForDescriptor(block.Location(), block_info.entry_point);
+    // Only Link reads the dispatcher relocations
+    block_info.relocations = {};
+    RelinkForDescriptor(block.Location(), entry_point);
 
-    mem.invalidate(reinterpret_cast<u32*>(block_info.entry_point), block_info.size);
+    mem.invalidate(reinterpret_cast<u32*>(entry_point), block_info.size);
     ProtectCodeMemory();
 
     RegisterNewBasicBlock(block, block_info);
 
-    return block_info;
+    return entry_point;
 }
 
 void AddressSpace::Link(EmittedBlockInfo& block_info) {
@@ -298,48 +304,55 @@ void AddressSpace::Link(EmittedBlockInfo& block_info) {
         }
     }
 
-    for (auto [target_descriptor, list] : block_info.block_relocations) {
-        block_references[target_descriptor].insert(block_info.entry_point);
-        LinkBlockLinks(block_info.entry_point, Get(target_descriptor), list);
+    for (const BlockRelocation& relocation : block_info.block_relocations) {
+        std::vector<CodePtr>& referrers = block_references[relocation.target];
+        if (referrers.empty() || referrers.back() != block_info.entry_point) {
+            referrers.push_back(block_info.entry_point);
+        }
+        LinkBlockLink(block_info.entry_point, Get(relocation.target), relocation);
     }
 }
 
-void AddressSpace::LinkBlockLinks(const CodePtr entry_point, const CodePtr target_ptr, const std::vector<BlockRelocation>& block_relocations_list) {
+void AddressSpace::LinkBlockLink(CodePtr entry_point, CodePtr target_ptr, const BlockRelocation& relocation) {
     using namespace oaknut;
     using namespace oaknut::util;
 
-    for (auto [ptr_offset, type] : block_relocations_list) {
-        CodeGenerator c{mem.ptr(), mem.ptr()};
-        c.set_xptr(reinterpret_cast<u32*>(entry_point + ptr_offset));
+    CodeGenerator c{mem.ptr(), mem.ptr()};
+    c.set_xptr(reinterpret_cast<u32*>(entry_point + relocation.code_offset));
 
-        switch (type) {
-        case BlockRelocationType::Branch:
-            if (target_ptr) {
-                c.B((void*)target_ptr);
-            } else {
-                c.NOP();
-            }
-            break;
-        case BlockRelocationType::MoveToScratch1:
-            if (target_ptr) {
-                c.ADRL(Xscratch1, (void*)target_ptr);
-            } else {
-                c.ADRL(Xscratch1, prelude_info.return_to_dispatcher);
-            }
-            break;
-        default:
-            ASSERT_FALSE("Invalid BlockRelocationType");
+    switch (relocation.type) {
+    case BlockRelocationType::Branch:
+        if (target_ptr) {
+            c.B((void*)target_ptr);
+        } else {
+            c.NOP();
         }
+        break;
+    case BlockRelocationType::MoveToScratch1:
+        if (target_ptr) {
+            c.ADRL(Xscratch1, (void*)target_ptr);
+        } else {
+            c.ADRL(Xscratch1, prelude_info.return_to_dispatcher);
+        }
+        break;
+    default:
+        ASSERT_FALSE("Invalid BlockRelocationType");
     }
 }
 
 void AddressSpace::RelinkForDescriptor(IR::LocationDescriptor target_descriptor, CodePtr target_ptr) {
-    for (auto code_ptr : block_references[target_descriptor]) {
+    const auto referrers = block_references.find(target_descriptor);
+    if (referrers == block_references.end()) {
+        return;
+    }
+    for (const CodePtr code_ptr : referrers->second) {
         if (auto block_iter = block_infos.find(code_ptr); block_iter != block_infos.end()) {
             const EmittedBlockInfo& block_info = block_iter->second;
 
-            if (auto relocation_iter = block_info.block_relocations.find(target_descriptor); relocation_iter != block_info.block_relocations.end()) {
-                LinkBlockLinks(block_info.entry_point, target_ptr, relocation_iter->second);
+            for (const BlockRelocation& relocation : block_info.block_relocations) {
+                if (relocation.target == target_descriptor) {
+                    LinkBlockLink(block_info.entry_point, target_ptr, relocation);
+                }
             }
 
             mem.invalidate(reinterpret_cast<u32*>(block_info.entry_point), block_info.size);
