@@ -192,6 +192,16 @@ public:
         return recommended_working_set;
     }
 
+    /// Single video memory budget shared by the buffer cache, texture cache and pipeline warmup.
+    [[nodiscard]] uint64_t GetDeviceLocalMemory() const noexcept;
+
+    /// Total memory currently allocated on this Metal device.
+    [[nodiscard]] uint64_t GetDeviceMemoryUsage() const noexcept;
+
+    [[nodiscard]] bool CanReportMemoryUsage() const noexcept {
+        return device.get() != nullptr;
+    }
+
     /// SIMD group width. Inferred from the device class rather than queried,
     /// 32 on Apple GPUs and 64 on discrete Mac parts.
     [[nodiscard]] uint32_t GetSubgroupSize() const noexcept {

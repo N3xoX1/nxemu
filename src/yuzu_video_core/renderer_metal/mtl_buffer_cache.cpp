@@ -557,22 +557,15 @@ uint64_t BufferCacheRuntime::KnownGpuTick() const noexcept {
 }
 
 uint64_t BufferCacheRuntime::GetDeviceLocalMemory() const {
-    constexpr uint64_t GiB = uint64_t{1} << 30;
-    const uint64_t working_set = device.GetRecommendedWorkingSetSize();
-    const uint64_t scale = (std::max<uint64_t>)(1, videoSettings.resolution_info.ScaleUp(1));
-    const uint64_t mode_cap = videoSettings.vram_usage_mode == VramUsageMode::Aggressive
-                             ? (6 * GiB + scale * GiB)
-                             : (2 * GiB + scale * GiB);
-    const uint64_t cap = device.HasUnifiedMemory() ? (std::min)(working_set / 2, mode_cap) : mode_cap;
-    return (std::min)(working_set, (std::max)(cap, 2 * GiB));
+    return device.GetDeviceLocalMemory();
 }
 
 uint64_t BufferCacheRuntime::GetDeviceMemoryUsage() const {
-    return device.GetDevice()->currentAllocatedSize();
+    return device.GetDeviceMemoryUsage();
 }
 
 bool BufferCacheRuntime::CanReportMemoryUsage() const {
-    return true;
+    return device.CanReportMemoryUsage();
 }
 
 uint32_t BufferCacheRuntime::GetUniformBufferAlignment() const {

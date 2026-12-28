@@ -25,6 +25,7 @@
 #include <cstdint>
 #include "video_settings.h"
 #include "yuzu_video_core/dirty_flags.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "yuzu_video_core/program_match.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
@@ -1229,6 +1230,8 @@ struct PipelineCache::BackgroundWarmup {
     std::deque<StoredBuild> builds;
     std::vector<Publish> ready;
     std::atomic<bool> has_ready{false};
+    std::atomic<bool> has_paused{false};
+    size_t paused_slots{0};
     bool stopping{false};
 };
 
@@ -1332,6 +1335,20 @@ void PipelineCache::StartBackgroundWarmup(std::deque<StoredBuild> builds) {
     }
 }
 
+bool PipelineCache::IsUnderMemoryPressure() const noexcept {
+    if (memory_usage != nullptr) {
+        if (device.CanReportMemoryUsage()) {
+            memory_usage->RecordDriverUsage(device.GetDeviceMemoryUsage());
+        }
+        return memory_usage->HoldsBackSpeculation();
+    }
+    if (device.CanReportMemoryUsage()) {
+        return VideoCommon::MemoryBudget::HoldsBackSpeculation(device.GetDeviceMemoryUsage(),
+                                                               device.GetDeviceLocalMemory());
+    }
+    return false;
+}
+
 void PipelineCache::QueueBackgroundBuild() {
     workers->QueueWork([this] {
         BackgroundWarmup& warmup = *background_warmup;
@@ -1339,6 +1356,11 @@ void PipelineCache::QueueBackgroundBuild() {
         {
             std::scoped_lock lock{warmup.mutex};
             if (warmup.stopping || warmup.builds.empty()) {
+                return;
+            }
+            if (IsUnderMemoryPressure()) {
+                ++warmup.paused_slots;
+                warmup.has_paused.store(true, std::memory_order_release);
                 return;
             }
             build = std::move(warmup.builds.front());
@@ -1354,7 +1376,30 @@ void PipelineCache::QueueBackgroundBuild() {
     });
 }
 
+void PipelineCache::ResumeBackgroundWarmup() noexcept {
+    if (!background_warmup || !background_warmup->has_paused.load(std::memory_order_acquire)) {
+        return;
+    }
+    if (IsUnderMemoryPressure()) {
+        return;
+    }
+    size_t to_resume = 0;
+    {
+        std::scoped_lock lock{background_warmup->mutex};
+        if (background_warmup->stopping) {
+            return;
+        }
+        to_resume = background_warmup->paused_slots;
+        background_warmup->paused_slots = 0;
+        background_warmup->has_paused.store(false, std::memory_order_release);
+    }
+    for (size_t index = 0; index < to_resume; ++index) {
+        QueueBackgroundBuild();
+    }
+}
+
 void PipelineCache::PublishBackgroundBuilds() {
+    ResumeBackgroundWarmup();
     if (!background_warmup || !background_warmup->has_ready.load(std::memory_order_acquire)) {
         return;
     }
@@ -1370,6 +1415,7 @@ void PipelineCache::PublishBackgroundBuilds() {
 }
 
 void PipelineCache::EndFrame() noexcept {
+    ResumeBackgroundWarmup();
     if (guest_recipe_recorder) {
         guest_recipe_recorder->EndFrame();
     }

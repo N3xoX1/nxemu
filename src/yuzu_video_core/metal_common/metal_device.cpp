@@ -19,6 +19,7 @@
 
 #include "common/thread.h"
 #include "video_settings.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/native_compile.h"
@@ -615,6 +616,16 @@ void Device::DetectCapabilities() {
         // Some devices report zero, and the caches divide by this.
         recommended_working_set = 2_GiB;
     }
+}
+
+uint64_t Device::GetDeviceLocalMemory() const noexcept {
+    return VideoCommon::MemoryBudget::UnifiedDeviceLimit(
+        recommended_working_set, videoSettings.resolution_info.ScaleUp(1),
+        videoSettings.vram_usage_mode == VramUsageMode::Aggressive, unified_memory);
+}
+
+uint64_t Device::GetDeviceMemoryUsage() const noexcept {
+    return device ? static_cast<uint64_t>(device->currentAllocatedSize()) : 0;
 }
 
 std::string Device::GetVendorName() const {

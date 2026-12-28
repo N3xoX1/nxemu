@@ -813,32 +813,15 @@ void TextureCacheRuntime::TickFrame() {
 }
 
 uint64_t TextureCacheRuntime::GetDeviceLocalMemory() const {
-    constexpr uint64_t GiB = uint64_t{1} << 30;
-    const uint64_t working_set = device.GetRecommendedWorkingSetSize();
-    const uint64_t scale = (std::max<uint64_t>)(1, videoSettings.resolution_info.ScaleUp(1));
-    // On unified memory, Metal reports ~75% of system RAM (16-96 GiB) as the
-    // working set. Handing that directly to TextureCache pushes its GC thresholds
-    // above 7-15+ GiB, disabling eviction while dynamic-resolution titles (e.g.
-    // Fast RMX) accumulate thousands of dead render targets. Conversely, capping
-    // at 4 GiB collapses minimum_memory to 0 and expected_memory to 1.6 GiB,
-    // forcing high-priority GC every frame on ~2 GiB titles (evicting/re-uploading
-    // depth targets and hammering CommitResidency).
-    const uint64_t mode_cap = videoSettings.vram_usage_mode == VramUsageMode::Aggressive
-                             ? (8 * GiB + scale * GiB)
-                             : ((7 * GiB) / 2 + scale * GiB);
-    const uint64_t cap = device.HasUnifiedMemory() ? (std::min)(working_set / 2, mode_cap) : mode_cap;
-    return (std::min)(working_set, (std::max)(cap, 2 * GiB));
+    return device.GetDeviceLocalMemory();
 }
 
 uint64_t TextureCacheRuntime::GetDeviceMemoryUsage() const {
-    return device.GetDevice()->currentAllocatedSize();
+    return device.GetDeviceMemoryUsage();
 }
 
 bool TextureCacheRuntime::CanReportMemoryUsage() const {
-    // False on purpose. Say true and the shared cache swaps its own image
-    // accounting for the device-wide currentAllocatedSize(), which its collector
-    // can't bring down by evicting images, so it evicts every frame.
-    return false;
+    return device.CanReportMemoryUsage();
 }
 
 MTL::Buffer* TextureCacheRuntime::GetTemporaryBuffer(size_t needed_size) {
