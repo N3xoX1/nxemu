@@ -10,10 +10,14 @@
 #define GuestAccessFaultSignal 11 /* SIGSEGV */
 #define GuestAlignmentFaultSignal 10 /* SIGBUS */
 #else
+#if defined(__ASSEMBLER__)
 #define __ASSEMBLY__
-
 #include <asm-generic/signal.h>
 #include <asm-generic/unistd.h>
+#else
+/* In C++, __ASSEMBLY__ would hide the structures of the kernel headers included later. */
+#include <signal.h>
+#endif
 
 #define ReturnToRunCodeByExceptionLevelChangeSignal SIGUSR2
 #define BreakFromRunCodeSignal SIGURG

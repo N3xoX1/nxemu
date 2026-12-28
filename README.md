@@ -70,11 +70,11 @@ Pull requests check every file in these modules.
 To add a module, format it, then add it to `FORMATTED_MODULES` in `.github/workflows/format.yml`, import `property_sheets/clang_format.targets`
 in its `.vcxproj`, and call `nxemu_check_format` in its `CMakeLists.txt`.
 
-GitHub Actions builds Windows x64, Linux x64, macOS arm64 and Android arm64 on pull requests and pushes to master.
+GitHub Actions builds Windows x64, Linux x64 and arm64, macOS arm64 and Android arm64 on pull requests and pushes to master.
 Desktop jobs run the frontend-settings compatibility test; Android runs its Gradle unit tests and checks native libraries in the APK.
 The jobs publish desktop archives or an APK and cache compiler outputs (sccache on Windows, ccache elsewhere).
 The macOS job also caches the pinned MoltenVK runtime; Linux, macOS and Android retain supported ThinLTO caches.
-The Linux job packages the same Release build as both a tarball and an AppImage, then checks
+Each Linux job packages the same Release build as both a tarball and an AppImage, then checks
 the AppImage's resources, modules and shared-library dependencies without recompiling.
 
 To build an AppImage locally, run `bash src/script/build-appimage.sh`.
