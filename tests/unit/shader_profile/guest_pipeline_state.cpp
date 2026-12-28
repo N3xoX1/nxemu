@@ -10,6 +10,7 @@
 #include "module_common/log.h"
 #include "yuzu_video_core/cbuf_size_dependencies.h"
 #include "common/bit_cast.h"
+#include "common/cityhash.h"
 #include "video_settings.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/vertex_input_mapping.h"
@@ -25,6 +26,8 @@ void assert_fail_impl(const char *, uint32_t, const char *, const char *) { thro
 [[noreturn]] void unreachable_impl(const char *, uint32_t, const char *, const char *) { throw std::runtime_error("renderer unreachable"); }
 
 using namespace Vulkan;
+static constexpr size_t RECORDED_STATE_BYTES = 984;
+static constexpr uint64_t RECORDED_FORMAT_HASH = 0xe67fb9bbcc6031baull;
 using VideoCommon::FindUnreplacedPipelineAlias;
 using VideoCommon::PublishNormalizedPipelineAlias;
 #include "legacy_fixed_state.inc"
@@ -74,7 +77,63 @@ static void Initialise(Maxwell& regs) {
     }
 }
 
+// Pipeline caches on disk, recordings and .nxshader files of released versions hold these bytes:
+// if this fails, the files of players stop working.
+static void TestRecordedFormat() {
+    static_assert(sizeof(FixedPipelineState) == RECORDED_STATE_BYTES);
+    static_assert(GuestPipelineState::WordCount == 278);
+    const auto maxwell = std::make_unique<Maxwell>();
+    Maxwell& regs = *maxwell;
+    uint64_t hash = 0;
+    const auto add = [&hash](const void* data, size_t size) {
+        hash = hash * 31 + Common::CityHash64(static_cast<const char*>(data), size);
+    };
+    uint32_t seed = 1;
+    const auto next = [&seed](uint32_t limit) {
+        seed = seed * 1664525 + 1013904223;
+        return (seed >> 8) % limit;
+    };
+    for (uint32_t round = 0; round < 64; ++round) {
+        Initialise(regs);
+        regs.gl_cull_test_enabled = next(2);
+        regs.depth_test_enable = next(2);
+        regs.depth_write_enabled = next(2);
+        regs.stencil_enable = next(2);
+        regs.alpha_test_enabled = next(2);
+        regs.alpha_test_ref = static_cast<float>(next(256)) / 255.0f;
+        regs.alpha_test_func = static_cast<Maxwell::ComparisonOp>(1 + next(8));
+        regs.depth_test_func = static_cast<Maxwell::ComparisonOp>(1 + next(8));
+        regs.point_size = static_cast<float>(next(64));
+        for (size_t i = 0; i < regs.rt.size(); ++i) {
+            regs.rt[i].format = next(2) != 0 ? Tegra::RenderTargetFormat::A8B8G8R8_UNORM
+                                             : Tegra::RenderTargetFormat::NONE;
+            regs.blend.enable[i] = next(2);
+            regs.color_mask[i].raw = next(2) * 0x1111;
+        }
+        for (size_t i = 0; i < regs.vertex_streams.size(); ++i) {
+            regs.vertex_streams[i].enable.Assign(next(2));
+            regs.vertex_streams[i].stride.Assign(next(4096));
+            regs.vertex_streams[i].frequency = next(8);
+            regs.vertex_stream_instances.is_instanced[i] = next(2);
+            regs.vertex_attrib_format[i].offset.Assign(next(4096));
+        }
+        const GuestPipelineState guest = GuestPipelineState::Capture(
+            regs, static_cast<Maxwell::PrimitiveTopology>(next(10)), {});
+        const std::vector<uint32_t> words = guest.Words();
+        add(words.data(), words.size() * sizeof(uint32_t));
+        for (unsigned bits = 0; bits < 128; ++bits) {
+            const FixedPipelineState state = guest.Project(Features(bits));
+            add(&state, state.Size());
+        }
+    }
+    if (hash != RECORDED_FORMAT_HASH) {
+        std::cerr << "recorded format: " << std::hex << hash << std::endl;
+        throw std::runtime_error("the recorded pipeline state changed");
+    }
+}
+
 int main() try {
+    TestRecordedFormat();
     // First HLE translation narrows conservative CBUF sizes. Its normalized
     // alias must retain replacement-free eligibility for a later plain draw.
     {
