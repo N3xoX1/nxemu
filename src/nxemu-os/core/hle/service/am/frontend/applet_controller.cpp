@@ -144,6 +144,7 @@ void Controller::Initialize()
             break;
         case ControllerAppletVersion::Version7:
         case ControllerAppletVersion::Version8:
+        case ControllerAppletVersion::Version9:
             ASSERT(user_arg.size() == sizeof(ControllerSupportArgNew));
             ReadArgument(controller_user_arg_new, user_arg);
             break;
@@ -217,6 +218,7 @@ void Controller::Execute()
                                              controller_user_arg_old.explain_text.end()));
             case ControllerAppletVersion::Version7:
             case ControllerAppletVersion::Version8:
+            case ControllerAppletVersion::Version9:
             default:
                 return ConvertToFrontendParameters(
                     controller_private_arg, controller_user_arg_new.header,
