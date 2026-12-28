@@ -31,6 +31,7 @@ public:
     static constexpr uint32_t AsyncRewrittenBit = 1U << 17;
     static constexpr uint32_t AsyncFinalValueSyncedBit = 1U << 18;
     static constexpr uint32_t AsyncPublishedBit = 1U << 19;
+    static constexpr uint32_t AsyncReadPublishedBit = 1U << 20;
 
     DAddr guest_address{};
     QueryFlagBits flags{};
@@ -88,6 +89,15 @@ public:
 
     void MarkAsyncPublished() noexcept {
         async_cancel_flags.fetch_or(AsyncPublishedBit, std::memory_order_release);
+    }
+
+    /// A CPU read wrote this report before its fence retired.
+    void MarkReadPublished() noexcept {
+        async_cancel_flags.fetch_or(AsyncReadPublishedBit | FullByteMask(), std::memory_order_release);
+    }
+
+    [[nodiscard]] bool IsReadPublished() const noexcept {
+        return (async_cancel_flags.load(std::memory_order_acquire) & AsyncReadPublishedBit) != 0;
     }
 
     [[nodiscard]] uint16_t SkipByteMask() const noexcept {

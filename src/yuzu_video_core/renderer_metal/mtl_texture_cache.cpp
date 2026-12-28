@@ -3457,12 +3457,15 @@ uint64_t ImageView::DimensionsResourceId(TextureCacheRuntime& runtime_) {
         return dimensions_storage->resource_id;
     }
 
-    Owned<MTL::TextureDescriptor> desc =
-        Adopt(MTL::TextureDescriptor::texture2DDescriptor(MTL::PixelFormatR8Unorm, width, height,
-                                                          false));
+    // Not texture2DDescriptor: it returns an autoreleased object, which cannot be adopted
+    Owned<MTL::TextureDescriptor> desc = Adopt(MTL::TextureDescriptor::alloc()->init());
     if (!desc) {
         return ResourceId(Shader::TextureType::Color2D);
     }
+    desc->setTextureType(MTL::TextureType2D);
+    desc->setPixelFormat(MTL::PixelFormatR8Unorm);
+    desc->setWidth(width);
+    desc->setHeight(height);
     desc->setUsage(MTL::TextureUsageShaderRead);
     desc->setStorageMode(MTL::StorageModePrivate);
     Owned<MTL::Texture> tex = Adopt(runtime_.device.GetDevice()->newTexture(desc.get()));

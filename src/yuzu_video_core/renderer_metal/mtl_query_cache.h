@@ -28,6 +28,7 @@ class RasterizerInterface;
 }
 
 namespace VideoCommon {
+class QueryBase;
 class StreamerInterface;
 }
 
@@ -76,6 +77,13 @@ public:
 
     void SetXfbCallbacks(XfbReadCallback read_cb, XfbResetCallback reset_cb);
 
+    /// Submission that completes an occlusion report, 0 when its value is already known.
+    [[nodiscard]] uint64_t ReportTick(const VideoCommon::QueryBase& report) const noexcept;
+    /// Bounded wait, false when the submission is not made yet. Never submits.
+    [[nodiscard]] bool WaitReportTick(uint64_t tick);
+    /// Value of an occlusion report whose submission is complete.
+    [[nodiscard]] uint64_t ReportValue(const VideoCommon::QueryBase& report) const noexcept;
+
     [[nodiscard]] bool IsZPassEnabled() const noexcept;
     void BeginPassVisibility(RenderPassState& pass);
     void PrepareCountingSlot();
@@ -100,6 +108,7 @@ private:
 
 struct QueryCacheParams {
     using RuntimeType = Metal::QueryCacheRuntime;
+    static constexpr bool OPENS_WRITTEN_RESULT_PAGES = true;
 };
 
 using QueryCache = VideoCommon::QueryCacheBase<QueryCacheParams>;

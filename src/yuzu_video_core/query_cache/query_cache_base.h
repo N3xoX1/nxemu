@@ -149,6 +149,10 @@ protected:
     bool ReplaceOlderResults(QueryLocation newest, const Entries& entries, DAddr addr, size_t size);
     void RequestGuestHostSync();
     void UnregisterPending();
+    /// Waits for the submitted GPU work of the pending results in a region and writes every result
+    /// it completed, without a new fence. Returns false when some of the region must wait for
+    /// their fence.
+    bool TryWritePendingResults(DAddr addr, size_t size);
     void UpdateProtectedResult(DAddr addr, uint64_t size, int32_t delta);
     /// Closes a held page again where a CPU read could have opened it
     void RearmHeldResultPage(DAddr page);

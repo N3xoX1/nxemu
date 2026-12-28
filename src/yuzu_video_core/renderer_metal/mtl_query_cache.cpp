@@ -3,10 +3,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstring>
 #include <deque>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -150,6 +152,21 @@ public:
         return index;
     }
 
+    /// Sum of a range whose GPU work is done, empty once the ring reused one of its slots.
+    [[nodiscard]] std::optional<uint64_t> CompletedSum(uint64_t first, uint64_t end) const noexcept {
+        if (!visibility_buffer || end < first || visibility_next - first > VISIBILITY_SLOTS) {
+            return std::nullopt;
+        }
+        return SumSlots(first, end);
+    }
+
+    [[nodiscard]] uint64_t ReportValue(const MetalOcclusionQuery& query) const noexcept {
+        if (query.IsFinalValueSynced() || !visibility_buffer || query.end_slot <= query.first_slot) {
+            return query.value;
+        }
+        return SumSlots(query.first_slot, query.end_slot);
+    }
+
     void NoteVisibilitySlotTick(uint32_t slot, uint64_t tick) {
         if (slot < visibility_slot_tick.size()) {
             visibility_slot_tick[slot] = std::max(visibility_slot_tick[slot], tick);
@@ -198,6 +215,7 @@ public:
 
         pending_sync.push_back(id);
         pending_flush_queries.push_back(id);
+        pending_flush_min_first = std::min(pending_flush_min_first, first);
         return id;
     }
 
@@ -288,17 +306,10 @@ public:
     }
 
     void PushUnsyncedQueries() override {
-        uint64_t min_first = std::numeric_limits<uint64_t>::max();
-        for (const size_t q : pending_flush_queries) {
-            const MetalOcclusionQuery* const query = GetQuery(q);
-            if (query != nullptr && query->end_slot > query->first_slot) {
-                min_first = std::min(min_first, query->first_slot);
-            }
-        }
         std::scoped_lock lk(flush_guard);
         pending_flush_sets.push_back(FlushBatch{
             .queries = std::move(pending_flush_queries),
-            .min_first_slot = min_first,
+            .min_first_slot = std::exchange(pending_flush_min_first, NO_PENDING_SLOT),
         });
         pending_flush_queries.clear();
     }
@@ -325,6 +336,8 @@ public:
     }
 
 private:
+    static constexpr uint64_t NO_PENDING_SLOT = std::numeric_limits<uint64_t>::max();
+
     struct FlushBatch {
         std::vector<size_t> queries;
         uint64_t min_first_slot;
@@ -355,12 +368,8 @@ private:
     }
 
     [[nodiscard]] bool HasPendingSlotAtOrBefore(uint64_t limit_slot) {
-        for (const size_t q : pending_flush_queries) {
-            const MetalOcclusionQuery* const query = GetQuery(q);
-            if (query != nullptr && query->end_slot > query->first_slot &&
-                query->first_slot <= limit_slot) {
-                return true;
-            }
+        if (pending_flush_min_first <= limit_slot) {
+            return true;
         }
         std::scoped_lock lk(flush_guard);
         for (const FlushBatch& batch : pending_flush_sets) {
@@ -388,6 +397,8 @@ private:
 
     std::vector<size_t> pending_sync;
     std::vector<size_t> pending_flush_queries;
+    /// Oldest slot pending_flush_queries reads
+    uint64_t pending_flush_min_first{NO_PENDING_SLOT};
     std::deque<FlushBatch> pending_flush_sets;
     Common::NamedMutex flush_guard{"metal query stream flushes"};
 };
@@ -541,13 +552,56 @@ struct QueryCacheRuntimeImpl {
         return true;
     }
 
+    /// Evaluates a predicate from its visibility slots once the GPU has written them, with the
+    /// rules of conditional_draw_args. Writing the reports to guest memory instead would wait for
+    /// every fence already queued, not only for the submission these slots belong to.
+    [[nodiscard]] std::optional<bool> EvaluateCompletedSlots() const {
+        const GpuPredicate& predicate = gpu_predicate;
+        if (predicate.from_buffer || !scheduler.IsFree(predicate.wait_tick)) {
+            return std::nullopt;
+        }
+        const auto resolve = [this](bool from_gpu, bool is_64bit, uint64_t first, uint64_t end,
+                                    uint64_t cpu_value) -> std::optional<uint64_t> {
+            if (!from_gpu) {
+                return cpu_value;
+            }
+            const std::optional<uint64_t> sum = sample_streamer.CompletedSum(first, end);
+            if (!sum || is_64bit) {
+                return sum;
+            }
+            return (cpu_value & 0xFFFFFFFF00000000ull) | (*sum & 0xFFFFFFFFull);
+        };
+        const std::optional<uint64_t> a = resolve(predicate.a_from_gpu, predicate.a_is_64bit,
+                                                  predicate.a_first_slot, predicate.a_end_slot,
+                                                  predicate.a_cpu_value);
+        const std::optional<uint64_t> b = resolve(predicate.b_from_gpu, predicate.b_is_64bit,
+                                                  predicate.b_first_slot, predicate.b_end_slot,
+                                                  predicate.b_cpu_value);
+        if (!a || !b) {
+            return std::nullopt;
+        }
+        using Mode = VideoCommon::IR::Predicate::Mode;
+        switch (predicate.mode) {
+        case Mode::Conditional:
+            return static_cast<uint32_t>(*a) != 0u && (*a >> 32) != 0u;
+        case Mode::IfEqual:
+            return *a == *b;
+        case Mode::IfNotEqual:
+            return *a != *b;
+        default:
+            return true;
+        }
+    }
+
     [[nodiscard]] const MetalOcclusionQuery* PendingOcclusionFor(
         const VideoCommon::LookupData& object, bool& out_misaligned) const noexcept {
         VideoCommon::QueryBase* const base = object.found_query;
         if (base == nullptr || base->IsAsyncInvalidated()) {
             return nullptr;
         }
-        if (False(base->flags & QueryFlagBits::IsHostManaged) || base->IsFinalValueSynced()) {
+        // Once written, guest memory decides: the CPU may have changed it since
+        if (False(base->flags & QueryFlagBits::IsHostManaged) || base->IsFinalValueSynced() ||
+            base->IsReadPublished()) {
             return nullptr;
         }
         if (base->guest_address != object.address) {
@@ -736,6 +790,20 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::Looku
     return true;
 }
 
+uint64_t QueryCacheRuntime::ReportTick(const VideoCommon::QueryBase& report) const noexcept {
+    return report.IsFinalValueSynced() ? 0
+                                       : static_cast<const MetalOcclusionQuery&>(report).query_tick;
+}
+
+bool QueryCacheRuntime::WaitReportTick(uint64_t tick) {
+    constexpr std::chrono::milliseconds MAX_INLINE_WAIT{100};
+    return impl->scheduler.TryWaitSubmitted(tick, MAX_INLINE_WAIT);
+}
+
+uint64_t QueryCacheRuntime::ReportValue(const VideoCommon::QueryBase& report) const noexcept {
+    return impl->sample_streamer.ReportValue(static_cast<const MetalOcclusionQuery&>(report));
+}
+
 bool QueryCacheRuntime::IsZPassEnabled() const noexcept {
     return impl->sample_streamer.IsZPassEnabled();
 }
@@ -789,6 +857,11 @@ bool QueryCacheRuntime::EvaluateGpuPredicateOnCpu(
     }
     if (predicate.cpu_resolved) {
         return predicate.cpu_result;
+    }
+    if (const std::optional<bool> completed = impl->EvaluateCompletedSlots()) {
+        predicate.cpu_resolved = true;
+        predicate.cpu_result = *completed;
+        return *completed;
     }
     if (!predicate.from_buffer && predicate.condition_cpu_addr != 0 && flush_queries) {
         flush_queries(predicate.condition_cpu_addr, 24u);

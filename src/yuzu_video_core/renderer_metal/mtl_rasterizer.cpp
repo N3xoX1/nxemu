@@ -1376,16 +1376,9 @@ void RasterizerMetal::GpuWrittenResults(DAddr addr, uint64_t size,
     m_query_cache.HostSyncedResults(addr, size, ranges);
 }
 
-bool RasterizerMetal::IsCachedOnlyForQueryResults(DAddr addr, uint64_t size) const {
-    const DAddr end = addr + size;
-    for (DAddr page = Common::AlignDown(addr, Core::DEVICE_PAGESIZE); page < end;
-         page += Core::DEVICE_PAGESIZE) {
-        if (!m_query_cache.HoldsResultPage(page) ||
-            !m_device_memory.IsCachedOnce(page, Core::DEVICE_PAGESIZE)) {
-            return false;
-        }
-    }
-    return true;
+bool RasterizerMetal::IsCachedOnlyForQueryResults(DAddr, uint64_t) const {
+    // Query results only hold a read-cached count, a cached page belongs to another cache
+    return false;
 }
 
 void RasterizerMetal::SignalReference() {
