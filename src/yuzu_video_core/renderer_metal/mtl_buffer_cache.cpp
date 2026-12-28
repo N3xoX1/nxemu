@@ -14,9 +14,9 @@
 #include "common/alignment.h"
 #include "common/div_ceil.h"
 #include "common/literals.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "video_settings.h"
 #include "yuzu_video_core/buffer_cache/index_expansion.h"

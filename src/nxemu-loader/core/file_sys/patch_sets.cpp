@@ -9,7 +9,7 @@
 
 #include "core/file_sys/patch_sets.h"
 #include "core/file_sys/vfs/vfs.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace FileSys {
 

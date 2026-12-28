@@ -1,7 +1,7 @@
-#include "yuzu_common/module_setup.h"
+#include "module_common/module_log.h"
+#include "module_common/module_setup.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/backend.h"
 #include <common/asserts.h>
 #include <cstdio>
 #include <cstring>
@@ -23,7 +23,7 @@ void LogFilterChanged(const char * setting, void * /*userData*/)
 {
     if (strcmp(setting, NXCoreSetting::LogFilter) == 0)
     {
-        Common::Log::ResetFilter(g_moduleSettings->GetString(NXCoreSetting::LogFilter));
+        UpdateModuleLogLevels();
     }
 }
 
@@ -42,7 +42,7 @@ bool SetupModule(const ModuleInterfaces & interfaces)
     g_moduleSettings = interfaces.settings;
 
     FS::SetAppDirectory(std::string(g_moduleSettings->GetString(NXCoreSetting::AppDirectory)));
-    Log::Initialize(interfaces.logger, g_moduleSettings->GetString(NXCoreSetting::LogFilter));
+    StartModuleLog(interfaces.logger);
     g_moduleSettings->RegisterCallback(NXCoreSetting::LogFilter, LogFilterChanged, nullptr);
 #ifdef ANDROID
     SetJavaVM((JavaVM *)interfaces.java_vm);

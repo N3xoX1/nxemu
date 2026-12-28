@@ -4,7 +4,7 @@
 #include "core/loader/function_hooks.h"
 #include "core/loader/function_hook_patcher.h"
 #include <algorithm>
-#include <yuzu_common/logging/log.h>
+#include <module_common/log.h>
 
 namespace Loader
 {

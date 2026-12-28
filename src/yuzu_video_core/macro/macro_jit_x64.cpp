@@ -8,10 +8,10 @@
 
 #include <xbyak/xbyak.h>
 
-#include "yuzu_common/assert_format.h"
 #include "common/bit_field.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/macro/xbyak_abi.h"
 #include "yuzu_video_core/macro/xbyak_util.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"

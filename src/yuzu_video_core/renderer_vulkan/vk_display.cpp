@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "module_common/log.h"
 #include "video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/host_shaders/blit_color_float_frag_spv.h"
 #include "yuzu_video_core/host_shaders/full_screen_triangle_vert_spv.h"
 #include "yuzu_video_core/renderer_vulkan/present/util.h"

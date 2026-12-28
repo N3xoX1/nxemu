@@ -70,7 +70,7 @@ target_link_libraries(nxemu-os PRIVATE
     common
     network
     yuzu_common
-    yuzu_module_setup
+    module_common
     Boost::context
     fmt::fmt
     lz4

@@ -7,11 +7,11 @@
 #include <regex>
 #include <string>
 
+#include "module_common/formatter.h"
 #include "yuzu_common/fs/path_util.h"
 #include "common/hex_util.h"
 #include <cstdint>
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/logging/formatter.h"
 #include "core/file_sys/content_archive.h"
 #include "core/file_sys/vfs/vfs_offset.h"
 #include "core/file_sys/xts_archive.h"

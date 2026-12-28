@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_video_core/framebuffer_config.h"
+#include "module_common/assert_format.h"
 
 namespace Tegra {
 

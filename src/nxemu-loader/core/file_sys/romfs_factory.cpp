@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <memory>
-#include "yuzu_common/assert_format.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "core/file_sys/common_funcs.h"
 #include "core/file_sys/content_archive.h"
 #include "core/file_sys/filesystem.h"
@@ -14,6 +12,8 @@
 #include "core/file_sys/romfs_factory.h"
 #include "core/file_sys/vfs/vfs_ivirtualfile.h"
 #include "core/loader/loader.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "system_loader.h"
 
 namespace FileSys {

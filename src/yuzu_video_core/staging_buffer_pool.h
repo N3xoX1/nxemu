@@ -18,8 +18,8 @@
 
 #include "common/alignment.h"
 #include "common/asserts.h"
+#include "module_common/log.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 
 namespace VideoCommon {
 

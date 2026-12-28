@@ -1,5 +1,5 @@
 #include "module_base.h"
-#include <yuzu_common/logging/backend.h>
+#include "logging.h"
 #ifdef ANDROID
 #include <yuzu_common/android/java_bridge.h>
 #endif
@@ -62,7 +62,7 @@ bool ModuleBase::Load(const char * fileName, IModuleNotification * notification,
     ModuleInterfaces interfaces = {0};
     interfaces.notification = notification;
     interfaces.settings = settings;
-    interfaces.logger = Common::Log::ModuleLogger();
+    interfaces.logger = LoggingModuleLogger();
 #ifdef ANDROID
     interfaces.java_vm = GetJavaVM();
     interfaces.native_library_class = GetNativeLibraryGlobalRef();

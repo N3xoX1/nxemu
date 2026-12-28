@@ -25,12 +25,12 @@
 
 enum
 {
-    MODULE_LOADER_SPECS_VERSION = 0x0142,
-    MODULE_VIDEO_SPECS_VERSION = 0x0139,
-    MODULE_CPU_SPECS_VERSION = 0x012C,
-    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0137,
-    MODULE_INPUT_SPECS_VERSION = 0x0104,
-    MODULE_AUDIO_SPECS_VERSION = 0x0101,
+    MODULE_LOADER_SPECS_VERSION = 0x0143,
+    MODULE_VIDEO_SPECS_VERSION = 0x013A,
+    MODULE_CPU_SPECS_VERSION = 0x012D,
+    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0138,
+    MODULE_INPUT_SPECS_VERSION = 0x0105,
+    MODULE_AUDIO_SPECS_VERSION = 0x0102,
 };
 
 enum MODULE_TYPE : uint16_t
@@ -117,7 +117,7 @@ enum class LogLevel : uint8_t
     Count
 };
 
-// Every entry needs a matching one in ALL_LOG_CLASSES (yuzu_common/logging/filter.cpp).
+// Every entry needs a matching one in ALL_LOG_CLASSES (nxemu-core/logging/filter.cpp).
 enum class LogClass : uint8_t
 {
     Log,                ///< Messages about the log system itself
@@ -224,6 +224,8 @@ enum class LogClass : uint8_t
 nxinterface IModuleLogger
 {
     virtual void Log(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num, const char * function, const char * message) = 0;
+    // The lowest level the log filter lets through for log_class.
+    virtual LogLevel ClassLevel(LogClass log_class) = 0;
 };
 
 typedef struct

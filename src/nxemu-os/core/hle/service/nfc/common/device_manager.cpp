@@ -3,7 +3,6 @@
 
 #include <algorithm>
 
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/glue/time/static.h"
@@ -17,6 +16,7 @@
 #include "core/hle/service/sm/sm.h"
 #include "hid_core/hid_types.h"
 #include "hid_core/hid_util.h"
+#include "module_common/log.h"
 
 namespace Service::NFC {
 

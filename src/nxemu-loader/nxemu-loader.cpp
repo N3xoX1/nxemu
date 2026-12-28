@@ -1,8 +1,8 @@
 #include "loader_settings.h"
 #include "system_loader.h"
 #include <memory>
+#include <module_common/module_setup.h>
 #include <stdio.h>
-#include <yuzu_common/module_setup.h>
 
 std::unique_ptr<Systemloader> g_loaderManager;
 IModuleNotification * g_notify = nullptr;

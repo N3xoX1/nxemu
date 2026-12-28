@@ -15,9 +15,9 @@
 
 #include "common/cityhash.h"
 #include "common/durable_file.h"
+#include "module_common/log.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs_util.h"
-#include "yuzu_common/logging/log.h"
 
 namespace FileSys
 {

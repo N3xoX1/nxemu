@@ -12,10 +12,10 @@
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <module_common/log.h>
 #include <vector>
 #include <nxemu-core/settings/settings.h>
 #include <nxemu-core/settings/identifiers.h>
-#include <yuzu_common/logging/log.h>
 
 namespace
 {

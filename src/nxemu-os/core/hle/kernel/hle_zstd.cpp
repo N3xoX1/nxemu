@@ -19,8 +19,8 @@
 #include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/physical_core.h"
 #include "core/memory.h"
+#include <module_common/log.h>
 #include <nxemu-module-spec/cpu.h>
-#include <yuzu_common/logging/log.h>
 #include <common/make_unique_for_overwrite.h>
 #include <common/scope_exit.h>
 

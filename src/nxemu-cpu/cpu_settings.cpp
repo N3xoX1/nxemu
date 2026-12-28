@@ -1,5 +1,6 @@
 #include "cpu_settings.h"
 #include "cpu_enum_strings.h"
+#include <module_common/log.h>
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/module_setting_table.h>
@@ -8,7 +9,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <nxemu-module-spec/base.h>
-#include <yuzu_common/logging/log.h>
 #include <common/asserts.h>
 
 extern IModuleSettings * g_settings;

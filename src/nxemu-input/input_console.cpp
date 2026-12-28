@@ -4,7 +4,7 @@
 #include "input_console.h"
 #include "input_converter.h"
 #include "input_settings.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace
 {

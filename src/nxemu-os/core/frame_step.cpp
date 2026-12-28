@@ -10,7 +10,7 @@
 
 #include "core/frame_step.h"
 #include "core/memory.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Core {
 

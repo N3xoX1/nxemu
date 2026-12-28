@@ -1,4 +1,5 @@
 #include "os_manager.h"
+#include "module_common/log.h"
 #include "profile_image_writer.h"
 #include "core/core_timing.h"
 #include "core/cpu_manager.h"
@@ -21,7 +22,6 @@
 #include <array>
 #include <cstdint>
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/logging/log.h"
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
 #ifdef ANDROID

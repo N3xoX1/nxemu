@@ -13,8 +13,8 @@
 #include <iostream>
 #include <map>
 #include "common/json.h"
+#include "module_common/log.h"
 #include "video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/shader_profile.h"
 #include "yuzu_video_core/shader_profile_codec.h"
 #include "yuzu_video_core/shader_profile_compact.h"

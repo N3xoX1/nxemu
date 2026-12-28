@@ -11,7 +11,7 @@
 #include "core/hle/service/am/service/system_process_common_functions.h"
 #include "core/hle/service/am/service/system_applet_proxy.h"
 #include "core/hle/service/cmif_serialization.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Service::AM {
 

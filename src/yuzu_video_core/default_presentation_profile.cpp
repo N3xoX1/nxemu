@@ -15,8 +15,8 @@
 #include <sys/sysctl.h>
 #endif
 
-#include "yuzu_common/logging/log.h"
 #include "frontend/emu_window.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/default_presentation_profile.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 #include "yuzu_video_core/vulkan_common/vulkan_instance.h"

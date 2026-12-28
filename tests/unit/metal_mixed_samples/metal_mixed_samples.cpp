@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Headless Metal test: 1x color targets drawn with a multisampled depth buffer keep what the
 // draws do not cover, also when something else wrote them since the last pass.
+#include "module_common/log.h"
 #include "nxemu-video/video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/renderer_metal/mtl_blit_image.h"

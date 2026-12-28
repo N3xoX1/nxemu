@@ -4,8 +4,8 @@
 #include <cstring>
 #include <string_view>
 
+#include "module_common/log.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/logging/log.h"
 #include "core/hle/service/bcat/bcat_result.h"
 #include "core/hle/service/bcat/bcat_util.h"
 #include "core/hle/service/bcat/delivery_cache_directory_service.h"

@@ -1,6 +1,7 @@
 #include "system_loader.h"
 #include "core/loader/nx.h"
 #include "core/file_sys/vfs/backing_read_traffic.h"
+#include <module_common/log.h>
 #include <nxemu-module-spec/cpu.h>
 #include <nxemu-module-spec/system_loader.h>
 #include "core/core.h"
@@ -45,7 +46,6 @@
 #include <yuzu_common/fs/fs.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <yuzu_common/fs/fs_util.h>
-#include <yuzu_common/logging/log.h>
 
 extern IModuleSettings * g_settings;
 extern IModuleNotification * g_notify;

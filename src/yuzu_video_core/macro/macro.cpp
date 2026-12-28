@@ -5,8 +5,8 @@
 #include <optional>
 #include <span>
 
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/macro/container_hash.h"
-#include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/macro/macro.h"
 #include "yuzu_video_core/macro/macro_hle.h"

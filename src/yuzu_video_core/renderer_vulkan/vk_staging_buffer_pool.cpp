@@ -7,10 +7,10 @@
 #include <fmt/format.h>
 
 #include "common/alignment.h"
-#include "yuzu_common/assert_format.h"
 #include <cstdint>
 #include "common/literals.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"

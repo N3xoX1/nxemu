@@ -10,9 +10,9 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
 #include "common/hex_util.h"
+#include "module_common/log.h"
 #include <array>
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 
 namespace Service::PlayReport
 {

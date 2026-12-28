@@ -20,6 +20,6 @@ if(ARCHITECTURE_x86_64)
         "${CMAKE_SOURCE_DIR}/src"
         "${CMAKE_SOURCE_DIR}/src/nxemu-cpu"
         "${CMAKE_SOURCE_DIR}/src/nxemu-loader")
-    target_link_libraries(test_run_function_hooks PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl ${_cpu_x64_libs})
+    target_link_libraries(test_run_function_hooks PRIVATE common yuzu_common module_common fmt merry::mcl ${_cpu_x64_libs})
     nxemu_unit_test(test_run_function_hooks LINUX)
 endif()

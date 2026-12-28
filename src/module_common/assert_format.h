@@ -4,7 +4,7 @@
 
 #pragma once
 #include "common/asserts.h"
-#include "yuzu_common/logging/formatter.h"
+#include "module_common/formatter.h"
 
 // Lets the _MSG asserts take a fmt format string and its arguments.
 template <typename... Args>

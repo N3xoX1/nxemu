@@ -17,10 +17,10 @@
 #include <cstdlib>
 
 #include "startup_checks.h"
+#include "module_common/log.h"
 #include "vulkan_probe.h"
 #include <cstdint>
 #include "yuzu_common/format.h"
-#include "yuzu_common/logging/log.h"
 
 bool CheckVulkan() {
     // Just start the Vulkan loader, this will crash if something is wrong

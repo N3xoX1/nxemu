@@ -30,8 +30,8 @@
 
 #include "common/cityhash.h"
 #include <cstdint>
+#include "module_common/log.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 #include "common/thread.h"
 #include "video_settings.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"

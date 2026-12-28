@@ -11,9 +11,9 @@
 #ifdef ANDROID
 #include "yuzu_common/fs/fs_android.h"
 #endif
+#include "module_common/log.h"
 #include "yuzu_common/fs/fs_paths.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
 
 #ifdef _WIN32

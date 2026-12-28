@@ -1,8 +1,8 @@
 #include "input_manager.h"
 #include "input_settings.h"
 #include <memory>
+#include <module_common/module_setup.h>
 #include <stdio.h>
-#include <yuzu_common/module_setup.h>
 
 std::unique_ptr<InputManager> g_inputManager;
 IModuleNotification * g_notify = nullptr;

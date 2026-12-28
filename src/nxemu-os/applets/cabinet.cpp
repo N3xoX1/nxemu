@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/logging/log.h"
 #include "applets/cabinet.h"
+#include "module_common/log.h"
 
 #include <thread>
 

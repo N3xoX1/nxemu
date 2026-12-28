@@ -13,7 +13,7 @@
 #include <thread>
 #include <utility>
 
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/fence_profile.h"
 #include <cstdint>
 #include "yuzu_video_core/parallel_readback_copy.h"

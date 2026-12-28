@@ -2,8 +2,8 @@
 #include "cpu_settings.h"
 #include "recompiler_log.h"
 #include <memory>
+#include <module_common/module_setup.h>
 #include <stdio.h>
-#include <yuzu_common/module_setup.h>
 
 std::unique_ptr<CpuInterface> g_cpuInterface;
 IModuleNotification * g_notify = nullptr;

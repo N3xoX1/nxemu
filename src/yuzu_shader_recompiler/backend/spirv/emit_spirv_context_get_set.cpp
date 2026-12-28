@@ -5,9 +5,9 @@
 #include <tuple>
 #include <utility>
 
+#include "module_common/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv_instructions.h"
 #include "yuzu_shader_recompiler/backend/spirv/spirv_emit_context.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Shader::Backend::SPIRV {
 namespace {

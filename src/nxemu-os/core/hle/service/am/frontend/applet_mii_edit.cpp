@@ -12,9 +12,9 @@
 #include "core/hle/service/mii/mii.h"
 #include "core/hle/service/mii/mii_manager.h"
 #include "core/hle/service/sm/sm.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/assert_format.h"
 #include <optional>
 
 namespace Service::AM::Frontend

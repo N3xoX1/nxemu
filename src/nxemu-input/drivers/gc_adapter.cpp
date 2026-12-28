@@ -7,7 +7,7 @@
 #include "common/polyfill_thread.h"
 #include "common/thread.h"
 #include "drivers/gc_adapter.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_common/param_package.h"
 #include <array>
 #include <cstdint>

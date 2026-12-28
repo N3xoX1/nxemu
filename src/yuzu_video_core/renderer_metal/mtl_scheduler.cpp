@@ -20,8 +20,8 @@
 
 #include "common/literals.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/spin_lock.h"
+#include "module_common/log.h"
 #include "video_settings.h"
 #include "common/thread.h"
 #include "yuzu_video_core/metal_common/metal_device.h"

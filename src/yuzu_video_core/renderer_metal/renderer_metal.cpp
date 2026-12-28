@@ -12,9 +12,9 @@
 #include <string>
 #include <vector>
 
+#include "module_common/log.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 #include "video_settings.h"
 #include "frontend/emu_window.h"
 #include "yuzu_video_core/address_types.h"

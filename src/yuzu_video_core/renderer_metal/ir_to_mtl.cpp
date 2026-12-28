@@ -3,8 +3,8 @@
 
 #include <atomic>
 
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
+#include "module_common/log.h"
 
 namespace Metal::IrToMTL {
 

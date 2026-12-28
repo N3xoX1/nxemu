@@ -15,9 +15,9 @@
 #include "common/bit_cast.h"
 #include "common/bit_util.h"
 #include "common/div_ceil.h"
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
-#include "yuzu_common/assert_format.h"
 #include "video_settings.h"
 
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"

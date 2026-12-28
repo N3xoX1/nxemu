@@ -7,9 +7,9 @@
 
 #include "core/core_timing.h"
 #include "core/hle/service/apm/apm_controller.h"
+#include "module_common/log.h"
 #include "os_settings.h"
 #include "os_settings_identifiers.h"
-#include "yuzu_common/logging/log.h"
 #include <nxemu-module-spec/operating_system.h>
 
 extern IModuleSettings * g_settings;

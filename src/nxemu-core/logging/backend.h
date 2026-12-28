@@ -4,14 +4,14 @@
 #pragma once
 
 #include <nxemu-module-spec/base.h>
-#include "yuzu_common/logging/filter.h"
+#include "nxemu-core/logging/filter.h"
 
 namespace Common::Log {
 
 class Filter;
 
 /// Initializes the logging system. This should be the first thing called in main.
-void Initialize(IModuleLogger * logger, const char * filterType, const char * logFile = nullptr);
+void Initialize(const char * filterType, const char * logFile = nullptr);
 
 void Start();
 
@@ -36,5 +36,6 @@ void SetColorConsoleBackendEnabled(bool enabled);
 /// off first writes the messages that are still queued.
 void SetFlushEachEntry(bool flush);
 
-IModuleLogger * ModuleLogger();
+// Queues a message a module formatted, if the filter lets it through.
+void LogMessage(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num, const char * function, const char * message);
 } // namespace Common::Log

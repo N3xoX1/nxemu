@@ -20,16 +20,16 @@
 #include "core/loader/zstd_call_scanner.h"
 #include "core/memory.h"
 #include "loader_settings.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "system_loader.h"
 #include "yuzu_common/common_funcs.h"
 #include "common/alignment.h"
 #include "common/hex_util.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "core/lz4_compression.h"
 #include "core/zbic_compression.h"
 #include "common/swap.h"
-#include "yuzu_common/assert_format.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-module-spec/base.h>
 

@@ -10,7 +10,6 @@
 #include "common/hex_util.h"
 #include <array>
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "core/hle/kernel/k_memory_block.h"
 #include "core/core.h"
 #include "core/core_timing.h"
@@ -24,6 +23,7 @@
 #include "core/memory.h"
 #include "core/memory/cheat_engine.h"
 #include "core/memory/nce_cheat_instruction.h"
+#include "module_common/log.h"
 
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"

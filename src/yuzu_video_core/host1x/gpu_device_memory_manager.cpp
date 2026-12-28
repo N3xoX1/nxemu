@@ -12,6 +12,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "module_common/log.h"
 #include "yuzu_common/address_space.h"
 #include "yuzu_common/address_space.inc"
 #include "common/alignment.h"
@@ -19,7 +20,6 @@
 #include "yuzu_video_core/differential_memory_copy.h"
 #include "yuzu_video_core/parallel_readback_copy.h"
 #include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
 #include "common/div_ceil.h"
 #include "common/scope_exit.h"
 #include "yuzu_video_core/address_types.h"
