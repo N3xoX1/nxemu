@@ -14,6 +14,7 @@
 #include <list>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <string>
 #include <unordered_map>
@@ -35,6 +36,7 @@
 #include "video_settings.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
+#include "yuzu_video_core/native_compile.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
 
 namespace Metal {
@@ -1138,6 +1140,8 @@ Owned<MTL::Library> BuildLibrary(const Device& device, const MslShader& shader) 
     NS::Error* error = nullptr;
     Owned<MTL::Library> library;
     NS::String* const source_ns = ToNSString(shader.source);
+    // The system keeps what it compiled too, until the app is updated.
+    std::optional<VideoCore::NativeBuildTimer> timer{std::in_place};
     if (MTL4::Compiler* const compiler = device.GetMTL4UtilityCompiler()) {
         MTL4::LibraryDescriptor* descriptor = MTL4::LibraryDescriptor::alloc()->init();
         descriptor->setSource(source_ns);
@@ -1147,6 +1151,7 @@ Owned<MTL::Library> BuildLibrary(const Device& device, const MslShader& shader) 
     } else {
         library = Adopt(device.GetDevice()->newLibrary(source_ns, options, &error));
     }
+    timer.reset();
 
     options->release();
 
