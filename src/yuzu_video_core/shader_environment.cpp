@@ -15,15 +15,15 @@
 #include "yuzu_video_core/pipeline_cache_store.h"
 #include <utility>
 
-#include "yuzu_common/assert_format.h"
 #include "common/cityhash.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/address_types.h"
 #include <array>
 #include <cstdint>
 #include "common/div_ceil.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/exception.h"

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "input_engine.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 void InputEngine::PreSetController(const PadIdentifier & identifier)
 {

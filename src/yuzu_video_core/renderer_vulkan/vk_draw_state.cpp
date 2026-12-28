@@ -12,7 +12,7 @@
 #include <boost/container/static_vector.hpp>
 
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "video_settings.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"

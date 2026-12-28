@@ -6,8 +6,8 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/logging/log.h"
 #include "yuzu_common/param_package.h"
+#include "module_common/log.h"
 #include "yuzu_common/string_util.h"
 
 namespace Common {

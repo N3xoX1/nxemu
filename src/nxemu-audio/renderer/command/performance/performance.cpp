@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "nxemu-audio/renderer/command/performance/performance.h"
+#include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
-#include "yuzu_common/logging/formatter.h"
 
 void PerformanceCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {

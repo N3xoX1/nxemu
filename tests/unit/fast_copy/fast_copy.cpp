@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "fixture.h"
+#include "module_common/log.h"
 #include "nxemu-video/video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include <algorithm>
 #include <array>
 #include <bit>

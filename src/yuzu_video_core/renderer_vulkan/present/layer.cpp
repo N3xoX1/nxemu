@@ -21,12 +21,12 @@
 #include "yuzu_video_core/renderer_vulkan/present/intel_cmaa2.h"
 #endif
 #include "yuzu_video_core/renderer_vulkan/present/layer.h"
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/renderer_vulkan/present/present_push_constants.h"
 #include "yuzu_video_core/renderer_vulkan/present/smaa.h"
 #include "yuzu_video_core/renderer_vulkan/present/util.h"
 #include "yuzu_video_core/renderer_vulkan/vk_blit_screen.h"
 #include "yuzu_video_core/textures/decoders.h"
-#include "yuzu_common/assert_format.h"
 
 namespace Vulkan {
 

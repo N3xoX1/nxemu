@@ -6,9 +6,9 @@
 #include <span>
 #include <vector>
 
+#include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/effect/compressor.h"
-#include "yuzu_common/logging/formatter.h"
 
 constexpr float KneeWidth = 3.0f;
 // Mix buffers hold samples at 16-bit scale.

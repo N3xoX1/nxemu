@@ -6,10 +6,10 @@
 #include "core/audio/audio_event.h"
 #include "core/audio/audio_manager.h"
 #include "core/audio/in/audio_in_system.h"
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/hle/kernel/k_event.h"
+#include "module_common/log.h"
 
 namespace AudioCore::AudioIn {
 

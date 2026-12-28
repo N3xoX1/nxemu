@@ -4,7 +4,7 @@
 #pragma once
 
 #include "common/uuid.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_common/param_package.h"
 #include <cstdint>
 #include <functional>

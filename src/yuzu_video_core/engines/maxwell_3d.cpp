@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include <tuple>
 #include "nxemu-video/video_settings.h"
@@ -11,7 +12,6 @@
 #include <cstdint>
 #include "common/scope_exit.h"
 #include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/gpu.h"

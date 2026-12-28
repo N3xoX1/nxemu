@@ -5,7 +5,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core/audio/renderer/splitter/splitter_destinations_data.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace AudioCore::Renderer {
 

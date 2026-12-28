@@ -5,7 +5,6 @@
 
 #include "common/scope_exit.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_shared_memory.h"
 #include "core/hle/kernel/svc.h"
@@ -20,6 +19,7 @@
 #include "core/hle/service/psc/time/time_zone_service.h"
 #include "core/hle/service/set/system_settings_server.h"
 #include "core/hle/service/sm/sm.h"
+#include "module_common/log.h"
 
 namespace Service::Glue::Time {
 

@@ -4,9 +4,9 @@
 #include <stdexcept>
 
 #include <nxemu-module-spec/base.h>
+#include "module_common/log.h"
 #include "nxemu-os/os_settings_identifiers.h"
 #include "video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "common/thread.h"
 #include <cstdint>
 #include "yuzu_video_core/metal_common/metal_device.h"

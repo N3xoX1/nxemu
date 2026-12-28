@@ -14,10 +14,10 @@
 
 #include <boost/container/small_vector.hpp>
 
+#include "module_common/log.h"
 #include "video_settings.h"
 #include "common/alignment.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"

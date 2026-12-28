@@ -13,10 +13,10 @@
 #endif
 
 #include "common/asserts.h"
-#include "yuzu_common/logging/filter.h"
-#include "yuzu_common/logging/log.h"
-#include "yuzu_common/logging/log_entry.h"
-#include "yuzu_common/logging/text_formatter.h"
+#include "module_common/log.h"
+#include "nxemu-core/logging/filter.h"
+#include "nxemu-core/logging/log_entry.h"
+#include "nxemu-core/logging/text_formatter.h"
 
 namespace Common::Log {
 

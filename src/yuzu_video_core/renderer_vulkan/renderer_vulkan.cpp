@@ -12,10 +12,10 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
-#include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
 #include "common/scope_exit.h"
 #include <cstdint>
+#include "module_common/log.h"
 #include "video_settings.h"
 #include "common/stb.h"
 #include "yuzu_video_core/capture.h"

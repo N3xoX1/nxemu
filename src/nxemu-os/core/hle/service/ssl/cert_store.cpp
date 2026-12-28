@@ -4,8 +4,8 @@
 #include <cstring>
 
 #include "common/alignment.h"
+#include "module_common/log.h"
 #include "yuzu_common/fs/filesystem_interfaces.h"
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/service/ssl/ssl_backend.h"
 #include "core/hle/service/ssl/cert_store.h"

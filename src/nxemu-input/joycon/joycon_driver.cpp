@@ -13,7 +13,7 @@
 #include "joycon/poller.h"
 #include "joycon/ringcon.h"
 #include "joycon/rumble.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include <array>
 #include <cstdint>
 

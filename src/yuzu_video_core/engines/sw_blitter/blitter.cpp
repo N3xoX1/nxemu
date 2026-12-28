@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "common/scratch_buffer.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/engines/sw_blitter/blitter.h"
 #include "yuzu_video_core/engines/sw_blitter/converter.h"
 #include "yuzu_video_core/guest_memory.h"

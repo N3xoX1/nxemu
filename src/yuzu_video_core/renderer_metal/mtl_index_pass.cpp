@@ -4,7 +4,7 @@
 #include <algorithm>
 
 #include "common/div_ceil.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_index_pass.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"

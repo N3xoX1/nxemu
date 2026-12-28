@@ -5,13 +5,13 @@
 #include <vector>
 #include <cstring>
 
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include <array>
 #include <cstdint>
 #include "core/file_sys/program_metadata.h"
 #include "core/file_sys/vfs/vfs.h"
 #include "core/loader/loader.h"
+#include "module_common/log.h"
 
 namespace FileSys {
 

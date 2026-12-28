@@ -4,8 +4,8 @@
 #include <mutex>
 
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "core/hle/service/nvnflinger/hos_binder_driver_server.h"
+#include "module_common/log.h"
 
 namespace Service::Nvnflinger {
 

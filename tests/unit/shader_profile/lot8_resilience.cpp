@@ -17,8 +17,8 @@
 #include <vector>
 
 #include "common/durable_file.h"
+#include "module_common/log.h"
 #include "nxemu-video/video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"
 #include "yuzu_shader_recompiler/frontend/ir/modifiers.h"

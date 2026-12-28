@@ -8,8 +8,8 @@
 #ifdef ANDROID
 #include "yuzu_common/fs/fs_android.h"
 #endif
-#include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
+#include "module_common/log.h"
 
 #ifdef _WIN32
 #include <io.h>

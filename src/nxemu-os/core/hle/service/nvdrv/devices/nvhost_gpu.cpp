@@ -3,8 +3,6 @@
 
 #include <cstring>
 #include "common/interface_pointer_def.h"
-#include "yuzu_common/logging/log.h"
-#include "yuzu_common/assert_format.h"
 #include "core/core.h"
 #include "core/frame_step.h"
 #include "core/hle/kernel/k_process.h"
@@ -15,6 +13,8 @@
 #include "core/hle/service/nvdrv/devices/nvhost_gpu.h"
 #include "core/hle/service/nvdrv/nvdrv.h"
 #include "core/memory.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "os_settings.h"
 
 namespace Tegra {

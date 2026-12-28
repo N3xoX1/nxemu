@@ -3,11 +3,11 @@
 
 #include <algorithm>
 
+#include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/mix/depop_prepare.h"
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "nxemu-audio/renderer/voice/voice_state.h"
-#include "yuzu_common/logging/formatter.h"
 
 void DepopPrepareCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {

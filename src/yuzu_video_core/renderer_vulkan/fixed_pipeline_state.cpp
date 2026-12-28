@@ -9,7 +9,7 @@
 #include <array>
 #include <cstdint>
 #include "common/polyfill_ranges.h"
-#include "yuzu_common/assert_format.h"
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"

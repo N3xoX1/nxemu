@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "applets/mii_edit.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 void DefaultMiiEditApplet::Close()
 {

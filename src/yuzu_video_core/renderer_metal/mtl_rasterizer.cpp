@@ -17,8 +17,8 @@
 #include <boost/container/small_vector.hpp>
 
 #include "common/alignment.h"
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/address_types.h"
 #include <array>
 #include <cstdint>

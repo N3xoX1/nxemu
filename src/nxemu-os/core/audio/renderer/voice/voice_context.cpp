@@ -6,7 +6,7 @@
 
 #include "core/audio/renderer/voice/voice_context.h"
 #include "common/polyfill_ranges.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace AudioCore::Renderer {
 

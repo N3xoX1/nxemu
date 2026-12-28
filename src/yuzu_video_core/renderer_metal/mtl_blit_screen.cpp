@@ -11,9 +11,9 @@
 #include <cstring>
 #include <string>
 
+#include "module_common/log.h"
 #include "nxemu-core/video/sharpening_strength.h"
 #include "common/div_ceil.h"
-#include "yuzu_common/logging/log.h"
 #include "video_settings.h"
 #include "yuzu_video_core/present.h"
 #include "yuzu_video_core/present_sharpening.h"

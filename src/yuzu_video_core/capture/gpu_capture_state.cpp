@@ -5,7 +5,7 @@
 #include <cstring>
 #include <type_traits>
 
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/engines/draw_manager.h"

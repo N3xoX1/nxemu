@@ -8,7 +8,7 @@
 
 #include "common/alignment.h"
 #include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/continuous_range_cache.h"

@@ -14,9 +14,9 @@
 
 #include <boost/container/small_vector.hpp>
 
+#include "module_common/log.h"
 #include "video_settings.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_video_core/control/channel_state.h"

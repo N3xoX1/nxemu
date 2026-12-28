@@ -2,9 +2,9 @@
 // Manual headless integration test. Uses the real Vulkan runtime and texture
 // cache.
 #include "../fast_copy/fixture.h"
+#include "module_common/log.h"
 #include "nxemu-video/video_settings.h"
 #include "common/dynamic_library.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/engines/kepler_compute.h"

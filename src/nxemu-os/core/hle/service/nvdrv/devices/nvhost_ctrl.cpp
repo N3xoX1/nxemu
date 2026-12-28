@@ -9,8 +9,6 @@
 #include <thread>
 
 #include <fmt/format.h>
-#include "yuzu_common/assert_format.h"
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include <cstdint>
 #include "core/core.h"
@@ -19,6 +17,8 @@
 #include "core/hle/service/nvdrv/core/syncpoint_manager.h"
 #include "core/hle/service/nvdrv/devices/ioctl_serialization.h"
 #include "core/hle/service/nvdrv/devices/nvhost_ctrl.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 
 namespace Service::Nvidia::Devices {
 

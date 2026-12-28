@@ -4,7 +4,7 @@
 #include <variant>
 #include <boost/container/static_vector.hpp>
 
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"

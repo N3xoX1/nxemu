@@ -5,9 +5,9 @@
 #include "core/core.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/pctl/pctl_results.h"
+#include <module_common/log.h>
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
-#include <yuzu_common/logging/log.h>
 
 namespace Service::PCTL {
 

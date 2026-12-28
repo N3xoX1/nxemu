@@ -5,7 +5,7 @@
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/acc/async_context.h"
 #include "core/hle/service/ipc_helpers.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Service::Account {
 IAsyncContext::IAsyncContext(Core::System& system_)

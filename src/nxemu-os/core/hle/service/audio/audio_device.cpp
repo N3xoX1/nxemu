@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core/audio/audio_core.h"
+#include "module_common/log.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/logging/log.h"
 #include "core/hle/service/audio/audio_device.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/core.h"

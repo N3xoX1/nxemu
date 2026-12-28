@@ -6,10 +6,10 @@
 #include <set>
 #include <stdexcept>
 #include <unordered_set>
+#include "module_common/log.h"
 #include "yuzu_video_core/renderer_vulkan/cbuf_size_dependencies.h"
 #include "common/bit_cast.h"
 #include "video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/vertex_input_mapping.h"
 #include "yuzu_video_core/shader_profile_guest_state.h"

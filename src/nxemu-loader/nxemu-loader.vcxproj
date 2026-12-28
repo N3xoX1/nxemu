@@ -232,7 +232,6 @@
     <ClCompile Include="firmware_install.cpp" />
     <ClCompile Include="firmware_zip.cpp" />
     <ClCompile Include="loader_settings.cpp" />
-    <ClCompile Include="..\yuzu_common\module_setup.cpp" />
     <ClCompile Include="nxemu-loader.cpp" />
     <ClCompile Include="game_list_cache.cpp" />
     <ClCompile Include="rom_info.cpp" />
@@ -253,6 +252,9 @@
     </ProjectReference>
     <ProjectReference Include="..\common\common.vcxproj">
       <Project>{ec81be93-8316-4db6-8a26-b13fb5b13848}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\module_common\module_common.vcxproj">
+      <Project>{f9c8770c-0a8c-4237-a7d2-1cdf9fd4bc9c}</Project>
     </ProjectReference>
     <ProjectReference Include="..\nx_tzdb\nx_tzdb.vcxproj">
       <Project>{93a649b4-9e40-44a4-80a5-5eafa3af6024}</Project>

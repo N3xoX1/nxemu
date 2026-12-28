@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The first start of a game: what is compiled first, how long the loading screen holds the game, and
 // what the next starts do.
+#include "module_common/log.h"
 #include "program_fixture.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/shader_notify.h"
 #include "yuzu_video_core/shader_profile_prebuild.h"
 #include "yuzu_video_core/shader_profile_provenance.h"

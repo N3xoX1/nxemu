@@ -3,10 +3,10 @@
 
 #include "settings/core_settings.h"
 #include <common/asserts.h>
+#include <module_common/log.h>
+#include <nxemu-core/logging/backend.h>
 #include <stdexcept>
 #include <yuzu_common/common_funcs.h>
-#include <yuzu_common/logging/backend.h>
-#include <yuzu_common/logging/log.h>
 
 // Modules forward their asserts here through IModuleNotification.
 void assert_fail_impl(const char * file, uint32_t line, const char * function, const char * message)

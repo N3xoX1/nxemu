@@ -4,9 +4,9 @@
 #include <algorithm>
 #include <cstring>
 
+#include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/effect/light_limiter.h"
-#include "yuzu_common/logging/formatter.h"
 
 static void UpdateLightLimiterEffectParameter(const LightLimiterParameterVersion2 & params, LightLimiterState & state)
 {

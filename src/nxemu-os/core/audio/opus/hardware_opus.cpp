@@ -4,11 +4,11 @@
 #include <opus.h>
 
 #include "core/audio/audio_core.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "nxemu-audio/common/common.h"
 #include "core/audio/opus/hardware_opus.h"
 #include "core/core.h"
-#include "yuzu_common/assert_format.h"
-#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::OpusDecoder {
 namespace {

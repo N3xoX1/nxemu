@@ -6,10 +6,10 @@
 #include <optional>
 #include <span>
 
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/engines/algorithm.h"
-#include "yuzu_common/assert_format.h"
-#include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
 #include "yuzu_video_core/engines/dma_remap.h"
 #include "yuzu_video_core/engines/fast_copy.h"

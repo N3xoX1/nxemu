@@ -4,7 +4,7 @@
 #include "dynarmic_cp15.h"
 #include "arm_dynarmic_32.h"
 #include "host_float_mode.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include <fmt/format.h>
 
 #ifdef _MSC_VER

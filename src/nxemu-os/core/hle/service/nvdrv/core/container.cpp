@@ -13,8 +13,8 @@
 #include "core/hle/service/nvdrv/core/syncpoint_manager.h"
 #include "core/memory.h"
 
+#include <module_common/log.h>
 #include <nxemu-module-spec/video.h>
-#include <yuzu_common/logging/log.h>
 
 namespace Service::Nvidia::NvCore
 {
