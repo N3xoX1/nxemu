@@ -459,10 +459,8 @@ void RasterizerMetal::DrawImpl(bool is_indexed, uint32_t instance_count, const I
 bool RasterizerMetal::PrepareDrawTargets() {
     CommitPendingReadbacks();
     // Read per draw: it toggles around the objects a title tests for visibility.
-    m_zpass_enabled = ir_draw->raster->count_samples != 0;
-    if (m_zpass_enabled && !m_occlusion_used) {
-        m_occlusion_used = true;
-    }
+    m_query_cache.CounterEnable(VideoCommon::QueryType::ZPassPixelCount64,
+                                ir_draw->raster->count_samples != 0);
 
     FlushWork();
     m_gpu.TickWork();
@@ -576,25 +574,31 @@ bool RasterizerMetal::SelectDrawPipeline(DrawContext& draw) {
 }
 
 bool RasterizerMetal::TestDrawPredicate(DrawContext& draw) {
-    if (m_gpu_predicate.active && m_gpu_predicate.engine == maxwell3d) {
-        if (m_gpu_predicate.cpu_resolved) {
-            if (!m_gpu_predicate.cpu_result) {
+    if (m_query_cache_runtime.HasActiveGpuPredicate(maxwell3d)) {
+        const auto eval_cpu = [&]() -> bool {
+            return m_query_cache_runtime.EvaluateGpuPredicateOnCpu(
+                gpu_memory, maxwell3d,
+                [this](DAddr addr, uint64_t size) { m_query_cache.FlushRegion(addr, size); });
+        };
+        if (m_query_cache_runtime.IsGpuPredicateCpuResolved()) {
+            if (!m_query_cache_runtime.GpuPredicateCpuResult()) {
                 return false;
             }
-        } else if (!m_gpu_predicate.from_buffer && m_scheduler.IsFree(m_gpu_predicate.wait_tick)) {
-            if (!EvaluateGpuPredicateOnCpu()) {
+        } else if (!m_query_cache_runtime.IsGpuPredicateFromBuffer() &&
+                   m_scheduler.IsFree(m_query_cache_runtime.GpuPredicateWaitTick())) {
+            if (!eval_cpu()) {
                 return false;
             }
         } else if (draw.guest_indirect != nullptr || draw.vtg != nullptr ||
                    draw.xfb_capture != nullptr) {
-            if (!EvaluateGpuPredicateOnCpu()) {
+            if (!eval_cpu()) {
                 return false;
             }
         } else {
             // Ensure the pass/compute that wrote the visibility slots or predicate buffer
             // is in a strictly earlier submission so RecordUploadCompute on
             // mtl4_upload_encoder reads finalized data without closing this draw's TBDR pass.
-            if (m_gpu_predicate.wait_tick >= m_scheduler.CurrentTick()) {
+            if (m_query_cache_runtime.GpuPredicateWaitTick() >= m_scheduler.CurrentTick()) {
                 m_scheduler.Flush();
             }
             draw.use_gpu_predicate = true;
@@ -983,9 +987,11 @@ bool RasterizerMetal::ResolveDrawPredicate(DrawContext& draw) {
     if (params.num_vertices == 0 || params.num_instances == 0) {
         return false;
     }
-    const PatchedIndirect args = MakePredicatedDraw(params);
+    const PatchedIndirect args = m_query_cache_runtime.MakePredicatedDraw(params);
     if (!args.valid) {
-        return EvaluateGpuPredicateOnCpu();
+        return m_query_cache_runtime.EvaluateGpuPredicateOnCpu(
+            gpu_memory, maxwell3d,
+            [this](DAddr addr, uint64_t size) { m_query_cache.FlushRegion(addr, size); });
     }
     if (params.is_indexed) {
         // The arguments have no first index
@@ -1000,74 +1006,6 @@ bool RasterizerMetal::ResolveDrawPredicate(DrawContext& draw) {
         .count = 1,
     };
     return true;
-}
-
-PatchedIndirect RasterizerMetal::MakePredicatedDraw(const DrawParams& params) {
-    const GpuPredicate& predicate = m_gpu_predicate;
-    uint32_t flags = params.is_indexed ? 16u : 0u;
-    MTL::Buffer* source = m_visibility_buffer.get();
-    uint32_t source_offset = 0;
-    if (predicate.from_buffer) {
-        flags |= 32u;
-        if (!ResolveBufferPredicate(source, source_offset)) {
-            return {};
-        }
-    } else {
-        if (predicate.a_from_gpu) {
-            flags |= 1u | (predicate.a_is_64bit ? 2u : 0u);
-        }
-        if (predicate.b_from_gpu) {
-            flags |= 4u | (predicate.b_is_64bit ? 8u : 0u);
-        }
-    }
-    const auto metal_conditional_mode = [](VideoCommon::IR::Predicate::Mode mode) noexcept -> uint32_t {
-        switch (mode) {
-        case VideoCommon::IR::Predicate::Mode::Conditional:
-            return 2u;
-        case VideoCommon::IR::Predicate::Mode::IfEqual:
-            return 3u;
-        case VideoCommon::IR::Predicate::Mode::IfNotEqual:
-            return 4u;
-        case VideoCommon::IR::Predicate::Mode::Disabled:
-        default:
-            return 0u;
-        }
-    };
-    const ConditionalDrawParams arguments{
-        .a_cpu_value = predicate.a_cpu_value,
-        .b_cpu_value = predicate.b_cpu_value,
-        .mode = metal_conditional_mode(predicate.mode),
-        .flags = flags,
-        .a_first_slot = static_cast<uint32_t>(predicate.a_first_slot % VISIBILITY_SLOTS),
-        .a_slot_count = static_cast<uint32_t>(predicate.a_end_slot - predicate.a_first_slot),
-        .b_first_slot = static_cast<uint32_t>(predicate.b_first_slot % VISIBILITY_SLOTS),
-        .b_slot_count = static_cast<uint32_t>(predicate.b_end_slot - predicate.b_first_slot),
-        .vis_mask = VISIBILITY_SLOTS - 1u,
-        .draw_count = params.num_vertices,
-        .num_instances = params.num_instances,
-        .base_vertex = params.base_vertex,
-        .base_instance = params.base_instance,
-    };
-    const PatchedIndirect result = m_buffer_cache_runtime.GetIndexPass().MakeConditionalDrawArgs(
-        source, arguments, source_offset);
-    if (!result.valid || predicate.from_buffer) {
-        return result;
-    }
-    // The slots the GPU reads stay in use until then
-    const uint64_t tick = m_scheduler.CurrentTick();
-    const auto hold = [&](uint64_t first, uint64_t end) {
-        for (uint64_t slot = first; slot < end; ++slot) {
-            uint64_t& slot_tick = m_visibility_slot_tick[static_cast<uint32_t>(slot % VISIBILITY_SLOTS)];
-            slot_tick = std::max(slot_tick, tick);
-        }
-    };
-    if (predicate.a_from_gpu) {
-        hold(predicate.a_first_slot, predicate.a_end_slot);
-    }
-    if (predicate.b_from_gpu) {
-        hold(predicate.b_first_slot, predicate.b_end_slot);
-    }
-    return result;
 }
 
 bool RasterizerMetal::UpdateDrawViewports(DrawContext& draw) {
@@ -1137,18 +1075,18 @@ void RasterizerMetal::OpenDrawPass(DrawContext& draw) {
         ScratchUnwrittenAliases(m_render_pass, draw.written_attachments);
         // Before the descriptor is built: the visibility buffer is named by it,
         // and an encoder opened without one cannot start counting later.
-        BeginPassVisibility(m_render_pass);
+        m_query_cache_runtime.BeginPassVisibility(m_render_pass);
     }
-    if (!draw.discard_with_vertex_writes && m_has_render_pass && m_zpass_enabled &&
-        m_render_pass.visibility_buffer != nullptr) {
-        // Ensure PassSerial() reflects the pass this draw will actually open before
-        // CountingSlot() decides whether to reuse or allocate a new visibility slot.
+    if (!draw.discard_with_vertex_writes && m_has_render_pass &&
+        m_query_cache_runtime.IsZPassEnabled() && m_render_pass.visibility_buffer != nullptr) {
+        // Retire wrapped visibility slots before opening the pass so any GPU wait/flush
+        // cannot close the render encoder we are about to open.
+        m_query_cache_runtime.PrepareCountingSlot();
         m_scheduler.RequestRenderPass(m_render_pass);
-        m_visibility_pass_slot = CountingSlot();
+        draw.visibility_slot = m_query_cache_runtime.CountingSlot();
     } else {
-        m_visibility_pass_slot = NO_VISIBILITY_SLOT;
+        draw.visibility_slot = NO_VISIBILITY_SLOT;
     }
-    draw.visibility_slot = m_visibility_pass_slot;
 }
 
 void RasterizerMetal::UpdateDynamicState(DrawContext& draw) {
@@ -1408,11 +1346,10 @@ void RasterizerMetal::FinishDraw(const DrawContext& draw, uint64_t bind_tick) {
     }
 
     m_last_draw_tick = m_scheduler.CurrentTick();
-    if (draw.visibility_slot != NO_VISIBILITY_SLOT &&
-        draw.visibility_slot < m_visibility_slot_tick.size()) {
+    if (draw.visibility_slot != NO_VISIBILITY_SLOT) {
         // Keep the slot's tick >= the submission that actually recorded this counting draw
         // (even if a concurrent NCE thread flushed between CountingSlot and RecordInRenderPass).
-        m_visibility_slot_tick[draw.visibility_slot] = m_last_draw_tick;
+        m_query_cache_runtime.NoteVisibilitySlotTick(draw.visibility_slot, m_last_draw_tick);
     }
     // If a concurrent thread flushed between ConfigureGraphicsResources (MarkUsage at bind_tick)
     // and RecordInRenderPass (recorded at m_last_draw_tick), flush now so a later draw's

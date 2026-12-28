@@ -710,13 +710,14 @@ if (APPLE)
         renderer_metal/mtl_draw_verify.cpp
         renderer_metal/mtl_draw_verify.h
         renderer_metal/mtl_encoder.h
-        renderer_metal/mtl_fence_manager.cpp
         renderer_metal/mtl_fence_manager.h
         renderer_metal/mtl_geometry_emulation.cpp
         renderer_metal/mtl_graphics_pipeline.cpp
         renderer_metal/mtl_graphics_pipeline.h
         renderer_metal/mtl_index_pass.cpp
         renderer_metal/mtl_index_pass.h
+        renderer_metal/mtl_query_cache.cpp
+        renderer_metal/mtl_query_cache.h
         renderer_metal/mtl_master_semaphore.cpp
         renderer_metal/mtl_master_semaphore.h
         renderer_metal/mtl_pipeline_cache.cpp

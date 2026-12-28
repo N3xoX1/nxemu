@@ -34,6 +34,7 @@
 #include "yuzu_video_core/renderer_metal/mtl_draw_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_fence_manager.h"
 #include "yuzu_video_core/renderer_metal/mtl_pipeline_cache.h"
+#include "yuzu_video_core/renderer_metal/mtl_query_cache.h"
 #include "yuzu_video_core/renderer_metal/mtl_render_pass_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
 #include "yuzu_video_core/renderer_metal/mtl_texture_cache.h"
@@ -112,6 +113,9 @@ public:
     void ResetCounter(VideoCommon::QueryType type) override;
     void Query(const VideoCommon::IR::QueryCommand&) override;
     bool HasPendingResult(DAddr addr, uint64_t size) override;
+    void GpuWrittenResults(DAddr addr, uint64_t size,
+                           std::vector<std::pair<DAddr, uint64_t>>& ranges) override;
+    bool IsCachedOnlyForQueryResults(DAddr addr, uint64_t size) const override;
     void SignalReference() override;
     void WaitForIdle() override;
     void FragmentBarrier() override;
@@ -119,6 +123,7 @@ public:
     void FlushCommands() override;
 
     bool AccelerateConditionalRendering() override;
+    bool TryFlushQueryResults(DAddr addr, uint64_t size) override;
     bool HasDrawTransformFeedback() override;
 
     /// Hands recorded work to the worker and commits mid-frame. Without this a
@@ -153,21 +158,21 @@ private:
     // clang-format on
     static constexpr bool FLUSH_AREAS_INCLUDE_BUFFERS = true;
 
-    void FlushQueryResults(DAddr addr, uint64_t size);
+    void FlushQueryResults(DAddr addr, uint64_t size) {
+        m_query_cache.FlushRegion(addr, size);
+    }
     [[nodiscard]] bool HasUnwrittenQueryResults(DAddr addr, uint64_t size) {
-        return PendingOcclusionTickAt(addr, size) != 0;
+        return m_query_cache.IsRegionGpuModified(addr, size);
     }
     void DropQueryResults(DAddr addr, uint64_t size) {
-        InvalidatePendingOcclusion(addr, size);
+        m_query_cache.InvalidateRegion(addr, size);
     }
-    void DropQueryResultsOnCpuWrite(DAddr addr, uint64_t size) {
-        InvalidatePendingOcclusion(addr, size);
-    }
+    void DropQueryResultsOnCpuWrite(DAddr, uint64_t) {}
     [[nodiscard]] bool ProtectsQueryResults(DAddr addr, uint64_t size) const {
-        return m_coherence_manager.AnyQueryProtectedResultPages(addr, size);
+        return m_query_cache.AwaitsProtectedResult(addr, size);
     }
     [[nodiscard]] bool HoldsQueryResultPage(DAddr page) const {
-        return m_coherence_manager.AnyQueryProtectedResultPages(page, Core::DEVICE_PAGESIZE);
+        return m_query_cache.HoldsResultPage(page);
     }
 
     void OnCpuWriteOutsideBuffers(DAddr, uint64_t) {}
@@ -175,104 +180,18 @@ private:
     void PrepareGuestSignal() {
         DrainPendingXfb(XfbDrain::ForGuestRead);
     }
-    void OnChannelCreated(Tegra::Control::ChannelState&) {}
+    void OnChannelCreated(Tegra::Control::ChannelState& channel) {
+        m_query_cache.CreateChannel(channel);
+    }
     void OnChannelBound(Tegra::Control::ChannelState& channel);
     void BeforeChannelReleased(int32_t channel_id);
     void OnFrameEnd();
     void AfterFrameEnd() {
+        m_query_cache.ReleaseIdleResultPages();
         m_pipeline_cache.EndFrame();
     }
 
-    /// Occlusion counts. Metal has no query pool: a pass names one visibility buffer and each
-    /// draw accumulates into the 8-byte slot its encoder's visibility mode picks, overwritten
-    /// (not accumulated) across passes. Every counting range (a pass between two resets or
-    /// queries) gets its own slot from a ring, and a query sums its ranges once the GPU is done.
-    /// Once a title has counted, every pass names the buffer, so toggling counting no longer
-    /// ends the pass.
-    void EnsureVisibilityBuffer();
-    void BeginPassVisibility(RenderPassState& pass);
-    /// The slot this draw counts into, a new one when the pass or the counter range changed.
-    [[nodiscard]] uint32_t CountingSlot();
-    /// Publishes the queries whose submissions completed; with wait, all of them.
-    void ResolveOcclusionQueries(bool wait);
-    /// Publishes the pending answers that overlap [gpu_addr, gpu_addr + size), waiting for them.
-    void ResolveOcclusionQueriesAt(GPUVAddr gpu_addr, uint64_t size);
-    /// Invalidates pending occlusion queries overlapping a CPU write / invalidation / unmap.
-    void InvalidatePendingOcclusion(DAddr addr, uint64_t size);
-
-    struct PendingOcclusion {
-        uint64_t tick;
-        uint64_t first_slot;
-        uint64_t end_slot;
-        GPUVAddr gpu_addr;
-        Tegra::MemoryManager* memory;
-        bool has_timeout;
-        DAddr device_addr = 0;
-        /// Its pages are kept unreadable by the guest CPU until the result is written.
-        bool protected_result = false;
-        /// True when guest CPU/DMA/newer query overwrote this address before retirement.
-        bool invalidated = false;
-        VideoCommon::Coherence::PhysicalDependencyTracker::Publication pending;
-        uint64_t mapping_gen = 0;
-        uint64_t gpu_mapping_gen = 0;
-    };
-    void RecordPublishedQuery(Tegra::MemoryManager& memory, GPUVAddr addr, bool timeout,
-                              uint64_t tick, uint64_t mapping_gen, uint64_t gpu_mapping_gen);
-    void ProtectResult(DAddr addr, uint64_t size, int32_t delta);
-    /// Latest submission tick of a pending occlusion result overlapping the range, or 0.
-    uint64_t PendingOcclusionTickAt(DAddr addr, uint64_t size);
-    /// Counts of protected query result pages (lock-free bitmap lives in m_coherence_manager).
-    std::unordered_map<uint64_t, uint32_t> m_protected_result_counts;
-    std::mutex m_protected_result_mutex;
-    static constexpr uint32_t VISIBILITY_SLOTS = 16384;
-    static constexpr uint32_t NO_VISIBILITY_SLOT = ~0u;
-    Owned<MTL::Buffer> m_visibility_buffer;
-    std::vector<uint64_t> m_visibility_slot_tick;
-    std::deque<PendingOcclusion> m_pending_occlusion;
-    std::atomic<uint32_t> m_pending_occlusion_count{0};
-    std::atomic<uint64_t> m_last_occlusion_tick{0};
-    std::atomic<bool> m_occlusion_needs_fence{false};
-    std::mutex m_occlusion_mutex;
-    std::mutex m_occlusion_resolve_mutex;
-    uint64_t m_visibility_next{};         ///< Monotonic, the ring slot is this modulo VISIBILITY_SLOTS.
-    uint64_t m_visibility_first{};        ///< First slot of the current counter range.
-    uint64_t m_visibility_current{~0ull}; ///< Slot draws count into now, ~0 when none.
-    uint64_t m_visibility_current_pass{};
-    uint32_t m_visibility_pass_slot{NO_VISIBILITY_SLOT};
-    bool m_occlusion_used{};
-    bool m_zpass_enabled{};
-
-    /// Active GPU-evaluated conditional rendering predicate (avoids synchronous
-    /// m_scheduler.Wait() on ProcessRenderCondition while occlusion results are
-    /// still in flight on the GPU).
-    struct GpuPredicate {
-        bool active{false};
-        bool cpu_resolved{false};
-        bool cpu_result{true};
-        const void* engine{};
-        VideoCommon::IR::Predicate::Mode mode{};
-        GPUVAddr condition_addr{};
-        bool from_buffer{false};
-        DAddr predicate_cpu_addr{};
-        uint32_t predicate_bytes{};
-        bool a_from_gpu{false};
-        bool a_is_64bit{true};
-        uint64_t a_first_slot{};
-        uint64_t a_end_slot{};
-        uint64_t a_cpu_value{};
-        bool b_from_gpu{false};
-        bool b_is_64bit{true};
-        uint64_t b_first_slot{};
-        uint64_t b_end_slot{};
-        uint64_t b_cpu_value{};
-        uint64_t wait_tick{};
-    };
-    GpuPredicate m_gpu_predicate{};
-    [[nodiscard]] bool EvaluateGpuPredicateOnCpu();
-    [[nodiscard]] bool ResolveBufferPredicate(MTL::Buffer*& out_buffer, uint32_t& out_offset);
-    /// The arguments of a draw that the GPU turns into nothing when the predicate fails. Not
-    /// valid when the GPU cannot tell.
-    [[nodiscard]] PatchedIndirect MakePredicatedDraw(const DrawParams& params);
+    static constexpr uint32_t NO_VISIBILITY_SLOT = QueryCacheRuntime::NO_VISIBILITY_SLOT;
 
     /// Distinct from m_draw_counter: resetting that one here would make
     /// FlushCommands drop a buffer that does have work in it.
@@ -674,7 +593,8 @@ private:
     /// drains a frame.
     void DrainPendingXfb(XfbDrain drain);
 
-    NullQueryCache m_query_cache;
+    QueryCacheRuntime m_query_cache_runtime;
+    QueryCache m_query_cache;
     FenceManager m_fence_manager;
 
     /// So FlushCommands() can avoid committing an empty command buffer.
@@ -717,8 +637,6 @@ private:
     const Framebuffer* m_alias_framebuffer{};
 
     AccelerateDMA m_accelerate_dma;
-    /// Payloads waiting behind a fence, see Query.
-    std::atomic<uint32_t> m_payloads_held{0};
     /// Submission whose draws had their vertex buffer usage marked.
     uint64_t m_vertex_usage_tick{};
     /// Reused per-draw descriptor scratch vectors and sampler memoizer (matches Vulkan's
