@@ -29,7 +29,6 @@ namespace Vulkan {
 class Device;
 class DescriptorPool;
 class Scheduler;
-struct HostVertexBinding;
 
 class BufferCacheRuntime;
 using ReadbackShadow = VideoCommon::ReadbackShadow<vk::Buffer>;

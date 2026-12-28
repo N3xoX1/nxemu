@@ -1534,12 +1534,6 @@ typename P::Sampler * TextureCache<P>::GetGraphicsSampler(uint32_t index)
 }
 
 template <class P>
-typename P::Sampler * TextureCache<P>::GetComputeSampler(uint32_t index)
-{
-    return &slot_samplers[GetComputeSamplerId(index)];
-}
-
-template <class P>
 SamplerId TextureCache<P>::GetGraphicsSamplerId(uint32_t index)
 {
     DescriptorTable<TSCEntry> & table = channel_state->graphics_sampler_table;
@@ -3322,37 +3316,6 @@ void TextureCache<P>::ReleaseDownloadProtection() {
     pending_read_cached_ranges.pop_front();
 #endif
     pending_protected_ranges.pop_front();
-}
-
-template <class P>
-void TextureCache<P>::DeduplicateDownloads()
-{
-    if constexpr (!IMPLEMENTS_ASYNC_DOWNLOADS)
-    {
-        return;
-    }
-    if (uncommitted_downloads.size() < 2)
-    {
-        return;
-    }
-    // Full images share final GPU contents; retain the first for reverse publication.
-    typename std::vector<PendingDownload>::iterator output = uncommitted_downloads.begin();
-    for (typename std::vector<PendingDownload>::iterator input = uncommitted_downloads.begin();
-         input != uncommitted_downloads.end(); ++input)
-    {
-        Image & image = slot_images[input->object_id];
-        if (True(image.flags & ImageFlagBits::DownloadQueued))
-        {
-            continue;
-        }
-        image.flags |= ImageFlagBits::DownloadQueued;
-        *output++ = *input;
-    }
-    uncommitted_downloads.erase(output, uncommitted_downloads.end());
-    for (const PendingDownload & download : uncommitted_downloads)
-    {
-        slot_images[download.object_id].flags &= ~ImageFlagBits::DownloadQueued;
-    }
 }
 
 template <class P>

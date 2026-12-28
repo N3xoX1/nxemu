@@ -160,7 +160,6 @@
     <ClInclude Include="control\channel_state.h" />
     <ClInclude Include="control\channel_state_cache.h" />
     <ClInclude Include="control\scheduler.h" />
-    <ClInclude Include="delayed_destruction_ring.h" />
     <ClInclude Include="dirty_flags.h" />
     <ClInclude Include="dma_pusher.h" />
     <ClInclude Include="engines\algorithm.h" />

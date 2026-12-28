@@ -99,10 +99,6 @@ public:
         (*flags)[Dirty::Viewports] = true;
     }
 
-    void InvalidateScissors() {
-        (*flags)[Dirty::Scissors] = true;
-    }
-
     bool TouchViewports() {
         const bool dirty_viewports = Exchange(Dirty::Viewports, false);
         const bool rescale_viewports = Exchange(VideoCommon::Dirty::RescaleViewports, false);

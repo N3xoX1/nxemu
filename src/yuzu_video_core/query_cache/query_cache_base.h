@@ -69,14 +69,6 @@ public:
 
     bool TryWriteResults(DAddr addr, std::size_t size);
 
-    static uint64_t BuildMask(std::span<const QueryType> types) {
-        uint64_t mask = 0;
-        for (QueryType query_type : types) {
-            mask |= 1ULL << (static_cast<uint64_t>(query_type));
-        }
-        return mask;
-    }
-
     void SetCoherenceManager(Coherence::Manager* manager) noexcept {
         coherence_manager = manager;
     }

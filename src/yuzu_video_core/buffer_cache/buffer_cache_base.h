@@ -251,8 +251,6 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
 
     static constexpr MemoryBudget::Floor MEMORY_FLOOR{.expected = 512_MiB, .critical = 1_GiB};
 
-    static constexpr bool DISABLE_DOWNLOADS = true;
-
     using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
     using Runtime = typename P::Runtime;
@@ -305,8 +303,6 @@ public:
     /// The CPU wrote somewhere in the range: keeps what the GPU wrote there
     void CoarseWriteMemory(DAddr device_addr, uint64_t size);
 
-    void CachedWriteMemory(DAddr device_addr, uint64_t size);
-
     bool OnCPUWrite(DAddr device_addr, uint64_t size);
 
     template <typename Wait>
@@ -343,10 +339,6 @@ public:
     /// Updates only the uniform buffers named by `mask` for `stage`
     void UpdateUniformBuffersMask(size_t stage, uint32_t mask);
 
-    /// Updates the index, vertex and uniform buffers, for a draw that binds no other buffer and
-    /// owns the graphics binding state
-    void UpdateDrawBuffers(bool is_indexed, bool is_indirect = false);
-
     /// Who set the graphics binding state of the current channel last (enabled uniform slots,
     /// storage and texture buffers). Setting the uniform buffer state clears it.
     void SetGraphicsStateOwner(const void* owner) noexcept {
@@ -382,11 +374,6 @@ public:
     /// Returns true when the binding used ephemeral per-tick memory (stream or in-place hold).
     bool BindHostUniformBuffer(size_t stage, uint32_t index);
 
-    /// Returns the BufferId currently bound to (stage, index), or NULL_BUFFER_ID
-    [[nodiscard]] BufferId UniformBufferId(size_t stage, uint32_t index) const noexcept {
-        return channel_state->uniform_buffers[stage][index].buffer_id;
-    }
-
     /// Returns the resolved device range [begin, end) of a uniform slot (or {0, ~0} if
     /// clamped/unmapped while enabled, {0, 0} if disabled).
     [[nodiscard]] std::pair<DAddr, DAddr> UniformBufferDeviceRange(size_t stage, uint32_t index,
@@ -400,11 +387,6 @@ public:
             return {0, ~DAddr{0}};
         }
         return {b.device_addr, b.device_addr + b.size};
-    }
-
-    /// Per-buffer write version (bumped on any CPU/engine/DMA/GPU write overlapping the buffer)
-    [[nodiscard]] uint32_t BufferWriteVersion(BufferId id) const noexcept {
-        return id ? slot_buffers[id].WriteVersion() : 0U;
     }
 
     /// The host buffer and write version a published set watches for the uniform slot whose

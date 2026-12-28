@@ -486,9 +486,6 @@
     <ClInclude Include="compatible_formats.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="delayed_destruction_ring.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="dirty_flags.h">
       <Filter>Header Files</Filter>
     </ClInclude>

@@ -250,23 +250,6 @@ void BufferCache<P>::CoarseWriteMemory(DAddr device_addr, uint64_t size) {
 }
 
 template <class P>
-void BufferCache<P>::CachedWriteMemory(DAddr device_addr, uint64_t size) {
-    const bool is_dirty = IsRegionRegistered(device_addr, size);
-    if (!is_dirty) {
-        return;
-    }
-    if (!MayHaveGpuWrites(device_addr, size)) {
-        WriteMemory(device_addr, size);
-        return;
-    }
-
-    tmp_buffer.resize_destructive(size);
-    device_memory.ReadBlockUnsafe(device_addr, tmp_buffer.data(), size);
-
-    InlineMemoryImplementation(device_addr, size, tmp_buffer);
-}
-
-template <class P>
 bool BufferCache<P>::OnCPUWrite(DAddr device_addr, uint64_t size) {
     const bool is_dirty = IsRegionRegistered(device_addr, size);
     if (!is_dirty) {
@@ -746,22 +729,6 @@ void BufferCache<P>::UpdateUniformBuffersMask(size_t stage, uint32_t mask) {
                 binding.buffer_id = FindBuffer(binding.device_addr, binding.size);
             }
         });
-    });
-}
-
-template <class P>
-void BufferCache<P>::UpdateDrawBuffers(bool is_indexed, bool is_indirect) {
-    BufferOperations([&] {
-        if (is_indexed) {
-            UpdateIndexBuffer();
-        }
-        UpdateVertexBuffers();
-        for (size_t stage = 0; stage < NUM_STAGES; ++stage) {
-            UpdateUniformBuffers(stage);
-        }
-        if (is_indirect && current_draw_indirect) {
-            UpdateDrawIndirect();
-        }
     });
 }
 

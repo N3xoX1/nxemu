@@ -19,8 +19,6 @@ namespace VideoCommon {
 
 enum class BufferFlagBits {
     Picked = 1 << 0,
-    CachedWrites = 1 << 1,
-    PreemtiveDownload = 1 << 2,
     /// Every page in [cpu_addr, cpu_addr + size_bytes) is clean and write-tracked in memory_tracker
     AllPagesClean = 1 << 3,
     /// HasCpuWork already ran for this buffer since the last upload/dirty; avoid repeating scans on
@@ -42,9 +40,6 @@ struct NullBufferParams {};
  */
 class BufferBase {
 public:
-    static constexpr uint64_t BASE_PAGE_BITS = 16;
-    static constexpr uint64_t BASE_PAGE_SIZE = 1ULL << BASE_PAGE_BITS;
-
     /// Changes every time the host contents of the buffer change
     uint64_t content_version{};
 
@@ -70,10 +65,6 @@ public:
         flags |= BufferFlagBits::Picked;
     }
 
-    void MarkPreemtiveDownload() noexcept {
-        flags |= BufferFlagBits::PreemtiveDownload;
-    }
-
     /// Unmark buffer as picked
     void Unpick() noexcept {
         flags &= ~BufferFlagBits::Picked;
@@ -97,15 +88,6 @@ public:
     /// Returns true if the buffer has been marked as picked
     [[nodiscard]] bool IsPicked() const noexcept {
         return True(flags & BufferFlagBits::Picked);
-    }
-
-    /// Returns true when the buffer has pending cached writes
-    [[nodiscard]] bool HasCachedWrites() const noexcept {
-        return True(flags & BufferFlagBits::CachedWrites);
-    }
-
-    bool IsPreemtiveDownload() const noexcept {
-        return True(flags & BufferFlagBits::PreemtiveDownload);
     }
 
     [[nodiscard]] bool AllPagesClean() const noexcept {

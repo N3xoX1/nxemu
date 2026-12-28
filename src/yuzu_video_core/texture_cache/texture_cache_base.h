@@ -434,9 +434,6 @@ public:
     /// Get the sampler from the graphics descriptor table in the specified index
     Sampler* GetGraphicsSampler(uint32_t index);
 
-    /// Get the sampler from the compute descriptor table in the specified index
-    Sampler* GetComputeSampler(uint32_t index);
-
     /// Get the sampler id from the graphics descriptor table in the specified index
     SamplerId GetGraphicsSamplerId(uint32_t index);
 
@@ -485,12 +482,6 @@ public:
     /// resolve differently at any draw
     [[nodiscard]] bool GraphicsTablesTracked() const noexcept {
         return tables_tracked;
-    }
-
-    /// Raised when the images behind the same views must be prepared again before they are
-    /// sampled: written by the CPU, through a buffer or an alias, or at a new frame
-    [[nodiscard]] bool ViewContentSignalMatches(uint64_t seen) const noexcept {
-        return view_content_signal.Value() == seen;
     }
 
     /// Prepares already-resolved views for sampling without re-reading guest descriptor tables.
@@ -585,11 +576,6 @@ public:
     /// UpdateRenderTargets should be called before this
     [[nodiscard]] ImageViewId ColorBufferViewId(size_t index) const noexcept {
         return render_targets.color_buffer_ids[index];
-    }
-
-    /// Image view bound as the depth render target, null when none is
-    [[nodiscard]] ImageViewId DepthBufferViewId() const noexcept {
-        return render_targets.depth_buffer_id;
     }
 
     /// Find a framebuffer with the currently bound render targets
@@ -742,8 +728,6 @@ public:
     std::atomic<bool> has_pending_readback_commit{false};
 
 private:
-    void DeduplicateDownloads();
-
     /// Iterate over all page indices in a range
     template <typename Func>
     static void ForEachCPUPage(DAddr addr, size_t size, Func&& func) {

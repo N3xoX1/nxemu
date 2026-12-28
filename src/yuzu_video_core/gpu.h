@@ -286,9 +286,6 @@ public:
     /// Frees the CDMAPusher instance to free up resources
     void ClearCdmaInstance(uint32_t id);
 
-    /// Swap buffers (render frame)
-    void SwapBuffers(const Tegra::FramebufferConfig* framebuffer);
-
     /// Notify rasterizer that any caches of the specified region should be flushed to Switch memory
     [[nodiscard]] RasterizerDownloadArea OnCPURead(DAddr addr, uint64_t size,
                                                    bool release = false);
