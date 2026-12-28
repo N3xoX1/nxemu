@@ -34,6 +34,8 @@
 #include "core/memory.h"
 #include "core/nce_write_streams.h"
 #include "core/nce_written_ranges.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "nxemu-video/video_settings_identifiers.h"
 #include "os_settings.h"
 #include "core/atomic_ops.h"
@@ -41,13 +43,11 @@
 #include "yuzu_common/hardware_properties.h"
 #include "core/spin_then_block_mutex.h"
 #include "core/heap_tracker.h"
-#include "yuzu_common/logging/log.h"
 #include "common/make_unique_for_overwrite.h"
 #include "common/process_barrier.h"
 #include "yuzu_common/page_table.h"
 #include "common/scope_exit.h"
 #include "common/swap.h"
-#include "yuzu_common/assert_format.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-module-spec/video.h>
 

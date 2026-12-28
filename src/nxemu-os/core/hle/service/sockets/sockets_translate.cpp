@@ -3,11 +3,11 @@
 
 #include <utility>
 
-#include "yuzu_common/assert_format.h"
 #include <cstdint>
 #include "core/hle/service/sockets/sockets.h"
 #include "core/hle/service/sockets/sockets_translate.h"
 #include "core/internal_network/network.h"
+#include "module_common/assert_format.h"
 
 namespace Service::Sockets {
 

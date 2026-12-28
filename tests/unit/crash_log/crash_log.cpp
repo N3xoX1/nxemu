@@ -9,12 +9,12 @@
 
 #include <windows.h>
 
-#include "yuzu_common/logging/backend.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
+#include "nxemu-core/logging/backend.h"
 
 static int RunChild(const char* log_file) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-    Common::Log::Initialize(nullptr, "*:Info", log_file);
+    Common::Log::Initialize("*:Info", log_file);
     Common::Log::Start();
     LOG_INFO(Frontend, "last step");
     // A system function that faults on an address that is easy to recognise.

@@ -3,7 +3,7 @@
 
 #include "yuzu_video_core/shader_runtime_state.h"
 
-#include "yuzu_common/assert_format.h"
+#include "module_common/assert_format.h"
 #include "yuzu_shader_recompiler/frontend/ir/program.h"
 
 namespace VideoCommon {

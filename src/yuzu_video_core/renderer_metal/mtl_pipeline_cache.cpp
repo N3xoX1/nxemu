@@ -16,13 +16,13 @@
 #include <fmt/format.h>
 #include <boost/container/static_vector.hpp>
 
+#include "module_common/log.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
 #include "common/cityhash.h"
 #include "yuzu_video_core/address_types.h"
 #include <array>
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "video_settings.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/program_match.h"

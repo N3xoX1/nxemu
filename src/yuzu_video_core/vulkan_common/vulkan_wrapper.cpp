@@ -9,7 +9,7 @@
 #include <vector>
 
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/native_compile.h"
 #include "yuzu_video_core/vulkan_common/vk_enum_string_helper.h"
 #include "yuzu_video_core/vulkan_common/vma.h"

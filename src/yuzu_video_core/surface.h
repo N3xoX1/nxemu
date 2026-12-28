@@ -8,7 +8,7 @@
 #include "common/asserts.h"
 #include <array>
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/textures/texture.h"
 

@@ -12,8 +12,8 @@
 #include "core/audio/renderer/performance/performance_entry.h"
 #include "core/audio/renderer/performance/performance_entry_addresses.h"
 #include "core/audio/renderer/performance/performance_frame_header.h"
+#include "module_common/log.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
 class BehaviorInfo;

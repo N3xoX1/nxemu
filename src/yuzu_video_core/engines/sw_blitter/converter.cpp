@@ -6,8 +6,8 @@
 #include <span>
 #include <unordered_map>
 
-#include "yuzu_common/assert_format.h"
 #include "common/bit_cast.h"
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/engines/sw_blitter/converter.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/textures/decoders.h"

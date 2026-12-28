@@ -12,13 +12,13 @@
 #include <limits>
 
 #include "yuzu_video_core/host1x/ffmpeg/ffmpeg.h"
+#include "module_common/log.h"
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/host1x/ffmpeg/device_cache.h"
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include <array>
 #include <cstdint>
 #include "video_settings.h"
-#include "yuzu_common/assert_format.h"
 
 extern "C"
 {

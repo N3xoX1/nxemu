@@ -6,7 +6,7 @@
 #include <vector>
 #include <queue>
 
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "nxemu-video/video_settings.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"

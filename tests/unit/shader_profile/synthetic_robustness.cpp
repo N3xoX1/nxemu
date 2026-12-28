@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "container_fixture.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/pipeline_cache_store.h"
 #include "yuzu_video_core/shader_profile.h"
 #include "yuzu_video_core/shader_profile_codec.h"
@@ -9,7 +10,6 @@
 #include "yuzu_video_core/shader_profile_metrics.h"
 #include "yuzu_video_core/shader_profile_validation.h"
 #include "video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include <atomic>
 #include <chrono>
 #include <fstream>

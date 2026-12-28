@@ -17,9 +17,9 @@
 #include <boost/container/small_vector.hpp>
 
 #include "common/cityhash.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/memory_manager.h"

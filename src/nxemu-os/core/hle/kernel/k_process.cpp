@@ -14,8 +14,8 @@
 #include "common/scope_exit.h"
 #include <array>
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>
+#include "module_common/log.h"
 #include "os_settings.h"
 #include <random>
 

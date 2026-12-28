@@ -3,10 +3,10 @@
 
 #include <cstring>
 
+#include "module_common/log.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/mix/volume.h"
 #include "nxemu-audio/renderer/fixed_point.h"
-#include "yuzu_common/logging/log.h"
 
 template <uint32_t Q>
 static void ApplyUniformGain(std::span<int32_t> output, std::span<const int32_t> input, const float volume, const uint32_t sample_count)

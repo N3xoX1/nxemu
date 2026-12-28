@@ -152,27 +152,27 @@ if(ARCHITECTURE_x86_64)
     add_executable(test_dynarmic_regalloc dynarmic_regalloc/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_regalloc PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl ${_cpu_x64_libs})
+    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common module_common fmt merry::mcl ${_cpu_x64_libs})
     nxemu_unit_test(test_dynarmic_regalloc LINUX)
 
     add_executable(test_dynarmic_ties_away dynarmic_ties_away/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_ties_away PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_ties_away PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl ${_cpu_x64_libs})
+    target_link_libraries(test_dynarmic_ties_away PRIVATE common yuzu_common module_common fmt merry::mcl ${_cpu_x64_libs})
     nxemu_unit_test(test_dynarmic_ties_away LINUX)
 
     # FP compares raise exceptions only where A64 does (skipped FCCMP, FCMPE on a quiet NaN).
     add_executable(test_dynarmic_fp_exceptions dynarmic_fp_exceptions/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_fp_exceptions PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_fp_exceptions PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl ${_cpu_x64_libs})
+    target_link_libraries(test_dynarmic_fp_exceptions PRIVATE common yuzu_common module_common fmt merry::mcl ${_cpu_x64_libs})
     nxemu_unit_test(test_dynarmic_fp_exceptions LINUX)
 
     # The constant pool empties with the cache instead of filling up over a session.
     add_executable(test_dynarmic_constant_pool dynarmic_constant_pool/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_constant_pool PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_constant_pool PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl ${_cpu_x64_libs})
+    target_link_libraries(test_dynarmic_constant_pool PRIVATE common yuzu_common module_common fmt merry::mcl ${_cpu_x64_libs})
     nxemu_unit_test(test_dynarmic_constant_pool LINUX)
 
     foreach(_aot_test aot_cache aot_runtime aot_e2e)
@@ -188,7 +188,7 @@ if(ARCHITECTURE_x86_64)
             "${CMAKE_SOURCE_DIR}/external/xbyak")
         target_compile_options(test_${_aot_test} PRIVATE
             $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
-        target_link_libraries(test_${_aot_test} PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl ${_cpu_x64_libs})
+        target_link_libraries(test_${_aot_test} PRIVATE common yuzu_common module_common fmt merry::mcl ${_cpu_x64_libs})
         nxemu_unit_test(test_${_aot_test} LINUX)
     endforeach()
 endif()
@@ -197,7 +197,7 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
     add_executable(test_dynarmic_side_exits dynarmic_side_exits/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_side_exits PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_side_exits PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl)
+    target_link_libraries(test_dynarmic_side_exits PRIVATE common yuzu_common module_common fmt merry::mcl)
     if(ARCHITECTURE_x86_64)
         target_link_libraries(test_dynarmic_side_exits PRIVATE ${_cpu_x64_libs})
     endif()
@@ -207,7 +207,7 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
     add_executable(test_dynarmic_codegen dynarmic_codegen/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_codegen PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_codegen PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl
+    target_link_libraries(test_dynarmic_codegen PRIVATE common yuzu_common module_common fmt merry::mcl
         Threads::Threads)
     if(ARCHITECTURE_x86_64)
         target_link_libraries(test_dynarmic_codegen PRIVATE ${_cpu_x64_libs})
@@ -218,7 +218,7 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
     add_executable(test_dynarmic_armv8_instructions dynarmic_armv8_instructions/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_armv8_instructions PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_armv8_instructions PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl
+    target_link_libraries(test_dynarmic_armv8_instructions PRIVATE common yuzu_common module_common fmt merry::mcl
         Threads::Threads)
     if(ARCHITECTURE_x86_64)
         target_link_libraries(test_dynarmic_armv8_instructions PRIVATE ${_cpu_x64_libs})
@@ -229,7 +229,7 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
     add_executable(test_dynarmic_missing_instructions dynarmic_missing_instructions/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_missing_instructions PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_missing_instructions PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl)
+    target_link_libraries(test_dynarmic_missing_instructions PRIVATE common yuzu_common module_common fmt merry::mcl)
     if(ARCHITECTURE_x86_64)
         target_link_libraries(test_dynarmic_missing_instructions PRIVATE ${_cpu_x64_libs})
     endif()

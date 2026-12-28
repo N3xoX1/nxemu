@@ -16,7 +16,7 @@ void assert_fail_impl(const char * file, uint32_t line, const char * function, c
 #define ASSERT_NO_INLINE __attribute__((noinline))
 #endif
 
-// A message with format arguments needs yuzu_common/assert_format.h.
+// A message with format arguments needs module_common/assert_format.h.
 #define ASSERT_MSG(_a_, ...)                                                     \
     ([&, assert_function_ = __func__]() ASSERT_NO_INLINE {                       \
         if (!(_a_)) [[unlikely]]                                                 \

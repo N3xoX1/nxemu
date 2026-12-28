@@ -7,7 +7,6 @@
 
 #include "common/asserts.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/swap.h"
 #include "core/core.h"
 #include "core/file_sys/content_archive.h"
@@ -17,6 +16,7 @@
 #include "core/file_sys/system_archive/system_archive.h"
 #include "core/hle/kernel/physical_memory.h"
 #include "core/hle/service/ns/platform_service_manager.h"
+#include "module_common/log.h"
 
 namespace Service::NS {
 

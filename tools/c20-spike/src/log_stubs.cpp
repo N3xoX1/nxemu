@@ -3,8 +3,8 @@
 //
 // The emulator's log and assert backend, reduced for the standalone tools: the A64 disassembler
 // used by the Dynarmic block log needs them. Critical messages go to stderr.
-#include <yuzu_common/logging/log.h>
 #include <common/asserts.h>
+#include <module_common/log.h>
 
 #include <cstdio>
 #include <cstdlib>

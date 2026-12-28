@@ -5,7 +5,7 @@
 
 #include <string_view>
 
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_common/string_util.h"
 
 static JavaVM * s_java_vm = nullptr;

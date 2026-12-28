@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <utility>
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_common/nvdata.h"
 #include "common/scope_exit.h"
 #include <cstdint>

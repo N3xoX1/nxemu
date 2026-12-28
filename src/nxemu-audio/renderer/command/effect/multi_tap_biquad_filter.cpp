@@ -5,9 +5,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "nxemu-audio/renderer/command/effect/multi_tap_biquad_filter.h"
+#include "module_common/log.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/effect/biquad_filter.h"
-#include "yuzu_common/logging/log.h"
 
 void MultiTapBiquadFilterCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {

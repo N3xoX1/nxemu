@@ -3,7 +3,7 @@
 
 #include "core/hle/service/bcat/news/news_service.h"
 #include "core/hle/service/cmif_serialization.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Service::News {
 

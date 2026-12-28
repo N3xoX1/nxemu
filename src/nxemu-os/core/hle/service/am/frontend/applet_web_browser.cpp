@@ -9,12 +9,12 @@
 #include "core/hle/service/am/am.h"
 #include "core/hle/service/am/service/storage.h"
 #include "core/hle/service/filesystem/filesystem.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/assert_format.h"
 
 namespace Service::AM::Frontend
 {

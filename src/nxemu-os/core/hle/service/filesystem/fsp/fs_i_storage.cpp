@@ -5,8 +5,8 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/filesystem/fsp/fs_i_storage.h"
 #include "core/hle/service/filesystem/storage_read_timing.h"
+#include <module_common/log.h>
 #include <nxemu-module-spec/system_loader.h>
-#include <yuzu_common/logging/log.h>
 
 namespace Service::FileSystem {
 

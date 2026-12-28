@@ -7,9 +7,9 @@
 #include <cmath>
 #include <cstring>
 
+#include "module_common/log.h"
 #include "nxemu-core/video/sharpening_strength.h"
 #include "common/div_ceil.h"
-#include "yuzu_common/logging/log.h"
 #include "video_settings.h"
 #include "yuzu_video_core/host_shaders/fxaa_frag_spv.h"
 #include "yuzu_video_core/host_shaders/fxaa_vert_spv.h"

@@ -8,7 +8,7 @@
 #include <cstring>
 
 #include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/textures/decoders.h"
 

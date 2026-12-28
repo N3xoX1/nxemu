@@ -11,10 +11,10 @@
 #include "common/hex_util.h"
 #include <array>
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/swap.h"
 #include "core/file_sys/ips_layer.h"
 #include "core/file_sys/vfs/vfs_vector.h"
+#include "module_common/log.h"
 
 namespace FileSys {
 

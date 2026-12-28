@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <vector>
 
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/ipc_helpers.h"
@@ -18,6 +17,7 @@
 #include "core/hle/service/nfp/nfp_result.h"
 #include "core/hle/service/nfp/nfp_types.h"
 #include "hid_core/hid_types.h"
+#include "module_common/log.h"
 
 namespace Service::NFP {
 

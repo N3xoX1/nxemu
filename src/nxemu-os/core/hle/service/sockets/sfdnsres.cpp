@@ -5,10 +5,10 @@
 #include <utility>
 #include <vector>
 
+#include "module_common/log.h"
 #include "yuzu_common/string_util.h"
 #include "common/swap.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/sockets/nsd.h"

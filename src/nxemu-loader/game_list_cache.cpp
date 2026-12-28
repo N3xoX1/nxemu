@@ -13,6 +13,7 @@
 #include "core/loader/loader.h"
 #include "core/loader/nx.h"
 #include "nxemu-os/os_settings_identifiers.h"
+#include <module_common/log.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <algorithm>
 #include <cctype>
@@ -24,7 +25,6 @@
 #include <yuzu_common/fs/fs.h>
 #include <yuzu_common/fs/fs_util.h>
 #include <yuzu_common/fs/path_util.h>
-#include <yuzu_common/logging/log.h>
 
 extern IModuleSettings * g_settings;
 

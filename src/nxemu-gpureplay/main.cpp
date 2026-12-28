@@ -25,6 +25,7 @@
 #include <vector>
 
 #include <common/path.h>
+#include <module_common/log.h>
 #include <nxemu-core/app_init.h>
 #include <nxemu-core/modules/module_notification.h>
 #include <nxemu-core/modules/module_settings.h>
@@ -35,7 +36,6 @@
 #include <nxemu-video/gpu_sync_level.h>
 #include <nxemu-video/video_settings_identifiers.h>
 #include <yuzu_common/fs/path_util.h>
-#include <yuzu_common/logging/log.h>
 #include <yuzu_common/nvdata.h>
 #include <zstd.h>
 #include <yuzu_video_core/capture/gpu_capture_format.h>

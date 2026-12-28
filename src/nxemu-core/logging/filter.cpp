@@ -3,8 +3,8 @@
 
 #include <algorithm>
 #include <nxemu-module-spec/base.h>
-#include "yuzu_common/logging/filter.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
+#include "nxemu-core/logging/filter.h"
 #include "yuzu_common/string_util.h"
 
 namespace Common::Log {

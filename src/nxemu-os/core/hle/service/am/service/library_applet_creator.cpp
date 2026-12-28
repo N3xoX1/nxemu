@@ -13,9 +13,9 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/sm/sm.h"
 #include "core/hle/service/set/system_settings_server.h"
+#include "module_common/log.h"
 #include "os_settings.h"
 #include "os_types.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Service::AM
 {

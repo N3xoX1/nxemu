@@ -4,7 +4,7 @@
 #include <algorithm>
 
 #include "yuzu_common/address_space.h"
-#include "yuzu_common/assert_format.h"
+#include "module_common/assert_format.h"
 
 #define MAP_MEMBER(returnType)                                                                     \
     template <typename VaType, VaType UnmappedVa, typename PaType, PaType UnmappedPa,              \

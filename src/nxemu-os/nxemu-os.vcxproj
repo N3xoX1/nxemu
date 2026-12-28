@@ -399,7 +399,6 @@
     <ClCompile Include="default_profile_image.cpp" />
     <ClCompile Include="emu_thread.cpp" />
     <ClCompile Include="host_time_zone.cpp" />
-    <ClCompile Include="..\yuzu_common\module_setup.cpp" />
     <ClCompile Include="nxemu-os.cpp" />
     <ClCompile Include="core\core_timing.cpp" />
     <ClCompile Include="core\hle_execution_time.cpp" />
@@ -1374,6 +1373,9 @@
     </ProjectReference>
     <ProjectReference Include="..\common\common.vcxproj">
       <Project>{ec81be93-8316-4db6-8a26-b13fb5b13848}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\module_common\module_common.vcxproj">
+      <Project>{f9c8770c-0a8c-4237-a7d2-1cdf9fd4bc9c}</Project>
     </ProjectReference>
     <ProjectReference Include="..\network\network.vcxproj">
       <Project>{286ff3b0-952d-4193-94ab-c8c300bc85f0}</Project>

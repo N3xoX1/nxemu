@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-#include "yuzu_common/logging/formatter.h"
+#include "module_common/formatter.h"
 
 namespace Shader {
 

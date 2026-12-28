@@ -5,7 +5,7 @@
 
 #include "core/core.h"
 #include "core/hle/kernel/k_page_heap.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Kernel {
 

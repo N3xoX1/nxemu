@@ -7,10 +7,10 @@
 #include "core/file_sys/fs_file.h"
 #include "core/file_sys/fs_operate_range.h"
 #include "core/hle/result.h"
+#include <module_common/assert_format.h>
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <common/overflow.h>
-#include <yuzu_common/assert_format.h>
 
 namespace FileSys::Fsa
 {

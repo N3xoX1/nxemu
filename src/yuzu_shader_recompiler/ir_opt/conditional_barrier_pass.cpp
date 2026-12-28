@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: Copyright 2023 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "module_common/log.h"
 #include "yuzu_shader_recompiler/frontend/ir/program.h"
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Shader::Optimization {
 

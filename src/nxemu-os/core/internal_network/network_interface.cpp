@@ -9,8 +9,8 @@
 
 #include "common/bit_cast.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
+#include "module_common/log.h"
 #include "yuzu_common/string_util.h"
 #include "core/internal_network/network_interface.h"
 

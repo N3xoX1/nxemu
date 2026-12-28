@@ -8,7 +8,7 @@
 #include "common/vector_math.h"
 #include "drivers/sdl_driver.h"
 #include "input_settings.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_common/param_package.h"
 #include <array>
 #include <cstdint>

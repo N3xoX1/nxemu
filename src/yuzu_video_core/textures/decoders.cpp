@@ -8,10 +8,10 @@
 #include <span>
 
 #include "common/alignment.h"
-#include "yuzu_common/assert_format.h"
 #include "common/bit_util.h"
 #include <cstdint>
 #include "common/div_ceil.h"
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/textures/decoders.h"
 #include "yuzu_video_core/textures/unswizzle_workers.h"

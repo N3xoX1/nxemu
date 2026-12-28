@@ -18,8 +18,8 @@
 
 #include "common/alignment.h"
 #include "common/div_ceil.h"
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/address_types.h"
 #include <array>
 #include <cstdint>

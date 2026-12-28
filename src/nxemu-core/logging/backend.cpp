@@ -23,10 +23,10 @@
 #include "common/polyfill_thread.h"
 #include "common/thread.h"
 
-#include "yuzu_common/logging/backend.h"
-#include "yuzu_common/logging/log.h"
-#include "yuzu_common/logging/log_entry.h"
-#include "yuzu_common/logging/text_formatter.h"
+#include "module_common/log.h"
+#include "nxemu-core/logging/backend.h"
+#include "nxemu-core/logging/log_entry.h"
+#include "nxemu-core/logging/text_formatter.h"
 #ifdef _WIN32
 #include "yuzu_common/crash_dump.h"
 #include "yuzu_common/string_util.h"
@@ -310,8 +310,7 @@ bool initialization_in_progress_suppress_logging = true;
 /**
  * Static state as a singleton.
  */
-class Impl :
-    public IModuleLogger
+class Impl
 {
 public:
     static Impl & Instance()
@@ -323,7 +322,7 @@ public:
         return *instance;
     }
 
-    static void Initialize(IModuleLogger * logger, const char * filterType, const char * logFile = nullptr)
+    static void Initialize(const char * filterType, const char * logFile = nullptr)
     {
         if (instance)
         {
@@ -332,11 +331,7 @@ public:
         }
         Filter filter;
         filter.ParseFilterString(filterType);
-        if (logger)
-        {
-            instance = std::unique_ptr<Impl, decltype(&Deleter)>(new Impl(logger, filter), Deleter);
-        }
-        else if (logFile != nullptr && logFile[0] != '\0')
+        if (logFile != nullptr && logFile[0] != '\0')
         {
             using namespace Common::FS;
             const std::filesystem::path log_path{ToU8String(logFile)};
@@ -355,11 +350,7 @@ public:
                                                                  Deleter);
         }
 #ifdef _WIN32
-        if (logger == nullptr)
-        {
-            previous_exception_filter = SetUnhandledExceptionFilter(LogUnhandledException);
-        }
-        // For every module: each one has its own C runtime, and so its own abort().
+        previous_exception_filter = SetUnhandledExceptionFilter(LogUnhandledException);
         std::signal(SIGABRT, RaiseAbortException);
 #endif
         initialization_in_progress_suppress_logging = false;
@@ -420,44 +411,19 @@ public:
         }
     }
 
-    void Log(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num, const char * function, const char * message)
+    void PushEntry(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num,
+                   const char * function, std::string && message)
     {
-        if (modulelogger != nullptr)
-        {
-            return;
-        }
         if (!filter.CheckMessage(log_class, log_level))
         {
             return;
         }
-        message_queue.EmplaceWait(CreateEntry(log_class, log_level, filename, line_num, function, std::string(message)));
-    }
-
-    void PushEntry(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num,
-                   const char * function, std::string && message)
-    {
-        if (modulelogger != nullptr)
-        {
-            modulelogger->Log(log_class, log_level, filename, line_num, function, message.c_str());
-        }
-        else
-        {
-            if (!filter.CheckMessage(log_class, log_level))
-            {
-                return;
-            }
-            message_queue.EmplaceWait(CreateEntry(log_class, log_level, filename, line_num, function, std::move(message)));
-        }
+        message_queue.EmplaceWait(CreateEntry(log_class, log_level, filename, line_num, function, std::move(message)));
     }
 
 private:
     Impl(const std::filesystem::path & file_backend_filename, const Filter & filter_) :
-        modulelogger(nullptr), filter{filter_}, file_backend{new FileBackend(file_backend_filename)}
-    {
-    }
-
-    Impl(IModuleLogger * logger, const Filter & filter_) :
-        modulelogger{logger}, filter{filter_}, file_backend{nullptr}
+        filter{filter_}, file_backend{new FileBackend(file_backend_filename)}
     {
     }
 
@@ -710,7 +676,6 @@ private:
     static inline std::unique_ptr<Impl, decltype(&Deleter)> instance{nullptr, Deleter};
 
     Filter filter;
-    IModuleLogger * modulelogger;
     DebuggerBackend debugger_backend{};
     ColorConsoleBackend color_console_backend{};
     std::unique_ptr<FileBackend> file_backend;
@@ -725,9 +690,9 @@ private:
 };
 } // namespace
 
-void Initialize(IModuleLogger * logger, const char * filterType, const char * logFile)
+void Initialize(const char * filterType, const char * logFile)
 {
-    Impl::Initialize(logger, filterType, logFile);
+    Impl::Initialize(filterType, logFile);
 }
 
 void Start()
@@ -783,9 +748,13 @@ void FmtLogMessageImpl(LogClass log_class, LogLevel log_level, const char * file
     Impl::Instance().PushEntry(log_class, log_level, filename, line_num, function, fmt::vformat(format, args));
 }
 
-IModuleLogger * ModuleLogger()
+void LogMessage(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num, const char * function, const char * message)
 {
-    return &Impl::Instance();
+    if (initialization_in_progress_suppress_logging)
+    {
+        return;
+    }
+    Impl::Instance().PushEntry(log_class, log_level, filename, line_num, function, std::string(message));
 }
 
 } // namespace Common::Log
