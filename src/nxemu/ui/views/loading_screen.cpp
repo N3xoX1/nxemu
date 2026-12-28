@@ -18,11 +18,6 @@ constexpr const char * kOpening = TrMark("Opening the game...");
 // The game starts with the shaders it uses first, in the order it first used them: the button
 // comes once that many are ready (a quarter of a smaller cache), so the start does not stutter.
 constexpr int kContinueAfter = 512;
-// Shaders compiled before reload in a second or two: the button only comes for a build that takes longer.
-// After a look at its pace, the build's whole time is projected; a long one shows the button then, grey
-// until the first shaders are ready. The first shaders alone are slow: a shorter look takes a reload for a build.
-constexpr std::chrono::seconds kPaceLook = std::chrono::seconds(2);
-constexpr auto kOfferFrom = std::chrono::seconds(5);
 } // namespace
 
 LoadingScreen::LoadingScreen(Rml::Element * panel, UiRenderer & renderer) :
@@ -55,8 +50,7 @@ void LoadingScreen::Reset()
     m_hasGame = false;
     m_canContinue = false;
     m_continueRequested = false;
-    m_buildStart.reset();
-    m_offerContinue = false;
+    m_continueOffer.Reset();
     m_timeEstimate.Reset();
     SetText("loading-hint", "");
     SetText("loading-eta", "");
@@ -117,11 +111,12 @@ void LoadingScreen::Update()
     const LoadStage stage = reported ? static_cast<LoadStage>(settings.GetInt(NXCoreSetting::DiskCacheLoadStage)) : LoadStage::Game;
     const int current = settings.GetInt(NXCoreSetting::DiskCacheLoadCurrent);
     const int total = settings.GetInt(NXCoreSetting::DiskCacheLoadTotal);
-    const bool compiling = (stage == LoadStage::Shaders || stage == LoadStage::BuildProfile || stage == LoadStage::BuildGame) && total > 0 && current < total;
+    const bool compiling = IsCompiling(stage) && total > 0 && current < total;
+    const bool timed = compiling || (stage == LoadStage::Shaders && total > 0 && current < total);
     SetText("loading-hint", settings.GetBool(NXCoreSetting::ShaderRecordingOff) ? Tr("Shaders are not recorded while mods or cheats are active.") : "");
     std::string remaining;
     std::optional<long long> secondsLeft;
-    if (compiling)
+    if (timed)
     {
         const auto estimate = m_timeEstimate.Update(static_cast<int>(stage), current, total);
         if (estimate)
@@ -138,35 +133,11 @@ void LoadingScreen::Update()
     }
     else m_timeEstimate.Reset();
     SetText("loading-eta", remaining.empty() ? remaining : "·  " + remaining);
-    // The button sends the rest of a long shader build to the background. Shaders already compiled reload
-    // in a second or two: then it never shows. Once offered it stays until the build ends.
-    const bool building = compiling;
-    if (!building)
-    {
-        m_buildStart.reset();
-        m_offerContinue = false;
-    }
-    else if (!m_buildStart)
-    {
-        m_buildStart = std::chrono::steady_clock::now();
-        m_buildStartCount = current;
-    }
-    else if (!m_offerContinue)
-    {
-        const auto elapsed = std::chrono::steady_clock::now() - *m_buildStart;
-        const int built = current - m_buildStartCount;
-        if (elapsed >= kOfferFrom)
-        {
-            m_offerContinue = true;
-        }
-        else if (elapsed >= kPaceLook && built > 0 && total > m_buildStartCount)
-        {
-            const double completed = static_cast<double>(built) / (total - m_buildStartCount);
-            m_offerContinue = elapsed >= kOfferFrom * completed;
-        }
-    }
+    // The button sends the rest of a long compile to the background. Nothing else gets it: shaders the
+    // driver kept only reload, and the game has to wait for the other stages.
+    const bool offered = m_continueOffer.Update(compiling, current, total);
     const int continueAfter = std::clamp(total / 4, 1, kContinueAfter);
-    m_canContinue = building && m_offerContinue && current >= continueAfter;
+    m_canContinue = offered && current >= continueAfter;
     if (Rml::Element * button = m_panel->GetElementById("loading-continue"))
     {
         button->SetClass("enabled", m_canContinue && !m_continueRequested);
@@ -174,12 +145,12 @@ void LoadingScreen::Update()
     // Out of sight the button keeps its place, so the box does not move
     if (Rml::Element * actions = m_panel->QuerySelector(".loading-actions"))
     {
-        actions->SetClass("shown", m_continueRequested || (building && m_offerContinue));
+        actions->SetClass("shown", m_continueRequested || offered);
     }
     std::string action = Tr("Play now, finish in the background");
     if (m_continueRequested)
         action = Tr("Starting the game...");
-    else if (building && current < continueAfter)
+    else if (offered && current < continueAfter)
     {
         // The time to the button, at the pace of the whole estimate.
         if (secondsLeft && total > current)
@@ -193,13 +164,14 @@ void LoadingScreen::Update()
     }
     SetText("loading-continue", action);
     if (stage == LoadStage::Shaders || stage == LoadStage::ReadProfile || stage == LoadStage::ImportProfile ||
-        stage == LoadStage::BuildProfile || stage == LoadStage::SearchGame || stage == LoadStage::BuildGame)
+        stage == LoadStage::BuildProfile || stage == LoadStage::SearchGame || stage == LoadStage::BuildGame || stage == LoadStage::Compile)
     {
         const char* label = stage == LoadStage::ReadProfile ? TrMark("Reading and verifying shaders") :
                             stage == LoadStage::ImportProfile ? TrMark("Importing shaders") :
                             stage == LoadStage::BuildProfile ? TrMark("Compiling imported shaders") :
                             stage == LoadStage::SearchGame ? TrMark("Looking for shaders in the game") :
-                            stage == LoadStage::BuildGame ? TrMark("Compiling the game's shaders") : TrMark("Preparing shaders");
+                            stage == LoadStage::BuildGame ? TrMark("Compiling the game's shaders") :
+                            stage == LoadStage::Compile ? TrMark("Compiling shaders") : TrMark("Preparing shaders");
         const int shown = std::clamp(current, 0, std::max(total, 0));
         const int percent = total > 0 ? static_cast<int>(100.0 * shown / total) : kIndeterminate;
         // The search counts the bytes of the game, not shaders

@@ -13,6 +13,7 @@
 #include "yuzu_video_core/buffer_cache/view_index.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
+#include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
 #include "yuzu_video_core/renderer_vulkan/vertex_input_mapping.h"
@@ -58,6 +59,19 @@ public:
 
     void MarkUsage(uint64_t offset, uint64_t size) noexcept {
         tracker.Track(offset, size);
+        TouchUsageTick();
+    }
+
+    /// The commands being recorded use regions that are already marked
+    void TouchUsageTick() noexcept {
+        if (master_semaphore) {
+            last_usage_tick = master_semaphore->CurrentTick();
+        }
+    }
+
+    /// Tick of the last commands that used the buffer
+    [[nodiscard]] uint64_t LastUsageTick() const noexcept {
+        return last_usage_tick;
     }
 
     void ResetUsageTracking() noexcept {
@@ -90,6 +104,8 @@ private:
                                                      const Scheduler& scheduler);
 
     const Device* device{};
+    const MasterSemaphore* master_semaphore{};
+    uint64_t last_usage_tick{};
     vk::Buffer buffer;
     /// Views at offsets that move every frame would pile up for the buffer's whole life and
     /// fill the driver's view table: the ones the GPU has finished with are dropped
@@ -180,6 +196,12 @@ public:
     ~BufferCacheRuntime();
 
     uint32_t GetStorageBufferAlignment() const;
+
+    bool CanReorderUpload(const Buffer& buffer, std::span<const VideoCommon::BufferCopy> copies);
+
+    /// Called once a command is recorded. When the scheduler submitted since start_tick, the
+    /// buffers it marked before that are used by a later tick than the one they hold.
+    void NotifyRecorded(uint64_t start_tick) noexcept;
 
     void PreCopyBarrier();
 
@@ -350,6 +372,8 @@ private:
 
     const Device& device;
     MemoryAllocator& memory_allocator;
+    /// Every buffer counts as used until this tick is free, see NotifyRecorded
+    uint64_t usage_tick_floor{};
     GuestDescriptorQueue& guest_descriptor_queue;
     bool rebase_indices{};
     uint32_t first_index_bias{};

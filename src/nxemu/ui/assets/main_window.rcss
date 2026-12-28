@@ -2308,7 +2308,7 @@ body.compact #loading-panel #loading-icon
     to { opacity: 1; transform: translateX(138%); }
 }
 
-/* Always in place, so nothing moves, but only seen while an NX shader cache is built; it can be
+/* Always in place, so nothing moves, but only seen while shaders compile for long; it can be
    pressed once the shaders the game uses first are ready. */
 .loading-actions
 {

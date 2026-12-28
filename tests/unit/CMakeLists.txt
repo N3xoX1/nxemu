@@ -203,6 +203,17 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
     endif()
     nxemu_unit_test(test_dynarmic_side_exits LINUX)
 
+    # Returns, vector pairs, barriers, masks, linked blocks and exclusives through the emitted code.
+    add_executable(test_dynarmic_codegen dynarmic_codegen/jit.cpp
+        $<TARGET_OBJECTS:nxemu-cpu>)
+    target_include_directories(test_dynarmic_codegen PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_dynarmic_codegen PRIVATE common yuzu_common yuzu_module_setup fmt merry::mcl
+        Threads::Threads)
+    if(ARCHITECTURE_x86_64)
+        target_link_libraries(test_dynarmic_codegen PRIVATE ${_cpu_x64_libs})
+    endif()
+    nxemu_unit_test(test_dynarmic_codegen LINUX)
+
     # LSE atomics, LDAPR and pointer authentication against the Arm ARM.
     add_executable(test_dynarmic_armv8_instructions dynarmic_armv8_instructions/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
@@ -562,6 +573,13 @@ target_include_directories(test_swapchain_present_mode PRIVATE "${CMAKE_SOURCE_D
 target_link_libraries(test_swapchain_present_mode PRIVATE Vulkan::Headers)
 nxemu_unit_test(test_swapchain_present_mode)
 
+add_executable(test_pipeline_layouts pipeline_layouts/layouts.cpp)
+target_include_directories(test_pipeline_layouts PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_pipeline_layouts PRIVATE Vulkan::Headers)
+nxemu_unit_test(test_pipeline_layouts)
+
 add_test(NAME test_image_slice_copies COMMAND test_image_views_and_slices --copies)
 set_tests_properties(test_image_slice_copies PROPERTIES LABELS unit TIMEOUT 120)
 
@@ -757,6 +775,14 @@ target_include_directories(test_spirv_entry_point_interface PRIVATE "${CMAKE_SOU
 target_link_libraries(test_spirv_entry_point_interface PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_spirv_entry_point_interface)
 
+# Hand-written Maxwell programs: control flow, header inputs, tessellation control outputs, transform
+# feedback of the position, 1D gradients, half rounding, scaled multiplies and
+# barriers.
+add_executable(test_maxwell_programs maxwell_programs/programs.cpp)
+target_include_directories(test_maxwell_programs PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_maxwell_programs PRIVATE nxemu_test_support shader_recompiler yuzu_common)
+nxemu_unit_test(test_maxwell_programs)
+
 # Shared memory laid out with SPV_KHR_workgroup_memory_explicit_layout only from SPIR-V 1.4.
 add_executable(test_spirv_explicit_workgroup_layout
     spirv_explicit_workgroup_layout/explicit_layout.cpp)
@@ -826,6 +852,24 @@ target_include_directories(test_rasterizer_write_threads PRIVATE
     "${_rasterizer_write_threads_generated}" "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_rasterizer_write_threads PRIVATE Threads::Threads)
 nxemu_unit_test(test_rasterizer_write_threads)
+
+# The production check for uploads that run early, against copies that submit halfway
+set(_upload_reorder_dir "${CMAKE_CURRENT_BINARY_DIR}/upload_reorder")
+set(_upload_reorder_vulkan "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan")
+file(MAKE_DIRECTORY "${_upload_reorder_dir}")
+add_custom_command(OUTPUT "${_upload_reorder_dir}/upload_reorder.inc" "${_upload_reorder_dir}/image_copy.inc"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/upload_reorder/extract.py"
+        "${CMAKE_SOURCE_DIR}" "${_upload_reorder_dir}/upload_reorder.inc"
+    DEPENDS upload_reorder/extract.py "${_upload_reorder_vulkan}/vk_buffer_cache.cpp"
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/accelerate_dma.h" "${_upload_reorder_vulkan}/vk_query_cache.cpp"
+    VERBATIM)
+add_executable(test_upload_reorder upload_reorder/upload_reorder.cpp
+    "${_upload_reorder_dir}/upload_reorder.inc" "${_upload_reorder_dir}/image_copy.inc")
+target_include_directories(test_upload_reorder PRIVATE "${_upload_reorder_dir}"
+    "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_upload_reorder PRIVATE nxemu_test_support Vulkan::Headers)
+nxemu_unit_test(test_upload_reorder)
+
 set(_conditional_generated "${CMAKE_CURRENT_BINARY_DIR}/conditional_rendering")
 add_custom_command(
     OUTPUT "${_conditional_generated}/engine.inc" "${_conditional_generated}/runtime.inc"
@@ -1021,6 +1065,15 @@ target_link_libraries(test_mapping_continuity PRIVATE nxemu_test_support
     fmt bc_decoder stb_dxt)
 nxemu_unit_test(test_mapping_continuity)
 
+add_executable(test_range_containers range_containers/ranges.cpp)
+target_include_directories(test_range_containers PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+if(NOT MSVC)
+    target_compile_options(test_range_containers PRIVATE -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(test_range_containers PRIVATE -fsanitize=address,undefined)
+endif()
+nxemu_unit_test(test_range_containers)
+
 add_executable(test_lot5_buffer_transfers lot5_buffer_transfers/lot5_buffer_transfers.cpp)
 target_include_directories(test_lot5_buffer_transfers PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/external/fmt/include"
@@ -1050,6 +1103,16 @@ target_link_libraries(test_reinterpret_copies PRIVATE nxemu_test_support
     $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common>
     fmt bc_decoder stb_dxt)
 nxemu_unit_test(test_reinterpret_copies)
+
+add_executable(test_array_mip_footprint array_mip_footprint/footprint.cpp)
+target_include_directories(test_array_mip_footprint PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/external/fmt/include"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+add_dependencies(test_array_mip_footprint video_core yuzu_common common)
+target_link_libraries(test_array_mip_footprint PRIVATE nxemu_test_support
+    $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common>
+    fmt bc_decoder stb_dxt)
+nxemu_unit_test(test_array_mip_footprint)
 
 # BufferCache::CreateBuffer and its helpers, copied unchanged, over a fake runtime that fails.
 set(_buffer_replacement_inc "${CMAKE_CURRENT_BINARY_DIR}/buffer_replacement/buffer_replacement.inc")

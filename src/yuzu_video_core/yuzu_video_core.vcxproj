@@ -296,6 +296,8 @@
     <ClInclude Include="service\nvnflinger\pixel_format.h" />
     <ClInclude Include="shader_cache.h" />
     <ClInclude Include="shader_environment.h" />
+    <ClInclude Include="load_progress.h" />
+    <ClInclude Include="native_compile.h" />
     <ClInclude Include="shader_notify.h" />
     <ClInclude Include="smaa_area_tex.h" />
     <ClInclude Include="smaa_search_tex.h" />

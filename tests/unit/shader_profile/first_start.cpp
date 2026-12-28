@@ -196,7 +196,15 @@ void CheckStarts(const std::filesystem::path & root) {
         for (int i = 0; i < 1000 && (notify.BackgroundWarmupTotal() == 0 || notify.BackgroundWarmupDone() < notify.BackgroundWarmupTotal()); ++i) std::this_thread::sleep_for(20ms);
         std::this_thread::sleep_for(100ms); // the receipt
     };
-    // The player plays now: the start stops there, and the next one waits again for what is left.
+    // The player leaves from the loading screen: the game never started, so the next start waits again.
+    {
+        VideoCore::ShaderNotify notify;
+        const std::unique_ptr<StaticPrebuild> prebuild = start("one", notify, game);
+        std::stop_source leave;
+        prebuild->WaitWhileLoading(leave.get_token(), [&](VideoCore::LoadCallbackStage, size_t, size_t) { leave.request_stop(); });
+        Require(!ReadVersionFile(root / "game-shaders.json")["ready"].asBool(), "a start that did not get to the game");
+    }
+    // The player plays now: the start stops there, and the next one does the rest without a wait.
     {
         VideoCore::ShaderNotify notify;
         const std::unique_ptr<StaticPrebuild> prebuild = start("one", notify, game);
@@ -205,9 +213,14 @@ void CheckStarts(const std::filesystem::path & root) {
         Require(notify.BackgroundWarmupTotal() > Sets, "the rest is counted in the background");
         prebuild->Stop();
         Require(compiled < Sets, "stopped before the likely sets");
+        const std::unique_ptr<StaticPrebuild> next = start("one", notify, game);
+        Require(next && wait(*next) == 0, "the loading screen does not come back to it");
+        for (int i = 0; i < 1000 && compiled == 0; ++i) std::this_thread::sleep_for(5ms);
+        Require(compiled > 0, "what is left is done during play");
     }
     // All likely sets are ready before the game, the others go on by themselves; the next start, even
     // when this one was stopped then, does not wait.
+    std::filesystem::remove(root / "game-shaders.json");
     {
         VideoCore::ShaderNotify notify;
         const std::unique_ptr<StaticPrebuild> prebuild = start("one", notify, game);
@@ -231,15 +244,15 @@ void CheckStarts(const std::filesystem::path & root) {
         const std::unique_ptr<StaticPrebuild> prebuild = start("two", notify, game);
         Require(prebuild && wait(*prebuild) == 0, "a new version does not wait");
     }
-    // The same after the player asked to play, once the likely sets are ready.
+    // The same after the player asked to play: the likely sets still come first.
     std::filesystem::remove(root / "game-shaders.json");
     {
         VideoCore::ShaderNotify notify;
         const std::unique_ptr<StaticPrebuild> prebuild = start("one", notify, game);
         wait(*prebuild, &notify);
         prebuild->ContinueInBackground();
-        for (int i = 0; i < 1000 && !ReadVersionFile(root / "game-shaders.json")["ready"].asBool(); ++i) std::this_thread::sleep_for(5ms);
-        Require(compiled >= Sets - 2 && compiled < 2 * Sets, "ready during play");
+        for (int i = 0; i < 1000 && compiled < Sets; ++i) std::this_thread::sleep_for(5ms);
+        Require(compiled >= Sets && compiled < 2 * Sets, "ready during play");
         prebuild->Stop();
         const std::unique_ptr<StaticPrebuild> next = start("one", notify, game);
         Require(next && wait(*next) == 0, "likely sets made ready during play are not waited for");
@@ -282,7 +295,7 @@ void CheckStall(const std::filesystem::path & root) {
     prebuild->ContinueInBackground();
     released = true;
     Require(waited >= 300ms && waited < 10s, "a shader that never ends does not hold the game");
-    Require(compiled >= Sets && !ready, "the others are ready, and that one is not promised");
+    Require(compiled >= Sets && ready, "the others are ready, and the next start does not wait for that one");
 }
 // Starts that do not end well: what is left is tried again, but not for ever.
 void CheckBadEnds(const std::filesystem::path & root) {

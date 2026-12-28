@@ -6,15 +6,18 @@
 // results and the FPSR flags are the ones of the Dynarmic backends.
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cstdint>
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <thread>
 #include <type_traits>
 
 #include "aot_compiler.h"
 #include "aot_fault_site.h"
+#include "aot_float_trap.h"
 #include "aot_fp_helpers.h"
 #include "dynarmic/common/crypto/sm4.h"
 #include "dynarmic/common/fp/info.h"
@@ -100,6 +103,25 @@ std::conditional_t<sizeof(F) == 4, u32, u64> Bits(F v) {
 double ScaleBy(int fbits) {
     return std::bit_cast<double>(static_cast<u64>(1023 - fbits) << 52);
 }
+
+// Host code: an invalid operation there must not reach the handler of compiled code, which would return with
+// the exception masked. Only around host float arithmetic: each change of the mask costs 50 cycles or more.
+class InvalidMasked {
+public:
+#if defined(_M_X64) || defined(__x86_64__)
+    InvalidMasked() : m_control(_mm_getcsr() & ~Fault::kMxcsrFlags) {
+        if (!(m_control & Fault::kMxcsrInvalidMask)) _mm_setcsr(_mm_getcsr() | Fault::kMxcsrInvalidMask);
+    }
+    ~InvalidMasked() {
+        if (!(m_control & Fault::kMxcsrInvalidMask)) _mm_setcsr(m_control | (_mm_getcsr() & Fault::kMxcsrFlags));
+    }
+
+private:
+    std::uint32_t m_control;
+#else
+    InvalidMasked() {}
+#endif
+};
 
 struct Frame {
     u8* p;
@@ -506,8 +528,16 @@ bool Frame::RunFp() {
     case Op::FPMulSub16:
         Map3<u16>([&](u16 a, u16 b, u16 c) { return FP::FPMulSub<u16>(a, b, c, fpcr, fpsr); });
         break;
-    case Op::FPMulX32: case Op::FPVectorMulX32: Map<u32>([&](u32 a, u32 b) { return MulX(a, b); }); break;
-    case Op::FPMulX64: case Op::FPVectorMulX64: Map<u64>([&](u64 a, u64 b) { return MulX(a, b); }); break;
+    case Op::FPMulX32: case Op::FPVectorMulX32: {
+        const InvalidMasked masked;
+        Map<u32>([&](u32 a, u32 b) { return MulX(a, b); });
+        break;
+    }
+    case Op::FPMulX64: case Op::FPVectorMulX64: {
+        const InvalidMasked masked;
+        Map<u64>([&](u64 a, u64 b) { return MulX(a, b); });
+        break;
+    }
     case Op::FPVectorEqual16:
         Map<u16>([&](u16 a, u16 b) { return FP::FPCompareEQ<u16>(a, b, fpcr, fpsr) ? 0xFFFF : 0; });
         break;
@@ -562,6 +592,7 @@ bool Frame::RunFp() {
         if (const std::optional<u64> nan = NaNs(a, b)) {
             sum = *nan;
         } else {
+            const InvalidMasked masked;
             sum = Bits(Fmt<u64>::F(a) + Fmt<u64>::F(b));
             if (IsNan(sum)) sum = FP::FPInfo<u64>::DefaultNaN();
         }
@@ -585,7 +616,10 @@ bool ExclusiveWrite128(AotGuestState* st, std::uint8_t* p) {
     std::memcpy(&lo, p + 16, 8);
     std::memcpy(&hi, p + 24, 8);
     u64 status = 1;
-    const bool reserved = st->excl_addr == va && st->excl_size == 16;
+    std::atomic_ref<int> lock(*const_cast<int*>(st->excl_lock));
+    while (lock.exchange(1) != 0) std::this_thread::yield();
+    const bool reserved = st->excl_addr == va && st->excl_size == (16 | kExclusivePublished) &&
+                          std::atomic_ref<u64>(*st->excl_own).load() == va;
     st->excl_addr = ~u64{0};
     if (reserved && st->mem_fallback != 0) {
         Fault::MemFallbackFn fb = nullptr;
@@ -593,12 +627,17 @@ bool ExclusiveWrite128(AotGuestState* st, std::uint8_t* p) {
         u64 buf[4] = {lo, st->excl_value, hi, st->excl_value_hi};
         if (fb(st, va, 16u | 0x100u | 0x200u, buf) == 0 && buf[1] == 1) {
             status = 0;
+            for (u32 core = 0; core < kExclusiveSlots; ++core) {
+                std::atomic_ref<u64> slot(st->excl_slots[core]);
+                if (slot.load() == va) slot.store(~u64{0});
+            }
             if (st->mark_page && st->write_track_map) {
                 st->mark_page(st, va >> 12);
                 if (((va + 15) >> 12) != (va >> 12)) st->mark_page(st, (va + 15) >> 12);
             }
         }
     }
+    lock.store(0);
     std::memset(p + 48, 0, 16);
     std::memcpy(p + 48, &status, 8);
     return true;

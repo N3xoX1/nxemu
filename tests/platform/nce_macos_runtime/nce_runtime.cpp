@@ -117,7 +117,9 @@ int main(int argc, char**) {
     Core::NCE::Patcher patcher{EverySvc};
     Check(patcher.PatchText(image.data(), 0x4000, 0, 0x4000), "PatchText");
     uint64_t image_size = 0x4000;
-    Check(patcher.RelocateAndCopy(Base, 0, 0x4000, image.data(), &image_size, &process.handlers, &process.restarts), "RelocateAndCopy");
+    Core::NCE::RestartPcs restarts;
+    Check(patcher.RelocateAndCopy(Base, 0, 0x4000, image.data(), &image_size, &process.handlers, &restarts), "RelocateAndCopy");
+    process.restarts.insert(restarts.begin(), restarts.end());
     std::memcpy(reinterpret_cast<void*>(Base), image.data(), image_size);
     Check(mprotect(reinterpret_cast<void*>(Base), (image_size + 0x3fff) & ~uint64_t(0x3fff), PROT_READ | PROT_EXEC) == 0, "RX mapping");
     sys_icache_invalidate(reinterpret_cast<void*>(Base), image_size);

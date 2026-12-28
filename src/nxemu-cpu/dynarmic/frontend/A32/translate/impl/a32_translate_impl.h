@@ -28,6 +28,8 @@ struct TranslatorVisitor final {
 
     A32::IREmitter ir;
     ConditionalState cond_state = ConditionalState::None;
+    /// Last instruction CondCanContinue checked. Only compared, never read.
+    const IR::Inst* last_checked_inst = nullptr;
     TranslationOptions options;
 
     size_t current_instruction_size;

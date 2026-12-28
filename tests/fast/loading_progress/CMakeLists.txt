@@ -1,3 +1,11 @@
 add_executable(test_loading_time_estimate loading_time_estimate.cpp)
 target_include_directories(test_loading_time_estimate PRIVATE "${NXEMU_FAST_TEST_SOURCE_DIR}")
 nxemu_fast_test(test_loading_time_estimate)
+
+add_executable(test_loading_continue_offer loading_continue_offer.cpp)
+target_include_directories(test_loading_continue_offer PRIVATE "${NXEMU_FAST_TEST_SOURCE_DIR}")
+nxemu_fast_test(test_loading_continue_offer)
+
+add_executable(test_loading_stages loading_stages.cpp)
+target_include_directories(test_loading_stages PRIVATE "${NXEMU_FAST_TEST_SOURCE_DIR}")
+nxemu_fast_test(test_loading_stages)

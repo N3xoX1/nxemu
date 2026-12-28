@@ -56,6 +56,8 @@ public:
     static Value EmptyNZCVImmediateMarker();
 
     bool IsIdentity() const;
+    /// The value at the end of a chain of identities, or this value
+    Value ResolveIdentity() const;
     bool IsEmpty() const;
     bool IsImmediate() const;
     Type GetType() const;

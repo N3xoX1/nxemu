@@ -2457,6 +2457,10 @@ msgid "Compiling the game's shaders"
 msgstr "게임 셰이더 컴파일 중"
 
 #: src/nxemu/ui/views/loading_screen.cpp
+msgid "Compiling shaders"
+msgstr "셰이더 컴파일 중"
+
+#: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Preparing shaders"
 msgstr "셰이더 준비 중"

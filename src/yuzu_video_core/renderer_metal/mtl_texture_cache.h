@@ -151,7 +151,8 @@ public:
     [[nodiscard]] bool IsFormatScalable(PixelFormat format);
 
     /// Multisampled stand-in for a 1x color target drawn with a TIR multisampled depth buffer.
-    /// Kept per target so pixels a subsequent TIR pass does not draw retain earlier contents.
+    /// Scheduler::WorkerLoadMixedSamples copies the target into it when a pass opens, which
+    /// resolves it back.
     [[nodiscard]] MTL::Texture* GetOrCreateTirColorScratch(MTL::Texture* color_image,
                                                            MTL::PixelFormat format, uint32_t width,
                                                            uint32_t height, uint32_t layers, uint32_t samples);
@@ -201,7 +202,9 @@ private:
         uint32_t layers{};
         uint32_t samples{};
     };
-    std::unordered_map<MTL::Texture*, TirColorScratch> tir_color_scratch;
+    /// A target has one per size, format, layer and sample count it is drawn with: framebuffers
+    /// hold them until the target is destroyed.
+    std::unordered_map<MTL::Texture*, std::vector<TirColorScratch>> tir_color_scratch;
 
     uint64_t frame_index{};
     uint64_t view_generation{1};

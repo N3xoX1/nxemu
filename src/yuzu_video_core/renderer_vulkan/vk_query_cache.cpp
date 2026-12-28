@@ -1392,6 +1392,8 @@ struct QueryCacheRuntimeImpl {
     VkConditionalRenderingBeginInfoEXT hcr_setup;
     VkBuffer hcr_buffer;
     size_t hcr_offset;
+    /// Tick that marked the predicate's guest buffer as used
+    uint64_t hcr_tick{};
     bool hcr_is_set;
     bool is_hcr_running;
     // A recorded predicate always begins and ends in one render pass instance.
@@ -1451,6 +1453,10 @@ void QueryCacheRuntimeImpl::RecordHostConditionalRendering(bool begin) {
         scheduler.Record([setup = hcr_setup](vk::CommandBuffer cmdbuf) {
             cmdbuf.BeginConditionalRenderingEXT(setup);
         });
+        // The predicate stays set across submissions, and each pass reads the guest buffer again
+        if (hcr_setup.buffer != *hcr_resolve_buffer) {
+            buffer_cache.runtime.NotifyRecorded(hcr_tick);
+        }
         is_hcr_recorded = true;
     } else if (is_hcr_recorded) {
         scheduler.Record([](vk::CommandBuffer cmdbuf) { cmdbuf.EndConditionalRenderingEXT(); });
@@ -1487,6 +1493,7 @@ void QueryCacheRuntime::HostConditionalRenderingCompareValueImpl(VideoCommon::Lo
         const auto [buffer, offset] =
             impl->buffer_cache.ObtainCPUBuffer(object.address, 8, sync_info, post_op);
         buffer->MarkUsage(offset, 8);
+        impl->hcr_tick = impl->scheduler.CurrentTick();
         impl->hcr_buffer = buffer->Handle();
         impl->hcr_offset = offset;
     }
@@ -1693,6 +1700,7 @@ void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values, VkBuffer ba
 
     // Vulkan part.
     std::scoped_lock lk(impl->buffer_cache.mutex);
+    const uint64_t start_tick = impl->scheduler.CurrentTick();
     impl->buffer_cache.BufferOperations([&] {
         impl->buffers_to_upload_to.clear();
         for (std::pair<DAddr, DAddr>& pair : impl->little_cache) {
@@ -1762,6 +1770,8 @@ void QueryCacheRuntime::SyncValues(std::span<SyncValuesType> values, VkBuffer ba
         }
         QueryCopyBarrier(cmdbuf, false);
     });
+    // Running out of memory above submits: the copies are then in a later tick than the marks.
+    impl->buffer_cache.runtime.NotifyRecorded(start_tick);
 }
 
 } // namespace Vulkan

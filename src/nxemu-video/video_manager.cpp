@@ -33,6 +33,7 @@
 #include <cstring>
 #include <algorithm>
 #include <future>
+#include <memory>
 #include <thread>
 #include <tuple>
 #include <vector>
@@ -58,35 +59,7 @@ void NotifyDiskCacheProgress(VideoCore::LoadCallbackStage stage, std::size_t val
     {
         return;
     }
-    int stage_int = -1;
-    switch (stage)
-    {
-    case VideoCore::LoadCallbackStage::Prepare:
-        stage_int = 0;
-        break;
-    case VideoCore::LoadCallbackStage::Build:
-        stage_int = 1;
-        break;
-    case VideoCore::LoadCallbackStage::Complete:
-        stage_int = 2;
-        break;
-    case VideoCore::LoadCallbackStage::ReadProfile:
-        stage_int = 3;
-        break;
-    case VideoCore::LoadCallbackStage::ImportProfile:
-        stage_int = 4;
-        break;
-    case VideoCore::LoadCallbackStage::BuildProfile:
-        stage_int = 5;
-        break;
-    case VideoCore::LoadCallbackStage::SearchGame:
-        stage_int = 6;
-        break;
-    case VideoCore::LoadCallbackStage::BuildGame:
-        stage_int = 7;
-        break;
-    }
-    g_settings->SetInt(NXCoreSetting::DiskCacheLoadStage, stage_int);
+    g_settings->SetInt(NXCoreSetting::DiskCacheLoadStage, static_cast<int32_t>(stage));
     g_settings->SetInt(NXCoreSetting::DiskCacheLoadCurrent, static_cast<int32_t>(value));
     g_settings->SetInt(NXCoreSetting::DiskCacheLoadTotal, static_cast<int32_t>(total));
     g_settings->SetInt(NXCoreSetting::DiskCacheLoadTick, g_settings->GetInt(NXCoreSetting::DiskCacheLoadTick) + 1);
@@ -293,7 +266,11 @@ struct VideoManager::Impl
                 if (const char* path = std::getenv("NXEMU_IMPORT_NXSHADER"); path && *path)
                     import_request.file = path;
             }
-            NotifyDiskCacheProgress(VideoCore::LoadCallbackStage::Prepare, 0, 0);
+            // Shared with the loader's workers: some still run when it returns after a cancel.
+            const VideoCore::DiskResourceLoadCallback progress = [state = std::make_shared<VideoCore::LoadProgress>(NotifyDiskCacheProgress)](VideoCore::LoadCallbackStage stage, std::size_t value, std::size_t total) {
+                (*state)(stage, value, total);
+            };
+            progress(VideoCore::LoadCallbackStage::Prepare, 0, 0);
             if (importing && !videoSettings.use_disk_shader_cache)
             {
                 import_request.error = "Turn on the disk shader cache to import shaders";
@@ -318,7 +295,7 @@ struct VideoManager::Impl
                             modded ? " with ExeFS patches or cheats, not recorded" : "", content.context);
                     }
                     m_gpuCore->Renderer().ReadRasterizer()->LoadDiskResources(
-                        program_id, stop_token, NotifyDiskCacheProgress,
+                        program_id, stop_token, progress,
                         content.context,
                         g_settings->GetString(NXCoreSetting::GameFile),
                         content.game_context,
@@ -330,7 +307,7 @@ struct VideoManager::Impl
                     if (importing && import_request.error.empty()) import_request.error = exception.what();
                 }
             }
-            NotifyDiskCacheProgress(VideoCore::LoadCallbackStage::Complete, 0, 0);
+            progress(VideoCore::LoadCallbackStage::Complete, 0, 0);
 
             if (importing && !import_request.imported && import_request.error.empty())
             {
