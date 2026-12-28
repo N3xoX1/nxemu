@@ -52,6 +52,7 @@ struct DynamicScalars {
         LogicOpEnable = 1U << 10,
         DepthClampEnable = 1U << 11,
         DepthBiasEnable = 1U << 12,
+        DepthClipEnable = 1U << 13,
     };
     uint32_t present{};
     uint32_t enables{};
@@ -104,6 +105,9 @@ void RecordDynamicScalars(Scheduler& scheduler, const DynamicScalars& scalars) {
         }
         if ((present & DynamicScalars::DepthClampEnable) != 0) {
             cmdbuf.SetDepthClampEnableEXT((enables & DynamicScalars::DepthClampEnable) != 0);
+        }
+        if ((present & DynamicScalars::DepthClipEnable) != 0) {
+            cmdbuf.SetDepthClipEnableEXT((enables & DynamicScalars::DepthClipEnable) != 0);
         }
         if ((present & DynamicScalars::DepthBiasEnable) != 0) {
             cmdbuf.SetDepthBiasEnableEXT((enables & DynamicScalars::DepthBiasEnable) != 0);
@@ -411,7 +415,14 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
                     scalars.SetEnable(DynamicScalars::LogicOpEnable, blend.logic_op_enable != 0);
                 }
                 if (state_tracker.TouchDepthClampEnable()) {
-                    scalars.SetEnable(DynamicScalars::DepthClampEnable, raster.depth_clamp != 0);
+                    // Without its own clip state, Vulkan clips exactly when it does not clamp
+                    const bool separate_clip = device.SupportsDynamicDepthClipEnable();
+                    scalars.SetEnable(DynamicScalars::DepthClampEnable,
+                                      (separate_clip ? raster.pixel_depth_clamp
+                                                     : raster.depth_clamp) != 0);
+                    if (separate_clip) {
+                        scalars.SetEnable(DynamicScalars::DepthClipEnable, raster.depth_clamp == 0);
+                    }
                 }
             }
         }

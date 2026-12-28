@@ -707,6 +707,10 @@ void Lower(const MaxwellRegs& regs, RasterBlock& block) {
                                 clip != GeometryClip::FrustumZ
                             ? 1
                             : 0;
+    block.pixel_depth_clamp = regs.viewport_clip_control.pixel_min_z != 0 ||
+                                      regs.viewport_clip_control.pixel_max_z != 0
+                                  ? 1
+                                  : 0;
     block.discard = regs.rasterize_enable == 0 ? 1 : 0;
     block.primitive_restart = ToFlag(regs.primitive_restart.enabled);
     block.restart_index = block.primitive_restart != 0 ? regs.primitive_restart.index : 0;

@@ -461,7 +461,7 @@ struct RasterBlock {
     std::uint8_t depth_bias_points; ///< is the bias applied to points
     std::uint8_t depth_bias_lines;
     std::uint8_t depth_bias_polygons;
-    std::uint8_t depth_clamp; ///< clamps depth instead of clipping
+    std::uint8_t depth_clamp; ///< primitives are not clipped to the depth range
     std::uint8_t discard;     ///< nothing is rasterized
     std::uint8_t primitive_restart;
     std::uint8_t smooth_lines;
@@ -479,7 +479,8 @@ struct RasterBlock {
     TessSpacing tess_spacing;
     std::uint8_t tess_clockwise;
     std::uint8_t patch_vertices;
-    std::uint8_t pad[3];
+    std::uint8_t pixel_depth_clamp; ///< the depth of each pixel is clamped, clipped or not
+    std::uint8_t pad[2];
 };
 
 struct DepthStencilBlock {

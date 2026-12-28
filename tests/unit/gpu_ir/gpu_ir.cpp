@@ -501,6 +501,20 @@ void TestRaster() {
     Check(block.line_width == 3.0f, "smooth line width");
     Check(block.front_face == FrontFace::CounterClockwise, "a flipped window flips the faces");
     Check(block.discard == 1, "no rasterization");
+    // Super Smash Bros. Ultimate asks for both at once
+    using GeometryClip = Regs::ViewportClipControl::GeometryClip;
+    regs->viewport_clip_control.geometry_clip.Assign(GeometryClip::FrustumXYZ);
+    regs->viewport_clip_control.pixel_min_z.Assign(1);
+    regs->viewport_clip_control.pixel_max_z.Assign(1);
+    block = Lowered<RasterBlock>(*regs);
+    Check(block.depth_clamp == 0 && block.pixel_depth_clamp == 1,
+          "depth is clipped and clamped at once");
+    regs->viewport_clip_control.geometry_clip.Assign(GeometryClip::WZero);
+    regs->viewport_clip_control.pixel_min_z.Assign(0);
+    regs->viewport_clip_control.pixel_max_z.Assign(0);
+    block = Lowered<RasterBlock>(*regs);
+    Check(block.depth_clamp == 1 && block.pixel_depth_clamp == 0,
+          "depth is neither clipped nor clamped");
 }
 
 void TestDepthStencil() {
@@ -781,7 +795,7 @@ void TestStateChanges() {
     TestBytes<ViewportsBlock>(BlockKind::Viewports, 0);
     TestBytes<VertexBuffersBlock>(BlockKind::VertexBuffers, VertexBuffersBlock::Count * 4);
     TestBytes<ProgramsBlock>(BlockKind::Programs, 0);
-    TestBytes<RasterBlock>(BlockKind::Raster, 3);
+    TestBytes<RasterBlock>(BlockKind::Raster, 2);
     TestBytes<DepthStencilBlock>(BlockKind::DepthStencil, 2);
     TestBytes<BlendBlock>(BlockKind::Blend, 1);
     TestBytes<VertexInputBlock>(BlockKind::VertexInput, 0);

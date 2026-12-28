@@ -204,6 +204,13 @@ void PipelineStates() {
                 Require(std::count(dynamic_states.begin(), dynamic_states.end(),
                                    VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE_EXT) ==
                         (extended ? 1 : 0), "dynamic stride declaration");
+                for (bool clip : {false, true}) {
+                    const auto states = Vulkan::BuildGraphicsDynamicStates(state, depth, extended, clip);
+                    Require(std::count(states.begin(), states.end(),
+                                       VK_DYNAMIC_STATE_DEPTH_CLIP_ENABLE_EXT) ==
+                                (extended && clip ? 1 : 0),
+                            "depth clip declaration");
+                }
             }
         }
     }

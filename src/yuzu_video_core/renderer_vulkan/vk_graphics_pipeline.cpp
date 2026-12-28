@@ -3879,8 +3879,9 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         .pAttachments = cb_attachments.data(),
         .blendConstants = {},
     };
-    const boost::container::static_vector<VkDynamicState, 29> dynamic_states = BuildGraphicsDynamicStates(
-        key.state, device.CanUseDepthBoundsDynamicState(), dynamic_topology);
+    const boost::container::static_vector<VkDynamicState, 30> dynamic_states = BuildGraphicsDynamicStates(
+        key.state, device.CanUseDepthBoundsDynamicState(), dynamic_topology,
+        device.SupportsDynamicDepthClipEnable());
     const VkPipelineDynamicStateCreateInfo dynamic_state_ci{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
         .pNext = nullptr,
