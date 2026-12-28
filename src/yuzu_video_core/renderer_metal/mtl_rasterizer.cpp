@@ -1203,7 +1203,9 @@ void RasterizerMetal::DispatchCompute(const VideoCommon::IR::ComputeCommand& com
 }
 
 void RasterizerMetal::ResetCounter(VideoCommon::QueryType type) {
-    m_query_cache.CounterReset(type);
+    if (m_query_cache_runtime.GetStreamerInterface(type) != nullptr) {
+        m_query_cache.CounterReset(type);
+    }
 }
 
 void RasterizerMetal::EnsureXfbCounterBuffer() {
