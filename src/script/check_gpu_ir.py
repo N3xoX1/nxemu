@@ -22,7 +22,7 @@ TYPE_USERS = {
     "maxwell_3d.h": set("""
         buffer_cache_base.h maxwell_to_mtl.h mtl_buffer_cache.h mtl_draw.cpp
         mtl_draw_resources.cpp mtl_draw_state.h mtl_draw_verify.h mtl_geometry_emulation.cpp
-        mtl_index_pass.h mtl_pipeline_cache.cpp mtl_rasterizer.cpp fixed_pipeline_state.h
+        mtl_index_pass.h mtl_pipeline_cache.cpp mtl_rasterizer.cpp
         maxwell_to_vk.cpp maxwell_to_vk.h vk_buffer_cache.h vk_compute_pass.h vk_draw_state.cpp
         vk_draw_state.h vk_draw_verify.cpp vk_graphics_pipeline.h vk_pipeline_cache.cpp
         vk_pipeline_cache.h vk_rasterizer.cpp vk_state_tracker.cpp vk_state_tracker.h

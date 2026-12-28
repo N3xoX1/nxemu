@@ -753,7 +753,6 @@ void FixedPipelineState::BlendingAttachment::Refresh(const Maxwell& regs, size_t
     mask_b.Assign(mask.B);
     mask_a.Assign(mask.A);
 
-    // TODO: C++20 Use templated lambda to deduplicate code
     if (!regs.blend.enable[index]) {
         return;
     }
