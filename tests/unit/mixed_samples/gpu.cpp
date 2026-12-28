@@ -4,7 +4,7 @@
 // count of their target, and quad indices are expanded on the GPU as they are on the CPU.
 #include "nxemu-video/video_settings.h"
 #include "common/dynamic_library.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
 #include "yuzu_video_core/renderer_vulkan/quad_index_table.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
