@@ -901,6 +901,14 @@ private:
 
     void BindHostGraphicsTextureBuffers(size_t stage);
 
+    /// @param mark_written Called for a written buffer that is not sparse
+    template <typename MarkWritten>
+    void BindHostStorageBuffer(const Binding& binding, bool is_written, MarkWritten&& mark_written);
+
+    template <typename MarkWritten>
+    void BindHostTextureBuffer(const TextureBufferBinding& binding, bool is_written,
+                               MarkWritten&& mark_written);
+
     void BindHostTransformFeedbackBuffers();
 
     void BindHostComputeUniformBuffers();
@@ -1034,6 +1042,13 @@ private:
     void DownloadBufferMemory(Buffer& buffer_id);
 
     void DownloadBufferMemory(Buffer& buffer_id, DAddr device_addr, uint64_t size);
+
+    /// Clears the bindings to buffers about to be deleted, and marks what they fed as dirty
+    template <typename IsDeleted>
+    void UnbindDeletedBuffers(IsDeleted&& is_deleted);
+
+    /// Keeps the host buffer until the GPU is done with it, and frees its slot
+    void RetireBuffer(BufferId buffer_id);
 
     void DeleteBuffer(BufferId buffer_id, bool do_not_mark = false);
 

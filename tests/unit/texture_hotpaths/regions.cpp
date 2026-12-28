@@ -59,6 +59,8 @@ struct Region {
   template <class Func> void ForEachImageInRegion(DAddr, size_t, Func &&);
   template <class Func>
   void ForEachImageInRegionGPU(size_t, GPUVAddr, size_t, Func &&);
+  template <class Func>
+  void ForEachImageInPageTable(TextureCacheGPUMap &, GPUVAddr, size_t, Func &);
   ImageId Add(uint64_t cpu, uint64_t gpu, size_t n, ImageId alias = {}) {
     ImageId image = alias;
     if (!image) {

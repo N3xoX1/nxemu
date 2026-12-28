@@ -1267,19 +1267,16 @@ void TextureCache<P>::RecordImageTransferAccesses(uint64_t tick, ImageId image_i
 }
 
 template <class P>
-void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut> views,
-                                                  uint32_t color_write_mask, bool depth_read,
-                                                  bool depth_write, bool has_runtime_table)
+void TextureCache<P>::RecordImageViewAccesses(std::span<const ImageViewInOut> views,
+                                              Coherence::AccessStage sampled_stage,
+                                              Coherence::AccessStage storage_stage,
+                                              bool has_runtime_table)
 {
-    if (!coherence_manager || !coherence_manager->DependenciesEnabled()) [[likely]]
-    {
-        return;
-    }
     Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
     const uint64_t map_gen = coherence_manager->MappingGeneration();
     if (has_runtime_table)
     {
-        deps.AddUnknownAccess(Coherence::AccessIntent::Read, Coherence::AccessStage::Texture);
+        deps.AddUnknownAccess(Coherence::AccessIntent::Read, sampled_stage);
     }
     for (const ImageViewInOut & v : views)
     {
@@ -1291,7 +1288,7 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
         {
             deps.AddUnknownAccess(v.blacklist ? Coherence::AccessIntent::ReadWrite
                                               : Coherence::AccessIntent::Read,
-                                  Coherence::AccessStage::Texture);
+                                  sampled_stage);
             continue;
         }
         if (!v.id || v.id == NULL_IMAGE_VIEW_ID)
@@ -1310,13 +1307,28 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
         RecordImageAccess(
             deps, gpu_memory, device_memory, image,
             v.blacklist ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
-            v.blacklist ? Coherence::AccessStage::Storage : Coherence::AccessStage::Texture,
+            v.blacklist ? storage_stage : sampled_stage,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
                                    .id = image.resource_uid.Get(),
                                    .version = image.modification_tick,
                                    .mapping_gen = map_gen},
             sub, Coherence::WriteCertainty::PossiblePartial);
     }
+}
+
+template <class P>
+void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut> views,
+                                                  uint32_t color_write_mask, bool depth_read,
+                                                  bool depth_write, bool has_runtime_table)
+{
+    if (!coherence_manager || !coherence_manager->DependenciesEnabled()) [[likely]]
+    {
+        return;
+    }
+    Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
+    const uint64_t map_gen = coherence_manager->MappingGeneration();
+    RecordImageViewAccesses(views, Coherence::AccessStage::Texture, Coherence::AccessStage::Storage,
+                            has_runtime_table);
     for (size_t i = 0; i < render_targets.color_buffer_ids.size(); ++i)
     {
         const ImageViewId target_id = render_targets.color_buffer_ids[i];
@@ -1378,48 +1390,8 @@ void TextureCache<P>::RecordComputeImageAccesses(std::span<const ImageViewInOut>
     {
         return;
     }
-    Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
-    const uint64_t map_gen = coherence_manager->MappingGeneration();
-    if (has_runtime_table)
-    {
-        deps.AddUnknownAccess(Coherence::AccessIntent::Read, Coherence::AccessStage::Compute);
-    }
-    for (const ImageViewInOut & v : views)
-    {
-        if (v.dimensions_only)
-        {
-            continue;
-        }
-        if (v.is_table)
-        {
-            deps.AddUnknownAccess(v.blacklist ? Coherence::AccessIntent::ReadWrite
-                                              : Coherence::AccessIntent::Read,
-                                  Coherence::AccessStage::Compute);
-            continue;
-        }
-        if (!v.id || v.id == NULL_IMAGE_VIEW_ID)
-        {
-            continue;
-        }
-        const ImageViewBase & view = slot_image_views[v.id];
-        if (view.IsBuffer() || !view.image_id)
-        {
-            continue;
-        }
-        const ImageBase & image = slot_images[view.image_id];
-        const Coherence::ImageSubresource sub = MakeDependencySubresource(
-            image, view.range.base.level, view.range.extent.levels, view.range.base.layer,
-            view.range.extent.layers);
-        RecordImageAccess(
-            deps, gpu_memory, device_memory, image,
-            v.blacklist ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
-            Coherence::AccessStage::Compute,
-            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                                   .id = image.resource_uid.Get(),
-                                   .version = image.modification_tick,
-                                   .mapping_gen = map_gen},
-            sub, Coherence::WriteCertainty::PossiblePartial);
-    }
+    RecordImageViewAccesses(views, Coherence::AccessStage::Compute, Coherence::AccessStage::Compute,
+                            has_runtime_table);
 }
 
 template <class P>
@@ -4485,12 +4457,15 @@ ImageId TextureCache<P>::FindImage(const ImageInfo & info, GPUVAddr gpu_addr,
     {
         return image_id;
     }
-    auto image_ids_compare = [this](ImageId a, ImageId b) {
-        Image & image_a = slot_images[a];
-        Image & image_b = slot_images[b];
-        return image_a.modification_tick < image_b.modification_tick;
-    };
-    return *std::ranges::max_element(image_ids, image_ids_compare);
+    return NewestImage(image_ids);
+}
+
+template <class P>
+ImageId TextureCache<P>::NewestImage(std::span<const ImageId> image_ids) const
+{
+    return *std::ranges::max_element(image_ids, {}, [this](ImageId id) {
+        return slot_images[id].modification_tick;
+    });
 }
 
 template <class P>
@@ -5283,12 +5258,7 @@ ImageId TextureCache<P>::FindDMAImage(const ImageInfo & info, GPUVAddr gpu_addr)
     {
         return image_id;
     }
-    auto image_ids_compare = [this](ImageId a, ImageId b) {
-        Image & image_a = slot_images[a];
-        Image & image_b = slot_images[b];
-        return image_a.modification_tick < image_b.modification_tick;
-    };
-    return *std::ranges::max_element(image_ids, image_ids_compare);
+    return NewestImage(image_ids);
 }
 
 template <class P>
@@ -5708,62 +5678,9 @@ void TextureCache<P>::ForEachImageInRegionGPU(size_t as_id, GPUVAddr gpu_addr, s
     {
         return;
     }
-    using FuncReturn = typename std::invoke_result<Func, ImageId, Image &>::type;
-    static constexpr bool BOOL_BREAK = std::is_same_v<FuncReturn, bool>;
-    boost::container::small_vector<ImageId, 8> images;
-    std::optional<size_t> storage_id = getStorageID(as_id);
-    if (!storage_id)
+    if (const std::optional<size_t> storage_id = getStorageID(as_id))
     {
-        return;
-    }
-    TextureCacheGPUMap & gpu_page_table = gpu_page_table_storage[*storage_id * 2];
-    ForEachGPUPage(gpu_addr, size,
-                   [this, &gpu_page_table, &images, gpu_addr, size, func](uint64_t page) {
-                       const TextureCacheGPUMap::iterator it = gpu_page_table.find(page);
-                       if (it == gpu_page_table.end())
-                       {
-                           if constexpr (BOOL_BREAK)
-                           {
-                               return false;
-                           }
-                           else
-                           {
-                               return;
-                           }
-                       }
-                       for (const ImageId image_id : it->second)
-                       {
-                           Image & image = slot_images[image_id];
-                           if (True(image.flags & ImageFlagBits::Picked))
-                           {
-                               continue;
-                           }
-                           if (!image.OverlapsGPU(gpu_addr, size))
-                           {
-                               continue;
-                           }
-                           image.flags |= ImageFlagBits::Picked;
-                           images.push_back(image_id);
-                           if constexpr (BOOL_BREAK)
-                           {
-                               if (func(image_id, image))
-                               {
-                                   return true;
-                               }
-                           }
-                           else
-                           {
-                               func(image_id, image);
-                           }
-                       }
-                       if constexpr (BOOL_BREAK)
-                       {
-                           return false;
-                       }
-                   });
-    for (const ImageId image_id : images)
-    {
-        slot_images[image_id].flags &= ~ImageFlagBits::Picked;
+        ForEachImageInPageTable(gpu_page_table_storage[*storage_id * 2], gpu_addr, size, func);
     }
 }
 
@@ -5772,19 +5689,24 @@ template <typename Func>
 void TextureCache<P>::ForEachSparseImageInRegion(size_t as_id, GPUVAddr gpu_addr, size_t size,
                                                  Func && func)
 {
-    using FuncReturn = typename std::invoke_result<Func, ImageId, Image &>::type;
+    if (const std::optional<size_t> storage_id = getStorageID(as_id))
+    {
+        ForEachImageInPageTable(gpu_page_table_storage[*storage_id * 2 + 1], gpu_addr, size, func);
+    }
+}
+
+template <class P>
+template <typename Func>
+void TextureCache<P>::ForEachImageInPageTable(TextureCacheGPUMap & page_table, GPUVAddr gpu_addr,
+                                              size_t size, Func & func)
+{
+    using FuncReturn = typename std::invoke_result<Func &, ImageId, Image &>::type;
     static constexpr bool BOOL_BREAK = std::is_same_v<FuncReturn, bool>;
     boost::container::small_vector<ImageId, 8> images;
-    std::optional<size_t> storage_id = getStorageID(as_id);
-    if (!storage_id)
-    {
-        return;
-    }
-    TextureCacheGPUMap & sparse_page_table = gpu_page_table_storage[*storage_id * 2 + 1];
     ForEachGPUPage(gpu_addr, size,
-                   [this, &sparse_page_table, &images, gpu_addr, size, func](uint64_t page) {
-                       const TextureCacheGPUMap::iterator it = sparse_page_table.find(page);
-                       if (it == sparse_page_table.end())
+                   [this, &page_table, &images, gpu_addr, size, &func](uint64_t page) {
+                       const TextureCacheGPUMap::iterator it = page_table.find(page);
+                       if (it == page_table.end())
                        {
                            if constexpr (BOOL_BREAK)
                            {

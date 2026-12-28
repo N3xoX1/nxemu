@@ -424,6 +424,9 @@ public:
                                      uint64_t size, bool upload);
     void RecordGraphicsImageAccesses(std::span<const ImageViewInOut> views, uint32_t color_write_mask,
                                      bool depth_read, bool depth_write, bool has_runtime_table);
+    void RecordImageViewAccesses(std::span<const ImageViewInOut> views,
+                                 Coherence::AccessStage sampled_stage,
+                                 Coherence::AccessStage storage_stage, bool has_runtime_table);
     void RecordComputeImageAccesses(std::span<const ImageViewInOut> views, bool has_runtime_table);
     void RecordDrawTextureAccesses(uint64_t tick, const ImageView& src_view);
     void RecordPresentAccess(uint64_t tick, const ImageView& view);
@@ -880,6 +883,13 @@ private:
 
     template <typename Func>
     void ForEachSparseImageInRegion(size_t as_id, GPUVAddr gpu_addr, size_t size, Func&& func);
+
+    template <typename Func>
+    void ForEachImageInPageTable(TextureCacheGPUMap& page_table, GPUVAddr gpu_addr, size_t size,
+                                 Func& func);
+
+    /// The last modified image of a list that has one at least
+    [[nodiscard]] ImageId NewestImage(std::span<const ImageId> image_ids) const;
 
     /// Iterates over all the images in a region calling func
     template <typename Func>
