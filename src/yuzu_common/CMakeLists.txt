@@ -1,8 +1,6 @@
 add_library(yuzu_common STATIC
     address_space.cpp
     common_funcs.h
-    crash_dump.cpp
-    crash_dump.h
     fs/file.cpp
     fs/file.h
     fs/filesystem_interfaces.cpp

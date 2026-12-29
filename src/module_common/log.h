@@ -7,8 +7,8 @@
 #include <atomic>
 #include <string_view>
 
+#include "common/format.h"
 #include "module_common/formatter.h"
-#include "yuzu_common/format.h"
 #include <nxemu-module-spec/base.h>
 
 namespace Common::Log {

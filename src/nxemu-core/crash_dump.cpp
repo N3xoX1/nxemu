@@ -8,7 +8,7 @@
 #include <system_error>
 #include <vector>
 
-#include "yuzu_common/crash_dump.h"
+#include "nxemu-core/crash_dump.h"
 
 #ifdef _WIN32
 #include <atomic>

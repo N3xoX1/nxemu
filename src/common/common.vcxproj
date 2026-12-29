@@ -47,6 +47,7 @@
     <ClInclude Include="error.h" />
     <ClInclude Include="expected.h" />
     <ClInclude Include="file.h" />
+    <ClInclude Include="format.h" />
     <ClInclude Include="hex_util.h" />
     <ClInclude Include="interface_pointer.h" />
     <ClInclude Include="interface_pointer_def.h" />

@@ -60,6 +60,9 @@
     <ClInclude Include="app_init.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="crash_dump.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="i18n\plural_rule.h">
       <Filter>Header Files\i18n</Filter>
     </ClInclude>
@@ -168,6 +171,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="asserts.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="crash_dump.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="play_time.cpp">
