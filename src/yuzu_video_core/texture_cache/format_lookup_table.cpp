@@ -166,14 +166,34 @@ static_assert(std::ranges::adjacent_find(SortedTable, {}, [](const Entry& entry)
 
 } // Anonymous namespace
 
-std::optional<PixelFormat> FindPixelFormat(TextureFormat format, ComponentType red, ComponentType green,
-                                           ComponentType blue, ComponentType alpha, bool is_srgb) noexcept {
-    const uint32_t hash = Hash(format, red, green, blue, alpha, is_srgb);
+static std::optional<PixelFormat> FindEntry(uint32_t hash) noexcept {
     const EntryTable::const_iterator it = std::ranges::lower_bound(SortedTable, hash, {}, [](const Entry& entry) { return Hash(entry); });
     if (it != SortedTable.end() && Hash(*it) == hash) {
         return it->pixel_format;
     }
     return std::nullopt;
+}
+
+std::optional<PixelFormat> FindPixelFormat(TextureFormat format, ComponentType red, ComponentType green,
+                                           ComponentType blue, ComponentType alpha, bool is_srgb) noexcept {
+    if (const std::optional<PixelFormat> pixel_format = FindEntry(Hash(format, red, green, blue, alpha, is_srgb))) {
+        return pixel_format;
+    }
+    // Games leave any type in the components that the format does not have
+    switch (format) {
+    case TextureFormat::R8:
+    case TextureFormat::R16:
+    case TextureFormat::R32:
+        return FindEntry(Hash(format, red, red, red, red, is_srgb));
+    case TextureFormat::G8R8:
+    case TextureFormat::R16G16:
+    case TextureFormat::R32G32:
+        return FindEntry(Hash(format, red, green, red, red, is_srgb));
+    case TextureFormat::R32G32B32:
+        return FindEntry(Hash(format, red, green, blue, red, is_srgb));
+    default:
+        return std::nullopt;
+    }
 }
 
 PixelFormat PixelFormatFromTextureInfo(TextureFormat format, ComponentType red, ComponentType green,
