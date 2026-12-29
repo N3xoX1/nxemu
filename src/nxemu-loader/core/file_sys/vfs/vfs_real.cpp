@@ -7,10 +7,10 @@
 #include <iterator>
 #include <utility>
 #include "common/asserts.h"
+#include "module_common/log.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 #include "core/file_sys/vfs/vfs.h"
 #include "core/file_sys/vfs/vfs_real.h"
 #include "core/file_sys/vfs/backing_read_traffic.h"

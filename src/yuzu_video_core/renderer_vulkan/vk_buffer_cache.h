@@ -3,23 +3,27 @@
 
 #pragma once
 
-#include <deque>
 #include <functional>
-#include <mutex>
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
-#include "yuzu_video_core/buffer_cache/readback_reference.h"
+#include "yuzu_video_core/buffer_cache/readback_shadow.h"
+#include "yuzu_video_core/buffer_cache/uniform_prefetch_ring.h"
 #include "yuzu_video_core/buffer_cache/memory_tracker_base.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
 #include "yuzu_video_core/buffer_cache/view_index.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
+#include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
 #include "yuzu_video_core/renderer_vulkan/vertex_input_mapping.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
+
+namespace Common {
+struct ReadbackCpuReference;
+}
 
 namespace Vulkan {
 class Device;
@@ -28,8 +32,7 @@ class Scheduler;
 struct HostVertexBinding;
 
 class BufferCacheRuntime;
-struct ReadbackShadow;
-struct ReadbackShadowBudget;
+using ReadbackShadow = VideoCommon::ReadbackShadow<vk::Buffer>;
 
 class Buffer : public VideoCommon::BufferBase {
     friend class BufferCacheRuntime;
@@ -56,6 +59,19 @@ public:
 
     void MarkUsage(uint64_t offset, uint64_t size) noexcept {
         tracker.Track(offset, size);
+        TouchUsageTick();
+    }
+
+    /// The commands being recorded use regions that are already marked
+    void TouchUsageTick() noexcept {
+        if (master_semaphore) {
+            last_usage_tick = master_semaphore->CurrentTick();
+        }
+    }
+
+    /// Tick of the last commands that used the buffer
+    [[nodiscard]] uint64_t LastUsageTick() const noexcept {
+        return last_usage_tick;
     }
 
     void ResetUsageTracking() noexcept {
@@ -65,6 +81,8 @@ public:
     operator VkBuffer() const noexcept {
         return *buffer;
     }
+
+    std::shared_ptr<ReadbackShadow> readback_shadow;
 
 private:
     struct BufferView {
@@ -86,6 +104,8 @@ private:
                                                      const Scheduler& scheduler);
 
     const Device* device{};
+    const MasterSemaphore* master_semaphore{};
+    uint64_t last_usage_tick{};
     vk::Buffer buffer;
     /// Views at offsets that move every frame would pile up for the buffer's whole life and
     /// fill the driver's view table: the ones the GPU has finished with are dropped
@@ -95,13 +115,11 @@ private:
     size_t view_sweep_size{MIN_VIEW_SWEEP};
     VideoCommon::UsageTracker tracker;
     bool is_null{};
-    std::shared_ptr<ReadbackShadow> readback_shadow;
 };
 
-class QuadArrayIndexBuffer;
-class QuadStripIndexBuffer;
+class QuadIndexBuffer;
 
-class BufferCacheRuntime {
+class BufferCacheRuntime : public VideoCommon::HostRuntimeCore<HostRuntimeTraits> {
     friend Buffer;
 
     using PrimitiveTopology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
@@ -115,17 +133,6 @@ public:
                                 DescriptorPool& descriptor_pool);
 
     void TickFrame(Common::SlotVector<Buffer>& slot_buffers) noexcept;
-
-    /// Notes that the commands being recorded write to a buffer.
-    void MarkHostWrite(const Buffer& buffer);
-
-    [[nodiscard]] uint64_t CurrentTick() const noexcept;
-
-    [[nodiscard]] bool IsFree(uint64_t tick) const noexcept;
-
-    void Wait(uint64_t tick);
-
-    void Finish();
 
     uint64_t GetDeviceLocalMemory() const;
 
@@ -189,13 +196,11 @@ public:
 
     uint32_t GetStorageBufferAlignment() const;
 
-    [[nodiscard]] StagingBufferRef UploadStagingBuffer(size_t size);
-
-    [[nodiscard]] StagingBufferRef DownloadStagingBuffer(size_t size, bool deferred = false);
-
     bool CanReorderUpload(const Buffer& buffer, std::span<const VideoCommon::BufferCopy> copies);
 
-    void FreeDeferredStagingBuffer(StagingBufferRef& ref);
+    /// Called once a command is recorded. When the scheduler submitted since start_tick, the
+    /// buffers it marked before that are used by a later tick than the one they hold.
+    void NotifyRecorded(uint64_t start_tick) noexcept;
 
     void PreCopyBarrier();
 
@@ -209,9 +214,7 @@ public:
     bool DifferentialReadback(Buffer& buffer, const StagingBufferRef& data,
                               const StagingBufferRef& flags, const VideoCommon::BufferCopy& copy,
                               uint64_t flag_offset);
-    bool HasReadbackReferences() const noexcept { return has_readback_references; }
-    void InvalidateReadbackReference(Buffer& buffer, uint64_t offset, uint64_t size);
-    std::shared_ptr<Common::ReadbackCpuReference> GetReadbackCpuReference(const Buffer& buffer) const;
+    bool HasReadbackReferences() const noexcept { return readback_shadows.Any(); }
 
     /// Bitmap of the device pages written by compute shaders that track their stores
     VkBuffer WriteTrackBitmap();
@@ -242,8 +245,15 @@ public:
         return first_index_bias;
     }
 
-    void BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format, uint32_t num_indices,
-                         uint32_t base_vertex, VkBuffer buffer, uint32_t offset, uint32_t size);
+    void BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format, uint32_t first_index,
+                         uint32_t num_indices, VkBuffer buffer, uint32_t offset, uint32_t size);
+
+    /// Quads of the next draws take their flat values from their last vertex, or from their first.
+    /// Only for draws that read flat values: it splits quad lists along the other diagonal.
+    void SetQuadProvokingVertex(bool last) noexcept {
+        // Without the extension the first vertex of a triangle is always the provoking one
+        quads_provoke_last = last && device.IsExtProvokingVertexSupported();
+    }
 
     void BindQuadIndexBuffer(PrimitiveTopology topology, uint32_t first, uint32_t count);
 
@@ -256,10 +266,9 @@ public:
     void BindHostUint8IndexBuffer(std::span<const uint8_t> indices, uint32_t skip, bool primitive_restart);
 
     /// Binds quad or quad-strip indices expanded into triangles on the host, the same
-    /// buffer QuadIndexedPass writes: @p indices are the guest's from the start of the
-    /// binding, and @p base_vertex (the draw's first index) is added to every index.
+    /// buffer QuadIndexedPass writes: @p indices are the guest's from the draw's first one.
     void BindHostQuadIndexBuffer(std::span<const uint8_t> indices, IndexFormat index_format,
-                                 uint32_t base_vertex, uint32_t num_indices, bool is_strip);
+                                 uint32_t num_indices, bool is_strip);
 
     void BindVertexBuffer(uint32_t index, VkBuffer buffer, uint32_t offset, uint32_t size, uint32_t stride);
 
@@ -338,7 +347,7 @@ public:
 
     bool AllocatePrefetch(uint32_t size, uint32_t& offset, uint8_t*& pointer);
     uint64_t PrefetchPosition() const noexcept {
-        return prefetch_head;
+        return prefetch_ring.Position();
     }
     void ReleasePrefetch(uint64_t position);
     void BindPrefetchedUniform(uint32_t offset, uint32_t size) {
@@ -368,29 +377,19 @@ private:
 
     const Device& device;
     MemoryAllocator& memory_allocator;
-    Scheduler& scheduler;
-    StagingBufferPool& staging_pool;
+    /// Every buffer counts as used until this tick is free, see NotifyRecorded
+    uint64_t usage_tick_floor{};
     GuestDescriptorQueue& guest_descriptor_queue;
     bool rebase_indices{};
     uint32_t first_index_bias{};
     StreamUniformRef last_stream_uniform{};
 
-    static constexpr uint64_t PrefetchRingSize = uint64_t{32} << 20;
+    VideoCommon::UniformPrefetchRing<uint64_t{32} << 20> prefetch_ring;
     vk::Buffer prefetch_buffer;
-    std::span<uint8_t> prefetch_span;
-    uint64_t prefetch_alignment{};
-    uint64_t prefetch_head{};
-    uint64_t prefetch_tail{};
-    uint64_t prefetch_released{};
-    std::mutex prefetch_mutex;
-    struct PrefetchRelease {
-        uint64_t position;
-        uint64_t tick;
-    };
-    std::deque<PrefetchRelease> prefetch_releases;
 
-    std::shared_ptr<QuadArrayIndexBuffer> quad_array_index_buffer;
-    std::shared_ptr<QuadStripIndexBuffer> quad_strip_index_buffer;
+    /// By topology, list or strip, then by provoking vertex, first or last
+    std::array<std::array<std::shared_ptr<QuadIndexBuffer>, 2>, 2> quad_index_buffers;
+    bool quads_provoke_last{};
 
     vk::Buffer null_buffer;
 
@@ -432,11 +431,9 @@ private:
     std::unique_ptr<ReadbackDeltaPass> readback_delta_pass;
     std::unique_ptr<TrackedReadbackPass> tracked_readback_pass;
     vk::Buffer write_track_bitmap;
-    std::shared_ptr<ReadbackShadowBudget> readback_shadow_budget;
+    VideoCommon::ReadbackShadows readback_shadows;
     ComputePassDescriptorQueue& readback_descriptor_queue;
     DescriptorPool& readback_descriptor_pool;
-    bool differential_readback_enabled{true};
-    bool has_readback_references{};
 };
 
 struct BufferCacheParams {

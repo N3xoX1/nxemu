@@ -7,13 +7,13 @@
 #include <vector>
 
 #include "loader_settings.h"
+#include "module_common/log.h"
 #include "system_loader.h"
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/system_loader.h>
 #include "yuzu_common/common_funcs.h"
 #include <array>
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-module-spec/cpu.h>

@@ -93,11 +93,15 @@ StateChanges ChangesBetween(const RasterBlock& from, const RasterBlock& to) {
     changes.AddIf(from.cull_face != to.cull_face || from.cull_enable != to.cull_enable,
                   StateGroup::CullMode);
     changes.AddIf(from.front_face != to.front_face, StateGroup::FrontFace);
-    changes.AddIf(from.depth_clamp != to.depth_clamp, StateGroup::DepthClamp);
+    changes.AddIf(from.depth_clamp != to.depth_clamp || from.clip_depth != to.clip_depth ||
+                      from.clamp_pixel_depth != to.clamp_pixel_depth,
+                  StateGroup::DepthClamp);
     changes.AddIf(from.discard != to.discard, StateGroup::Discard);
     changes.AddIf(from.primitive_restart != to.primitive_restart, StateGroup::PrimitiveRestart);
     changes.AddIf(from.restart_index != to.restart_index, StateGroup::RestartIndex);
     changes.AddIf(from.count_samples != to.count_samples, StateGroup::SampleCounter);
+    changes.AddIf(from.coverage_modulation != to.coverage_modulation,
+                  StateGroup::CoverageModulation);
     changes.AddIf(Differ(from.point_size, to.point_size) ||
                       from.polygon_mode != to.polygon_mode ||
                       from.smooth_lines != to.smooth_lines ||

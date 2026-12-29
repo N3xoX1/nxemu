@@ -92,6 +92,7 @@ struct StubSystemLoader : public ISystemloader
     bool GetActiveProgramContent(uint64_t program_id, ActiveProgramContent & out) override { return {}; }
     bool ReloadCheats() override { return {}; }
     bool SetCheatEnabled(uint32_t id, bool enabled) override { return {}; }
+    void OnHookedCall(uint32_t index, uint64_t * arguments) override {}
 };
 
 struct StubMemory : public IMemory
@@ -135,6 +136,7 @@ struct StubMemory : public IMemory
 
 struct StubSystemModulesBase : public ISystemModules
 {
+    void SystemReady(IFunctionHooks & functionHooks) override {}
     void StartEmulation() override {}
     void StopEmulation(bool wait) override {}
     bool IsValid() const override { return {}; }

@@ -3,7 +3,7 @@
 
 #include "joycon/irs.h"
 #include "device_interface.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 Joycon_IrsProtocol::Joycon_IrsProtocol(std::shared_ptr<JoyconHandle> handle) :
     JoyconCommonProtocol(std::move(handle))

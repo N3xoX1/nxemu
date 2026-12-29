@@ -20,8 +20,8 @@ bool TranslatorVisitor::thumb32_CLREX() {
     return true;
 }
 
-bool TranslatorVisitor::thumb32_DMB(Imm<4> /*option*/) {
-    ir.DataMemoryBarrier();
+bool TranslatorVisitor::thumb32_DMB(Imm<4> option) {
+    ir.DataMemoryBarrier(option);
     return true;
 }
 

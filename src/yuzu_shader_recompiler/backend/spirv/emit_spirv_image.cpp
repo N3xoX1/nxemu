@@ -6,11 +6,11 @@
 
 #include <boost/container/static_vector.hpp>
 
+#include "module_common/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv_instructions.h"
 #include "yuzu_shader_recompiler/backend/spirv/spirv_emit_context.h"
 #include "yuzu_shader_recompiler/frontend/ir/modifiers.h"
-#include "yuzu_common/logging/log.h"
 
 namespace Shader::Backend::SPIRV {
 namespace {
@@ -86,11 +86,17 @@ public:
             deriv_x_accum.push_back(ctx.OpCompositeExtract(ctx.F32[1], derivatives, i * 2));
             deriv_y_accum.push_back(ctx.OpCompositeExtract(ctx.F32[1], derivatives, i * 2 + 1));
         }
-        const Id derivatives_X{ctx.OpCompositeConstruct(
-            ctx.F32[num_derivatives], std::span{deriv_x_accum.data(), deriv_x_accum.size()})};
-        const Id derivatives_Y{ctx.OpCompositeConstruct(
-            ctx.F32[num_derivatives], std::span{deriv_y_accum.data(), deriv_y_accum.size()})};
-        Add(spv::ImageOperandsMask::Grad, derivatives_X, derivatives_Y);
+        if (num_derivatives == 1) {
+            // A 1D image takes scalar derivatives; F32[1] is the scalar type, which can't be the
+            // result of a composite construct.
+            Add(spv::ImageOperandsMask::Grad, deriv_x_accum[0], deriv_y_accum[0]);
+        } else {
+            const Id derivatives_X{ctx.OpCompositeConstruct(
+                ctx.F32[num_derivatives], std::span{deriv_x_accum.data(), deriv_x_accum.size()})};
+            const Id derivatives_Y{ctx.OpCompositeConstruct(
+                ctx.F32[num_derivatives], std::span{deriv_y_accum.data(), deriv_y_accum.size()})};
+            Add(spv::ImageOperandsMask::Grad, derivatives_X, derivatives_Y);
+        }
         AddOffset(ctx, offset, ImageGradientOffsetAllowed);
         if (has_lod_clamp) {
             Add(spv::ImageOperandsMask::MinLod, lod_clamp);

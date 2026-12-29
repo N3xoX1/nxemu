@@ -12,46 +12,19 @@
 
 #include <cstdint>
 #include "common/polyfill_thread.h"
+#include "yuzu_video_core/gpu_ticks.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace Vulkan {
 
 class Device;
 
-class MasterSemaphore {
+class MasterSemaphore : public VideoCommon::GpuTicks {
     using Waitable = std::pair<uint64_t, vk::Fence>;
 
 public:
     explicit MasterSemaphore(const Device& device);
     ~MasterSemaphore();
-
-    /// Returns the current logical tick.
-    [[nodiscard]] uint64_t CurrentTick() const noexcept {
-        return current_tick.load(std::memory_order_acquire);
-    }
-
-    /// Returns the last known GPU tick.
-    [[nodiscard]] uint64_t KnownGpuTick() const noexcept {
-        return gpu_tick.load(std::memory_order_acquire);
-    }
-
-    /// Lock-free atomic views for ResourceLifetimeManager (G1.1 / T10).
-    [[nodiscard]] const std::atomic<uint64_t>* CurrentTickPtr() const noexcept {
-        return &current_tick;
-    }
-    [[nodiscard]] const std::atomic<uint64_t>* KnownGpuTickPtr() const noexcept {
-        return &gpu_tick;
-    }
-
-    /// Returns true when a tick has been hit by the GPU.
-    [[nodiscard]] bool IsFree(uint64_t tick) const noexcept {
-        return KnownGpuTick() >= tick;
-    }
-
-    /// Advance to the logical tick and return the old one
-    [[nodiscard]] uint64_t NextTick() noexcept {
-        return current_tick.fetch_add(1, std::memory_order_release);
-    }
 
     /// Refresh the known GPU tick
     void Refresh();
@@ -85,8 +58,6 @@ private:
 private:
     const Device& device;             ///< Device.
     vk::Semaphore semaphore;          ///< Timeline semaphore.
-    std::atomic<uint64_t> gpu_tick{0};     ///< Current known GPU tick.
-    std::atomic<uint64_t> current_tick{1}; ///< Current logical tick.
     std::mutex wait_mutex;
     std::mutex free_mutex;
     std::condition_variable free_cv;

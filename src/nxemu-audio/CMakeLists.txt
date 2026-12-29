@@ -59,7 +59,7 @@ target_compile_definitions(nxemu-audio PRIVATE
 target_link_libraries(nxemu-audio PRIVATE
     common
     yuzu_common
-    yuzu_module_setup
+    module_common
     fmt::fmt
     Opus::opus
     cubeb

@@ -15,7 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "yuzu_common/crash_dump.h"
+#include "nxemu-core/crash_dump.h"
 
 // Stands in for the lock of the dynamic linker, held by a thread that crashed as well.
 static volatile std::sig_atomic_t linker_locked = 0;

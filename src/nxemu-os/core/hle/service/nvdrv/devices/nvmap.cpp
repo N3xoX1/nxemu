@@ -6,8 +6,6 @@
 #include <cstring>
 
 #include "common/alignment.h"
-#include "yuzu_common/assert_format.h"
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_page_table.h"
 #include "core/hle/kernel/k_process.h"
@@ -16,6 +14,8 @@
 #include "core/hle/service/nvdrv/devices/ioctl_serialization.h"
 #include "core/hle/service/nvdrv/devices/nvmap.h"
 #include "core/memory.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 
 using Core::Memory::YUZU_PAGESIZE;
 

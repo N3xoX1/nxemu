@@ -4,7 +4,6 @@
 #include <chrono>
 #include <tuple>
 #include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include <array>
 #include <cstdint>
@@ -22,6 +21,7 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/sm/sm.h"
 #include "core/hle/service/sm/sm_controller.h"
+#include "module_common/log.h"
 
 namespace Service::SM {
 

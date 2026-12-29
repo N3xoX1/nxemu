@@ -146,7 +146,7 @@ jobs:
               -DNXEMU_THINLTO_CACHE_DIR="$NXEMU_THINLTO_CACHE_DIR" \
               -DNXEMU_LINE_TABLES=ON \
               -DNXEMU_BUILD_UI_SETTINGS_TESTS=ON \
-              -DNXEMU_BUILD_TESTS=ON -DNXEMU_BUILD_PLATFORM_TESTS=OFF -DNXEMU_BUILD_FAST_TESTS=OFF
+              -DNXEMU_BUILD_TESTS=ON -DNXEMU_BUILD_PLATFORM_TESTS=ON -DNXEMU_BUILD_FAST_TESTS=OFF
             cmake --build "$build_directory" --config Release --target nxemu_moltenvk --parallel "$NXEMU_BUILD_JOBS"
             mkdir -p "$NXEMU_MOLTENVK_CACHE_DIR"
             cp "$build_directory/external/moltenvk/fork/Package/Latest/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib" "$runtime"
@@ -170,12 +170,12 @@ jobs:
             -DNXEMU_MOLTENVK_PREBUILT="$NXEMU_MOLTENVK_CACHE_DIR/libMoltenVK.dylib" \
             -DNXEMU_LINE_TABLES=ON \
             -DNXEMU_BUILD_UI_SETTINGS_TESTS=ON \
-            -DNXEMU_BUILD_TESTS=ON -DNXEMU_BUILD_PLATFORM_TESTS=OFF -DNXEMU_BUILD_FAST_TESTS=OFF
+            -DNXEMU_BUILD_TESTS=ON -DNXEMU_BUILD_PLATFORM_TESTS=ON -DNXEMU_BUILD_FAST_TESTS=OFF
 
       - name: Test
         working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
         run: |
-          cmake --build "${NXEMU_BUILD_DIRECTORY:-build}" --target nxemu_ui_settings_tests nxemu_unit_tests --parallel "${NXEMU_BUILD_JOBS:-2}"
+          cmake --build "${NXEMU_BUILD_DIRECTORY:-build}" --target nxemu_ui_settings_tests nxemu_unit_tests nxemu_platform_tests --parallel "${NXEMU_BUILD_JOBS:-2}"
           ctest --test-dir "${NXEMU_BUILD_DIRECTORY:-build}" --output-on-failure --no-tests=error
 
       - name: Compiler cache statistics

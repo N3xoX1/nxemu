@@ -7,10 +7,10 @@
 #include <iterator>
 #include <utility>
 
-#include "yuzu_common/logging/log.h"
 #include "core/file_sys/partition_filesystem.h"
 #include "core/file_sys/vfs/vfs_offset.h"
 #include "core/loader/loader.h"
+#include "module_common/log.h"
 
 namespace FileSys {
 

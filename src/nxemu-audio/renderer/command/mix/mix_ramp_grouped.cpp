@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "nxemu-audio/renderer/command/mix/mix_ramp_grouped.h"
+#include "module_common/log.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/mix/mix_ramp.h"
-#include "yuzu_common/logging/log.h"
 
 void MixRampGroupedCommand::Dump(const CommandListProcessor & processor, std::string & string)
 {

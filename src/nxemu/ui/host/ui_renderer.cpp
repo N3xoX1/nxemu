@@ -1,6 +1,7 @@
 #include "ui_renderer.h"
 #include "machine_usage.h"
 #include "ui_renderer_internal.h"
+#include <module_common/log.h>
 #include <nxemu/ui/applets/image_blur.h>
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/FileInterface.h>
@@ -11,7 +12,6 @@
 #include <memory>
 #include <string_view>
 #include <common/stb.h>
-#include <yuzu_common/logging/log.h>
 #include <yuzu_video_core/vulkan_common/physical_devices.h>
 
 namespace

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "yuzu_common/thread_worker.h"
-#include "yuzu_video_core/engines/draw_manager.h"
+#include "common/cityhash.h"
+#include "yuzu_video_core/ir/draw_blocks.h"
+#include "yuzu_video_core/ir/state_changes.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
-#include "yuzu_video_core/renderer_vulkan/guest_recipe_input_cache.h"
 #include "yuzu_video_core/shader_profile_journal.h"
 #include "yuzu_video_core/shader_profile_runtime.h"
 #include <algorithm>
@@ -17,13 +18,14 @@
 
 namespace Vulkan
 {
-// Register writes only mark changed input groups. Exact input memoization avoids
-// canonical capture for recently known recipes. Exact dedup uses a non-cryptographic
-// hash; resource SHA-256 and file I/O run on the cache worker.
+// Records the state each pipeline of a game is drawn with, from the GPU IR blocks. The state is
+// kept from draw to draw and only the groups that changed are read again. Draws with inputs seen
+// lately are recognized by a non-cryptographic hash; resource SHA-256 and file I/O run on the
+// cache worker.
 class GuestPipelineRecorder
 {
-    using Engine = Tegra::Engines::Maxwell3D;
     using Entry = VideoCommon::ShaderProfile::Journal::Entry;
+    using GroupMask = VideoCommon::IR::GroupMask;
     struct StageSample {
         uint64_t* total{};
         std::chrono::steady_clock::time_point start{};
@@ -37,6 +39,8 @@ class GuestPipelineRecorder
     };
 
 public:
+    using Prefix = std::array<uint32_t, 104>;
+
     GuestPipelineRecorder(std::filesystem::path path_, Common::ThreadWorker & writer_) :
         path(std::move(path_)), writer(writer_)
     {
@@ -45,14 +49,7 @@ public:
             recorded.insert(VideoCommon::ShaderProfile::Journal::EntryDigest(entry));
         });
         loaded_recipes = recorded.size();
-        state_entries = std::make_unique<std::array<Entry, GuestRecipeInputCache<>::StateSlots>>();
         pending_writes.reserve(BatchEntries);
-        if (const char* trace=std::getenv("NXEMU_RECIPE_INPUT_TRACE"); trace && *trace) {
-            input_trace_path=std::filesystem::u8path(trace);
-            trace_inputs=true;
-            input_trace.reserve(524288);
-            input_cache.EnableDiagnosticKeys();
-        }
         if (saved.incomplete_tail) std::filesystem::resize_file(path, saved.valid_bytes);
         if (!std::filesystem::exists(path) || std::filesystem::file_size(path) == 0)
         {
@@ -88,75 +85,35 @@ public:
         }
     }
     // False during a frame that is not sampled: only new programs are observed
-    bool IsObserving() const noexcept { return !skip_frame; }
+    bool IsObserving() const noexcept { return !skip_frame && !failed; }
+    // source: the channel the blocks come from.
+    // changes: the groups that changed since the last call for this source, which keeps them
+    // until the recorder reads them and clears them. Skipped frames leave them there.
     // prefix_memo: storage that the caller keeps for these exact key prefix words,
     // zero until the recorder fills it; or null when there is none.
     // vertex_inputs: the mask the key's vertex attribute types went through
     // (FixedPipelineState::MaskUnusedState), all bits when no attribute was masked.
     template <typename Key>
-    void Observe(Engine & engine, const Key & key, const DynamicFeatures & features,
+    void Observe(const void* source, const VideoCommon::IR::DrawBlocks& blocks, GroupMask& changes,
+                 const Key & key, const DynamicFeatures & features,
                  uint64_t* prefix_memo = nullptr, uint64_t vertex_inputs = ~0ULL) noexcept
     {
-        static_assert(offsetof(Key, state) == 104 * sizeof(uint32_t));
-        // Once no recipe has been new for a while, only one random frame in sample_period
-        // is observed. Draws through a transition seen for the first time are always
-        // observed, with the rest of their frame. Skipped frames leave the register
-        // groups stale, so register writes skip their hash update too.
-        if (skip_frame && prefix_memo && *prefix_memo && channel == &engine) {
-            engine.dirty.shader_profile_stale = 0xffU;
-            return;
-        }
-        ObserveStateBytes(engine.dirty, engine.regs, engine.draw_manager->GetDrawState().topology,
-                          engine.engine_state, &engine, &key, &key.state, features, prefix_memo,
-                          vertex_inputs);
+        static_assert(offsetof(Key, state) == sizeof(Prefix));
+        ObserveBlocks(source, blocks, changes,
+                      [&key](Prefix& words) { std::memcpy(words.data(), &key, sizeof(words)); },
+                      &key.state, features, prefix_memo, vertex_inputs);
     }
-    // Backend-agnostic graphics observation using a lazy 104-word portable prefix
-    // (unique_hashes + cbuf_sizes + texture_pool) without a Vulkan FixedPipelineState.
-    // On the fast path (skip_frame, unchanged draw, or seen[] hit with a populated
-    // prefix_memo), fill_prefix is never invoked. Returns true only when a new recipe
-    // was recorded, optionally writing its projected state to recorded_state.
+    // The same without a Vulkan FixedPipelineState to compare with. fill_prefix writes the portable
+    // prefix words (unique_hashes + cbuf_sizes + texture_pool), and only runs when they are needed.
+    // Returns true only when a new recipe was recorded, with its projected state in recorded_state.
     template <typename FillPrefix>
-    bool ObservePrefix(Engine & engine, FillPrefix && fill_prefix, const DynamicFeatures & features,
-                       uint64_t* prefix_memo = nullptr, FixedPipelineState* recorded_state = nullptr) noexcept
+    bool ObservePrefix(const void* source, const VideoCommon::IR::DrawBlocks& blocks,
+                       GroupMask& changes, FillPrefix && fill_prefix,
+                       const DynamicFeatures & features, uint64_t* prefix_memo = nullptr,
+                       FixedPipelineState* recorded_state = nullptr) noexcept
     {
-        if (skip_frame && prefix_memo && *prefix_memo && channel == &engine) {
-            engine.dirty.shader_profile_stale = 0xffU;
-            return false;
-        }
-        const Engine::Regs::PrimitiveTopology topology = engine.draw_manager->GetDrawState().topology;
-        const Engine::EngineHint hint = engine.engine_state;
-        Engine::DirtyState& dirty = engine.dirty;
-        if (!timing) {
-            if (failed) return false;
-            if (channel == &engine && prefix_memo && *prefix_memo) {
-                if (dirty.shader_profile_changes == 0 &&
-                    dirty.shader_profile_registers[offsetof(Engine::Regs, alpha_test_enabled) / 4] != 0 &&
-                    topology == last_topology && hint == last_hint && *prefix_memo == last_prefix_id) {
-                    return false;
-                }
-                if (!trace_inputs && !resync_hashes && dirty.shader_profile_stale == 0 &&
-                    dirty.shader_profile_registers[offsetof(Engine::Regs, alpha_test_enabled) / 4] != 0) {
-                    const uint64_t fingerprint = Fingerprint(dirty.shader_profile_hashes, topology, hint,
-                                                        FeatureBits(features), *prefix_memo);
-                    const size_t slot = SeenSlot(fingerprint);
-                    if (seen[slot] == fingerprint || seen[slot ^ 1] == fingerprint) {
-                        if (*prefix_memo != last_prefix_id) {
-                            last_prefix_id = *prefix_memo;
-                            last_prefix_valid = false;
-                        }
-                        dirty.shader_profile_changes = 0;
-                        last_topology = topology;
-                        last_hint = hint;
-                        current_state = nullptr;
-                        return false;
-                    }
-                }
-            }
-        }
-        std::array<uint32_t, 104> prefix_words;
-        fill_prefix(prefix_words);
-        return ObserveStateBytes(dirty, engine.regs, topology, hint, &engine, prefix_words.data(),
-                                 nullptr, features, prefix_memo, ~0ULL, recorded_state);
+        return ObserveBlocks(source, blocks, changes, fill_prefix, nullptr, features, prefix_memo,
+                             ~0ULL, recorded_state);
     }
     // Called once per compute pipeline and session; the journal keeps first use.
     void ObserveCompute(std::span<const uint32_t, VideoCommon::ShaderProfile::Journal::ComputeWords> key) noexcept
@@ -178,63 +135,6 @@ public:
             LOG_ERROR(Render_Vulkan, "Automatic guest recipe recorder stopped: {}", e.what());
         }
     }
-    // Explicit engine inputs allow deterministic replay tests without constructing
-    // an emulated GPU. The live path above supplies exactly these same values.
-    template <typename Key>
-    void ObserveState(Engine::DirtyState& dirty, const Engine::Regs& regs,
-                      Engine::Regs::PrimitiveTopology topology, Engine::EngineHint hint,
-                      const void* source, const Key& key,
-                      const DynamicFeatures& features, uint64_t* prefix_memo = nullptr,
-                      uint64_t vertex_inputs = ~0ULL) noexcept
-    {
-        static_assert(offsetof(Key, state) == 104 * sizeof(uint32_t));
-        ObserveStateBytes(dirty, regs, topology, hint, source, &key, &key.state, features,
-                          prefix_memo, vertex_inputs);
-    }
-    bool ObserveStateBytes(Engine::DirtyState& dirty, const Engine::Regs& regs,
-                           Engine::Regs::PrimitiveTopology topology, Engine::EngineHint hint,
-                           const void* source, const void* prefix_bytes,
-                           const FixedPipelineState* expected_state,
-                           const DynamicFeatures& features, uint64_t* prefix_memo = nullptr,
-                           uint64_t vertex_inputs = ~0ULL,
-                           FixedPipelineState* recorded_state = nullptr) noexcept
-    {
-        // Keep the frequent unchanged draw path small enough to inline. The
-        // complete measured observer remains available when diagnostics are on.
-        if (!timing) {
-            if (failed) return false;
-            if (channel == source && dirty.shader_profile_changes == 0 &&
-                dirty.shader_profile_registers[offsetof(Engine::Regs, alpha_test_enabled) / 4] != 0 &&
-                topology == last_topology && hint == last_hint &&
-                (prefix_memo && *prefix_memo ? *prefix_memo == last_prefix_id
-                                             : last_prefix_valid && std::memcmp(last_prefix.data(), prefix_bytes, sizeof(last_prefix)) == 0)) return false;
-            // Most changed draws switch between already recorded recipes. Their exact
-            // inputs (register group hashes, program prefix id, topology, hint and
-            // features) are fingerprinted and checked against recently seen ones,
-            // without leaving this inline path.
-            if (channel == source && prefix_memo && *prefix_memo && !trace_inputs && !resync_hashes &&
-                dirty.shader_profile_stale == 0 &&
-                dirty.shader_profile_registers[offsetof(Engine::Regs, alpha_test_enabled) / 4] != 0) {
-                const uint64_t fingerprint = Fingerprint(dirty.shader_profile_hashes, topology, hint,
-                                                    FeatureBits(features), *prefix_memo);
-                const size_t slot = SeenSlot(fingerprint);
-                if (seen[slot] == fingerprint || seen[slot ^ 1] == fingerprint) {
-                    if (*prefix_memo != last_prefix_id) {
-                        last_prefix_id = *prefix_memo;
-                        last_prefix_valid = false;
-                    }
-                    dirty.shader_profile_changes = 0;
-                    last_topology = topology;
-                    last_hint = hint;
-                    // The previous state is unknown now; a later prefix-only miss captures again.
-                    current_state = nullptr;
-                    return false;
-                }
-            }
-        }
-        return ObserveChangedState(dirty, regs, topology, hint, source, prefix_bytes, expected_state,
-                                   features, prefix_memo, vertex_inputs, recorded_state);
-    }
     // Word 0 of a graphics entry: the dynamic features its key was projected with.
     static uint32_t FeatureBits(const DynamicFeatures& features) noexcept {
         return (features.has_extended_dynamic_state ? 1U : 0U) |
@@ -246,179 +146,80 @@ public:
             (features.has_vertex_stride_workaround ? 64U : 0U);
     }
 private:
-    // Never zero, so an empty slot never matches. A 64-bit collision can only skip
-    // recording one recipe, never change a recorded one.
-    static uint64_t Fingerprint(const std::array<uint64_t, Engine::DirtyState::ShaderProfileGroups>& hashes,
-                           Engine::Regs::PrimitiveTopology topology, Engine::EngineHint hint,
-                           uint32_t feature_bits, uint64_t prefix_id) noexcept {
-        uint64_t x = prefix_id * 0x9e3779b97f4a7c15ULL ^
-                (static_cast<uint64_t>(topology) | static_cast<uint64_t>(hint) << 16 |
-                 static_cast<uint64_t>(feature_bits) << 32) * 0xc2b2ae3d27d4eb4fULL;
-        for (const uint64_t hash : hashes) x = std::rotl(x, 25) ^ hash;
-        x *= 0xd6e8feb86659fd93ULL;
-        return (x ^ (x >> 32)) | 1;
-    }
-    static constexpr size_t SeenSlots = 16384;
-    static size_t SeenSlot(uint64_t fingerprint) noexcept { return (fingerprint >> 20) & (SeenSlots - 1); }
-    void RememberSeen(const Engine::DirtyState& dirty, Engine::Regs::PrimitiveTopology topology,
-                      Engine::EngineHint hint, uint32_t feature_bits) noexcept {
-        if (trace_inputs) return;
-        const uint64_t fingerprint = Fingerprint(dirty.shader_profile_hashes, topology, hint, feature_bits, last_prefix_id);
-        // Two ways per set: the newest replaces the older one.
-        const size_t slot = SeenSlot(fingerprint);
-        if (seen[slot] == fingerprint || seen[slot ^ 1] == fingerprint) return;
-        seen[slot ^ 1] = seen[slot];
-        seen[slot] = fingerprint;
-    }
-    bool ObserveChangedState(Engine::DirtyState& dirty, const Engine::Regs& regs,
-                      Engine::Regs::PrimitiveTopology topology, Engine::EngineHint hint,
-                      const void* source, const void* prefix_bytes,
-                      const FixedPipelineState* expected_state,
-                      const DynamicFeatures& features, uint64_t* prefix_memo, uint64_t vertex_inputs,
-                      FixedPipelineState* recorded_state) noexcept
+    template <typename FillPrefix>
+    bool ObserveBlocks(const void* source, const VideoCommon::IR::DrawBlocks& blocks,
+                       GroupMask& changes, FillPrefix && fill_prefix,
+                       const FixedPipelineState* expected_state, const DynamicFeatures& features,
+                       uint64_t* prefix_memo, uint64_t vertex_inputs,
+                       FixedPipelineState* recorded_state = nullptr) noexcept
     {
-        struct Sample
-        {
-            GuestPipelineRecorder & owner;
-            std::chrono::steady_clock::time_point start{};
-            explicit Sample(GuestPipelineRecorder & recorder) :
-                owner(recorder)
-            {
-                if (owner.timing) start = std::chrono::steady_clock::now();
-            }
-            ~Sample()
-            {
-                if (owner.timing)
-                {
-                    ++owner.calls;
-                    owner.elapsed_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
-                }
-            }
-        } sample(*this);
         if (failed) return false;
+        // Once no recipe has been new for a while, only one random frame in sample_period
+        // is observed. Draws through a transition seen for the first time are always
+        // observed, with the rest of their frame.
+        const uint64_t known_prefix = prefix_memo ? *prefix_memo : 0;
+        if (skip_frame && known_prefix && channel == source) return false;
+        const VideoCommon::IR::DrawArgs& args = blocks.command.args;
+        const bool same_draw = channel == source && args.topology == last_topology &&
+                               args.host_draw_parameters == last_host_draw_parameters;
+        if (same_draw && changes == 0 && known_prefix && known_prefix == last_prefix_id) return false;
+        const StageSample measured(timing, elapsed_ns);
+        if (timing) ++calls;
         try
         {
-            const bool untracked = dirty.shader_profile_registers[offsetof(Engine::Regs, alpha_test_enabled) / 4] == 0;
-            const bool full_capture = untracked || channel != source;
-            const bool changed = full_capture || dirty.shader_profile_changes != 0 ||
-                                 topology != last_topology || hint != last_hint;
-            // Two ids may stand for the same words after an eviction; that only
-            // costs a lookup, never a missed recipe.
-            const uint64_t known_prefix = prefix_memo ? *prefix_memo : 0;
-            // A first-seen transition is always observed, but between known pipelines it
-            // rarely holds a new recipe, so only a recorded recipe restarts full observation.
-            // It usually comes with new content, whose state variants show up in the same
-            // frame, so the rest of this frame is observed.
-            if (!known_prefix) {
+            if (!same_draw || changes != 0) {
+                RefreshState(blocks, channel == source ? changes : ~GroupMask{});
+                changes = 0;
+                channel = source;
+                last_topology = args.topology;
+                last_host_draw_parameters = args.host_draw_parameters;
+            }
+            Prefix prefix;
+            if (known_prefix) {
+                last_prefix_id = known_prefix;
+            } else {
+                // It usually comes with new content, whose state variants show up in the same
+                // frame, so the rest of this frame is observed. Between known pipelines it rarely
+                // holds a new recipe, so only a recorded recipe restarts full observation.
                 ++new_transitions;
                 skip_frame = false;
-            }
-            const bool prefix_changed = known_prefix ? known_prefix != last_prefix_id
-                                                     : !last_prefix_valid || std::memcmp(last_prefix.data(), prefix_bytes, sizeof(last_prefix)) != 0;
-            if (!changed && !prefix_changed) return false;
-            const uint32_t feature_bits = FeatureBits(features);
-            bool hit = false;
-            {
-                if (untracked) GuestPipelineState::Track(dirty);
-                const GuestRecipeInputCache<>::State* previous_state=current_state;
-                const Entry* previous_entry=previous_state ? previous_state->entry : nullptr;
-                const GuestRecipeInputCache<>::Result cached = [&] {
-                    StageSample measured(timing, input_lookup_wall_ns);
-                    // Input traces keep the exact word hashing so their keys stay comparable.
-                    if (trace_inputs)
-                        return input_cache.Find(regs, dirty.shader_profile_changes, full_capture,
-                                                topology, hint, feature_bits, prefix_bytes, prefix_changed, known_prefix);
-                    // Writes that bypass the engine's register path are caught by the
-                    // per-frame resync; a stale hash only costs a capture or one recording.
-                    uint64_t refresh = dirty.shader_profile_stale;
-                    if (full_capture || resync_hashes) refresh = GuestPipelineState::All;
-                    if (refresh & GuestPipelineState::All) input_cache.RefreshHashes(regs, dirty, refresh);
-                    dirty.shader_profile_stale = 0;
-                    resync_hashes = false;
-                    return input_cache.FindHashed(dirty.shader_profile_hashes, topology, hint, feature_bits,
-                                                  prefix_bytes, full_capture || prefix_changed, known_prefix);
-                }();
-                hit = cached.hit;
-                current_state = cached.state;
-                last_prefix_id = input_cache.PrefixId();
+                fill_prefix(prefix);
+                last_prefix_id = Hash(prefix.data(), sizeof(prefix)) | 1;
                 if (prefix_memo) *prefix_memo = last_prefix_id;
-                if (!input_trace_path.empty() && input_trace.size()<524288)
-                    input_trace.push_back(input_cache.DiagnosticKey());
-                if (timing) { ++capture_candidates; cached_state_hits += cached.hit; }
-                if (!cached.hit) {
-                    // Prefix changes select another program combination without
-                    // changing canonical register inputs. Find leaves projected
-                    // data intact until this caller replaces it, even on eviction.
-                    if (!changed && prefix_changed && previous_entry && (*previous_entry)[0]==feature_bits) {
-                        current_state->projected=previous_state->projected;
-                        candidate_entry=*previous_entry;
-                        ++prefix_capture_reuses;
-                    } else {
-                        const GuestPipelineState captured = [&] {
-                            StageSample measured(timing, capture_wall_ns);
-                            return GuestPipelineState::Capture(regs, topology, hint);
-                        }();
-                        ++captures;
-                        StageSample measured(timing, canonical_wall_ns);
-                        captured.WriteWords(std::span<uint32_t, GuestPipelineState::WordCount>(candidate_entry.data()+1, GuestPipelineState::WordCount));
-                        candidate_entry[0] = feature_bits;
-                        current_state->projected = captured.Project(features);
-                        if (timing) ++canonical_updates;
-                    }
-                }
-                channel = source;
-                dirty.shader_profile_changes = 0;
-                last_topology = topology;
-                last_hint = hint;
             }
-            if (prefix_changed || full_capture) {
-                // Pipelines keep a memo id for their prefix words, so the 416-byte copy is
-                // only needed for draws without one; those compare words, never a stale copy.
-                if (known_prefix && !full_capture) {
-                    last_prefix_valid = false;
-                } else {
-                    std::memcpy(last_prefix.data(), prefix_bytes, sizeof(last_prefix));
-                    last_prefix_valid = true;
-                }
+            const uint32_t feature_bits = FeatureBits(features);
+            const uint64_t fingerprint = Fingerprint(feature_bits);
+            const size_t slot = SeenSlot(fingerprint);
+            if (seen[slot] == fingerprint || seen[slot ^ 1] == fingerprint) return false;
+
+            if (known_prefix) fill_prefix(prefix);
+            FixedPipelineState projected = state.Project(features);
+            if (expected_state) {
+                FixedPipelineState expected{projected};
+                expected.MaskUnusedState(vertex_inputs);
+                if (expected != *expected_state)
+                    throw std::runtime_error("Automatic guest recipe projection mismatch");
             }
-            // A hit is a known recorded recipe for these exact inputs; its projection
-            // was checked when it was recorded.
-            if (hit && current_state->entry) {
-                if (timing) ++cached_recipe_hits;
-                RememberSeen(dirty, topology, hint, feature_bits);
-                return false;
+            Entry entry;
+            static_assert(1 + GuestPipelineState::WordCount + std::tuple_size_v<Prefix> ==
+                          std::tuple_size_v<Entry>);
+            entry[0] = feature_bits;
+            state.WriteWords(std::span<uint32_t, GuestPipelineState::WordCount>(entry.data() + 1, GuestPipelineState::WordCount));
+            std::copy(prefix.begin(), prefix.end(), entry.begin() + 1 + GuestPipelineState::WordCount);
+            const VideoCommon::ShaderProfile::Journal::Digest digest = VideoCommon::ShaderProfile::Journal::EntryDigest(entry);
+            const bool duplicate = recorded.contains(digest);
+            if (duplicate) {
+                ++duplicate_entries;
+            } else {
+                Record(entry, digest);
+                Discovery();
+                if (failed) return false;
+                if (recorded_state) *recorded_state = projected;
             }
-            if (expected_state && [&] {
-                    FixedPipelineState expected{current_state->projected};
-                    expected.MaskUnusedState(vertex_inputs);
-                    return expected != *expected_state;
-                }())
-                throw std::runtime_error("Automatic guest recipe projection mismatch");
-            if (current_state->entry) {
-                if (timing) ++cached_recipe_hits;
-                RememberSeen(dirty, topology, hint, feature_bits);
-                return false;
-            }
-            static_assert(GuestPipelineState::WordCount == 278);
-            std::memcpy(candidate_entry.data()+279, prefix_bytes, sizeof(last_prefix));
-            const auto [digest, duplicate] = [&] {
-                StageSample measured(timing, dedup_wall_ns);
-                const VideoCommon::ShaderProfile::Journal::Digest digest = VideoCommon::ShaderProfile::Journal::EntryDigest(candidate_entry);
-                return std::pair{digest, recorded.contains(digest)};
-            }();
-            // The state keeps its own copy: the next prefix-only miss starts from it.
-            Entry& kept = (*state_entries)[input_cache.SlotOf(current_state)];
-            kept = candidate_entry;
-            current_state->entry = &kept;
-            if (duplicate) { if (timing) ++duplicate_entries; RememberSeen(dirty, topology, hint, feature_bits); return false; }
-            Record(candidate_entry, digest);
-            Discovery();
-            if (!failed) {
-                RememberSeen(dirty, topology, hint, feature_bits);
-                if (recorded_state) *recorded_state = current_state->projected;
-                return true;
-            }
-            return false;
+            // Two ways per set: the newest replaces the older one.
+            seen[slot ^ 1] = seen[slot];
+            seen[slot] = fingerprint;
+            return !duplicate;
         }
         catch (const std::exception & e)
         {
@@ -428,6 +229,34 @@ private:
             return false;
         }
     }
+    static uint64_t Hash(const void* data, size_t size) noexcept {
+        return Common::CityHash64(static_cast<const char*>(data), size);
+    }
+    /// Reads the groups that changed, and what comes from the arguments of the draw
+    void RefreshState(const VideoCommon::IR::DrawBlocks& blocks, GroupMask groups) noexcept {
+        using VideoCommon::IR::GroupBit;
+        using VideoCommon::IR::StateGroup;
+        state.Refresh(blocks, groups);
+        const FixedPipelineState& s = state.complete;
+        const char* const bytes = reinterpret_cast<const char*>(&s);
+        constexpr size_t Attributes = offsetof(FixedPipelineState, attributes);
+        constexpr size_t Strides = offsetof(FixedPipelineState, vertex_strides);
+        constexpr size_t Capture = offsetof(FixedPipelineState, xfb_state);
+        state_hashes[0] = Hash(bytes, Attributes);
+        if ((groups & GroupBit(StateGroup::VertexInput)) != 0)
+            state_hashes[1] = Hash(bytes + Attributes, Strides - Attributes);
+        state_hashes[2] = Hash(bytes + Strides, Capture - Strides) ^ state.enabled_vertex_streams;
+        state_hashes[3] = s.xfb_enabled != 0 ? Hash(bytes + Capture, sizeof(s) - Capture) : 0;
+    }
+    // Never zero, so an empty slot never matches. A 64-bit collision can only skip
+    // recording one recipe, never change a recorded one.
+    uint64_t Fingerprint(uint32_t feature_bits) const noexcept {
+        const std::array<uint64_t, 6> inputs{state_hashes[0], state_hashes[1], state_hashes[2],
+                                        state_hashes[3], last_prefix_id, feature_bits};
+        return Hash(inputs.data(), sizeof(inputs)) | 1;
+    }
+    static constexpr size_t SeenSlots = 16384;
+    static size_t SeenSlot(uint64_t fingerprint) noexcept { return (fingerprint >> 20) & (SeenSlots - 1); }
     // Keeps a new entry's digest and queues its frame. Throws when the journal is full.
     void Record(const Entry& entry, const VideoCommon::ShaderProfile::Journal::Digest& digest)
     {
@@ -467,7 +296,6 @@ public:
     // Called on the GPU thread at frame boundaries and before shutdown drain.
     // Existing independently checked journal frames retain their exact layout.
     void Flush() noexcept {
-        if (++flushes % 16 == 0) resync_hashes = true;
         if (pending_writes.empty()) return;
         try {
             std::vector<VideoCommon::ShaderProfile::Journal::Entry> batch = std::move(pending_writes);
@@ -511,30 +339,19 @@ public:
         Flush();
         writer.WaitForRequests();
         failed = failed || writer_failed->load(std::memory_order_relaxed);
-        if (!input_trace_path.empty()) try {
-            std::ofstream trace(input_trace_path,std::ios::binary|std::ios::trunc);
-            trace.write("NXITR001",8);
-            trace.write(reinterpret_cast<const char*>(input_trace.data()),input_trace.size()*sizeof(input_trace.front()));
-            trace.flush();
-            if(!trace)LOG_WARNING(Render_Vulkan,"Cannot write bounded input-cache diagnostic trace");
-        } catch(const std::exception&) { LOG_WARNING(Render_Vulkan,"Cannot save input-cache diagnostic trace"); }
-        LOG_INFO(Render_Vulkan, "Automatic guest recipes: total_unique={} loaded={} new={} captures={} failed={} measured_observations={} observer_wall_ns={} frames={} skipped_frames={} wakes={} new_transitions={}", recorded.size(), loaded_recipes, recorded.size()-loaded_recipes, captures, failed, calls, elapsed_ns, frames, skipped_frames, wakes, new_transitions);
+        LOG_INFO(Render_Vulkan, "Automatic guest recipes: total_unique={} loaded={} new={} failed={} measured_observations={} observer_wall_ns={} frames={} skipped_frames={} wakes={} new_transitions={}", recorded.size(), loaded_recipes, recorded.size()-loaded_recipes, failed, calls, elapsed_ns, frames, skipped_frames, wakes, new_transitions);
         // All writer work is drained before this recorder is destroyed. Observer
         // time is elapsed steady-clock time, not per-thread CPU accounting.
         if (!report_path.empty() && write_metrics) try
             {
                 const VideoCommon::ShaderProfile::Journal::WriteMetrics & m = *write_metrics;
                 std::ofstream out(report_path, std::ios::binary | std::ios::trunc);
-                out << "{\"schema\":3,\"observer_timing_enabled\":true,\"observer_scope\":\"Observe only; excludes register revision tracking\",\"unique_recipes\":" << recorded.size()
-                    << ",\"loaded_recipes\":" << loaded_recipes << ",\"new_recipes\":" << recorded.size()-loaded_recipes << ",\"captures\":" << captures
-                    << ",\"prefix_capture_reuses\":" << prefix_capture_reuses
-                    << ",\"capture_candidates\":" << capture_candidates << ",\"cached_state_hits\":" << cached_state_hits << ",\"cached_recipe_hits\":" << cached_recipe_hits << ",\"input_lookup_wall_ns\":" << input_lookup_wall_ns << ",\"canonical_updates\":" << canonical_updates << ",\"duplicate_entries\":" << duplicate_entries
-                    << ",\"capture_wall_ns\":" << capture_wall_ns << ",\"canonical_wall_ns\":" << canonical_wall_ns
+                out << "{\"schema\":4,\"observer_timing_enabled\":true,\"observer_scope\":\"Observe only\",\"unique_recipes\":" << recorded.size()
+                    << ",\"loaded_recipes\":" << loaded_recipes << ",\"new_recipes\":" << recorded.size()-loaded_recipes
+                    << ",\"duplicate_entries\":" << duplicate_entries
                     << ",\"dedup_wall_ns\":" << dedup_wall_ns << ",\"enqueue_wall_ns\":" << enqueue_wall_ns
                     << ",\"failed\":" << failed << ",\"observed_draws\":" << calls << ",\"observer_wall_ns\":" << elapsed_ns
                     << ",\"observer_mean_ns_per_observation\":" << (calls?elapsed_ns/calls:0)
-                    << ",\"capture_mean_ns_per_capture\":" << (captures?capture_wall_ns/captures:0)
-                    << ",\"memo_storage_bytes\":" << input_cache.StorageBytes()
                     << ",\"worker_batches\":" << m.batches << ",\"worker_frames\":" << m.frames << ",\"worker_frame_bytes\":" << m.bytes
                     << ",\"worker_encoding_ns\":" << m.encoding_ns << ",\"worker_io_ns\":" << m.io_ns
                     << ",\"worker_cpu_ns\":" << m.cpu_ns << ",\"worker_cpu_samples\":" << m.cpu_samples
@@ -550,36 +367,23 @@ public:
 
 private:
     static constexpr size_t BatchEntries = 32;
-    std::filesystem::path input_trace_path;
-    std::vector<std::array<uint64_t,10>> input_trace;
     std::vector<Entry> pending_writes;
     std::shared_ptr<std::atomic_bool> writer_failed{std::make_shared<std::atomic_bool>(false)};
     std::filesystem::path path;
     Common::ThreadWorker & writer;
-    // Digests of every recorded recipe, and full copies only for the input cache's
-    // states (about 3 MB), instead of every recipe in full (about 220 MB for 140k).
+    // Digests of every recorded recipe instead of every recipe in full (about 220 MB for 140k).
     std::unordered_set<VideoCommon::ShaderProfile::Journal::Digest, VideoCommon::ShaderProfile::Journal::DigestHash> recorded;
-    std::unique_ptr<std::array<Entry, GuestRecipeInputCache<>::StateSlots>> state_entries;
-    GuestRecipeInputCache<> input_cache;
-    GuestRecipeInputCache<>::State* current_state{};
-    Entry candidate_entry{};
-    std::array<uint32_t, 104> last_prefix{};
+    // The state of the last observed draw, and hashes of its parts
+    GuestPipelineState state{};
+    std::array<uint64_t, 4> state_hashes{};
     uint64_t last_prefix_id{};
     const void* channel{};
-    uint64_t captures{}, calls{}, elapsed_ns{}, loaded_recipes{};
-    uint64_t prefix_capture_reuses{};
-    uint64_t canonical_updates{}, duplicate_entries{}, capture_candidates{}, cached_state_hits{}, cached_recipe_hits{};
-    uint64_t input_lookup_wall_ns{};
-    uint64_t capture_wall_ns{}, canonical_wall_ns{}, dedup_wall_ns{}, enqueue_wall_ns{};
-    Engine::Regs::PrimitiveTopology last_topology{};
-    Engine::EngineHint last_hint{};
+    VideoCommon::IR::Topology last_topology{};
+    uint8_t last_host_draw_parameters{};
+    std::array<uint64_t, SeenSlots> seen{};
+    uint64_t calls{}, elapsed_ns{}, loaded_recipes{}, duplicate_entries{}, dedup_wall_ns{}, enqueue_wall_ns{};
     bool failed{};
     bool timing{};
-    bool resync_hashes{true};
-    bool last_prefix_valid{};
-    bool trace_inputs{};
-    std::array<uint64_t, SeenSlots> seen{};
-    uint32_t flushes{};
     uint32_t sample_period{8};
     uint32_t quiet_limit{240};
     uint32_t quiet_frames{};

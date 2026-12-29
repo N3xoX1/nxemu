@@ -6,12 +6,12 @@
 #include <algorithm>
 #include <cstring>
 
+#include "module_common/log.h"
 #include "video_settings.h"
 #include "common/cityhash.h"
 #include "yuzu_video_core/address_types.h"
 #include <array>
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
 #include "common/alignment.h"
 #include "yuzu_video_core/engines/engine_upload.h"
@@ -404,7 +404,7 @@ void DmaPusher::ArmMemoryOperationSync()
     memory_operation_sync_ready.store(false, std::memory_order_relaxed);
     memory_operation_sync_state = MemoryOperationSyncState::Armed;
     PostBack([this]() {
-        rasterizer->SignalMemoryOperationFence([this]() {
+        rasterizer->SignalFence([this]() {
             memory_operation_sync_ready.store(true, std::memory_order_release);
             memory_operation_sync_ready.notify_one();
         });

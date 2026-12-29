@@ -9,13 +9,13 @@
 #include <optional>
 #include <vector>
 
-#include "yuzu_common/assert_format.h"
 #include "common/bit_util.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_common/common_funcs.h"
 #include <array>
 #include <cstdint>
 #include "core/fiber.h"
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/cpu_manager.h"
 #include "core/hardware_properties.h"

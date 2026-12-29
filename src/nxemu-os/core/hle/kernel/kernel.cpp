@@ -11,9 +11,9 @@
 #include <utility>
 
 #include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include <cstdint>
+#include "module_common/log.h"
 #include "yuzu_common/common_funcs.h"
 #include "common/thread.h"
 #include "yuzu_common/thread_worker.h"

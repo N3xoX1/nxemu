@@ -21,6 +21,9 @@
 #include "yuzu_video_core/host_shaders/convert_d32f_to_abgr8_frag_spv.h"
 #include "yuzu_video_core/host_shaders/convert_depth_to_float_frag_spv.h"
 #include "yuzu_video_core/host_shaders/convert_float_to_depth_frag_spv.h"
+#include "yuzu_video_core/host_shaders/broadcast_to_msaa_frag_spv.h"
+#include "yuzu_video_core/host_shaders/broadcast_to_msaa_sint_frag_spv.h"
+#include "yuzu_video_core/host_shaders/broadcast_to_msaa_uint_frag_spv.h"
 #include "yuzu_video_core/host_shaders/convert_non_msaa_to_msaa_frag_spv.h"
 #include "yuzu_video_core/host_shaders/convert_non_msaa_to_msaa_sint_frag_spv.h"
 #include "yuzu_video_core/host_shaders/convert_non_msaa_to_msaa_uint_frag_spv.h"
@@ -624,6 +627,9 @@ BlitImageHelper::BlitImageHelper(const Device& device_, Scheduler& scheduler_,
       convert_d32f_to_abgr8_frag(BuildShader(device, CONVERT_D32F_TO_ABGR8_FRAG_SPV)),
       convert_d24s8_to_abgr8_frag(BuildShader(device, CONVERT_D24S8_TO_ABGR8_FRAG_SPV)),
       convert_s8d24_to_abgr8_frag(BuildShader(device, CONVERT_S8D24_TO_ABGR8_FRAG_SPV)),
+      broadcast_to_msaa_frag(BuildShader(device, BROADCAST_TO_MSAA_FRAG_SPV)),
+      broadcast_to_msaa_sint_frag(BuildShader(device, BROADCAST_TO_MSAA_SINT_FRAG_SPV)),
+      broadcast_to_msaa_uint_frag(BuildShader(device, BROADCAST_TO_MSAA_UINT_FRAG_SPV)),
       convert_non_msaa_to_msaa_frag(BuildShader(device, CONVERT_NON_MSAA_TO_MSAA_FRAG_SPV)),
       convert_non_msaa_to_msaa_sint_frag(
           BuildShader(device, CONVERT_NON_MSAA_TO_MSAA_SINT_FRAG_SPV)),
@@ -656,7 +662,7 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
     const BlitImagePipelineKey key{
         .renderpass = dst_framebuffer->RenderPassVariant(color_scratch_mask),
         .operation = operation,
-        .samples = is_moltenvk ? dst_framebuffer->Samples() : VK_SAMPLE_COUNT_1_BIT,
+        .samples = dst_framebuffer->Samples(),
         .color_attachment_count =
             static_cast<uint8_t>(is_moltenvk ? dst_framebuffer->NumColorAttachments() : 1),
     };
@@ -688,7 +694,7 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
     const BlitImagePipelineKey key{
         .renderpass = dst_framebuffer->RenderPassVariant(color_scratch_mask),
         .operation = VideoCommon::IR::BlitOperation::SrcCopy,
-        .samples = is_moltenvk ? dst_framebuffer->Samples() : VK_SAMPLE_COUNT_1_BIT,
+        .samples = dst_framebuffer->Samples(),
         .color_attachment_count =
             static_cast<uint8_t>(is_moltenvk ? dst_framebuffer->NumColorAttachments() : 1),
     };
@@ -719,6 +725,7 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
         };
     }
     scheduler.RequestOutsideRenderPassOperationContext();
+    dst_framebuffer->LoadMixedSamplesColor();
     scheduler.Record([this, render_pass, framebuffer_handle, render_area, src_image_view, src_image,
                       src_sampler, dst_region, src_region, src_size, pipeline,
                       layout, clip](vk::CommandBuffer cmdbuf) {
@@ -751,6 +758,7 @@ void BlitImageHelper::BlitDepthStencil(const Framebuffer* dst_framebuffer,
     const BlitImagePipelineKey key{
         .renderpass = dst_framebuffer->RenderPass(),
         .operation = operation,
+        .samples = dst_framebuffer->Samples(),
     };
     const VkPipelineLayout layout =
         blit_stencil ? *two_textures_pipeline_layout : *one_texture_pipeline_layout;
@@ -1067,6 +1075,7 @@ void BlitImageHelper::ClearColor(const Framebuffer* dst_framebuffer, uint8_t col
     const BlitImagePipelineKey key{
         .renderpass = dst_framebuffer->RenderPass(),
         .operation = VideoCommon::IR::BlitOperation::BlendPremult,
+        .samples = dst_framebuffer->Samples(),
     };
     const VkPipeline pipeline = FindOrEmplaceClearColorPipeline(key);
     const VkPipelineLayout layout = *clear_color_pipeline_layout;
@@ -1121,8 +1130,7 @@ void BlitImageHelper::ClearDepthStencil(const Framebuffer* dst_framebuffer, bool
         .stencil_mask = stencil_mask,
         .stencil_compare_mask = stencil_compare_mask,
         .stencil_ref = stencil_ref,
-        .samples = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK ? dst_framebuffer->Samples()
-                                                                 : VK_SAMPLE_COUNT_1_BIT,
+        .samples = dst_framebuffer->Samples(),
     };
     const VkPipeline pipeline = FindOrEmplaceClearStencilPipeline(key);
     const VkPipelineLayout layout = *clear_color_pipeline_layout;
@@ -1395,6 +1403,50 @@ void BlitImageHelper::CopyToMSAA(RenderPassCache& render_pass_cache, VkImage dst
         MaxwellToVK::SurfaceFormat(device, FormatType::Optimal, true, format).format;
     CopyToMSAAImpl(renderpass, FindOrEmplaceMSAACopyPipeline(key), *msaa_copy_pipeline_layout,
                    dst_image, vk_format, src_image, vk_format, scale_x, scale_y, copies,
+                   aspect_info, false);
+}
+
+void BlitImageHelper::BroadcastToMSAA(RenderPassCache& render_pass_cache, VkImage dst_image,
+                                      VideoCore::Surface::PixelFormat format, VkImage src_image,
+                                      VkSampleCountFlagBits samples,
+                                      const VideoCommon::ImageCopy& copy) {
+    RenderPassKey renderpass_key{};
+    renderpass_key.color_formats.fill(VideoCore::Surface::PixelFormat::Invalid);
+    renderpass_key.color_formats[0] = format;
+    renderpass_key.depth_format = VideoCore::Surface::PixelFormat::Invalid;
+    renderpass_key.samples = samples;
+    const VkRenderPass renderpass = render_pass_cache.Get(renderpass_key);
+    const MSAACopyPipelineKey key{
+        .renderpass = renderpass,
+        .samples = samples,
+        .format_class = FormatClass(format),
+        .broadcast = true,
+    };
+    constexpr VkAccessFlags attachment_access =
+        VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    const MSAACopyAspectInfo aspect_info{
+        .src_view_aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+        .attachment_aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+        .src_barrier_aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+        .dst_barrier_aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+        .pre_src_access = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT |
+                          VK_ACCESS_TRANSFER_WRITE_BIT,
+        .pre_dst_access = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+        .pre_src_dst_access = VK_ACCESS_SHADER_READ_BIT,
+        .pre_dst_dst_access = attachment_access,
+        .pre_src_stages = VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
+                          VK_PIPELINE_STAGE_TRANSFER_BIT,
+        .pre_dst_stages =
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        .post_src_access = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+        .post_dst_access = attachment_access,
+        .post_src_stages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        .post_dst_stages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+    };
+    const VkFormat vk_format =
+        MaxwellToVK::SurfaceFormat(device, FormatType::Optimal, true, format).format;
+    CopyToMSAAImpl(renderpass, FindOrEmplaceMSAACopyPipeline(key), *msaa_copy_pipeline_layout,
+                   dst_image, vk_format, src_image, vk_format, 1, 1, std::span(&copy, 1),
                    aspect_info, false);
 }
 
@@ -1680,6 +1732,8 @@ VkPipeline BlitImageHelper::FindOrEmplaceDepthStencilPipeline(const BlitImagePip
     keys.push_back(key);
     const std::array stages =
         MakeStages(*full_screen_vert, blit_stencil ? *blit_depth_stencil_frag : *blit_depth_frag);
+    VkPipelineMultisampleStateCreateInfo multisample = PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisample.rasterizationSamples = key.samples;
     pipelines.push_back(device.GetLogical().CreateGraphicsPipeline({
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = nullptr,
@@ -1691,7 +1745,7 @@ VkPipeline BlitImageHelper::FindOrEmplaceDepthStencilPipeline(const BlitImagePip
         .pTessellationState = nullptr,
         .pViewportState = &PIPELINE_VIEWPORT_STATE_CREATE_INFO,
         .pRasterizationState = &PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .pMultisampleState = &PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        .pMultisampleState = &multisample,
         .pDepthStencilState = blit_stencil ? &PIPELINE_DEPTH_STENCIL_EXPORT_STATE_CREATE_INFO
                                            : &PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
         .pColorBlendState = &PIPELINE_COLOR_BLEND_STATE_GENERIC_CREATE_INFO,
@@ -1834,11 +1888,14 @@ VkPipeline BlitImageHelper::FindOrEmplaceMSAACopyPipeline(const MSAACopyPipeline
         return *msaa_copy_pipelines[index];
     }
     msaa_copy_keys.push_back(key);
-    VkShaderModule frag_module = *convert_non_msaa_to_msaa_frag;
+    VkShaderModule frag_module =
+        key.broadcast ? *broadcast_to_msaa_frag : *convert_non_msaa_to_msaa_frag;
     if (key.format_class == MSAACopyFormatClass::SignedInteger) {
-        frag_module = *convert_non_msaa_to_msaa_sint_frag;
+        frag_module =
+            key.broadcast ? *broadcast_to_msaa_sint_frag : *convert_non_msaa_to_msaa_sint_frag;
     } else if (key.format_class == MSAACopyFormatClass::UnsignedInteger) {
-        frag_module = *convert_non_msaa_to_msaa_uint_frag;
+        frag_module =
+            key.broadcast ? *broadcast_to_msaa_uint_frag : *convert_non_msaa_to_msaa_uint_frag;
     }
     const std::array stages = MakeStages(*clear_color_vert, frag_module);
     const VkPipelineMultisampleStateCreateInfo multisample_ci{
@@ -1846,8 +1903,8 @@ VkPipeline BlitImageHelper::FindOrEmplaceMSAACopyPipeline(const MSAACopyPipeline
         .pNext = nullptr,
         .flags = 0,
         .rasterizationSamples = key.samples,
-        .sampleShadingEnable = VK_TRUE,
-        .minSampleShading = 1.0f,
+        .sampleShadingEnable = key.broadcast ? VK_FALSE : VK_TRUE,
+        .minSampleShading = key.broadcast ? 0.0f : 1.0f,
         .pSampleMask = nullptr,
         .alphaToCoverageEnable = VK_FALSE,
         .alphaToOneEnable = VK_FALSE,

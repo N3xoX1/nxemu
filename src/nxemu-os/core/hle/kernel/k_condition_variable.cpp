@@ -3,7 +3,6 @@
 
 #include <optional>
 
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_condition_variable.h"
 #include "core/hle/kernel/k_process.h"
@@ -15,6 +14,7 @@
 #include "core/hle/kernel/svc_common.h"
 #include "core/hle/kernel/svc_results.h"
 #include "core/memory.h"
+#include "module_common/log.h"
 
 namespace Kernel {
 

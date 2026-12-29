@@ -4,7 +4,7 @@
 #include "core/core.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/kernel/svc.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Kernel::Svc {
 namespace {

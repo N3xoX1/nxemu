@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "nce/patcher.h"
+#include <nxemu-module-spec/operating_system.h>
 
 namespace
 {
@@ -163,6 +164,20 @@ void CavesFollowTheRange()
     Check(Untouched(switch1, module.text_words, 0x80), "Switch 1 range: cave svc #0x80 stays");
     std::puts("PASS: patch set caves follow the same range");
 }
+
+void FunctionHooksAreTrappedInCaves()
+{
+    for (const uint32_t hook : {FUNCTION_HOOK_SVC_FIRST, FUNCTION_HOOK_SVC_LAST})
+    {
+        const Module cave = TextAndCaveOf(hook);
+        Check(Trapped(Patch(Switch1MaxSvcId, cave), cave.text_words, hook), "Switch 1 range: the svc of a function hook in a cave is trapped");
+        const Module text = TextOf({hook});
+        Check(Untouched(Patch(Switch1MaxSvcId, text), FirstPatchedWord, hook), "the same word in .text stays data");
+    }
+    const Module past = TextAndCaveOf(FUNCTION_HOOK_SVC_LAST + 1);
+    Check(Untouched(Patch(Switch1MaxSvcId, past), past.text_words, FUNCTION_HOOK_SVC_LAST + 1), "a cave svc past the function hooks stays");
+    std::puts("PASS: the svc of a function hook is trapped in caves only");
+}
 } // namespace
 
 int main()
@@ -171,5 +186,6 @@ int main()
     Switch1RangeIsUnchanged();
     DefaultRangeTrapsEverySvc();
     CavesFollowTheRange();
+    FunctionHooksAreTrappedInCaves();
     return 0;
 }

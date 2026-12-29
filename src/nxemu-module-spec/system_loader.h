@@ -457,6 +457,7 @@ nxinterface ISystemloader
     virtual bool ReloadCheats() = 0;
     // Switches one cheat of the running game and saves the choice for its build
     virtual bool SetCheatEnabled(uint32_t id, bool enabled) = 0;
+    virtual void OnHookedCall(uint32_t index, uint64_t * arguments) = 0;
 };
 
 EXPORT ISystemloader * CALL CreateSystemLoader(ISystemModules & modules);

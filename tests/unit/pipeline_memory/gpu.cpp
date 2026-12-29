@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Native Vulkan test; embedded SPIR-V: #version 450, layout(local_size_x=1) in; void main() {}
+#include "module_common/log.h"
 #include "nxemu-video/video_settings.h"
 #include "common/dynamic_library.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pipeline.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"

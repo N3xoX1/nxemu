@@ -5,10 +5,10 @@
 #include <cstring>
 
 #include "drivers/virtual_amiibo.h"
+#include "module_common/log.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 
 constexpr PadIdentifier VIRTUAL_AMIIBO_IDENTIFIER = {
     .guid = Common::UUID{},

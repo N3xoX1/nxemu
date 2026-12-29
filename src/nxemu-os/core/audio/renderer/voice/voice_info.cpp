@@ -4,8 +4,8 @@
 #include "core/audio/renderer/memory/pool_mapper.h"
 #include "core/audio/renderer/voice/voice_context.h"
 #include "core/audio/renderer/voice/voice_info.h"
+#include "module_common/log.h"
 #include "nxemu-audio/renderer/voice/voice_state.h"
-#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
 

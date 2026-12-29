@@ -13,12 +13,12 @@
 #include <cctype>
 #include <exception>
 #include <fstream>
+#include <module_common/log.h>
 #include <set>
 #include <vector>
 #include <yuzu_common/fs/fs.h>
 #include <yuzu_common/fs/fs_util.h>
 #include <yuzu_common/fs/path_util.h>
-#include <yuzu_common/logging/log.h>
 
 namespace
 {

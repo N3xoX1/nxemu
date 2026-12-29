@@ -54,10 +54,6 @@ void SetGroupFlags(GroupFlags& table, IR::StateGroup group, std::initializer_lis
 /// The common flags of every group. A backend adds its own.
 GroupFlags CommonGroupFlags();
 
-/// The registers the blocks are made from change nothing themselves. The register tables of the
-/// backend must be set before.
-void TakeChangesFromBlocks(Tegra::Engines::Maxwell3D::DirtyState& dirty);
-
 /// Groups that no pipeline key reads, on any device
 constexpr IR::GroupMask NotInPipelineKey =
     IR::GroupRange(IR::StateGroup::Color0, IR::StateGroup::OutputSlots) |
@@ -86,7 +82,7 @@ inline void AddChanges(Tegra::Engines::Maxwell3D& maxwell3d, const IR::StateChan
     dirty.flags |= added;
     const IR::GroupMask key_groups = changes.groups & ~NotInPipelineKey;
     dirty.pipeline_key_changed |= (key_groups & ~dynamic_groups) != 0;
-    dirty.dynamic_state_changed |= (key_groups & dynamic_groups) != 0;
+    dirty.recipe_changes |= key_groups;
 }
 
 } // namespace VideoCommon::Dirty

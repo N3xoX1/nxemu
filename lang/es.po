@@ -2465,6 +2465,10 @@ msgid "Compiling the game's shaders"
 msgstr "Compilando los shaders del juego"
 
 #: src/nxemu/ui/views/loading_screen.cpp
+msgid "Compiling shaders"
+msgstr "Compilando shaders"
+
+#: src/nxemu/ui/views/loading_screen.cpp
 #: src/nxemu/ui/views/main_window.cpp
 msgid "Preparing shaders"
 msgstr "Preparando sombreadores"

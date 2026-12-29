@@ -8,17 +8,14 @@ ROOT = Path(__file__).resolve().parents[1] / "yuzu_video_core"
 NEUTRAL = {"ir", "lifetime", "coherence", "bindings"}
 FRONTEND = {"ir/maxwell_frontend.cpp", "ir/maxwell_frontend.h",
             "ir/maxwell_lowering.cpp", "ir/maxwell_lowering.h"}
-# These consumers compare against the original registers or serialize a guest recipe.
+# Only the decode side has registers. In verify mode these consumers compare with a copy of them.
 OBSERVERS = {
     "shader_cache.cpp": ("Mode::Verify",),
     "buffer_cache/buffer_cache.h": ("Mode::Verify",),
     "texture_cache/texture_cache.h": ("Mode::Verify", "DepthBufferInfo("),
     "renderer_metal/mtl_draw.cpp": ("::VerifyDrawContext(",),
-    "renderer_metal/mtl_pipeline_cache.cpp": ("GuestPipelineState::Capture(",),
     "renderer_vulkan/vk_draw_verify.cpp": ("const Maxwell& regs =",),
     "renderer_vulkan/vk_draw_state.cpp": ("VerifyViewports(", "VerifyScissors("),
-    "renderer_vulkan/vk_pipeline_cache.cpp": ("guest_recipe_probe->Observe(",),
-    "renderer_vulkan/guest_pipeline_recorder.h": ("ObserveStateBytes(",),
 }
 # Legacy type dependencies during migration. Do not let new consumers join this list.
 TYPE_USERS = {
@@ -56,10 +53,10 @@ def check(name, source):
             if ({"engines", "renderer_metal", "renderer_vulkan"} & set(parts)
                     or parts[-1].startswith(("maxwell_", "kepler_"))):
                 yield number, "engine or backend include in a neutral module"
-        if (neutral or consumer) and READ.search(line.partition("//")[0]):
+        if group not in {"engines", "capture"} and READ.search(line.partition("//")[0]):
             context = "\n".join(lines[max(0, number - 5):number])
             if not any(marker in context for marker in OBSERVERS.get(name, ())):
-                yield number, "read the lowered GPU command instead of live registers"
+                yield number, "read the lowered GPU command: the GPU thread has no registers"
 
 
 def main():

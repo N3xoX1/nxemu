@@ -4,7 +4,7 @@
 #pragma once
 
 #include <string>
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Network::VerifyUser {
 

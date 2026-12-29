@@ -13,8 +13,8 @@
 #include <cstring>
 #include <vector>
 
+#include "module_common/log.h"
 #include "nxemu-video/video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"

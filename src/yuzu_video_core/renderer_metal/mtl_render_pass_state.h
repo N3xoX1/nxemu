@@ -28,9 +28,19 @@ enum class StoreAction : uint8_t {
     Resolve,  ///< Resolve MSAA into the resolve texture and discard the source.
 };
 
+/// Draws the scheduler adds to a pass whose multisampled attachment stands in for the 1x target
+/// it resolves to, see Scheduler::WorkerLoadMixedSamples.
+struct MixedSamplesPipelines {
+    /// Copies the target into the attachment when the pass opens. Null when it can not be read.
+    MTL::RenderPipelineState* load{};
+    /// Resolves the attachment after the pass, only for the formats Metal does not resolve.
+    MTL::RenderPipelineState* resolve{};
+};
+
 struct ColorAttachment {
     MTL::Texture* texture{};
     MTL::Texture* resolve_texture{};
+    const MixedSamplesPipelines* mixed_samples{};
     std::array<double, 4> clear_color{};
     uint32_t level{};
     uint32_t slice{};
@@ -41,8 +51,8 @@ struct ColorAttachment {
 
     [[nodiscard]] bool operator==(const ColorAttachment& other) const noexcept {
         return texture == other.texture && resolve_texture == other.resolve_texture &&
-               level == other.level && slice == other.slice &&
-               resolve_level == other.resolve_level && resolve_slice == other.resolve_slice &&
+               mixed_samples == other.mixed_samples && level == other.level &&
+               slice == other.slice && resolve_level == other.resolve_level && resolve_slice == other.resolve_slice &&
                load_action == other.load_action && store_action == other.store_action &&
                clear_color == other.clear_color;
     }
@@ -116,6 +126,15 @@ struct RenderPassState {
 
     [[nodiscard]] bool operator!=(const RenderPassState& other) const noexcept {
         return !(*this == other);
+    }
+
+    [[nodiscard]] bool HasMixedSamples() const noexcept {
+        for (uint32_t i = 0; i < num_color; ++i) {
+            if (color[i].mixed_samples != nullptr) {
+                return true;
+            }
+        }
+        return false;
     }
 
     [[nodiscard]] bool HasAttachments() const noexcept {

@@ -1,11 +1,12 @@
 #include "module_base.h"
-#include <yuzu_common/logging/backend.h>
+#include "logging.h"
 #ifdef ANDROID
 #include <yuzu_common/android/java_bridge.h>
 #endif
 
 ModuleBase::ModuleBase() :
     m_moduleInfo({0}),
+    SystemReady(nullptr),
     EmulationStarting(nullptr),
     EmulationStopping(nullptr),
     ModuleCleanup(nullptr),
@@ -45,6 +46,7 @@ bool ModuleBase::Load(const char * fileName, IModuleNotification * notification,
     ModuleBase::tyModuleInitialize ModuleInitialize = nullptr;
     if (!m_lib.GetSymbol("ModuleInitialize", &ModuleInitialize) ||
         !m_lib.GetSymbol("ModuleCleanup", &ModuleCleanup) ||
+        !m_lib.GetSymbol("SystemReady", &SystemReady) ||
         !m_lib.GetSymbol("EmulationStarting", &EmulationStarting) ||
         !m_lib.GetSymbol("EmulationStopping", &EmulationStopping) ||
         !m_lib.GetSymbol("FlushSettings", &FlushSettings))
@@ -60,7 +62,7 @@ bool ModuleBase::Load(const char * fileName, IModuleNotification * notification,
     ModuleInterfaces interfaces = {0};
     interfaces.notification = notification;
     interfaces.settings = settings;
-    interfaces.logger = Common::Log::ModuleLogger();
+    interfaces.logger = LoggingModuleLogger();
 #ifdef ANDROID
     interfaces.java_vm = GetJavaVM();
     interfaces.native_library_class = GetNativeLibraryGlobalRef();
@@ -120,6 +122,7 @@ void ModuleBase::ModuleDone(bool callUnloadModule)
     }
     m_lib.Close();
     ModuleCleanup = nullptr;
+    SystemReady = nullptr;
     EmulationStarting = nullptr;
     EmulationStopping = nullptr;
     FlushSettings = nullptr;

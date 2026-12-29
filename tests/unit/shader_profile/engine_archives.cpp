@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The archives of single engines: what they hold is found, and damaged ones are left out with a
 // reason, without a crash, a large allocation or the loss of the other files.
+#include "module_common/log.h"
 #include "program_fixture.h"
 #include "video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/shader_profile_archives.h"
 #include "yuzu_video_core/shader_profile_codec.h"
 #include "yuzu_video_core/shader_profile_discovery.h"

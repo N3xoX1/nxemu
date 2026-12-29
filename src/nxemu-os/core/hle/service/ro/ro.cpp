@@ -11,8 +11,8 @@
 #include "common/scope_exit.h"
 #include <array>
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "core/hle/kernel/k_process.h"
+#include "module_common/log.h"
 
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/ipc_helpers.h"

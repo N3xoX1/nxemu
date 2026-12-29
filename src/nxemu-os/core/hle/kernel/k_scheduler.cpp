@@ -7,7 +7,6 @@
 #include "common/bit_util.h"
 #include <cstdint>
 #include "core/fiber.h"
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/cpu_manager.h"
@@ -18,6 +17,7 @@
 #include "core/hle/kernel/k_thread.h"
 #include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/physical_core.h"
+#include "module_common/log.h"
 
 namespace Kernel {
 

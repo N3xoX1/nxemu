@@ -17,7 +17,8 @@
 namespace NxCpu::Aot::Fault {
 
 enum Kind : uint8_t {
-    RetryCopy = 7,   // retry a native copy or single-page probe in the scalar guest routine
+    RetryCopy = 7,   // go on at resume_offset: a native copy or single-page probe that the scalar guest
+                     // routine retries, or a write mark outside the map
     LoadGpr = 0,     // data = destination GPR (zero-extended like movzx / mov r32)
     LoadXmm = 1,     // data = destination XMM (vmovd / vmovq / vmovups)
     StoreGpr = 2,    // data = source GPR, low `bytes`
@@ -29,15 +30,19 @@ enum Kind : uint8_t {
     HleCopy = 9,     // finish memcpy(rbx, rbp, rsi) in the memory callback: imm = offset after the copy,
                      // resume_offset = scalar guest routine when the callback declines
     HleFill = 10,    // same for memset(rbx, bpl, rsi)
+    Float = 11,      // code up to resume_offset that may raise an invalid operation (aot_float_trap.h)
 };
 
 // Stable name of an access across two compilations of one function, 0 = none
 constexpr uint32_t kSiteHle = 0x7FFFFFFF;
-constexpr uint32_t kSiteChecked = 0x80000000;  // the code tests for a GPU-held page before this access
+constexpr uint32_t kSiteChecked = 0x80000000;  // the code tests for a GPU-held page before this access, for an
+                                               // invalid operation before this one
 
 constexpr uint32_t SiteId(uint64_t block_offset, uint32_t op) {
     return (static_cast<uint32_t>((block_offset >> 2) & 0xFFFFF) << 11 | (op & 0x7FF)) + 1;
 }
+
+constexpr uint32_t kMxcsrInvalidMask = 0x80;
 
 struct Site {
     uint32_t host_offset = 0;    // faulting instruction, from the code blob start
@@ -168,70 +173,65 @@ struct PortableContext {
 };
 
 #if (defined(__linux__) || defined(__APPLE__)) && defined(__x86_64__)
-inline bool EmulatePosix(ucontext_t& uc, const Site& site, uintptr_t code_base) {
-    PortableContext ctx{};
+// Calls fn(register of the signal context, the same one of ctx, bytes) for each register
+template <class Fn>
+void ForEachPosix(ucontext_t& uc, PortableContext& ctx, const Fn& fn) {
 #if defined(__linux__)
     static constexpr int kLinuxGpr[16] = {
         REG_RAX, REG_RCX, REG_RDX, REG_RBX, REG_RSP, REG_RBP, REG_RSI, REG_RDI,
         REG_R8,  REG_R9,  REG_R10, REG_R11, REG_R12, REG_R13, REG_R14, REG_R15,
     };
-    const gregset_t& gregs = uc.uc_mcontext.gregs;
-    for (int i = 0; i < 16; ++i) {
-        Gpr(ctx, i) = static_cast<uint64_t>(gregs[kLinuxGpr[i]]);
-    }
-    ctx.Rip = static_cast<uint64_t>(gregs[REG_RIP]);
-    ctx.EFlags = static_cast<uint32_t>(gregs[REG_EFL]);
+    gregset_t& gregs = uc.uc_mcontext.gregs;
+    for (int i = 0; i < 16; ++i) fn(&gregs[kLinuxGpr[i]], &Gpr(ctx, i), 8);
+    fn(&gregs[REG_RIP], &ctx.Rip, 8);
+    fn(&gregs[REG_EFL], &ctx.EFlags, 4);
     if (uc.uc_mcontext.fpregs != nullptr) {
-        for (int i = 0; i < 16; ++i) {
-            std::memcpy(&Xmm(ctx, i), &uc.uc_mcontext.fpregs->_xmm[i], 16);
-        }
+        for (int i = 0; i < 16; ++i) fn(&uc.uc_mcontext.fpregs->_xmm[i], &Xmm(ctx, i), 16);
     }
 #elif defined(__APPLE__)
     decltype(uc.uc_mcontext->__ss)& ss = uc.uc_mcontext->__ss;
     decltype(uc.uc_mcontext->__fs)& fs = uc.uc_mcontext->__fs;
-    ctx.Rax = ss.__rax; ctx.Rcx = ss.__rcx; ctx.Rdx = ss.__rdx; ctx.Rbx = ss.__rbx;
-    ctx.Rsp = ss.__rsp; ctx.Rbp = ss.__rbp; ctx.Rsi = ss.__rsi; ctx.Rdi = ss.__rdi;
-    ctx.R8  = ss.__r8;  ctx.R9  = ss.__r9;  ctx.R10 = ss.__r10; ctx.R11 = ss.__r11;
-    ctx.R12 = ss.__r12; ctx.R13 = ss.__r13; ctx.R14 = ss.__r14; ctx.R15 = ss.__r15;
-    ctx.Rip = ss.__rip;
-    ctx.EFlags = static_cast<uint32_t>(ss.__rflags);
-    decltype(fs.__fpu_xmm0)* xmm_ptrs[16] = {
+    decltype(&ss.__rax) const gprs[16] = {
+        &ss.__rax, &ss.__rcx, &ss.__rdx, &ss.__rbx, &ss.__rsp, &ss.__rbp, &ss.__rsi, &ss.__rdi,
+        &ss.__r8,  &ss.__r9,  &ss.__r10, &ss.__r11, &ss.__r12, &ss.__r13, &ss.__r14, &ss.__r15,
+    };
+    decltype(fs.__fpu_xmm0)* const xmms[16] = {
         &fs.__fpu_xmm0,  &fs.__fpu_xmm1,  &fs.__fpu_xmm2,  &fs.__fpu_xmm3,
         &fs.__fpu_xmm4,  &fs.__fpu_xmm5,  &fs.__fpu_xmm6,  &fs.__fpu_xmm7,
         &fs.__fpu_xmm8,  &fs.__fpu_xmm9,  &fs.__fpu_xmm10, &fs.__fpu_xmm11,
         &fs.__fpu_xmm12, &fs.__fpu_xmm13, &fs.__fpu_xmm14, &fs.__fpu_xmm15,
     };
     for (int i = 0; i < 16; ++i) {
-        std::memcpy(&Xmm(ctx, i), xmm_ptrs[i], 16);
+        fn(gprs[i], &Gpr(ctx, i), 8);
+        fn(xmms[i], &Xmm(ctx, i), 16);
     }
+    fn(&ss.__rip, &ctx.Rip, 8);
+    fn(&ss.__rflags, &ctx.EFlags, 4);
 #endif
+}
 
-    if (!Emulate(ctx, site, code_base)) {
-        return false;
-    }
+inline void ReadPosix(ucontext_t& uc, PortableContext& ctx) {
+    ForEachPosix(uc, ctx, [](const void* signal, void* portable, size_t bytes) { std::memcpy(portable, signal, bytes); });
+}
 
+inline void WritePosix(ucontext_t& uc, PortableContext& ctx) {
+    ForEachPosix(uc, ctx, [](void* signal, const void* portable, size_t bytes) { std::memcpy(signal, portable, bytes); });
+}
+
+// Null when the context has none
+inline uint32_t* PosixMxcsr(ucontext_t& uc) {
 #if defined(__linux__)
-    gregset_t& out_gregs = uc.uc_mcontext.gregs;
-    out_gregs[REG_RIP] = static_cast<greg_t>(ctx.Rip);
-    out_gregs[REG_EFL] = static_cast<greg_t>((static_cast<uint64_t>(out_gregs[REG_EFL]) & ~uint64_t{0xFFFFFFFFu}) | ctx.EFlags);
-    if (site.kind == LoadGpr && site.data_reg < 16) {
-        out_gregs[kLinuxGpr[site.data_reg]] = static_cast<greg_t>(Gpr(ctx, site.data_reg));
-    } else if (site.kind == LoadXmm && site.data_reg < 16 && uc.uc_mcontext.fpregs != nullptr) {
-        std::memcpy(&uc.uc_mcontext.fpregs->_xmm[site.data_reg], &Xmm(ctx, site.data_reg), 16);
-    }
-#elif defined(__APPLE__)
-    ss.__rip = ctx.Rip;
-    ss.__rflags = (ss.__rflags & ~uint64_t{0xFFFFFFFFu}) | ctx.EFlags;
-    if (site.kind == LoadGpr && site.data_reg < 16) {
-        uint64_t* gpr_ptrs[16] = {
-            &ss.__rax, &ss.__rcx, &ss.__rdx, &ss.__rbx, &ss.__rsp, &ss.__rbp, &ss.__rsi, &ss.__rdi,
-            &ss.__r8,  &ss.__r9,  &ss.__r10, &ss.__r11, &ss.__r12, &ss.__r13, &ss.__r14, &ss.__r15,
-        };
-        *gpr_ptrs[site.data_reg] = Gpr(ctx, site.data_reg);
-    } else if (site.kind == LoadXmm && site.data_reg < 16) {
-        std::memcpy(xmm_ptrs[site.data_reg], &Xmm(ctx, site.data_reg), 16);
-    }
+    return uc.uc_mcontext.fpregs ? &uc.uc_mcontext.fpregs->mxcsr : nullptr;
+#else
+    return &uc.uc_mcontext->__fs.__fpu_mxcsr;
 #endif
+}
+
+inline bool EmulatePosix(ucontext_t& uc, const Site& site, uintptr_t code_base) {
+    PortableContext ctx{};
+    ReadPosix(uc, ctx);
+    if (!Emulate(ctx, site, code_base)) return false;
+    WritePosix(uc, ctx);
     return true;
 }
 #endif

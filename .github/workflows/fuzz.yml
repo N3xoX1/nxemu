@@ -1,0 +1,63 @@
+name: Fuzz
+# Random ARM64 programs through the AOT compiler and the JIT, with new seeds each night.
+on:
+  schedule:
+    - cron: '43 1 * * *'
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes of fuzzing on each system
+        default: '30'
+      seed:
+        description: First seed (default, the date)
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fuzz:
+    # Not in the forks, where nobody reads the result
+    if: ${{ github.event_name != 'schedule' || !github.event.repository.fork }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      MINUTES: ${{ inputs.minutes || '30' }}
+      SEED: ${{ inputs.seed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - name: Fetch submodules
+        run: git submodule update --init --depth 1 --jobs 6 -- external/boost external/fmt external/mcl external/robin-map external/xbyak external/zstd
+      - name: Build
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            cmake -S tools/c20-spike -B build-fuzz -A x64
+          else
+            cmake -S tools/c20-spike -B build-fuzz -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          fi
+          cmake --build build-fuzz --config Release --parallel 4
+          # Visual Studio puts the programs in a folder of their own
+          if [ -d build-fuzz/Release ]; then echo "PROGRAMS=build-fuzz/Release"; else echo "PROGRAMS=build-fuzz"; fi >> "$GITHUB_ENV"
+      - name: Unit tests
+        run: ctest --test-dir build-fuzz -C Release --output-on-failure --timeout 300
+      - name: Fuzz
+        run: python3 tools/fuzz_nightly.py "$PROGRAMS" --minutes "$MINUTES" ${SEED:+--seed "$SEED"} --out fuzz-report
+      # The seeds and the programs that failed
+      - name: Keep the failures
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-failures-${{ matrix.os }}-${{ github.run_id }}
+          path: fuzz-report
+          if-no-files-found: ignore
+          retention-days: 90

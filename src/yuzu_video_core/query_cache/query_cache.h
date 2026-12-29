@@ -15,14 +15,15 @@
 
 #include "common/alignment.h"
 #include "common/asserts.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include "video_settings.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/query_cache/bank_base.h"
 #include "yuzu_video_core/query_cache/query_base.h"
@@ -190,9 +191,9 @@ struct QueryCacheBase<Traits>::QueryCacheBaseImpl {
     Tegra::GPU& gpu;
     std::array<StreamerInterface*, static_cast<size_t>(QueryType::MaxQueryTypes)> streamers;
     uint64_t streamer_mask;
-    std::mutex flush_guard;
+    Common::NamedMutex flush_guard{"query flushes"};
     std::deque<uint64_t> flushes_pending;
-    std::mutex unregister_mutex;
+    Common::NamedMutex unregister_mutex{"query unregister"};
     std::vector<QueryCacheBase<Traits>::QueryLocation> pending_unregister;
     /// Reports UnregisterPending took from pending_unregister, kept to reuse its storage.
     std::vector<QueryCacheBase<Traits>::QueryLocation> unregistering;
@@ -202,7 +203,7 @@ struct QueryCacheBase<Traits>::QueryCacheBaseImpl {
         page_overflow;
     // Serializes guest RAM writebacks on GPUFencingThread with InvalidateRegion barriers and
     // conflicting fast_payload publications. Never acquired by CounterReport on the normal hot path.
-    std::mutex writeback_mutex;
+    Common::NamedMutex writeback_mutex{"query writeback"};
     // Active InvalidateRegion barriers waiting for writeback_mutex (closes concurrent-invalidator
     // race without taking writeback_mutex on non-query invalidations).
     std::atomic<uint32_t> pending_invalidate_barriers{};
@@ -824,31 +825,25 @@ bool QueryCacheBase<Traits>::AccelerateHostConditionalRendering() {
         };
     };
 
-    Tegra::Engines::Maxwell3D::Regs& regs = maxwell3d->regs;
-    if (regs.render_enable_override != Maxwell::Regs::RenderEnable::Override::UseRenderEnable) {
+    const VideoCommon::IR::Predicate& predicate = maxwell3d->CurrentPredicate();
+    const GPUVAddr address = predicate.address;
+    using Mode = VideoCommon::IR::Predicate::Mode;
+    switch (predicate.mode) {
+    case Mode::Disabled:
+    case Mode::Never:
         impl->runtime.EndHostConditionalRendering();
         return false;
-    }
-    const ComparisonMode mode = static_cast<ComparisonMode>(regs.render_enable.mode);
-    const GPUVAddr address = regs.render_enable.Address();
-    switch (mode) {
-    case ComparisonMode::True:
-        impl->runtime.EndHostConditionalRendering();
-        return false;
-    case ComparisonMode::False:
-        impl->runtime.EndHostConditionalRendering();
-        return false;
-    case ComparisonMode::Conditional: {
+    case Mode::Conditional: {
         VideoCommon::LookupData object_1{gen_lookup(address)};
         return impl->runtime.HostConditionalRenderingCompareValue(object_1, qc_dirty);
     }
-    case ComparisonMode::IfEqual: {
+    case Mode::IfEqual: {
         VideoCommon::LookupData object_1{gen_lookup(address)};
         VideoCommon::LookupData object_2{gen_lookup(address + 16)};
         return impl->runtime.HostConditionalRenderingCompareValues(object_1, object_2, qc_dirty,
                                                                    true);
     }
-    case ComparisonMode::IfNotEqual: {
+    case Mode::IfNotEqual: {
         VideoCommon::LookupData object_1{gen_lookup(address)};
         VideoCommon::LookupData object_2{gen_lookup(address + 16)};
         return impl->runtime.HostConditionalRenderingCompareValues(object_1, object_2, qc_dirty,
@@ -910,12 +905,6 @@ bool QueryCacheBase<Traits>::HasUncommittedFlushes() const {
 template <typename Traits>
 bool QueryCacheBase<Traits>::HasUnfencedReports() const {
     return impl->has_unfenced_reports;
-}
-
-template <typename Traits>
-bool QueryCacheBase<Traits>::ShouldWaitAsyncFlushes() {
-    std::scoped_lock lk(impl->flush_guard);
-    return !impl->flushes_pending.empty() && impl->flushes_pending.front() != 0ULL;
 }
 
 template <typename Traits>

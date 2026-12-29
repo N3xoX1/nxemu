@@ -6,7 +6,7 @@
 #include "core/hle/service/am/service/window_controller.h"
 #include "core/hle/service/am/window_system.h"
 #include "core/hle/service/cmif_serialization.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Service::AM {
 

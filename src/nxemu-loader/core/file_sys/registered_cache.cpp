@@ -11,13 +11,13 @@
 #include "core/file_sys/vfs/vfs_concat.h"
 #include "core/file_sys/vfs/vfs_ivirtualfile.h"
 #include "core/loader/loader.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_common/fs/path_util.h"
 #include "common/hex_util.h"
 #include <array>
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
-#include "yuzu_common/assert_format.h"
 #include <algorithm>
 #include <common/sha256.h>
 #include <cstring>

@@ -19,7 +19,7 @@
 #include <utility>
 
 #include "frontend/emu_window.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_common/nvdata.h"
 #include "common/polyfill_thread.h"
 #include "common/asserts.h"
@@ -38,6 +38,7 @@
 #include "yuzu_video_core/gpu_thread.h"
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/host1x/syncpoint_manager.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/renderer_base.h"
 #include "yuzu_video_core/shader_notify.h"
@@ -280,6 +281,7 @@ struct GPU::Impl :
 
     void WaitForSyncOperation(const uint64_t fence)
     {
+        Common::LockOrder::Wait(this, Common::LockOrder::GpuExecution);
         std::unique_lock lck{sync_request_mutex};
         sync_request_cv.wait(lck, [this, fence] {
             return CurrentSyncRequestFence() >= fence || sync_requests_dropped;

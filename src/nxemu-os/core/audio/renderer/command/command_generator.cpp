@@ -8,6 +8,7 @@
 #include "core/audio/renderer/behavior/behavior_info.h"
 #include "core/audio/renderer/command/command_buffer.h"
 #include "core/audio/renderer/command/command_generator.h"
+#include "module_common/log.h"
 #include "nxemu-audio/renderer/command/command_list_header.h"
 #include "core/audio/renderer/effect/aux_.h"
 #include "core/audio/renderer/effect/biquad_filter.h"
@@ -23,7 +24,6 @@
 #include "core/audio/renderer/splitter/splitter_context.h"
 #include "core/audio/renderer/voice/voice_context.h"
 #include "common/alignment.h"
-#include "yuzu_common/logging/log.h"
 
 namespace AudioCore::Renderer {
 

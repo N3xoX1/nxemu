@@ -18,6 +18,7 @@
 #include "yuzu_common/nvdata.h"
 #include "yuzu_video_core/cdma_pusher.h"
 #include "yuzu_video_core/framebuffer_config.h"
+#include "yuzu_video_core/lock_order.h"
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/video.h>
 
@@ -147,8 +148,8 @@ class MemoryManager;
 
 /// Locks of the decode thread and of the GPU thread, see GPU::LockExecution
 struct ExecutionLock {
-    std::unique_lock<std::recursive_mutex> decode;
-    std::unique_lock<std::recursive_mutex> execution;
+    std::unique_lock<Common::NamedRecursiveMutex> decode;
+    std::unique_lock<Common::NamedRecursiveMutex> execution;
 };
 
 class GPU final {

@@ -6,7 +6,6 @@
 #include <cstring>
 #include <ctime>
 #include <fmt/chrono.h>
-#include "yuzu_common/logging/log.h"
 #include "common/swap.h"
 #include <cstdint>
 #include "core/core.h"
@@ -15,6 +14,7 @@
 #include "core/hle/service/fatal/fatal_u.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/server_manager.h"
+#include "module_common/log.h"
 
 namespace Service::Fatal {
 

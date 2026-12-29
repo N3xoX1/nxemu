@@ -15,7 +15,6 @@
 #include <string>
 #include <vector>
 
-#include "aot/aot_abi_scan.h"
 #include "aot/aot_compiler.h"
 #include "aot/aot_ir_types.h"
 
@@ -68,8 +67,12 @@ struct GuestMemory {
     std::vector<Region> regions;          // committed regions
     std::vector<std::vector<u8>> snapshot;
     std::vector<u8> write_track;
+    bool identity = false;
 
     bool Init();
+    // Guest addresses are host addresses: native code can follow guest pointers. One at a time.
+    bool InitIdentity();
+    void Release();
     bool Commit(u64 addr, u64 size);
     bool LoadFile(const std::string& path, u64 addr, u64 limit = ~u64{0});
     void Snapshot();
@@ -85,7 +88,6 @@ struct GuestMemory {
 
 using NxCpu::Aot::Internal::BuildFunction;
 using NxCpu::Aot::Internal::OptimizeFunctionIR;
-using NxCpu::Aot::Internal::SummarizeBlock;
 
 std::string OpcodeName(u16 op);
 std::map<std::string, u64> OpcodeHistogram(const FunctionIR& fn);

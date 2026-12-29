@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/format.h"
+#include "common/format.h"
 
 #include "common/polyfill_ranges.h"
 #include "common/polyfill_thread.h"

@@ -3,8 +3,8 @@
 
 #include <cstdint>
 
-#include "yuzu_common/logging/log.h"
 #include "frontend/emu_window.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/vulkan_common/vk_enum_string_helper.h"
 #include "yuzu_video_core/vulkan_common/vulkan_surface.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"

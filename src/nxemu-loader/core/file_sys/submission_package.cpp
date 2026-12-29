@@ -14,8 +14,8 @@
 #include "core/file_sys/submission_package.h"
 #include "core/loader/loader.h"
 #include "common/hex_util.h"
+#include "module_common/log.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 
 namespace FileSys
 {

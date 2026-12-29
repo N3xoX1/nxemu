@@ -3,13 +3,14 @@
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <random>
 #include <set>
 #include <stdexcept>
 #include <unordered_set>
-#include "yuzu_video_core/renderer_vulkan/cbuf_size_dependencies.h"
+#include "module_common/log.h"
+#include "yuzu_video_core/cbuf_size_dependencies.h"
 #include "common/bit_cast.h"
 #include "video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/vertex_input_mapping.h"
 #include "yuzu_video_core/shader_profile_guest_state.h"
@@ -24,8 +25,11 @@ void assert_fail_impl(const char *, uint32_t, const char *, const char *) { thro
 [[noreturn]] void unreachable_impl(const char *, uint32_t, const char *, const char *) { throw std::runtime_error("renderer unreachable"); }
 
 using namespace Vulkan;
+using VideoCommon::FindUnreplacedPipelineAlias;
+using VideoCommon::PublishNormalizedPipelineAlias;
 #include "legacy_fixed_state.inc"
 #include "legacy_guest_words.inc"
+#include "draw_blocks_fixture.h"
 
 static void Check(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -162,19 +166,90 @@ int main() try {
         Check(imported.has_value() && imported->Words() == disabled.Words(),
               "old inactive-alpha recipe failed to normalize");
     }
-    auto tracking = std::make_unique<Tegra::Engines::Maxwell3D::DirtyState>();
-    GuestPipelineState::Track(*tracking);
-    const auto tracked = [&](size_t byte) { return tracking->shader_profile_registers[byte / 4] != 0; };
-    Check(tracked(offsetof(Maxwell, vertex_streams)) && tracked(offsetof(Maxwell, blend)+offsetof(Maxwell::Blend,color_op)), "Portable state changes are untracked");
-    Check(!tracked(offsetof(Maxwell,blend)+offsetof(Maxwell::Blend,separate_alpha)) &&
-          !tracked(offsetof(Maxwell,blend)+offsetof(Maxwell::Blend,enable_global_color_key)) &&
-          !tracked(offsetof(Maxwell,blend_per_target)+offsetof(Maxwell::BlendPerTarget,separate_alpha)),
-          "unused blend controls trigger capture");
-    Check(tracked(offsetof(Maxwell, vertex_streams) + offsetof(Maxwell::VertexStream, frequency)), "Vertex divisor change untracked");
-    Check(!tracked(offsetof(Maxwell, vertex_streams) + offsetof(Maxwell::VertexStream, address_low)), "Vertex address triggers recipe capture");
-    Check(tracked(offsetof(Maxwell, rt)) && tracked(offsetof(Maxwell, rt_control)),
-          "Render target presence is untracked");
-    Check(tracked(offsetof(Maxwell, viewport_transform) + offsetof(std::remove_reference_t<decltype(Maxwell{}.viewport_transform[0])>, swizzle)), "Viewport swizzle untracked");
+    // The recorder follows the blocks of the draws, group by group. Whatever the registers do, it
+    // must hold what a capture of all the registers gives.
+    {
+        std::unique_ptr<Maxwell> regs = std::make_unique<Maxwell>();
+        Initialise(*regs);
+        // Blocks leave out targets without a size and vertex streams without an address, like the
+        // framebuffer and the live key. Registers keep them, so this test has neither.
+        for (Maxwell::RenderTargetConfig& target : regs->rt) {
+            target.width = target.height = 64;
+            target.depth.Assign(1);
+        }
+        for (Maxwell::VertexStream& stream : regs->vertex_streams) {
+            stream.address_low = 0x1000;
+        }
+        DrawBlocksFixture draws;
+        GuestPipelineState followed{};
+        std::mt19937 random{1224};
+        const auto pick = [&](uint32_t count) { return static_cast<uint32_t>(random() % count); };
+        size_t changed_draws{};
+        for (unsigned step = 0; step < 20000; ++step) {
+            for (uint32_t writes = pick(3); writes != 0; --writes) {
+                const uint32_t slot = pick(4);
+                switch (pick(26)) {
+                case 0: regs->vertex_attrib_format[slot].offset.Assign(pick(8) * 4); break;
+                case 1: regs->vertex_attrib_format[slot].constant.Assign(pick(2)); break;
+                case 2: regs->vertex_stream_instances.is_instanced[slot] = pick(2); break;
+                case 3: regs->vertex_streams[slot].frequency = pick(3); break;
+                case 4: regs->vertex_streams[slot].stride.Assign(pick(4) * 16); break;
+                case 5: regs->vertex_streams[slot].address_low = pick(3) * 0x1000 + 0x1000; break;
+                case 6: regs->vertex_streams[slot].enable.Assign(pick(2)); break;
+                case 7: regs->rt_control.count.Assign(pick(5)); break;
+                case 8: regs->rt[slot].address_low = pick(3) * 0x10000; break;
+                case 9:
+                    regs->rt[slot].format = pick(2) != 0
+                                                ? Tegra::RenderTargetFormat::A8B8G8R8_UNORM
+                                                : Tegra::RenderTargetFormat::R16G16B16A16_FLOAT;
+                    break;
+                case 10: regs->zeta_enable = pick(2); break;
+                case 11:
+                    regs->zeta.format = pick(2) != 0 ? Tegra::DepthFormat::Z32_FLOAT
+                                                     : Tegra::DepthFormat::Z24_UNORM_S8_UINT;
+                    regs->zeta.address_low = 0x90000;
+                    regs->zeta_size.width = regs->zeta_size.height = 64;
+                    break;
+                case 12: regs->blend.enable[slot] = pick(2); break;
+                case 13:
+                    regs->blend.color_source = pick(2) != 0 ? Maxwell::Blend::Factor::Source1Color_GL
+                                                            : Maxwell::Blend::Factor::One_GL;
+                    break;
+                case 14: regs->color_mask[slot].R.Assign(pick(2)); break;
+                case 15: regs->viewport_transform[slot].swizzle.raw = pick(8); break;
+                case 16: regs->depth_test_func = static_cast<Maxwell::ComparisonOp>(0x200 + pick(8)); break;
+                case 17: regs->depth_test_enable = pick(2); break;
+                case 18: regs->gl_cull_test_enabled = pick(2); break;
+                case 19: regs->point_size = static_cast<float>(pick(3)); break;
+                case 20: regs->alpha_test_enabled = pick(2); break;
+                case 21: regs->alpha_test_func = static_cast<Maxwell::ComparisonOp>(0x200 + pick(8)); break;
+                case 22: regs->alpha_test_ref = static_cast<float>(pick(3)); break;
+                case 23: regs->transform_feedback_enabled = pick(2); break;
+                case 24: regs->transform_feedback.controls[slot].stride = pick(4) * 4; break;
+                default: regs->stream_out_layout[slot][0].attribute0.Assign(pick(4)); break;
+                }
+            }
+            const Maxwell::PrimitiveTopology topology =
+                static_cast<Maxwell::PrimitiveTopology>(3 + pick(3));
+            const Tegra::Engines::Maxwell3D::EngineHint hint =
+                pick(4) == 0 ? Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro
+                             : Tegra::Engines::Maxwell3D::EngineHint::None;
+            const VideoCommon::IR::DrawBlocks& blocks = draws.Draw(*regs, topology, hint);
+            // Changes add up over the draws that are not observed
+            if (pick(3) == 0) {
+                continue;
+            }
+            changed_draws += draws.changes != 0;
+            followed.Refresh(blocks, draws.changes);
+            draws.changes = 0;
+            Check(followed.Words() == GuestPipelineState::Capture(blocks).Words(),
+                  "a change of the blocks was missed");
+            Check(followed.Words() ==
+                      GuestPipelineState::Capture(*regs, topology, hint).Words(),
+                  "blocks and registers give different recipes");
+        }
+        Check(changed_draws > 5000, "the recipe walk changed too little");
+    }
     // Disabled vertex metadata cannot affect guest recipes or projected keys.
     // Exercise all host classes, HLE/plain, and full-size transform-feedback keys.
     {

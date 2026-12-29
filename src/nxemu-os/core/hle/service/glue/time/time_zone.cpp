@@ -5,7 +5,6 @@
 
 #include "common/scope_exit.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/svc.h"
 #include "core/hle/service/cmif_serialization.h"
@@ -15,6 +14,7 @@
 #include "core/hle/service/psc/time/time_zone_service.h"
 #include "core/hle/service/set/system_settings_server.h"
 #include "core/hle/service/sm/sm.h"
+#include "module_common/log.h"
 
 namespace Service::Glue::Time {
 namespace {
@@ -213,7 +213,8 @@ Result TimeZoneService::ToPosixTime(Out<uint32_t> out_count,
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time,
                   "called. calendar_time={} out_count={} out_times[0]={} out_times[1]={}",
-                  calendar_time, *out_count, out_times[0], out_times[1]);
+                  calendar_time, *out_count, !out_times.empty() ? out_times[0] : 0,
+                  out_times.size() > 1 ? out_times[1] : 0);
     };
 
     R_RETURN(m_wrapped_service->ToPosixTime(out_count, out_times, calendar_time, rule));
@@ -225,7 +226,8 @@ Result TimeZoneService::ToPosixTimeWithMyRule(
     SCOPE_EXIT {
         LOG_DEBUG(Service_Time,
                   "called. calendar_time={} out_count={} out_times[0]={} out_times[1]={}",
-                  calendar_time, *out_count, out_times[0], out_times[1]);
+                  calendar_time, *out_count, !out_times.empty() ? out_times[0] : 0,
+                  out_times.size() > 1 ? out_times[1] : 0);
     };
 
     R_RETURN(m_wrapped_service->ToPosixTimeWithMyRule(out_count, out_times, calendar_time));
