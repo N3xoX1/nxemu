@@ -864,12 +864,56 @@ void PassKeptAtBarrier() {
     videoSettings.barrier_feedback_loops = true;
 }
 
+/// Work moved ahead of the submission being recorded must not read a texture this submission fills,
+/// whatever fills it: a draw, an upload, a copy or a change of scale.
+void WrittenInSubmission() {
+    Fixture f;
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TEXTURE_HEIGHT));
+    f.WriteTexture(1, MakeTexture(OTHER_ADDRESS, TARGET_HEIGHT));
+    // Binds the texture as a draw does, then asks about it
+    const auto written = [&](uint32_t index) {
+        std::array<ImageViewInOut, 1> views{{{.index = index}}};
+        f.cache->SynchronizeGraphicsDescriptors();
+        f.cache->FillGraphicsImageViews<false>(views);
+        return f.cache->AreViewsWrittenInSubmission(views);
+    };
+    Check(written(0) && written(1), "a new texture is filled by this submission");
+    f.runtime.Flush();
+    Check(!written(0) && !written(1), "the next one finds it filled");
+
+    f.cache->WriteMemory(f.memory.gpu.GpuToCpuAddress(SHARED_ADDRESS).value(), 0x1000);
+    Check(written(0), "the game changed it: it is uploaded again");
+    Check(!written(1), "not the others");
+    f.runtime.Flush();
+    Check(!written(0), "the upload is over");
+
+    f.targets.colors[0] =
+        Fixture::MakeSurface(OTHER_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+    f.BindTargets();
+    f.runtime.Flush();
+    Check(!written(1), "a target that nothing was drawn to keeps its contents");
+    f.cache->MarkRenderTargetsWritten(1, false);
+    f.BindTargets();
+    Check(written(1), "a draw writes its target");
+    Check(!written(0), "and only it");
+    f.UnbindTargets();
+    f.runtime.Flush();
+
+    f.DrawScaledTarget(SHARED_ADDRESS);
+    Check(written(0), "an alias of a target is copied from it, or rescaled like it");
+    f.runtime.Flush();
+    Check(!written(0), "once");
+
+    std::array<ImageViewInOut, 1> none{{{.id = VideoCommon::NULL_IMAGE_VIEW_ID}}};
+    Check(!f.cache->AreViewsWrittenInSubmission(none), "the null texture is never written");
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 25> SCENARIOS{{
+constexpr std::array<Scenario, 26> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -895,6 +939,7 @@ constexpr std::array<Scenario, 25> SCENARIOS{{
     {"evicted_overlaps_are_spread", EvictedOverlapsAreSpread},
     {"evicted_reupload_and_account", EvictedReuploadAndAccount},
     {"pass_kept_at_barrier", PassKeptAtBarrier},
+    {"written_in_submission", WrittenInSubmission},
 }};
 
 } // namespace

@@ -101,6 +101,7 @@ TextureCache<P>::TextureCache(Runtime & runtime_, Tegra::MaxwellDeviceMemoryMana
     void(slot_images.insert(NullImageParams{}));
     void(slot_image_views.insert(runtime, NullImageViewParams{}));
     void(slot_samplers.insert(runtime, SamplerInfo(sampler_descriptor)));
+    MarkHostContents(slot_images[NULL_IMAGE_ID]);
 
     if constexpr (HAS_DEVICE_MEMORY_INFO)
     {
@@ -4206,6 +4207,7 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
     const uint64_t pending_serial = image.guest_readback_serial;
     ClearDirtySpans(image);
     InvalidateAliasPublications(image);
+    MarkHostContents(image);
     image.flags &= ~ImageFlagBits::CpuModified;
     if (False(image.flags & ImageFlagBits::Tracked))
     {
@@ -4721,6 +4723,7 @@ void TextureCache<P>::TickAsyncDecode()
         std::memcpy(staging.mapped_span.data(), async_decode->decoded_data.data(),
                     async_decode->decoded_data.size());
         image.UploadMemory(staging, async_decode->copies);
+        MarkHostContents(image);
         image.flags &= ~ImageFlagBits::IsDecoding;
         has_uploads = true;
     }
@@ -4740,6 +4743,7 @@ bool TextureCache<P>::ScaleUp(Image & image)
     {
         return false;
     }
+    MarkHostContents(image);
     if (!has_copy)
     {
         const uint64_t scaled_bytes = GetScaledImageSizeBytes(image);
@@ -4758,6 +4762,7 @@ bool TextureCache<P>::ScaleDown(Image & image)
     {
         return false;
     }
+    MarkHostContents(image);
     InvalidateScale(image);
     ResyncMissingLevels(image);
     return true;
@@ -4985,6 +4990,8 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
 
     const ImageId new_image_id = slot_images.insert(runtime, new_info, gpu_addr, cpu_addr);
     Image & new_image = slot_images[new_image_id];
+    // What follows fills it, or at least gives it its first layout
+    MarkHostContents(new_image);
     if (merges_rows)
     {
         new_image.flags |= ImageFlagBits::MergedRows;
@@ -6462,11 +6469,21 @@ void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id,
     if constexpr (requires { runtime.CurrentTick(); })
     {
         image.host_write_tick = runtime.CurrentTick();
+        image.host_content_tick = image.host_write_tick;
     }
     NotifyNativeImageModification(image, image_id);
     UpdateNativeReadTracking(image, image_id);
     QueuePreemptiveDownload(image, image_id);
     AwaitReadback(image, image_id, write);
+}
+
+template <class P>
+void TextureCache<P>::MarkHostContents(ImageBase & image)
+{
+    if constexpr (requires { runtime.CurrentTick(); })
+    {
+        image.host_content_tick = runtime.CurrentTick();
+    }
 }
 
 template <class P>
@@ -6777,6 +6794,7 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id)
                 ScaleImageCopies(image, source, copies);
                 if (copies.empty() || runtime.CopyImageThroughBuffer(image, source, copies))
                 {
+                    MarkHostContents(image);
                     return;
                 }
             }
@@ -6990,6 +7008,7 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
     if (copies.empty()) {
         return;
     }
+    MarkHostContents(dst);
     if (coherence_manager && coherence_manager->DependenciesEnabled()) [[unlikely]]
     {
         Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();

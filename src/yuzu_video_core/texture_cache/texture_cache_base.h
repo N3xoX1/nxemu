@@ -494,6 +494,17 @@ public:
         return id && True(slot_images[id].flags & ImageFlagBits::GpuModified);
     }
 
+    /// True when a command recorded since the last submission fills the image. Commands moved ahead
+    /// of that submission would read what it held before.
+    [[nodiscard]] bool IsImageWrittenInSubmission(ImageId id) const noexcept {
+        return slot_images[id].host_content_tick == runtime.CurrentTick();
+    }
+    [[nodiscard]] bool AreViewsWrittenInSubmission(std::span<const ImageViewInOut> views) const {
+        return std::ranges::any_of(views, [this](const ImageViewInOut& view) {
+            return IsImageWrittenInSubmission(slot_image_views[view.id].image_id);
+        });
+    }
+
     /// True when marking the image as written while it was not can lose guest data. Another image
     /// then holds the same guest memory, and the last one marked wins: its alias copies or its
     /// readback would overwrite newer data. Images flushed by force also download for nothing.
@@ -954,6 +965,8 @@ private:
                                   const SubresourceRange* write = nullptr, uint32_t width = 0);
     void MarkModification(ImageBase& image, ImageId image_id, const SubresourceRange* write = nullptr,
                           uint32_t width = 0);
+    /// Note that a command recorded now fills the image
+    void MarkHostContents(ImageBase& image);
     /// Queue a preemptive readback once per batch for CPU-observed images.
     void QueuePreemptiveDownload(ImageBase& image, ImageId image_id);
     void QueueDownload(ImageBase& image, ImageId image_id);

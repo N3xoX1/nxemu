@@ -982,6 +982,17 @@ void BufferCache<P>::BindHostStageTextureBuffers(size_t stage) {
 }
 
 template <class P>
+bool BufferCache<P>::TextureBuffersWrittenInSubmission(size_t stage) const {
+    bool written = false;
+    ForEachEnabledBit(channel_state->enabled_texture_buffers[stage], [&](uint32_t index) {
+        const TextureBufferBinding& binding = channel_state->texture_buffers[stage][index];
+        // A sparse one is assembled into another buffer, which the binding doesn't name
+        written = written || binding.is_sparse || runtime.IsHostWritten(slot_buffers[binding.buffer_id]);
+    });
+    return written;
+}
+
+template <class P>
 std::tuple<typename P::Buffer*, uint32_t, uint32_t> BufferCache<P>::VertexBufferBinding(uint32_t index) {
     const Binding& binding = channel_state->vertex_buffers[index];
     if (binding.buffer_id == NULL_BUFFER_ID || binding.size == 0) {

@@ -2736,19 +2736,21 @@ GraphicsPipeline* GraphicsPipeline::ConfigureVtg(bool is_indexed, bool is_indire
         }
         const bool is_rescaling{!stage.guest_info.texture_descriptors.empty() ||
                                 !stage.guest_info.image_descriptors.empty()};
-        const bool reads_images{is_rescaling ||
-                                !stage.guest_info.texture_buffer_descriptors.empty() ||
-                                !stage.guest_info.image_buffer_descriptors.empty()};
-        // Only buffers have been added to the queue when the stage has no images
-        reorder = reorder && !reads_images &&
+        // Only buffers have been added to the queue so far
+        reorder = reorder && stage.guest_info.image_descriptors.empty() &&
+                  stage.guest_info.image_buffer_descriptors.empty() &&
                   std::ranges::none_of(guest_descriptor_queue.Entries(),
                                        [this](const DescriptorUpdateEntry& entry) {
                                            return scheduler.IsBufferWritten(entry.buffer.buffer);
                                        });
         buffer_cache.BindHostStageTextureBuffers(guest_stage);
         RescalingPushConstant stage_rescaling;
+        const VideoCommon::ImageViewInOut* const stage_views{views_it};
         PushImageDescriptors(texture_cache, guest_descriptor_queue, stage.guest_info,
                              stage_rescaling, samplers_it, views_it);
+        // Binding them can still record copies or uploads
+        reorder = reorder && !buffer_cache.TextureBuffersWrittenInSubmission(guest_stage) &&
+                  !texture_cache.AreViewsWrittenInSubmission({stage_views, views_it});
         if (!runs) {
             return;
         }

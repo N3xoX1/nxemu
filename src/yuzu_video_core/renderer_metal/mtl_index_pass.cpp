@@ -485,7 +485,8 @@ PatchedIndirect IndexPass::PrepareVtgIndirect(MTL::Buffer* args_buffer, uint32_t
                                               MTL::Buffer* info_buffer, uint32_t info_offset,
                                               MTL::Buffer* feedback_buffer, uint32_t feedback_offset,
                                               uint32_t topology, uint32_t capacity,
-                                              uint32_t indices_per_primitive, uint32_t instance_mask) {
+                                              uint32_t indices_per_primitive, uint32_t instance_mask,
+                                              bool use_upload_compute) {
     if (!vtg_indirect_state || args_buffer == nullptr || info_buffer == nullptr ||
         feedback_buffer == nullptr) {
         return {};
@@ -504,13 +505,8 @@ PatchedIndirect IndexPass::PrepareVtgIndirect(MTL::Buffer* args_buffer, uint32_t
         instance_mask,
     };
     MTL::ComputePipelineState* const state = vtg_indirect_state.get();
-    scheduler.RequestOutsideRenderPassOperationContext();
-    scheduler.Record([state, args_buffer, aligned_args, info_buffer, info_offset, commands,
-                      feedback_buffer, feedback_offset, params](CommandContext& context) {
-        ComputeEncoder encoder = context.RequestCompute();
-        if (encoder == nullptr) {
-            return;
-        }
+    const auto encode = [state, args_buffer, aligned_args, info_buffer, info_offset, commands,
+                         feedback_buffer, feedback_offset, params](ComputeEncoder& encoder) {
         encoder->setComputePipelineState(state);
         encoder->setBuffer(args_buffer, aligned_args, 0);
         encoder->setBuffer(info_buffer, info_offset, 1);
@@ -518,9 +514,24 @@ PatchedIndirect IndexPass::PrepareVtgIndirect(MTL::Buffer* args_buffer, uint32_t
         encoder->setBuffer(feedback_buffer, feedback_offset, 3);
         encoder->setBytes(params.data(), sizeof(params), VTG_INDIRECT_PARAMS_INDEX);
         encoder->dispatchThreads(MTL::Size::Make(1, 1, 1), MTL::Size::Make(1, 1, 1));
-        encoder->barrierBeforeQueueStages(
-            static_cast<MTL::Stages>(MTL::StageDispatch | MTL::StageBlit), MTL::StageAll);
-    });
+    };
+    if (use_upload_compute) {
+        scheduler.RecordUploadCompute([encode](ComputeEncoder& encoder) {
+            encoder->barrierBetweenDispatches();
+            encode(encoder);
+        });
+    } else {
+        scheduler.RequestOutsideRenderPassOperationContext();
+        scheduler.Record([encode](CommandContext& context) {
+            ComputeEncoder encoder = context.RequestCompute();
+            if (encoder == nullptr) {
+                return;
+            }
+            encode(encoder);
+            encoder->barrierBeforeQueueStages(
+                static_cast<MTL::Stages>(MTL::StageDispatch | MTL::StageBlit), MTL::StageAll);
+        });
+    }
     return PatchedIndirect{commands.buffer, static_cast<uint32_t>(commands.offset), COMMAND_BYTES, true};
 }
 

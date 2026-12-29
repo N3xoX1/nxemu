@@ -72,6 +72,12 @@ public:
         scheduler.MarkBufferWrite(buffer.Handle());
     }
 
+    /// Whether the commands recorded since the last submission write the buffer
+    template <class Buffer>
+    [[nodiscard]] bool IsHostWritten(const Buffer& buffer) const {
+        return scheduler.IsBufferWritten(buffer.Handle());
+    }
+
     /// Ends the pass before a draw samples an image the pass wrote: on a tiler these writes are
     /// still in tile memory until then.
     void BarrierFeedbackLoop() {
