@@ -78,6 +78,9 @@ struct Profile {
     bool has_broken_fp16_float_controls{};
     /// NoContraction makes fragment and compute shaders much slower to build
     bool has_slow_fragment_no_contraction{};
+    /// The driver's compiler can write past its own buffers when two ifs in a row on the same
+    /// condition both end with an OpPhi of an OpUndef value
+    bool has_broken_chained_undef{};
     /// Large global-memory dispatch helpers make Metal register allocation pathological when inlined.
     bool avoid_global_memory_helper_inlining{};
     /// Ignores SPIR-V ordered vs unordered using GLSL semantics
