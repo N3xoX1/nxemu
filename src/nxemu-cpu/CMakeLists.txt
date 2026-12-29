@@ -360,6 +360,7 @@ if(ARCHITECTURE_x86_64)
         aot/aot_cache_store.h
         aot/aot_cache_store.cpp
         aot/aot_recipe.h
+        aot/aot_resume_filter.h
         aot/aot_recipe.cpp
         aot/aot_profiler.h
         aot/aot_profiler.cpp

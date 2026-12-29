@@ -253,9 +253,18 @@ void AxxEmitX64::EmitMemoryWrite(AxxEmitContext& ctx, IR::Inst* inst) {
     }
 
     Xbyak::Reg64 vaddr = ctx.reg_alloc.UseGpr(args[1]);
-    const int value_idx = bitsize == 128
-                            ? ctx.reg_alloc.UseXmm(args[2]).getIdx()
-                            : (ordered ? ctx.reg_alloc.UseScratchGpr(args[2]).getIdx() : ctx.reg_alloc.UseGpr(args[2]).getIdx());
+    // A scalar SIMD store can stay in XMM. Reserve the GPR for its fault
+    // callback, but do the transfer only in the cold stub.
+    std::optional<Xbyak::Xmm> from_xmm;
+    if constexpr (AxxEmitX64::has_xmm_read_fallbacks && (bitsize == 32 || bitsize == 64)) {
+        if (fastmem_marker && !ordered && args[2].IsInXmm() && !BaselineLoadsAndImmediates()) {
+            from_xmm = ctx.reg_alloc.UseXmm(args[2]);
+        }
+    }
+    const int value_idx = from_xmm ? ctx.reg_alloc.ScratchGpr().getIdx()
+                          : bitsize == 128 ? ctx.reg_alloc.UseXmm(args[2]).getIdx()
+                          : ordered ? ctx.reg_alloc.UseScratchGpr(args[2]).getIdx()
+                                    : ctx.reg_alloc.UseGpr(args[2]).getIdx();
 
     auto disp = FoldedDisplacement(ctx, inst->GetArg(1));
     ASSERT(!disp || fastmem_marker);
@@ -267,7 +276,7 @@ void AxxEmitX64::EmitMemoryWrite(AxxEmitContext& ctx, IR::Inst* inst) {
         disp.reset();
     }
 
-    const auto wrapped_fn = write_fallbacks[std::make_tuple(ordered, bitsize, vaddr.getIdx(), value_idx)];
+    const auto write_callback = write_fallbacks[std::make_tuple(ordered, bitsize, vaddr.getIdx(), value_idx)];
 
     std::optional<Xbyak::Reg64> track_page, track_map;
     if (fastmem_marker && conf.write_track_map && !ctx.write_track_skip.contains(inst)) {
@@ -285,7 +294,16 @@ void AxxEmitX64::EmitMemoryWrite(AxxEmitContext& ctx, IR::Inst* inst) {
         const auto base_ptr = EmitFastmemVAddr(code, ctx, *abort, vaddr, require_abort_handling);
         const auto dest_ptr = disp ? base_ptr + static_cast<size_t>(static_cast<s64>(*disp)) : base_ptr;
 
-        const auto location = EmitWriteMemoryMov<bitsize>(code, dest_ptr, value_idx, ordered);
+        const void* location = code.getCurr();
+        if (from_xmm) {
+            if constexpr (bitsize == 32) {
+                code.movd(code.dword[dest_ptr], *from_xmm);
+            } else {
+                code.movq(code.qword[dest_ptr], *from_xmm);
+            }
+        } else {
+            location = EmitWriteMemoryMov<bitsize>(code, dest_ptr, value_idx, ordered);
+        }
         // The last write of a group also marks the earlier writes, so its fallback comes back
         // for the marks
         const auto group = track_page ? ctx.write_track_group.find(inst) : ctx.write_track_group.end();
@@ -294,13 +312,23 @@ void AxxEmitX64::EmitMemoryWrite(AxxEmitContext& ctx, IR::Inst* inst) {
         code.L(*track);
         const s32 track_disp = disp.value_or(0);
         if (marks_group) {
-            EmitWriteTrack(code, ctx, vaddr, *track_page, track_map, group->second.first + track_disp, true);
-            EmitWriteTrack(code, ctx, vaddr, *track_page, track_map, group->second.second + track_disp, true);
+            EmitWriteTrackRange(code, ctx, vaddr, *track_page, track_map, group->second.first + track_disp,
+                                group->second.second + track_disp, true);
         } else if (track_page) {
             EmitWriteTrackAccess<bitsize>(code, ctx, vaddr, *track_page, track_map, track_disp);
         }
 
         ctx.deferred_emits.emplace_back([=, this, &ctx] {
+            auto wrapped_fn = write_callback;
+            if (from_xmm) {
+                wrapped_fn = code.getCurr<void (*)()>();
+                if constexpr (bitsize == 32) {
+                    code.movd(Xbyak::Reg32{value_idx}, *from_xmm);
+                } else {
+                    code.movq(Xbyak::Reg64{value_idx}, *from_xmm);
+                }
+                code.jmp(mcl::bit_cast<const void*>(write_callback), code.T_NEAR);
+            }
             const bool nothing_jumps_to_abort = !require_abort_handling && !conf.check_halt_on_memory_access;
             if (nothing_jumps_to_abort && !FallbackCallPerAccess()) {
                 Xbyak::Label stub;
@@ -344,7 +372,7 @@ void AxxEmitX64::EmitMemoryWrite(AxxEmitContext& ctx, IR::Inst* inst) {
 
         ctx.deferred_emits.emplace_back([=, this, &ctx] {
             code.L(*abort);
-            code.call(wrapped_fn);
+            code.call(write_callback);
             EmitCheckMemoryAbort(ctx, inst, end.get());
             code.jmp(*end, code.T_NEAR);
         });

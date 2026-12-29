@@ -26,11 +26,17 @@ struct A64JitState {
 
     u32 fpsr = 0;
     u32 fpcr = 0;
+    // Cached (fpcr & fpcr_mask) << fpcr_shift to avoid masking/shifting on every dispatch.
+    u64 fpcr_descriptor = 0;
+
+    void SetFpcr(u32 value) {
+        fpcr = value;
+        fpcr_descriptor = static_cast<u64>(value & A64::LocationDescriptor::fpcr_mask) << A64::LocationDescriptor::fpcr_shift;
+    }
 
     IR::LocationDescriptor GetLocationDescriptor() const {
-        const u64 fpcr_u64 = static_cast<u64>(fpcr & A64::LocationDescriptor::fpcr_mask) << A64::LocationDescriptor::fpcr_shift;
         const u64 pc_u64 = pc & A64::LocationDescriptor::pc_mask;
-        return IR::LocationDescriptor{pc_u64 | fpcr_u64};
+        return IR::LocationDescriptor{pc_u64 | fpcr_descriptor};
     }
 };
 

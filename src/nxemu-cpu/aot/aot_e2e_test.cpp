@@ -29,6 +29,7 @@
 #include <utility>
 #include <vector>
 #include <xbyak/xbyak.h>
+#include <xbyak/xbyak_util.h>
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -4314,6 +4315,149 @@ AOT_TEST_NOINLINE void TestCheckedAccess(const std::filesystem::path& dir) {
 
 // Two accesses to neighbouring addresses become one, but never across an access that orders memory. The callback
 // of a protected page plays the other thread: it runs exactly at the ordered access.
+#if defined(_WIN32) || (defined(__linux__) && defined(__x86_64__))
+// Registers the host ABI lets a C++ function change, as a copy with AVX-512 does
+void (*g_clobber_evex)() = nullptr;
+
+uint64_t NXEMU_AOT_CALLBACK ClobberingClock(AotGuestState*, uint32_t) noexcept {
+    g_clobber_evex();
+    return 42;
+}
+
+// Guest registers held in xmm16-23 stay the same across C++ calls: a checked access and the clock
+AOT_TEST_NOINLINE void TestEvexPinsAcrossCallbacks(const std::filesystem::path& dir) {
+    const Xbyak::util::Cpu cpu;
+    if (!cpu.has(Xbyak::util::Cpu::tAVX512F) || !cpu.has(Xbyak::util::Cpu::tAVX512VL) ||
+        !cpu.has(Xbyak::util::Cpu::tAVX512DQ)) {
+        std::printf("SKIP TestEvexPinsAcrossCallbacks\n");
+        return;
+    }
+    Xbyak::CodeGenerator gen(4096);
+    for (int r = 16; r < 32; ++r) gen.vpternlogd(Xbyak::Zmm(r), Xbyak::Zmm(r), Xbyak::Zmm(r), 0xFF);
+    gen.ret();
+    g_clobber_evex = gen.getCode<void (*)()>();
+
+    constexpr uint64_t kSize = 0x100000, kBase = 0x10000;
+    constexpr uint64_t kHeld = 0x40000, kSource = 0x50000, kTarget = 0x50100;
+#ifdef _WIN32
+    uint8_t* const mem = static_cast<uint8_t*>(VirtualAlloc(nullptr, kSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    CHECK(mem != nullptr);
+#else
+    uint8_t* const mem = static_cast<uint8_t*>(mmap(nullptr, kSize, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    CHECK(mem != MAP_FAILED);
+#endif
+    struct Context {
+        uint8_t* mem;
+        uint32_t calls = 0;
+
+        static void Protect(uint8_t* page, bool open) {
+#ifdef _WIN32
+            DWORD old = 0;
+            CHECK(VirtualProtect(page, 0x1000, open ? PAGE_READWRITE : PAGE_NOACCESS, &old));
+#else
+            CHECK(mprotect(page, 0x1000, open ? PROT_READ | PROT_WRITE : PROT_NONE) == 0);
+#endif
+        }
+        static uint32_t Access(AotGuestState* st, uint64_t vaddr, uint64_t info, uint64_t* buf) {
+            Context& ctx = *reinterpret_cast<Context*>(st->mem_ctx);
+            ++ctx.calls;
+            CHECK((info & 0x100) == 0);
+            Protect(ctx.mem + kHeld, true);
+            std::memcpy(buf, ctx.mem + vaddr, info & 0xFF);
+            Protect(ctx.mem + kHeld, false);
+            g_clobber_evex();
+            return 0;
+        }
+    } ctx{mem};
+
+    // Copies x5 and x6 around an operation in each turn
+    const auto program = [](uint32_t operation) {
+        return std::array<uint32_t, 8>{
+            0xA9401805u,  // ldp x5, x6, [x0]
+            operation,    // loop:
+            0x1E602821u,  // fadd d1, d1, d0
+            0xA9001845u,  // stp x5, x6, [x2]
+            0xA9011845u,  // stp x5, x6, [x2, #16]
+            0xF1000463u,  // subs x3, x3, #1
+            0x54FFFF61u,  // b.ne loop
+            0xD65F03C0u,  // ret
+        };
+    };
+    const uint64_t access_pc = kBase + 0x100, clock_pc = kBase + 0x200;
+    const auto access = program(0xFD400020u);  // ldr d0, [x1]
+    const auto clock = program(0xD53BE027u);   // mrs x7, cntpct_el0
+    std::memcpy(mem + access_pc, access.data(), sizeof(access));
+    std::memcpy(mem + clock_pc, clock.data(), sizeof(clock));
+    const auto read = [&](uint64_t pc) -> std::optional<uint32_t> {
+        if (pc + 4 > kSize) return std::nullopt;
+        uint32_t word = 0;
+        std::memcpy(&word, mem + pc, 4);
+        return word;
+    };
+
+    AotCompilerOptions opts = AotCompilerOptions::Recomp();
+    opts.hw_write_track = true;
+    opts.fastmem_traps = true;
+    BackgroundTierOptions tier_opts;
+    tier_opts.cache_dir = dir / "evex_pins";
+    tier_opts.cache_config = MakeDefaultHostConfig(CodegenId::OwnSsaV1, 1, opts.ToAbiId(), opts.ToIrOptionFlags());
+    tier_opts.hot_threshold = 1;
+    tier_opts.worker_threads = 1;
+    AotCompiler compiler(opts);
+    std::array<uint64_t, (kSize >> 12) / 64 + 1> held{}, held_writes{};
+    held[(kHeld >> 12) / 64] = uint64_t{1} << ((kHeld >> 12) & 63);
+    AotBackgroundTier tier(tier_opts, compiler.MakeCompileCallback(read, {}));
+    CHECK(AotCompiler::InstallTrampoline(tier));
+    tier.RegisterModule(kBase, 0x10000, MakeKey(0x7E));
+    (void)tier.LookupOrProfile(access_pc);
+    (void)tier.LookupOrProfile(clock_pc);
+    tier.WaitIdle();
+
+    const std::array<uint64_t, 2> source{0x1111222233334444ull, 0x5555666677778888ull};
+    std::memcpy(mem + kSource, source.data(), sizeof(source));
+    std::memset(mem + kHeld, 0, 0x1000);
+    Context::Protect(mem + kHeld, false);
+    const auto run = [&](uint64_t pc) {
+        std::memset(mem + kTarget, 0, 32);
+        AotGuestState st{};
+        st.x[0] = kSource;
+        st.x[1] = kHeld;
+        st.x[2] = kTarget;
+        st.x[3] = 3;
+        st.x[30] = 0xDEAD2000ull;
+        st.sp = 0x80000;
+        st.pc = pc;
+        st.mem_ctx = reinterpret_cast<uint64_t>(&ctx);
+        st.mem_fallback = reinterpret_cast<uint64_t>(&Context::Access);
+        st.fast_svc = &ClobberingClock;
+        st.held_page_bits = held.data();
+        st.held_write_bits = held_writes.data();
+        st.held_page_count = kSize >> 12;
+        const uint8_t* const entry = tier.Lookup(pc);
+        CHECK(entry != nullptr);
+        CHECK(AotCompiler::Execute(tier, st, mem, entry) == 0xDEAD2000ull && st.exit == AotExitNone);
+        CHECK(st.x[5] == source[0] && st.x[6] == source[1]);
+        CHECK(std::memcmp(mem + kTarget, source.data(), 16) == 0);
+        CHECK(std::memcmp(mem + kTarget + 16, source.data(), 16) == 0);
+        if (pc == clock_pc) CHECK(st.x[7] == 42);
+    };
+    run(clock_pc);
+    for (uint32_t i = 0; i < 64; ++i) run(access_pc);  // through the fault, until the site is checked
+    tier.WaitIdle();
+    CHECK(tier.GetStats().checked_functions >= 1);
+    ctx.calls = 0;
+    run(access_pc);
+    CHECK(ctx.calls == 3);
+    tier.Shutdown();
+#ifdef _WIN32
+    CHECK(VirtualFree(mem, 0, MEM_RELEASE));
+#else
+    CHECK(munmap(mem, kSize) == 0);
+#endif
+    std::printf("PASS TestEvexPinsAcrossCallbacks\n");
+}
+#endif
+
 AOT_TEST_NOINLINE void TestPairsKeepOrder(const std::filesystem::path& dir) {
 #if defined(_WIN32) || (defined(__linux__) && defined(__x86_64__))
     constexpr uint64_t kSize = 0x100000, kBase = 0x10000, kFlag = 0x40000, kData = 0x50000, kReturn = 0xDEAD2000;
@@ -4529,6 +4673,9 @@ AOT_TEST_NOINLINE void RunAllTests(const std::filesystem::path& dir) {
     TestExclusiveFramePointer(dir);
     TestDispatch(dir);
     TestCheckedAccess(dir);
+#if defined(_WIN32) || (defined(__linux__) && defined(__x86_64__))
+    TestEvexPinsAcrossCallbacks(dir);
+#endif
     TestPairsKeepOrder(dir);
     TestFloatTrapDecoder();
     TestFloatTraps(dir);

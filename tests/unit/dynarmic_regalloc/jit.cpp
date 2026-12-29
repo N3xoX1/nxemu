@@ -22,10 +22,23 @@ void Require(bool ok, const char *message) {
 struct Environment final : UserCallbacks {
     Jit *jit{};
     size_t rounds{1}, compilations{}, svc_calls{};
+    bool indirect{};
+    std::uint32_t increment{1};
     std::vector<std::uint32_t> program; // Replaces the generated blocks when not empty
     Clock::time_point start;
     std::chrono::nanoseconds compilation_time{};
     std::optional<std::uint32_t> MemoryReadCode(VAddr address) override {
+        if (indirect) {
+            switch (address) {
+            case 0x1000: return 0xd1000400; // sub x0,x0,#1
+            case 0x1004: return 0xb4000040; // cbz x0,exit
+            case 0x1008: return 0xd61f0020; // br x1
+            case 0x100c: return 0xd4000001; // svc #0
+            case 0x2000: return 0x910000e7 | (increment << 10); // add x7,x7,#imm
+            case 0x2004: return 0xd61f0040; // br x2
+            default: std::abort();
+            }
+        }
         if (!program.empty())
             return address / 4 < program.size() ? program[address / 4] : 0xd4000001; // SVC #0
         const auto index = (address & 4095) / 4;
@@ -76,6 +89,50 @@ struct Environment final : UserCallbacks {
     void MemoryWrite128(VAddr, Vector) override { std::abort(); }
 };
 
+void Indirect(bool benchmark, OptimizationFlag flags) {
+    Environment env;
+    env.indirect = true;
+    UserConfig config{};
+    config.callbacks = &env;
+    config.optimizations = flags;
+    config.notify_compilation = true;
+    config.code_cache_size = 128 * 1024 * 1024;
+    Jit jit(config);
+    env.jit = &jit;
+    auto run = [&](size_t count) {
+        jit.SetPC(0x1000);
+        jit.SetRegister(0, count);
+        jit.SetRegister(1, 0x2000);
+        jit.SetRegister(2, 0x1000);
+        jit.SetRegister(7, 0);
+        jit.ClearHalt(CpuHaltReason::SupervisorCall);
+        jit.Run();
+        Require(jit.GetRegister(7) == (count - 1) * env.increment, "indirect dispatch target");
+    };
+    run(100);
+    const auto initial = env.compilations;
+    if (benchmark) {
+        const auto start = Clock::now();
+        for (size_t i = 0; i < 100; ++i) run(50000);
+        const auto ns = std::chrono::duration<double, std::nano>(Clock::now() - start).count();
+        std::printf("indirect_loop_ns,%.3f\n", ns / 5000000);
+    }
+    jit.InvalidateCacheRange(0x4000, 0x1000);
+    run(100);
+    Require(env.compilations == initial, "unrelated invalidation");
+    env.increment = 2;
+    jit.InvalidateCacheRange(0x2001, 1);
+    run(100);
+    Require(env.compilations == initial + 1, "partial target invalidation");
+    jit.SetFpcr(0x400000);
+    run(100);
+    Require(env.compilations > initial + 1, "different FPCR mode");
+    jit.SetFpcr(0);
+    env.increment = 3;
+    jit.ClearCache();
+    run(100);
+}
+
 void Run(size_t blocks, size_t rounds, OptimizationFlag optimizations) {
     Environment env;
     env.rounds = rounds;
@@ -83,7 +140,11 @@ void Run(size_t blocks, size_t rounds, OptimizationFlag optimizations) {
     config.callbacks = &env;
     config.optimizations = optimizations;
     config.notify_compilation = true;
+#if defined(__aarch64__) || defined(_M_ARM64)
+    config.code_cache_size = 128 * 1024 * 1024;
+#else
     config.code_cache_size = 256 * 1024 * 1024;
+#endif
     Jit jit(config);
     env.jit = &jit;
     auto pass = [&](bool warm) {
@@ -180,6 +241,10 @@ void TestUnsignedToSingleUnderPressure() {
 } // namespace
 int main(int argc, char **argv) {
     const bool bench = argc > 1 && std::string_view(argv[1]) == "--benchmark";
+    const bool branches = argc > 1 && std::string_view(argv[1]) == "--indirect";
+    Indirect(branches, Dynarmic::all_safe_optimizations);
+    Indirect(false, Dynarmic::all_safe_optimizations & ~OptimizationFlag::FastDispatch);
+    if (branches) return 0;
     Run(bench ? 10000 : 100, 1, Dynarmic::all_safe_optimizations);
     Run(bench ? 10000 : 100, 6, Dynarmic::all_safe_optimizations);
     Run(100, 3, Dynarmic::no_optimizations);

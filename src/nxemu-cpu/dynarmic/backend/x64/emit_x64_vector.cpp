@@ -7,6 +7,7 @@
 #include <bit>
 #include <bitset>
 #include <cstdlib>
+#include <iterator>
 #include <type_traits>
 
 #include <mcl/assert.hpp>
@@ -29,6 +30,16 @@
 namespace Dynarmic::Backend::X64 {
 
 using namespace Xbyak::util;
+
+// Differential tests can remove AVX-512 features for these NEON operations only.
+// Never enable an instruction the CPU and OS did not report.
+static bool UseNeonAVX512(const BlockOfCode& code, HostFeature features) {
+    return !(jit_test_variant & 524288) && code.HasHostFeature(HostFeature::AVX512_Ortho | features);
+}
+
+static bool UseReferenceNeon() {
+    return (jit_test_variant & 262144) != 0;
+}
 
 template<typename Function>
 static void EmitVectorOperation(BlockOfCode& code, EmitContext& ctx, IR::Inst* inst, Function fn) {
@@ -262,7 +273,15 @@ void EmitX64::EmitVectorGetElement64(EmitContext& ctx, IR::Inst* inst) {
     const u8 index = args[1].GetImmediateU8();
 
     if (index == 0) {
-        // TODO: DefineValue directly on Argument for index == 0
+        // A store consumes only the low lane. Keep the original XMM as
+        // the source rather than extracting to a GPR and storing from there.
+        const auto next = std::next(IR::Block::iterator{*inst});
+        if (!BaselineLoadsAndImmediates() && inst->UseCount() == 1 && next != ctx.block.end() &&
+            next->GetOpcode() == IR::Opcode::A64WriteMemory64 && !next->GetArg(2).IsImmediate() &&
+            next->GetArg(2).GetInst() == inst && args[0].IsInXmm()) {
+            ctx.reg_alloc.DefineValue(inst, args[0]);
+            return;
+        }
         const Xbyak::Reg64 dest = ctx.reg_alloc.ScratchGpr().cvt64();
         const Xbyak::Xmm source = ctx.reg_alloc.UseXmm(args[0]);
         code.movq(dest, source);
@@ -619,13 +638,92 @@ static constexpr T VShift(T x, T y) {
 }
 
 void EmitX64::EmitVectorArithmeticVShift8(EmitContext& ctx, IR::Inst* inst) {
+    if (UseNeonAVX512(code, HostFeature::AVX512BW)) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        const Xbyak::Xmm src = ctx.reg_alloc.UseScratchXmm(args[0]);
+        const Xbyak::Xmm shift = ctx.reg_alloc.UseScratchXmm(args[1]);
+        const Xbyak::Xmm t0 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm t1 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm t2 = ctx.reg_alloc.ScratchXmm();
+
+        const Xbyak::Ymm yd{src.getIdx()};
+        const Xbyak::Ymm ys{shift.getIdx()};
+        const Xbyak::Ymm yr{t0.getIdx()};
+        const Xbyak::Ymm yl{t1.getIdx()};
+        const Xbyak::Ymm ym{t2.getIdx()};
+
+        code.vpmovsxbw(yd, src);
+        code.vpmovzxbw(ys, shift);
+        code.vpcmpeqd(ym, ym, ym);
+        code.vpsrlw(ym, ym, 8); // 0x00FF per word
+        code.vpxord(yr, yr, yr);
+        code.vpsubw(yr, yr, ys);
+        code.vpsllw(yl, ys, 8);
+        code.vpmovw2m(k1, yl);
+        code.vpandd(yr, yr, ym);
+        code.vpsllvw(yl, yd, ys);
+        code.vpsravw(yd, yd, yr);
+        code.vpblendmw(yd | k1, yl, yd);
+        code.vpmovwb(src, yd);
+        code.vzeroupper();
+
+        ctx.reg_alloc.DefineValue(inst, src);
+        return;
+    }
+
+    if (code.HasHostFeature(HostFeature::AVX2)) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        const Xbyak::Xmm src = ctx.reg_alloc.UseScratchXmm(args[0]);
+        const Xbyak::Xmm shift = ctx.reg_alloc.UseScratchXmm(args[1]);
+        const Xbyak::Xmm t0 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm t1 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm t2 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm t3 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm t4 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm mask_reg = ctx.reg_alloc.ScratchXmm();
+
+        const Xbyak::Ymm y_mask{mask_reg.getIdx()};
+        code.vpcmpeqd(y_mask, y_mask, y_mask);
+        code.vpsrld(y_mask, y_mask, 24); // 0x000000FF per dword
+
+        const auto shift_half = [&](Xbyak::Xmm out_i16, Xbyak::Xmm in_bytes, Xbyak::Xmm in_shifts) {
+            const Xbyak::Ymm yd{out_i16.getIdx()};
+            const Xbyak::Ymm ys{t1.getIdx()};
+            const Xbyak::Ymm yr{t2.getIdx()};
+            const Xbyak::Ymm yl{t3.getIdx()};
+            code.vpmovsxbd(yd, in_bytes);
+            code.vpmovzxbd(ys, in_shifts);
+            code.vpxor(yr, yr, yr);
+            code.vpsubd(yr, yr, ys);
+            code.vpand(yr, yr, y_mask);
+            code.vpsllvd(yl, yd, ys);
+            code.vpsravd(yd, yd, yr);
+            code.vpslld(ys, ys, 24);
+            code.vblendvps(yd, yl, yd, ys);
+            code.vpslld(yd, yd, 24);
+            code.vpsrad(yd, yd, 24);
+            code.vextracti128(t1, yd, 1);
+            code.vpackssdw(out_i16, out_i16, t1);
+        };
+
+        shift_half(t0, src, shift);
+        code.vpsrldq(src, src, 8);
+        code.vpsrldq(shift, shift, 8);
+        shift_half(t4, src, shift);
+        code.vpacksswb(src, t0, t4);
+        code.vzeroupper();
+
+        ctx.reg_alloc.DefineValue(inst, src);
+        return;
+    }
+
     EmitTwoArgumentFallback(code, ctx, inst, [](VectorArray<s8>& result, const VectorArray<s8>& a, const VectorArray<s8>& b) {
         std::transform(a.begin(), a.end(), b.begin(), result.begin(), VShift<s8>);
     });
 }
 
 void EmitX64::EmitVectorArithmeticVShift16(EmitContext& ctx, IR::Inst* inst) {
-    if (code.HasHostFeature(HostFeature::AVX512_Ortho | HostFeature::AVX512BW)) {
+    if (UseNeonAVX512(code, HostFeature::AVX512BW)) {
         auto args = ctx.reg_alloc.GetArgumentInfo(inst);
 
         const Xbyak::Xmm result = ctx.reg_alloc.UseScratchXmm(args[0]);
@@ -654,6 +752,45 @@ void EmitX64::EmitVectorArithmeticVShift16(EmitContext& ctx, IR::Inst* inst) {
         return;
     }
 
+    if (code.HasHostFeature(HostFeature::AVX2)) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+
+        const Xbyak::Xmm result = ctx.reg_alloc.UseScratchXmm(args[0]);
+        const Xbyak::Xmm left_shift = ctx.reg_alloc.UseScratchXmm(args[1]);
+        const Xbyak::Xmm right_shift = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm tmp = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm neg_mask = ctx.reg_alloc.ScratchXmm();
+
+        const Xbyak::Ymm yd{result.getIdx()};
+        const Xbyak::Ymm ys{left_shift.getIdx()};
+        const Xbyak::Ymm yr{right_shift.getIdx()};
+        const Xbyak::Ymm yt{tmp.getIdx()};
+        const Xbyak::Ymm yn{neg_mask.getIdx()};
+
+        code.vpmovsxwd(yd, result);
+        code.vpmovzxwd(ys, left_shift);
+        code.vpcmpeqd(yt, yt, yt);
+        code.vpsrld(yt, yt, 24); // 0x000000FF per dword
+        code.vpxor(yr, yr, yr);
+        code.vpsubd(yr, yr, ys);
+        code.vpslld(yn, ys, 24);
+        code.vpand(ys, ys, yt);
+        code.vpand(yr, yr, yt);
+
+        code.vpsllvd(yt, yd, ys);
+        code.vpsravd(yd, yd, yr);
+        code.vblendvps(yd, yt, yd, yn);
+
+        code.vpslld(yd, yd, 16);
+        code.vpsrad(yd, yd, 16);
+        code.vextracti128(tmp, yd, 1);
+        code.vpackssdw(result, result, tmp);
+        code.vzeroupper();
+
+        ctx.reg_alloc.DefineValue(inst, result);
+        return;
+    }
+
     EmitTwoArgumentFallback(code, ctx, inst, [](VectorArray<s16>& result, const VectorArray<s16>& a, const VectorArray<s16>& b) {
         std::transform(a.begin(), a.end(), b.begin(), result.begin(), VShift<s16>);
     });
@@ -667,19 +804,20 @@ void EmitX64::EmitVectorArithmeticVShift32(EmitContext& ctx, IR::Inst* inst) {
         const Xbyak::Xmm left_shift = ctx.reg_alloc.UseScratchXmm(args[1]);
         const Xbyak::Xmm right_shift = ctx.reg_alloc.ScratchXmm();
         const Xbyak::Xmm tmp = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm neg_mask = ctx.reg_alloc.ScratchXmm();
 
         code.vmovdqa(tmp, code.Const(xword, 0x000000FF000000FF, 0x000000FF000000FF));
         code.vpxor(right_shift, right_shift, right_shift);
         code.vpsubd(right_shift, right_shift, left_shift);
 
-        code.vpslld(xmm0, left_shift, 24);
+        code.vpslld(neg_mask, left_shift, 24);
 
         code.vpand(right_shift, right_shift, tmp);
         code.vpand(left_shift, left_shift, tmp);
 
         code.vpsravd(tmp, result, right_shift);
         code.vpsllvd(result, result, left_shift);
-        code.blendvps(result, tmp);
+        code.vblendvps(result, result, tmp, neg_mask);
 
         ctx.reg_alloc.DefineValue(inst, result);
         return;
@@ -691,7 +829,7 @@ void EmitX64::EmitVectorArithmeticVShift32(EmitContext& ctx, IR::Inst* inst) {
 }
 
 void EmitX64::EmitVectorArithmeticVShift64(EmitContext& ctx, IR::Inst* inst) {
-    if (code.HasHostFeature(HostFeature::AVX512_Ortho)) {
+    if (UseNeonAVX512(code, HostFeature::AVX512F)) {
         auto args = ctx.reg_alloc.GetArgumentInfo(inst);
 
         const Xbyak::Xmm result = ctx.reg_alloc.UseScratchXmm(args[0]);
@@ -713,6 +851,38 @@ void EmitX64::EmitVectorArithmeticVShift64(EmitContext& ctx, IR::Inst* inst) {
         code.vpsravq(tmp, result, right_shift);
         code.vpsllvq(result, result, left_shift);
         code.vpblendmq(result | mask, result, tmp);
+
+        ctx.reg_alloc.DefineValue(inst, result);
+        return;
+    }
+
+    if (code.HasHostFeature(HostFeature::AVX2)) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+
+        const Xbyak::Xmm result = ctx.reg_alloc.UseScratchXmm(args[0]);
+        const Xbyak::Xmm left_shift = ctx.reg_alloc.UseScratchXmm(args[1]);
+        const Xbyak::Xmm right_shift = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm tmp = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm sign_mask = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm neg_mask = ctx.reg_alloc.ScratchXmm();
+
+        code.vmovdqa(tmp, code.Const(xword, 0x00000000000000FF, 0x00000000000000FF));
+        code.vpxor(right_shift, right_shift, right_shift);
+        code.vpsubq(right_shift, right_shift, left_shift);
+        code.vpsllq(neg_mask, left_shift, 56);
+        code.vpand(right_shift, right_shift, tmp);
+        code.vpand(left_shift, left_shift, tmp);
+
+        // Arithmetic right shift of signed 64-bit x by r: ((x ^ sign) >>_u r) ^ sign.
+        // When r >= 64, vpsrlvq produces 0 and XOR with sign yields 0 or -1.
+        code.vpxor(sign_mask, sign_mask, sign_mask);
+        code.vpcmpgtq(sign_mask, sign_mask, result);
+        code.vpxor(tmp, result, sign_mask);
+        code.vpsrlvq(tmp, tmp, right_shift);
+        code.vpxor(tmp, tmp, sign_mask);
+
+        code.vpsllvq(result, result, left_shift);
+        code.vblendvpd(result, result, tmp, neg_mask);
 
         ctx.reg_alloc.DefineValue(inst, result);
         return;
@@ -1102,7 +1272,11 @@ void EmitX64::EmitVectorCountLeadingZeros16(EmitContext& ctx, IR::Inst* inst) {
 }
 
 void EmitX64::EmitVectorCountLeadingZeros32(EmitContext& ctx, IR::Inst* inst) {
-    if (code.HasHostFeature(HostFeature::AVX512_Ortho | HostFeature::AVX512CD)) {
+    if (UseReferenceNeon()) {
+        EmitOneArgumentFallback(code, ctx, inst, EmitVectorCountLeadingZeros<u32>);
+        return;
+    }
+    if (UseNeonAVX512(code, HostFeature::AVX512CD)) {
         auto args = ctx.reg_alloc.GetArgumentInfo(inst);
 
         const Xbyak::Xmm data = ctx.reg_alloc.UseScratchXmm(args[0]);
@@ -1112,7 +1286,27 @@ void EmitX64::EmitVectorCountLeadingZeros32(EmitContext& ctx, IR::Inst* inst) {
         return;
     }
 
-    EmitOneArgumentFallback(code, ctx, inst, EmitVectorCountLeadingZeros<u32>);
+    // Split each lane so both CVTDQ2PS conversions are exact for every
+    // rounding mode and cannot set the guest inexact flag. The larger biased
+    // exponent gives the top set bit. Clamp to 126 for the all-zero case.
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    const auto lo = ctx.reg_alloc.UseScratchXmm(args[0]);
+    const auto hi = ctx.reg_alloc.ScratchXmm();
+    const auto result = ctx.reg_alloc.ScratchXmm();
+    code.movdqa(hi, lo);
+    code.psrld(hi, 16);
+    code.pand(lo, code.BConst<32>(xword, 0xffff));
+    code.cvtdq2ps(hi, hi);
+    code.cvtdq2ps(lo, lo);
+    code.psrld(hi, 23);
+    code.psrld(lo, 23);
+    code.paddd(hi, code.BConst<32>(xword, 16));
+    // Exponents fit in the low word of each dword, including the bias.
+    code.pmaxsw(lo, hi);
+    code.pmaxsw(lo, code.BConst<32>(xword, 126));
+    code.movdqa(result, code.BConst<32>(xword, 158));
+    code.psubd(result, lo);
+    ctx.reg_alloc.DefineValue(inst, result);
 }
 
 void EmitX64::EmitVectorDeinterleaveEven8(EmitContext& ctx, IR::Inst* inst) {
@@ -1858,7 +2052,7 @@ void EmitX64::EmitVectorLogicalShiftRight64(EmitContext& ctx, IR::Inst* inst) {
 }
 
 void EmitX64::EmitVectorLogicalVShift8(EmitContext& ctx, IR::Inst* inst) {
-    if (code.HasHostFeature(HostFeature::AVX512_Ortho | HostFeature::AVX512BW | HostFeature::GFNI)) {
+    if (UseNeonAVX512(code, HostFeature::AVX512BW | HostFeature::GFNI)) {
         auto args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm result = ctx.reg_alloc.UseScratchXmm(args[0]);
         const Xbyak::Xmm left_shift = ctx.reg_alloc.UseScratchXmm(args[1]);
@@ -1899,13 +2093,88 @@ void EmitX64::EmitVectorLogicalVShift8(EmitContext& ctx, IR::Inst* inst) {
         return;
     }
 
+    if (UseNeonAVX512(code, HostFeature::AVX512BW)) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        const Xbyak::Xmm src = ctx.reg_alloc.UseScratchXmm(args[0]);
+        const Xbyak::Xmm shift = ctx.reg_alloc.UseScratchXmm(args[1]);
+        const Xbyak::Xmm t0 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm t1 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm t2 = ctx.reg_alloc.ScratchXmm();
+
+        const Xbyak::Ymm yd{src.getIdx()};
+        const Xbyak::Ymm ys{shift.getIdx()};
+        const Xbyak::Ymm yr{t0.getIdx()};
+        const Xbyak::Ymm yl{t1.getIdx()};
+        const Xbyak::Ymm ym{t2.getIdx()};
+
+        code.vpmovzxbw(yd, src);
+        code.vpmovzxbw(ys, shift);
+        code.vpcmpeqd(ym, ym, ym);
+        code.vpsrlw(ym, ym, 8); // 0x00FF per word
+        code.vpxord(yr, yr, yr);
+        code.vpsubw(yr, yr, ys);
+        code.vpandd(yr, yr, ym);
+        code.vpsllvw(yl, yd, ys);
+        code.vpsrlvw(yd, yd, yr);
+        code.vpord(yd, yd, yl);
+        code.vpmovwb(src, yd);
+        code.vzeroupper();
+
+        ctx.reg_alloc.DefineValue(inst, src);
+        return;
+    }
+
+    if (code.HasHostFeature(HostFeature::AVX2)) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        const Xbyak::Xmm src = ctx.reg_alloc.UseScratchXmm(args[0]);
+        const Xbyak::Xmm shift = ctx.reg_alloc.UseScratchXmm(args[1]);
+        const Xbyak::Xmm t0 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm t1 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm t2 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm t3 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm t4 = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm mask_reg = ctx.reg_alloc.ScratchXmm();
+
+        const Xbyak::Ymm y_mask{mask_reg.getIdx()};
+        code.vpcmpeqd(y_mask, y_mask, y_mask);
+        code.vpsrld(y_mask, y_mask, 24); // 0x000000FF per dword
+
+        const auto shift_half = [&](Xbyak::Xmm out_u16, Xbyak::Xmm in_bytes, Xbyak::Xmm in_shifts) {
+            const Xbyak::Ymm yd{out_u16.getIdx()};
+            const Xbyak::Ymm ys{t1.getIdx()};
+            const Xbyak::Ymm yr{t2.getIdx()};
+            const Xbyak::Ymm yl{t3.getIdx()};
+            code.vpmovzxbd(yd, in_bytes);
+            code.vpmovzxbd(ys, in_shifts);
+            code.vpxor(yr, yr, yr);
+            code.vpsubd(yr, yr, ys);
+            code.vpand(yr, yr, y_mask);
+            code.vpsllvd(yl, yd, ys);
+            code.vpsrlvd(yd, yd, yr);
+            code.vpor(yd, yd, yl);
+            code.vpand(yd, yd, y_mask);
+            code.vextracti128(t1, yd, 1);
+            code.vpackusdw(out_u16, out_u16, t1);
+        };
+
+        shift_half(t0, src, shift);
+        code.vpsrldq(src, src, 8);
+        code.vpsrldq(shift, shift, 8);
+        shift_half(t4, src, shift);
+        code.vpackuswb(src, t0, t4);
+        code.vzeroupper();
+
+        ctx.reg_alloc.DefineValue(inst, src);
+        return;
+    }
+
     EmitTwoArgumentFallback(code, ctx, inst, [](VectorArray<u8>& result, const VectorArray<u8>& a, const VectorArray<u8>& b) {
         std::transform(a.begin(), a.end(), b.begin(), result.begin(), VShift<u8>);
     });
 }
 
 void EmitX64::EmitVectorLogicalVShift16(EmitContext& ctx, IR::Inst* inst) {
-    if (code.HasHostFeature(HostFeature::AVX512_Ortho | HostFeature::AVX512BW)) {
+    if (UseNeonAVX512(code, HostFeature::AVX512BW)) {
         auto args = ctx.reg_alloc.GetArgumentInfo(inst);
 
         const Xbyak::Xmm result = ctx.reg_alloc.UseScratchXmm(args[0]);
@@ -1922,6 +2191,42 @@ void EmitX64::EmitVectorLogicalVShift16(EmitContext& ctx, IR::Inst* inst) {
         code.vpsllvw(tmp, result, left_shift);
         code.vpsrlvw(result, result, right_shift);
         code.vpord(result, result, tmp);
+
+        ctx.reg_alloc.DefineValue(inst, result);
+        return;
+    }
+
+    if (code.HasHostFeature(HostFeature::AVX2)) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+
+        const Xbyak::Xmm result = ctx.reg_alloc.UseScratchXmm(args[0]);
+        const Xbyak::Xmm left_shift = ctx.reg_alloc.UseScratchXmm(args[1]);
+        const Xbyak::Xmm right_shift = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm tmp = ctx.reg_alloc.ScratchXmm();
+
+        const Xbyak::Ymm yd{result.getIdx()};
+        const Xbyak::Ymm ys{left_shift.getIdx()};
+        const Xbyak::Ymm yr{right_shift.getIdx()};
+        const Xbyak::Ymm yt{tmp.getIdx()};
+
+        code.vpmovzxwd(yd, result);
+        code.vpmovzxwd(ys, left_shift);
+        code.vpcmpeqd(yt, yt, yt);
+        code.vpsrld(yt, yt, 24); // 0x000000FF per dword
+        code.vpxor(yr, yr, yr);
+        code.vpsubd(yr, yr, ys);
+        code.vpand(ys, ys, yt);
+        code.vpand(yr, yr, yt);
+
+        code.vpsllvd(yt, yd, ys);
+        code.vpsrlvd(yd, yd, yr);
+        code.vpor(yd, yd, yt);
+
+        code.vpslld(yd, yd, 16);
+        code.vpsrad(yd, yd, 16);
+        code.vextracti128(tmp, yd, 1);
+        code.vpackssdw(result, result, tmp);
+        code.vzeroupper();
 
         ctx.reg_alloc.DefineValue(inst, result);
         return;
@@ -2045,8 +2350,23 @@ void EmitX64::EmitVectorMaxS64(EmitContext& ctx, IR::Inst* inst) {
 
         const Xbyak::Xmm x = ctx.reg_alloc.UseScratchXmm(args[0]);
         const Xbyak::Xmm y = ctx.reg_alloc.UseXmm(args[1]);
+        const Xbyak::Xmm mask = ctx.reg_alloc.ScratchXmm();
 
-        code.vpcmpgtq(xmm0, y, x);
+        code.vpcmpgtq(mask, y, x);
+        code.vpblendvb(x, x, y, mask);
+
+        ctx.reg_alloc.DefineValue(inst, x);
+        return;
+    }
+
+    if (code.HasHostFeature(HostFeature::SSE42)) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+
+        const Xbyak::Xmm x = ctx.reg_alloc.UseScratchXmm(args[0]);
+        const Xbyak::Xmm y = ctx.reg_alloc.UseXmm(args[1]);
+
+        code.movdqa(xmm0, y);
+        code.pcmpgtq(xmm0, x);
         code.pblendvb(x, y);
 
         ctx.reg_alloc.DefineValue(inst, x);
@@ -2117,11 +2437,30 @@ void EmitX64::EmitVectorMaxU64(EmitContext& ctx, IR::Inst* inst) {
         const Xbyak::Xmm x = ctx.reg_alloc.UseScratchXmm(args[0]);
         const Xbyak::Xmm y = ctx.reg_alloc.UseXmm(args[1]);
         const Xbyak::Xmm tmp = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm mask = ctx.reg_alloc.ScratchXmm();
 
-        code.vmovdqa(xmm0, code.Const(xword, 0x8000000000000000, 0x8000000000000000));
-        code.vpsubq(tmp, y, xmm0);
-        code.vpsubq(xmm0, x, xmm0);
-        code.vpcmpgtq(xmm0, tmp, xmm0);
+        code.vmovdqa(mask, code.Const(xword, 0x8000000000000000, 0x8000000000000000));
+        code.vpsubq(tmp, y, mask);
+        code.vpsubq(mask, x, mask);
+        code.vpcmpgtq(mask, tmp, mask);
+        code.vpblendvb(x, x, y, mask);
+
+        ctx.reg_alloc.DefineValue(inst, x);
+        return;
+    }
+
+    if (code.HasHostFeature(HostFeature::SSE42)) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+
+        const Xbyak::Xmm x = ctx.reg_alloc.UseScratchXmm(args[0]);
+        const Xbyak::Xmm y = ctx.reg_alloc.UseXmm(args[1]);
+        const Xbyak::Xmm tmp = ctx.reg_alloc.ScratchXmm();
+
+        code.movdqa(tmp, code.Const(xword, 0x8000000000000000, 0x8000000000000000));
+        code.movdqa(xmm0, y);
+        code.psubq(xmm0, tmp);
+        code.pxor(tmp, x);
+        code.pcmpgtq(xmm0, tmp);
         code.pblendvb(x, y);
 
         ctx.reg_alloc.DefineValue(inst, x);
@@ -2190,8 +2529,23 @@ void EmitX64::EmitVectorMinS64(EmitContext& ctx, IR::Inst* inst) {
 
         const Xbyak::Xmm x = ctx.reg_alloc.UseXmm(args[0]);
         const Xbyak::Xmm y = ctx.reg_alloc.UseScratchXmm(args[1]);
+        const Xbyak::Xmm mask = ctx.reg_alloc.ScratchXmm();
 
-        code.vpcmpgtq(xmm0, y, x);
+        code.vpcmpgtq(mask, y, x);
+        code.vpblendvb(y, y, x, mask);
+
+        ctx.reg_alloc.DefineValue(inst, y);
+        return;
+    }
+
+    if (code.HasHostFeature(HostFeature::SSE42)) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+
+        const Xbyak::Xmm x = ctx.reg_alloc.UseXmm(args[0]);
+        const Xbyak::Xmm y = ctx.reg_alloc.UseScratchXmm(args[1]);
+
+        code.movdqa(xmm0, y);
+        code.pcmpgtq(xmm0, x);
         code.pblendvb(y, x);
 
         ctx.reg_alloc.DefineValue(inst, y);
@@ -2267,11 +2621,30 @@ void EmitX64::EmitVectorMinU64(EmitContext& ctx, IR::Inst* inst) {
         const Xbyak::Xmm x = ctx.reg_alloc.UseXmm(args[0]);
         const Xbyak::Xmm y = ctx.reg_alloc.UseScratchXmm(args[1]);
         const Xbyak::Xmm tmp = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm mask = ctx.reg_alloc.ScratchXmm();
 
-        code.vmovdqa(xmm0, code.Const(xword, 0x8000000000000000, 0x8000000000000000));
-        code.vpsubq(tmp, y, xmm0);
-        code.vpsubq(xmm0, x, xmm0);
-        code.vpcmpgtq(xmm0, tmp, xmm0);
+        code.vmovdqa(mask, code.Const(xword, 0x8000000000000000, 0x8000000000000000));
+        code.vpsubq(tmp, y, mask);
+        code.vpsubq(mask, x, mask);
+        code.vpcmpgtq(mask, tmp, mask);
+        code.vpblendvb(y, y, x, mask);
+
+        ctx.reg_alloc.DefineValue(inst, y);
+        return;
+    }
+
+    if (code.HasHostFeature(HostFeature::SSE42)) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+
+        const Xbyak::Xmm x = ctx.reg_alloc.UseXmm(args[0]);
+        const Xbyak::Xmm y = ctx.reg_alloc.UseScratchXmm(args[1]);
+        const Xbyak::Xmm tmp = ctx.reg_alloc.ScratchXmm();
+
+        code.movdqa(tmp, code.Const(xword, 0x8000000000000000, 0x8000000000000000));
+        code.movdqa(xmm0, y);
+        code.psubq(xmm0, tmp);
+        code.pxor(tmp, x);
+        code.pcmpgtq(xmm0, tmp);
         code.pblendvb(y, x);
 
         ctx.reg_alloc.DefineValue(inst, y);
@@ -2286,20 +2659,29 @@ void EmitX64::EmitVectorMinU64(EmitContext& ctx, IR::Inst* inst) {
 void EmitX64::EmitVectorMultiply8(EmitContext& ctx, IR::Inst* inst) {
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
     const Xbyak::Xmm a = ctx.reg_alloc.UseScratchXmm(args[0]);
-    const Xbyak::Xmm b = ctx.reg_alloc.UseScratchXmm(args[1]);
+    const Xbyak::Xmm b = ctx.reg_alloc.UseXmm(args[1]);
     const Xbyak::Xmm tmp_a = ctx.reg_alloc.ScratchXmm();
     const Xbyak::Xmm tmp_b = ctx.reg_alloc.ScratchXmm();
 
-    // TODO: Optimize
-    code.movdqa(tmp_a, a);
-    code.movdqa(tmp_b, b);
-    code.pmullw(a, b);
-    code.psrlw(tmp_a, 8);
-    code.psrlw(tmp_b, 8);
-    code.pmullw(tmp_a, tmp_b);
-    code.pand(a, code.Const(xword, 0x00FF00FF00FF00FF, 0x00FF00FF00FF00FF));
-    code.psllw(tmp_a, 8);
-    code.por(a, tmp_a);
+    if (code.HasHostFeature(HostFeature::AVX)) {
+        code.vpsrlw(tmp_a, a, 8);
+        code.vpsrlw(tmp_b, b, 8);
+        code.vpmullw(a, a, b);
+        code.vpmullw(tmp_a, tmp_a, tmp_b);
+        code.vpand(a, a, code.Const(xword, 0x00FF00FF00FF00FF, 0x00FF00FF00FF00FF));
+        code.vpsllw(tmp_a, tmp_a, 8);
+        code.vpor(a, a, tmp_a);
+    } else {
+        code.movdqa(tmp_a, a);
+        code.movdqa(tmp_b, b);
+        code.pmullw(a, b);
+        code.psrlw(tmp_a, 8);
+        code.psrlw(tmp_b, 8);
+        code.pmullw(tmp_a, tmp_b);
+        code.pand(a, code.Const(xword, 0x00FF00FF00FF00FF, 0x00FF00FF00FF00FF));
+        code.psllw(tmp_a, 8);
+        code.por(a, tmp_a);
+    }
 
     ctx.reg_alloc.DefineValue(inst, a);
 }
@@ -3265,6 +3647,30 @@ static D PolynomialMultiply(T lhs, T rhs) {
 }
 
 void EmitX64::EmitVectorPolynomialMultiply8(EmitContext& ctx, IR::Inst* inst) {
+    if (code.HasHostFeature(HostFeature::AVX)) {
+        // Branchless unrolled Horner evaluation of GF(2)[x] mod x^8 using pure VEX ops.
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        const Xbyak::Xmm xmm_a = ctx.reg_alloc.UseXmm(args[0]);
+        const Xbyak::Xmm xmm_b = ctx.reg_alloc.UseScratchXmm(args[1]);
+        const Xbyak::Xmm result = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm zero = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm mask = ctx.reg_alloc.ScratchXmm();
+
+        code.vpxor(zero, zero, zero);
+        code.vpcmpgtb(mask, zero, xmm_b);
+        code.vpand(result, xmm_a, mask);
+        for (int bit = 6; bit >= 0; --bit) {
+            code.vpaddb(xmm_b, xmm_b, xmm_b);
+            code.vpaddb(result, result, result);
+            code.vpcmpgtb(mask, zero, xmm_b);
+            code.vpand(mask, xmm_a, mask);
+            code.vpxor(result, result, mask);
+        }
+
+        ctx.reg_alloc.DefineValue(inst, result);
+        return;
+    }
+
     if (code.HasHostFeature(HostFeature::SSE41)) {
         auto args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm xmm_a = ctx.reg_alloc.UseScratchXmm(args[0]);
@@ -3281,15 +3687,10 @@ void EmitX64::EmitVectorPolynomialMultiply8(EmitContext& ctx, IR::Inst* inst) {
         code.mov(counter, 8);
 
         code.L(loop);
-        if (code.HasHostFeature(HostFeature::AVX)) {
-            code.vpand(xmm0, xmm_b, mask);
-            code.vpxor(alternate, result, xmm_a);
-        } else {
-            code.movdqa(xmm0, xmm_b);
-            code.movdqa(alternate, result);
-            code.pand(xmm0, mask);
-            code.pxor(alternate, xmm_a);
-        }
+        code.movdqa(xmm0, xmm_b);
+        code.movdqa(alternate, result);
+        code.pand(xmm0, mask);
+        code.pxor(alternate, xmm_a);
         code.pcmpeqb(xmm0, mask);
         code.paddb(mask, mask);
         code.paddb(xmm_a, xmm_a);
@@ -3307,6 +3708,33 @@ void EmitX64::EmitVectorPolynomialMultiply8(EmitContext& ctx, IR::Inst* inst) {
 }
 
 void EmitX64::EmitVectorPolynomialMultiplyLong8(EmitContext& ctx, IR::Inst* inst) {
+    if (code.HasHostFeature(HostFeature::AVX)) {
+        // Branchless unrolled Horner evaluation of 8 x (u8 * u8 -> u16) over GF(2)[x].
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        const Xbyak::Xmm xmm_a = ctx.reg_alloc.UseScratchXmm(args[0]);
+        const Xbyak::Xmm xmm_b = ctx.reg_alloc.UseScratchXmm(args[1]);
+        const Xbyak::Xmm result = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm zero = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm mask = ctx.reg_alloc.ScratchXmm();
+
+        code.vpmovzxbw(xmm_a, xmm_a);
+        code.vpmovzxbw(xmm_b, xmm_b);
+        code.vpsllw(xmm_b, xmm_b, 8);
+        code.vpxor(zero, zero, zero);
+        code.vpcmpgtw(mask, zero, xmm_b);
+        code.vpand(result, xmm_a, mask);
+        for (int bit = 6; bit >= 0; --bit) {
+            code.vpaddw(xmm_b, xmm_b, xmm_b);
+            code.vpaddw(result, result, result);
+            code.vpcmpgtw(mask, zero, xmm_b);
+            code.vpand(mask, xmm_a, mask);
+            code.vpxor(result, result, mask);
+        }
+
+        ctx.reg_alloc.DefineValue(inst, result);
+        return;
+    }
+
     if (code.HasHostFeature(HostFeature::SSE41)) {
         auto args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm xmm_a = ctx.reg_alloc.UseScratchXmm(args[0]);
@@ -3325,15 +3753,10 @@ void EmitX64::EmitVectorPolynomialMultiplyLong8(EmitContext& ctx, IR::Inst* inst
         code.mov(counter, 8);
 
         code.L(loop);
-        if (code.HasHostFeature(HostFeature::AVX)) {
-            code.vpand(xmm0, xmm_b, mask);
-            code.vpxor(alternate, result, xmm_a);
-        } else {
-            code.movdqa(xmm0, xmm_b);
-            code.movdqa(alternate, result);
-            code.pand(xmm0, mask);
-            code.pxor(alternate, xmm_a);
-        }
+        code.movdqa(xmm0, xmm_b);
+        code.movdqa(alternate, result);
+        code.pand(xmm0, mask);
+        code.pxor(alternate, xmm_a);
         code.pcmpeqw(xmm0, mask);
         code.paddw(mask, mask);
         code.paddw(xmm_a, xmm_a);
@@ -3795,52 +4218,207 @@ static void RoundingShiftLeft(VectorArray<T>& out, const VectorArray<T>& lhs, co
     }
 }
 
+// NEON reads only the low byte of a shift count. For a negative count s,
+// complementing that byte gives -s-1. Round the last bit with x - (x >> 1)
+// to avoid overflow. An oversized right shift produces 0 or -1, both of
+// which round to zero, so the two directions can be combined with OR.
+template<size_t bits, bool is_signed>
+static void EmitRoundedShift(BlockOfCode& code, const Xbyak::Xmm& data, const Xbyak::Xmm& count,
+                             const Xbyak::Xmm& left, const Xbyak::Xmm& mask) {
+    if constexpr (bits == 16) {
+        // This path also runs on YMM registers for widened bytes.
+        code.vpcmpeqd(mask, mask, mask);
+        code.vpsrlw(mask, mask, 8);
+    } else if constexpr (bits == 32) {
+        // Works on both XMM and YMM registers without a constant-pool load.
+        code.vpcmpeqd(mask, mask, mask);
+        code.vpsrld(mask, mask, 24);
+    } else {
+        code.vmovdqa(mask, code.BConst<bits>(xword, 0xff));
+    }
+    code.vpand(count, count, mask);
+    if constexpr (bits == 32) {
+        code.vpsllvd(left, data, count);
+        code.vpxor(count, count, mask);
+        if constexpr (is_signed) {
+            code.vpsravd(data, data, count);
+            code.vpsrad(count, data, 1);
+        } else {
+            code.vpsrlvd(data, data, count);
+            code.vpsrld(count, data, 1);
+        }
+        code.vpsubd(data, data, count);
+    } else if constexpr (bits == 16) {
+        code.vpsllvw(left, data, count);
+        code.vpxor(count, count, mask);
+        if constexpr (is_signed) {
+            code.vpsravw(data, data, count);
+            code.vpsraw(count, data, 1);
+            code.vpsubw(data, data, count);
+        } else {
+            code.vpsrlvw(data, data, count);
+            code.vpxor(mask, mask, mask);
+            code.vpavgw(data, data, mask);
+        }
+    } else {
+        static_assert(bits == 64);
+        code.vpsllvq(left, data, count);
+        code.vpxor(count, count, mask);
+        if constexpr (!is_signed) {
+            code.vpsrlvq(data, data, count);
+            code.vpsrlq(count, data, 1);
+            code.vpsubq(data, data, count);
+        } else if (UseNeonAVX512(code, HostFeature::AVX512F)) {
+            code.vpsravq(data, data, count);
+            code.vpsraq(count, data, 1);
+            code.vpsubq(data, data, count);
+        } else {
+            // AVX2 has no arithmetic qword shift. For negative x, rounding
+            // an arithmetic shift of x equals negating the rounded logical
+            // shift of ~x. The sign mask also handles a shift by 64.
+            code.vpxor(mask, mask, mask);
+            code.vpcmpgtq(mask, mask, data);
+            code.vpxor(data, data, mask);
+            code.vpsrlvq(data, data, count);
+            code.vpsrlq(count, data, 1);
+            code.vpsubq(data, data, count);
+            code.vpxor(data, data, mask);
+            code.vpsubq(data, data, mask);
+        }
+    }
+    code.vpor(data, data, left);
+}
+
+template<typename T>
+static void EmitVectorRoundedShift(BlockOfCode& code, EmitContext& ctx, IR::Inst* inst) {
+    constexpr size_t bits = sizeof(T) * 8;
+    constexpr bool is_signed = std::is_signed_v<T>;
+    const bool word_shifts = UseNeonAVX512(code, HostFeature::AVX512BW);
+    if (UseReferenceNeon() || !code.HasHostFeature(HostFeature::AVX2)) {
+        EmitTwoArgumentFallback(code, ctx, inst, [](VectorArray<T>& result, const VectorArray<T>& lhs,
+                                                    const VectorArray<std::make_signed_t<T>>& rhs) {
+            RoundingShiftLeft(result, lhs, rhs);
+        });
+        return;
+    }
+
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    const auto data = ctx.reg_alloc.UseScratchXmm(args[0]);
+    const auto count = ctx.reg_alloc.UseScratchXmm(args[1]);
+    const auto left = ctx.reg_alloc.ScratchXmm();
+    const auto mask = ctx.reg_alloc.ScratchXmm();
+    if constexpr (bits == 8) {
+        if (word_shifts) {
+            // Widen all 16 bytes, then truncate (not saturate) the shifted words.
+            const Xbyak::Ymm wide_data{data.getIdx()}, wide_count{count.getIdx()};
+            if constexpr (is_signed) {
+                code.vpmovsxbw(wide_data, data);
+            } else {
+                code.vpmovzxbw(wide_data, data);
+            }
+            code.vpmovzxbw(wide_count, count);
+            EmitRoundedShift<16, is_signed>(code, wide_data, wide_count,
+                                            Xbyak::Ymm{left.getIdx()}, Xbyak::Ymm{mask.getIdx()});
+            code.vpmovwb(data, wide_data);
+            code.vzeroupper();
+        } else {
+            // Pure AVX2: widen low and high 8 bytes into 8x32-bit YMM lanes and pack back.
+            const auto hi_data = ctx.reg_alloc.ScratchXmm();
+            const auto hi_count = ctx.reg_alloc.ScratchXmm();
+            const auto lo_pack = ctx.reg_alloc.ScratchXmm();
+            const Xbyak::Ymm y_lo_data{lo_pack.getIdx()};
+            const Xbyak::Ymm y_hi_data{hi_data.getIdx()};
+            const Xbyak::Ymm y_count{hi_count.getIdx()};
+            const Xbyak::Ymm y_left{left.getIdx()};
+            const Xbyak::Ymm y_mask{mask.getIdx()};
+
+            if constexpr (is_signed) {
+                code.vpmovsxbd(y_lo_data, data);
+            } else {
+                code.vpmovzxbd(y_lo_data, data);
+            }
+            code.vpmovzxbd(y_count, count);
+            EmitRoundedShift<32, is_signed>(code, y_lo_data, y_count, y_left, y_mask);
+            code.vpslld(y_lo_data, y_lo_data, 24);
+            code.vpsrad(y_lo_data, y_lo_data, 24);
+            code.vextracti128(left, y_lo_data, 1);
+            code.vpackssdw(lo_pack, lo_pack, left);
+
+            code.vpsrldq(data, data, 8);
+            code.vpsrldq(count, count, 8);
+            if constexpr (is_signed) {
+                code.vpmovsxbd(y_hi_data, data);
+            } else {
+                code.vpmovzxbd(y_hi_data, data);
+            }
+            code.vpmovzxbd(y_count, count);
+            EmitRoundedShift<32, is_signed>(code, y_hi_data, y_count, y_left, y_mask);
+            code.vpslld(y_hi_data, y_hi_data, 24);
+            code.vpsrad(y_hi_data, y_hi_data, 24);
+            code.vextracti128(left, y_hi_data, 1);
+            code.vpackssdw(hi_data, hi_data, left);
+
+            code.vpacksswb(data, lo_pack, hi_data);
+            code.vzeroupper();
+        }
+    } else if constexpr (bits == 16) {
+        if (word_shifts) {
+            EmitRoundedShift<16, is_signed>(code, data, count, left, mask);
+        } else {
+            // AVX2 variable shifts operate on dwords. Process odd and even
+            // halfwords independently, then keep the low 16 bits of each.
+            const auto odd_data = ctx.reg_alloc.ScratchXmm();
+            const auto odd_count = ctx.reg_alloc.ScratchXmm();
+            code.vpsrld(odd_count, count, 16);
+            if constexpr (is_signed) {
+                code.vpsrad(odd_data, data, 16);
+                code.vpslld(data, data, 16);
+                code.vpsrad(data, data, 16);
+            } else {
+                code.vpsrld(odd_data, data, 16);
+                code.vpand(data, data, code.BConst<32>(xword, 0xffff));
+            }
+            EmitRoundedShift<32, is_signed>(code, data, count, left, mask);
+            EmitRoundedShift<32, is_signed>(code, odd_data, odd_count, left, mask);
+            code.vpslld(odd_data, odd_data, 16);
+            code.vpblendw(data, data, odd_data, 0xaa);
+        }
+    } else {
+        EmitRoundedShift<bits, is_signed>(code, data, count, left, mask);
+    }
+    ctx.reg_alloc.DefineValue(inst, data);
+}
+
 void EmitX64::EmitVectorRoundingShiftLeftS8(EmitContext& ctx, IR::Inst* inst) {
-    EmitTwoArgumentFallback(code, ctx, inst, [](VectorArray<s8>& result, const VectorArray<s8>& lhs, const VectorArray<s8>& rhs) {
-        RoundingShiftLeft(result, lhs, rhs);
-    });
+    EmitVectorRoundedShift<s8>(code, ctx, inst);
 }
 
 void EmitX64::EmitVectorRoundingShiftLeftS16(EmitContext& ctx, IR::Inst* inst) {
-    EmitTwoArgumentFallback(code, ctx, inst, [](VectorArray<s16>& result, const VectorArray<s16>& lhs, const VectorArray<s16>& rhs) {
-        RoundingShiftLeft(result, lhs, rhs);
-    });
+    EmitVectorRoundedShift<s16>(code, ctx, inst);
 }
 
 void EmitX64::EmitVectorRoundingShiftLeftS32(EmitContext& ctx, IR::Inst* inst) {
-    EmitTwoArgumentFallback(code, ctx, inst, [](VectorArray<s32>& result, const VectorArray<s32>& lhs, const VectorArray<s32>& rhs) {
-        RoundingShiftLeft(result, lhs, rhs);
-    });
+    EmitVectorRoundedShift<s32>(code, ctx, inst);
 }
 
 void EmitX64::EmitVectorRoundingShiftLeftS64(EmitContext& ctx, IR::Inst* inst) {
-    EmitTwoArgumentFallback(code, ctx, inst, [](VectorArray<s64>& result, const VectorArray<s64>& lhs, const VectorArray<s64>& rhs) {
-        RoundingShiftLeft(result, lhs, rhs);
-    });
+    EmitVectorRoundedShift<s64>(code, ctx, inst);
 }
 
 void EmitX64::EmitVectorRoundingShiftLeftU8(EmitContext& ctx, IR::Inst* inst) {
-    EmitTwoArgumentFallback(code, ctx, inst, [](VectorArray<u8>& result, const VectorArray<u8>& lhs, const VectorArray<s8>& rhs) {
-        RoundingShiftLeft(result, lhs, rhs);
-    });
+    EmitVectorRoundedShift<u8>(code, ctx, inst);
 }
 
 void EmitX64::EmitVectorRoundingShiftLeftU16(EmitContext& ctx, IR::Inst* inst) {
-    EmitTwoArgumentFallback(code, ctx, inst, [](VectorArray<u16>& result, const VectorArray<u16>& lhs, const VectorArray<s16>& rhs) {
-        RoundingShiftLeft(result, lhs, rhs);
-    });
+    EmitVectorRoundedShift<u16>(code, ctx, inst);
 }
 
 void EmitX64::EmitVectorRoundingShiftLeftU32(EmitContext& ctx, IR::Inst* inst) {
-    EmitTwoArgumentFallback(code, ctx, inst, [](VectorArray<u32>& result, const VectorArray<u32>& lhs, const VectorArray<s32>& rhs) {
-        RoundingShiftLeft(result, lhs, rhs);
-    });
+    EmitVectorRoundedShift<u32>(code, ctx, inst);
 }
 
 void EmitX64::EmitVectorRoundingShiftLeftU64(EmitContext& ctx, IR::Inst* inst) {
-    EmitTwoArgumentFallback(code, ctx, inst, [](VectorArray<u64>& result, const VectorArray<u64>& lhs, const VectorArray<s64>& rhs) {
-        RoundingShiftLeft(result, lhs, rhs);
-    });
+    EmitVectorRoundedShift<u64>(code, ctx, inst);
 }
 
 void EmitX64::EmitVectorSignExtend8(EmitContext& ctx, IR::Inst* inst) {
@@ -4648,6 +5226,35 @@ void EmitX64::EmitVectorSignedSaturatedNarrowToSigned32(EmitContext& ctx, IR::In
 }
 
 void EmitX64::EmitVectorSignedSaturatedNarrowToSigned64(EmitContext& ctx, IR::Inst* inst) {
+    if (!UseReferenceNeon()) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        const Xbyak::Xmm src = ctx.reg_alloc.UseXmm(args[0]);
+        const Xbyak::Xmm lo = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm hi = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm in_range = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm sat_val = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Reg32 bit = ctx.reg_alloc.ScratchGpr().cvt32();
+
+        code.pshufd(lo, src, 0b10001000);
+        code.pshufd(hi, src, 0b11011101);
+        code.movdqa(in_range, lo);
+        code.psrad(in_range, 31);
+        code.pcmpeqd(in_range, hi);
+        code.movdqa(sat_val, hi);
+        code.psrad(sat_val, 31);
+        code.pxor(sat_val, code.Const(xword, 0x7FFFFFFF7FFFFFFFULL, 0x7FFFFFFF7FFFFFFFULL));
+        code.pand(lo, in_range);
+        code.movmskps(bit, in_range);
+        code.pandn(in_range, sat_val);
+        code.por(lo, in_range);
+        code.movq(lo, lo);
+        code.xor_(bit, 0b1111);
+        code.or_(code.dword[code.r15 + code.GetJitStateInfo().offsetof_fpsr_qc], bit);
+
+        ctx.reg_alloc.DefineValue(inst, lo);
+        return;
+    }
+
     EmitOneArgumentFallbackWithSaturation(code, ctx, inst, [](VectorArray<s32>& result, const VectorArray<s64>& a) {
         result = {};
         bool qc_flag = false;
@@ -4717,6 +5324,32 @@ void EmitX64::EmitVectorSignedSaturatedNarrowToUnsigned32(EmitContext& ctx, IR::
 }
 
 void EmitX64::EmitVectorSignedSaturatedNarrowToUnsigned64(EmitContext& ctx, IR::Inst* inst) {
+    if (!UseReferenceNeon()) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        const Xbyak::Xmm src = ctx.reg_alloc.UseXmm(args[0]);
+        const Xbyak::Xmm lo = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm hi = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm pos_ovf = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm neg_ovf = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Reg32 bit = ctx.reg_alloc.ScratchGpr().cvt32();
+
+        code.pshufd(lo, src, 0b10001000);
+        code.pshufd(hi, src, 0b11011101);
+        code.pxor(neg_ovf, neg_ovf);
+        code.movdqa(pos_ovf, hi);
+        code.pcmpgtd(pos_ovf, neg_ovf);
+        code.pcmpgtd(neg_ovf, hi);
+        code.por(lo, pos_ovf);
+        code.por(pos_ovf, neg_ovf);
+        code.pandn(neg_ovf, lo);
+        code.movq(neg_ovf, neg_ovf);
+        code.movmskps(bit, pos_ovf);
+        code.or_(code.dword[code.r15 + code.GetJitStateInfo().offsetof_fpsr_qc], bit);
+
+        ctx.reg_alloc.DefineValue(inst, neg_ovf);
+        return;
+    }
+
     EmitOneArgumentFallbackWithSaturation(code, ctx, inst, [](VectorArray<u32>& result, const VectorArray<s64>& a) {
         result = {};
         bool qc_flag = false;
@@ -4925,19 +5558,113 @@ static bool VectorSignedSaturatedShiftLeftUnsigned(VectorArray<T>& dst, const Ve
     return qc_flag;
 }
 
+template<size_t esize>
+static bool TryEmitVectorSignedSaturatedShiftLeftUnsigned(BlockOfCode& code, EmitContext& ctx, IR::Inst* inst) {
+    if (UseReferenceNeon()) {
+        return false;
+    }
+    if constexpr (esize == 64) {
+        if (!code.HasHostFeature(HostFeature::SSE42)) {
+            return false;
+        }
+    }
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    const u8 shift = args[1].GetImmediateU8();
+    if (shift >= esize) {
+        return false;
+    }
+
+    const Xbyak::Xmm data = ctx.reg_alloc.UseXmm(args[0]);
+    const Xbyak::Xmm neg = ctx.reg_alloc.ScratchXmm();
+    const Xbyak::Xmm clamped = ctx.reg_alloc.ScratchXmm();
+    const Xbyak::Xmm shifted = ctx.reg_alloc.ScratchXmm();
+    const Xbyak::Xmm test = ctx.reg_alloc.ScratchXmm();
+    const Xbyak::Reg32 bit = ctx.reg_alloc.ScratchGpr().cvt32();
+
+    code.pxor(neg, neg);
+    if constexpr (esize == 8) {
+        code.pcmpgtb(neg, data);
+    } else if constexpr (esize == 16) {
+        code.pcmpgtw(neg, data);
+    } else if constexpr (esize == 32) {
+        code.pcmpgtd(neg, data);
+    } else {
+        code.pcmpgtq(neg, data);
+    }
+    code.movdqa(clamped, neg);
+    code.pandn(clamped, data);
+    code.movdqa(shifted, clamped);
+
+    if (shift == 0) {
+        code.pmovmskb(bit, neg);
+        code.or_(code.dword[code.r15 + code.GetJitStateInfo().offsetof_fpsr_qc], bit);
+        ctx.reg_alloc.DefineValue(inst, shifted);
+        return true;
+    }
+
+    if constexpr (esize == 8) {
+        const u64 mask_l = 0x0101010101010101ULL * static_cast<u8>(0xFFu << shift);
+        const u64 mask_r = 0x0101010101010101ULL * static_cast<u8>(0xFFu >> shift);
+        code.psllw(shifted, shift);
+        code.pand(shifted, code.Const(xword, mask_l, mask_l));
+        code.movdqa(test, shifted);
+        code.psrlw(test, shift);
+        code.pand(test, code.Const(xword, mask_r, mask_r));
+        code.pcmpeqb(test, clamped);
+    } else if constexpr (esize == 16) {
+        code.psllw(shifted, shift);
+        code.movdqa(test, shifted);
+        code.psrlw(test, shift);
+        code.pcmpeqw(test, clamped);
+    } else if constexpr (esize == 32) {
+        code.pslld(shifted, shift);
+        code.movdqa(test, shifted);
+        code.psrld(test, shift);
+        code.pcmpeqd(test, clamped);
+    } else {
+        code.psllq(shifted, shift);
+        code.movdqa(test, shifted);
+        code.psrlq(test, shift);
+        code.pcmpeqq(test, clamped);
+    }
+
+    // Invert equality mask -> overflow mask (0xFF.. where shifted >> shift != clamped)
+    code.pcmpeqd(clamped, clamped);
+    code.pxor(test, clamped);
+    code.por(shifted, test);
+    code.por(test, neg);
+    code.pmovmskb(bit, test);
+    code.or_(code.dword[code.r15 + code.GetJitStateInfo().offsetof_fpsr_qc], bit);
+
+    ctx.reg_alloc.DefineValue(inst, shifted);
+    return true;
+}
+
 void EmitX64::EmitVectorSignedSaturatedShiftLeftUnsigned8(EmitContext& ctx, IR::Inst* inst) {
+    if (TryEmitVectorSignedSaturatedShiftLeftUnsigned<8>(code, ctx, inst)) {
+        return;
+    }
     EmitTwoArgumentFallbackWithSaturationAndImmediate(code, ctx, inst, VectorSignedSaturatedShiftLeftUnsigned<s8>);
 }
 
 void EmitX64::EmitVectorSignedSaturatedShiftLeftUnsigned16(EmitContext& ctx, IR::Inst* inst) {
+    if (TryEmitVectorSignedSaturatedShiftLeftUnsigned<16>(code, ctx, inst)) {
+        return;
+    }
     EmitTwoArgumentFallbackWithSaturationAndImmediate(code, ctx, inst, VectorSignedSaturatedShiftLeftUnsigned<s16>);
 }
 
 void EmitX64::EmitVectorSignedSaturatedShiftLeftUnsigned32(EmitContext& ctx, IR::Inst* inst) {
+    if (TryEmitVectorSignedSaturatedShiftLeftUnsigned<32>(code, ctx, inst)) {
+        return;
+    }
     EmitTwoArgumentFallbackWithSaturationAndImmediate(code, ctx, inst, VectorSignedSaturatedShiftLeftUnsigned<s32>);
 }
 
 void EmitX64::EmitVectorSignedSaturatedShiftLeftUnsigned64(EmitContext& ctx, IR::Inst* inst) {
+    if (TryEmitVectorSignedSaturatedShiftLeftUnsigned<64>(code, ctx, inst)) {
+        return;
+    }
     EmitTwoArgumentFallbackWithSaturationAndImmediate(code, ctx, inst, VectorSignedSaturatedShiftLeftUnsigned<s64>);
 }
 
@@ -5807,6 +6534,27 @@ void EmitX64::EmitVectorUnsignedSaturatedAccumulateSigned64(EmitContext& ctx, IR
 }
 
 void EmitX64::EmitVectorUnsignedSaturatedNarrow16(EmitContext& ctx, IR::Inst* inst) {
+    if (!UseReferenceNeon() && code.HasHostFeature(HostFeature::SSE41)) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        const Xbyak::Xmm src = ctx.reg_alloc.UseXmm(args[0]);
+        const Xbyak::Xmm sat = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm dest = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Reg32 bit = ctx.reg_alloc.ScratchGpr().cvt32();
+
+        code.movdqa(sat, src);
+        code.pminuw(sat, code.Const(xword, 0x00FF00FF00FF00FFULL, 0x00FF00FF00FF00FFULL));
+        code.movdqa(dest, sat);
+        code.pxor(xmm0, xmm0);
+        code.packuswb(dest, xmm0);
+        code.pcmpeqw(sat, src);
+        code.pmovmskb(bit, sat);
+        code.xor_(bit, 0xFFFF);
+        code.or_(code.dword[code.r15 + code.GetJitStateInfo().offsetof_fpsr_qc], bit);
+
+        ctx.reg_alloc.DefineValue(inst, dest);
+        return;
+    }
+
     EmitOneArgumentFallbackWithSaturation(code, ctx, inst, [](VectorArray<u8>& result, const VectorArray<u16>& a) {
         result = {};
         bool qc_flag = false;
@@ -5820,6 +6568,27 @@ void EmitX64::EmitVectorUnsignedSaturatedNarrow16(EmitContext& ctx, IR::Inst* in
 }
 
 void EmitX64::EmitVectorUnsignedSaturatedNarrow32(EmitContext& ctx, IR::Inst* inst) {
+    if (!UseReferenceNeon() && code.HasHostFeature(HostFeature::SSE41)) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        const Xbyak::Xmm src = ctx.reg_alloc.UseXmm(args[0]);
+        const Xbyak::Xmm sat = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm dest = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Reg32 bit = ctx.reg_alloc.ScratchGpr().cvt32();
+
+        code.movdqa(sat, src);
+        code.pminud(sat, code.Const(xword, 0x0000FFFF0000FFFFULL, 0x0000FFFF0000FFFFULL));
+        code.movdqa(dest, sat);
+        code.pxor(xmm0, xmm0);
+        code.packusdw(dest, xmm0);
+        code.pcmpeqd(sat, src);
+        code.movmskps(bit, sat);
+        code.xor_(bit, 0b1111);
+        code.or_(code.dword[code.r15 + code.GetJitStateInfo().offsetof_fpsr_qc], bit);
+
+        ctx.reg_alloc.DefineValue(inst, dest);
+        return;
+    }
+
     EmitOneArgumentFallbackWithSaturation(code, ctx, inst, [](VectorArray<u16>& result, const VectorArray<u32>& a) {
         result = {};
         bool qc_flag = false;
@@ -5833,6 +6602,30 @@ void EmitX64::EmitVectorUnsignedSaturatedNarrow32(EmitContext& ctx, IR::Inst* in
 }
 
 void EmitX64::EmitVectorUnsignedSaturatedNarrow64(EmitContext& ctx, IR::Inst* inst) {
+    if (!UseReferenceNeon()) {
+        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        const Xbyak::Xmm src = ctx.reg_alloc.UseXmm(args[0]);
+        const Xbyak::Xmm dest = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm sat_mask = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm tmp = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Reg32 bit = ctx.reg_alloc.ScratchGpr().cvt32();
+
+        code.pxor(tmp, tmp);
+        code.movdqa(sat_mask, src);
+        code.pcmpeqd(sat_mask, tmp);
+        code.pshufd(sat_mask, sat_mask, 0b11011101);
+        code.pcmpeqd(tmp, tmp);
+        code.pxor(sat_mask, tmp);
+        code.pshufd(dest, src, 0b10001000);
+        code.por(dest, sat_mask);
+        code.movq(dest, dest);
+        code.movmskps(bit, sat_mask);
+        code.or_(code.dword[code.r15 + code.GetJitStateInfo().offsetof_fpsr_qc], bit);
+
+        ctx.reg_alloc.DefineValue(inst, dest);
+        return;
+    }
+
     EmitOneArgumentFallbackWithSaturation(code, ctx, inst, [](VectorArray<u32>& result, const VectorArray<u64>& a) {
         result = {};
         bool qc_flag = false;

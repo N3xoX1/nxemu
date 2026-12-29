@@ -13,7 +13,6 @@
 #include <mcl/mp/metavalue/lift_value.hpp>
 #include <mcl/mp/typelist/cartesian_product.hpp>
 #include <mcl/mp/typelist/get.hpp>
-#include <mcl/mp/typelist/lift_sequence.hpp>
 #include <mcl/mp/typelist/list.hpp>
 #include <mcl/mp/typelist/lower_to_tuple.hpp>
 #include <mcl/type_traits/function_info.hpp>
@@ -628,6 +627,33 @@ void EmitX64::EmitFPVectorDiv64(EmitContext& ctx, IR::Inst* inst) {
 }
 
 void EmitX64::EmitFPVectorEqual16(EmitContext& ctx, IR::Inst* inst) {
+    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+    const bool fpcr_controlled = args[2].GetImmediateU1();
+
+    if (code.HasHostFeature(HostFeature::F16C | HostFeature::AVX) && !ctx.FPCR(fpcr_controlled).AHP() && !ctx.FPCR(fpcr_controlled).FZ16()) {
+        const Xbyak::Xmm a = ctx.reg_alloc.UseXmm(args[0]);
+        const Xbyak::Xmm b = ctx.reg_alloc.UseXmm(args[1]);
+        const Xbyak::Xmm lo_a = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm lo_b = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm hi_a = ctx.reg_alloc.ScratchXmm();
+        const Xbyak::Xmm hi_b = ctx.reg_alloc.ScratchXmm();
+
+        MaybeStandardFPSCRValue(code, ctx, fpcr_controlled, [&] {
+            code.vcvtph2ps(lo_a, a);
+            code.vcvtph2ps(lo_b, b);
+            code.vcmpeqps(lo_a, lo_a, lo_b);
+            code.vpsrldq(hi_a, a, 8);
+            code.vpsrldq(hi_b, b, 8);
+            code.vcvtph2ps(hi_a, hi_a);
+            code.vcvtph2ps(hi_b, hi_b);
+            code.vcmpeqps(hi_a, hi_a, hi_b);
+            code.vpackssdw(lo_a, lo_a, hi_a);
+        });
+
+        ctx.reg_alloc.DefineValue(inst, lo_a);
+        return;
+    }
+
     EmitThreeOpFallback(code, ctx, inst, [](VectorArray<u16>& result, const VectorArray<u16>& op1, const VectorArray<u16>& op2, FP::FPCR fpcr, FP::FPSR& fpsr) {
         for (size_t i = 0; i < result.size(); i++) {
             result[i] = FP::FPCompareEQ(op1[i], op2[i], fpcr, fpsr) ? 0xFFFF : 0;
@@ -2338,7 +2364,10 @@ void EmitFPVectorToFixed(BlockOfCode& code, EmitContext& ctx, IR::Inst* inst) {
         }
     }
 
-    using fbits_list = mp::lift_sequence<std::make_index_sequence<fsize + 1>>;
+    // Match std::index_sequence directly, including libc++'s size_t parameter pack.
+    using fbits_list = decltype([]<size_t... I>(std::index_sequence<I...>) {
+        return mp::list<mp::lift_value<I>...>{};
+    }(std::make_index_sequence<fsize + 1>{}));
     using rounding_list = mp::list<
         mp::lift_value<FP::RoundingMode::ToNearest_TieEven>,
         mp::lift_value<FP::RoundingMode::TowardsPlusInfinity>,

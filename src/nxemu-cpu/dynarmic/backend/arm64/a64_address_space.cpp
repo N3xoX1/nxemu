@@ -5,6 +5,9 @@
 
 #include "dynarmic/backend/arm64/a64_address_space.h"
 
+#include <cstdlib>
+#include <string_view>
+
 #include "dynarmic/backend/atomic_memory_callbacks.h"
 
 #include "dynarmic/backend/arm64/a64_jitstate.h"
@@ -423,6 +426,11 @@ static void * EmitConfigCallTrampoline(oaknut::CodeGenerator & code, const A64::
 A64AddressSpace::A64AddressSpace(const A64::UserConfig& conf)
         : AddressSpace(conf.code_cache_size)
         , conf(conf) {
+    // Enabled by default for FastDispatch; set NXEMU_ARM64_DISPATCH=0 to fall back for A/B testing.
+    const char* const enabled = std::getenv("NXEMU_ARM64_DISPATCH");
+    if ((!enabled || std::string_view{enabled} != "0") && conf.HasOptimization(OptimizationFlag::FastDispatch)) {
+        dispatch = std::make_unique<DispatchTable>();
+    }
     EmitPrelude();
 }
 
@@ -610,6 +618,29 @@ void A64AddressSpace::EmitPrelude() {
             code.B(LE, return_from_run_code);
         }
 
+        if (dispatch) {
+            // Keep the halt and tick checks above every dispatch. Match DispatchSlot
+            // and A64JitState::GetLocationDescriptor before branching directly.
+            oaknut::Label miss, table;
+            code.LDR(X1, Xstate, offsetof(A64JitState, pc));
+            code.LDR(X0, Xstate, offsetof(A64JitState, fpcr_descriptor));
+            code.LDR(X4, table);
+            code.AND(X1, X1, A64::LocationDescriptor::pc_mask);
+            code.ORR(X0, X1, X0);
+            code.EOR(X2, X0, X0, LSR, 12);
+            code.EOR(X2, X2, X0, LSR, 32);
+            code.UBFX(X2, X2, 2, DispatchShift);
+            code.ADD(X4, X4, X2, LSL, 4);
+            code.LDP(X2, X3, X4);
+            code.CMP(X0, X2);
+            code.B(NE, miss);
+            code.BR(X3);
+            code.align(8);
+            code.l(table);
+            code.dx(mcl::bit_cast<u64>(dispatch->data()));
+            code.l(miss);
+        }
+
         code.LDR(X0, l_this);
         code.MOV(X1, Xstate);
         code.MOV(X2, SP);
@@ -618,7 +649,12 @@ void A64AddressSpace::EmitPrelude() {
         code.BR(X0);
 
         const auto fn = [](A64AddressSpace& self, A64JitState& context, StackLayout& stack_layout) -> CodePtr {
-            return self.GetOrEmitWhileRunning(context.GetLocationDescriptor(), stack_layout);
+            const auto location = context.GetLocationDescriptor();
+            const auto target = self.GetOrEmitWhileRunning(location, stack_layout);
+            if (self.dispatch) {
+                self.DispatchSlot(location.Value()) = {location.Value(), target};
+            }
+            return target;
         };
 
         code.align(8);

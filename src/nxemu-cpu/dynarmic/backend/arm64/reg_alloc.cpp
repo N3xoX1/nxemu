@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <iterator>
 
 #include <mcl/assert.hpp>
@@ -121,6 +122,9 @@ void HostLocInfo::UpdateUses() {
     uses_this_inst = 0;
 
     if (accumulated_uses == expected_uses) {
+        for (const auto* value : values) {
+            value->RetireHostLocation();
+        }
         values.clear();
         accumulated_uses = 0;
         expected_uses = 0;
@@ -134,6 +138,7 @@ RegAlloc::ArgumentInfo RegAlloc::GetArgumentInfo(IR::Inst* inst) {
         ret[i].value = arg;
         if (!arg.IsImmediate() && !IsValuelessType(arg.GetType())) {
             ASSERT_MSG(ValueLocation(arg.GetInst()), "argument must already been defined");
+            Touch(arg.GetInst()->GetHostLocation());
             ValueInfo(arg.GetInst()).uses_this_inst++;
         }
     }
@@ -141,7 +146,7 @@ RegAlloc::ArgumentInfo RegAlloc::GetArgumentInfo(IR::Inst* inst) {
 }
 
 bool RegAlloc::WasValueDefined(IR::Inst* inst) const {
-    return defined_insts.count(inst) > 0;
+    return inst->WasDefined();
 }
 
 void RegAlloc::PrepareForCall(std::optional<Argument::copyable_reference> arg0, std::optional<Argument::copyable_reference> arg1, std::optional<Argument::copyable_reference> arg2, std::optional<Argument::copyable_reference> arg3) {
@@ -189,40 +194,55 @@ void RegAlloc::PrepareForCall(std::optional<Argument::copyable_reference> arg0, 
 }
 
 void RegAlloc::DefineAsExisting(IR::Inst* inst, Argument& arg) {
-    defined_insts.insert(inst);
-
     ASSERT(!ValueLocation(inst));
 
     if (arg.value.IsImmediate()) {
+        inst->RetireHostLocation();
         inst->ReplaceUsesWith(arg.value);
         return;
     }
 
-    auto& info = ValueInfo(arg.value.GetInst());
+    const HostLoc location = *ValueLocation(arg.value.GetInst());
+    auto& info = ValueInfo(location);
+    Bind(inst, location);
     info.values.push_back(inst);
     info.expected_uses += inst->UseCount();
 }
 
 void RegAlloc::DefineAsRegister(IR::Inst* inst, oaknut::Reg reg) {
-    defined_insts.insert(inst);
-
     ASSERT(!ValueLocation(inst));
-    auto& info = reg.is_vector() ? fprs[reg.index()] : gprs[reg.index()];
+    const HostLoc location{reg.is_vector() ? HostLoc::Kind::Fpr : HostLoc::Kind::Gpr, reg.index()};
+    auto& info = ValueInfo(location);
+    Bind(inst, location);
     ASSERT(info.IsCompletelyEmpty());
     info.values.push_back(inst);
     info.expected_uses += inst->UseCount();
 }
 
+void RegAlloc::Touch(int slot) {
+    touched[slot / 64] |= u64{1} << (slot % 64);
+}
+
+void RegAlloc::Bind(const IR::Inst* value, HostLoc location) {
+    const int slot = location.Slot();
+    value->SetHostLocation(slot);
+    Touch(slot);
+}
+
+void RegAlloc::Move(HostLocInfo& source, HostLoc destination) {
+    auto& target = ValueInfo(destination);
+    target = std::exchange(source, {});
+    for (const auto* value : target.values) {
+        Bind(value, destination);
+    }
+}
+
 void RegAlloc::UpdateAllUses() {
-    for (auto& gpr : gprs) {
-        gpr.UpdateUses();
-    }
-    for (auto& fpr : fprs) {
-        fpr.UpdateUses();
-    }
-    flags.UpdateUses();
-    for (auto& spill : spills) {
-        spill.UpdateUses();
+    for (size_t word = 0; word < touched.size(); ++word) {
+        for (u64 pending = std::exchange(touched[word], 0); pending != 0; pending &= pending - 1) {
+            const int slot = static_cast<int>(word * 64) + std::countr_zero(pending);
+            ValueInfo(HostLoc::FromSlot(slot)).UpdateUses();
+        }
     }
 }
 
@@ -339,7 +359,7 @@ int RegAlloc::RealizeReadImpl(const IR::Value& value) {
             break;
         }
 
-        gprs[new_location_index] = std::exchange(ValueInfo(*current_location), {});
+        Move(ValueInfo(*current_location), {HostLoc::Kind::Gpr, new_location_index});
         gprs[new_location_index].realized = true;
         return new_location_index;
     } else if constexpr (required_kind == HostLoc::Kind::Fpr) {
@@ -361,7 +381,7 @@ int RegAlloc::RealizeReadImpl(const IR::Value& value) {
             break;
         }
 
-        fprs[new_location_index] = std::exchange(ValueInfo(*current_location), {});
+        Move(ValueInfo(*current_location), {HostLoc::Kind::Fpr, new_location_index});
         fprs[new_location_index].realized = true;
         return new_location_index;
     } else if constexpr (required_kind == HostLoc::Kind::Flags) {
@@ -373,23 +393,24 @@ int RegAlloc::RealizeReadImpl(const IR::Value& value) {
 
 template<HostLoc::Kind kind>
 int RegAlloc::RealizeWriteImpl(const IR::Inst* value) {
-    defined_insts.insert(value);
-
     ASSERT(!ValueLocation(value));
 
     if constexpr (kind == HostLoc::Kind::Gpr) {
         const int new_location_index = AllocateRegister(gprs, gpr_order);
         SpillGpr(new_location_index);
         gprs[new_location_index].SetupLocation(value);
+        Bind(value, {kind, new_location_index});
         return new_location_index;
     } else if constexpr (kind == HostLoc::Kind::Fpr) {
         const int new_location_index = AllocateRegister(fprs, fpr_order);
         SpillFpr(new_location_index);
         fprs[new_location_index].SetupLocation(value);
+        Bind(value, {kind, new_location_index});
         return new_location_index;
     } else if constexpr (kind == HostLoc::Kind::Flags) {
         SpillFlags();
         flags.SetupLocation(value);
+        Bind(value, {kind, 0});
         return 0;
     } else {
         static_assert(Common::always_false_v<mcl::mp::lift_value<kind>>);
@@ -398,8 +419,6 @@ int RegAlloc::RealizeWriteImpl(const IR::Inst* value) {
 
 template<HostLoc::Kind kind>
 int RegAlloc::RealizeReadWriteImpl(const IR::Value& read_value, const IR::Inst* write_value) {
-    defined_insts.insert(write_value);
-
     // TODO: Move elimination
 
     const int write_loc = RealizeWriteImpl<kind>(write_value);
@@ -433,11 +452,14 @@ int RegAlloc::AllocateRegister(const std::array<HostLocInfo, 32>& regs, const st
         return *empty;
     }
 
-    std::vector<int> candidates;
-    std::copy_if(order.begin(), order.end(), std::back_inserter(candidates), [&](int i) { return regs[i].MaybeAllocatable(); });
+    std::array<int, 32> candidates;
+    ASSERT(order.size() <= candidates.size());
+    const auto end = std::copy_if(order.begin(), order.end(), candidates.begin(),
+                                  [&](int i) { return regs[i].MaybeAllocatable(); });
+    ASSERT(end != candidates.begin());
 
     // TODO: LRU
-    std::uniform_int_distribution<size_t> dis{0, candidates.size() - 1};
+    std::uniform_int_distribution<size_t> dis{0, static_cast<size_t>(end - candidates.begin()) - 1};
     return candidates[dis(rand_gen)];
 }
 
@@ -448,7 +470,7 @@ void RegAlloc::SpillGpr(int index) {
     }
     const int new_location_index = FindFreeSpill();
     code.STR(oaknut::XReg{index}, SP, spill_offset + new_location_index * spill_slot_size);
-    spills[new_location_index] = std::exchange(gprs[index], {});
+    Move(gprs[index], {HostLoc::Kind::Spill, new_location_index});
 }
 
 void RegAlloc::SpillFpr(int index) {
@@ -458,12 +480,10 @@ void RegAlloc::SpillFpr(int index) {
     }
     const int new_location_index = FindFreeSpill();
     code.STR(oaknut::QReg{index}, SP, spill_offset + new_location_index * spill_slot_size);
-    spills[new_location_index] = std::exchange(fprs[index], {});
+    Move(fprs[index], {HostLoc::Kind::Spill, new_location_index});
 }
 
 void RegAlloc::ReadWriteFlags(Argument& read, IR::Inst* write) {
-    defined_insts.insert(write);
-
     const auto current_location = ValueLocation(read.value.GetInst());
     ASSERT(current_location);
 
@@ -488,6 +508,7 @@ void RegAlloc::ReadWriteFlags(Argument& read, IR::Inst* write) {
 
     if (write) {
         flags.SetupLocation(write);
+        Bind(write, {HostLoc::Kind::Flags, 0});
         flags.realized = false;
     }
 }
@@ -500,7 +521,7 @@ void RegAlloc::SpillFlags() {
     const int new_location_index = AllocateRegister(gprs, gpr_order);
     SpillGpr(new_location_index);
     code.MRS(oaknut::XReg{new_location_index}, oaknut::SystemReg::NZCV);
-    gprs[new_location_index] = std::exchange(flags, {});
+    Move(flags, {HostLoc::Kind::Gpr, new_location_index});
 }
 
 int RegAlloc::FindFreeSpill() const {
@@ -560,22 +581,19 @@ void RegAlloc::LoadCopyInto(const IR::Value& value, oaknut::QReg reg) {
     }
 }
 
-std::optional<HostLoc> RegAlloc::ValueLocation(const IR::Inst* value) const {
-    const auto contains_value = [value](const HostLocInfo& info) { return info.Contains(value); };
-
-    if (const auto iter = std::find_if(gprs.begin(), gprs.end(), contains_value); iter != gprs.end()) {
-        return HostLoc{HostLoc::Kind::Gpr, static_cast<int>(iter - gprs.begin())};
+std::optional<HostLoc> RegAlloc::ValueLocation(const IR::Inst* value) {
+    const int slot = value->GetHostLocation();
+#ifndef NDEBUG
+    for (int i = 0; i < HostLoc::SpillBase + static_cast<int>(SpillCount); ++i) {
+        const auto location = HostLoc::FromSlot(i);
+        const auto& info = ValueInfo(location);
+        ASSERT(info.Contains(value) == (slot == i));
     }
-    if (const auto iter = std::find_if(fprs.begin(), fprs.end(), contains_value); iter != fprs.end()) {
-        return HostLoc{HostLoc::Kind::Fpr, static_cast<int>(iter - fprs.begin())};
+#endif
+    if (slot < 0) {
+        return std::nullopt;
     }
-    if (contains_value(flags)) {
-        return HostLoc{HostLoc::Kind::Flags, 0};
-    }
-    if (const auto iter = std::find_if(spills.begin(), spills.end(), contains_value); iter != spills.end()) {
-        return HostLoc{HostLoc::Kind::Spill, static_cast<int>(iter - spills.begin())};
-    }
-    return std::nullopt;
+    return HostLoc::FromSlot(slot);
 }
 
 HostLocInfo& RegAlloc::ValueInfo(HostLoc host_loc) {
@@ -593,21 +611,9 @@ HostLocInfo& RegAlloc::ValueInfo(HostLoc host_loc) {
 }
 
 HostLocInfo& RegAlloc::ValueInfo(const IR::Inst* value) {
-    const auto contains_value = [value](const HostLocInfo& info) { return info.Contains(value); };
-
-    if (const auto iter = std::find_if(gprs.begin(), gprs.end(), contains_value); iter != gprs.end()) {
-        return *iter;
-    }
-    if (const auto iter = std::find_if(fprs.begin(), fprs.end(), contains_value); iter != fprs.end()) {
-        return *iter;
-    }
-    if (contains_value(flags)) {
-        return flags;
-    }
-    if (const auto iter = std::find_if(spills.begin(), spills.end(), contains_value); iter != spills.end()) {
-        return *iter;
-    }
-    ASSERT_FALSE("RegAlloc::ValueInfo: Value not found");
+    const auto location = ValueLocation(value);
+    ASSERT(location);
+    return ValueInfo(*location);
 }
 
 }  // namespace Dynarmic::Backend::Arm64
