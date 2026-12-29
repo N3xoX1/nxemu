@@ -35,7 +35,7 @@ public:
     VirtualDir GetSaveDataSpaceDirectory(SaveDataSpaceId space) const;
 
     static std::string GetSaveDataSpaceIdPath(SaveDataSpaceId space);
-    static std::string GetFullPath(ProgramId program_id, VirtualDir dir, SaveDataSpaceId space, SaveDataType type, uint64_t title_id, UserId user_id, uint64_t save_id);
+    static std::string GetFullPath(ProgramId program_id, VirtualDir dir, SaveDataSpaceId space, SaveDataType type, uint64_t title_id, UserId user_id, uint64_t save_id, uint16_t index = 0);
     static std::string GetUserGameSaveDataRoot(UserId user_id, bool future);
 
     SaveDataSize ReadSaveDataSize(SaveDataType type, uint64_t title_id, UserId user_id) const;
