@@ -19,17 +19,11 @@
     <Filter Include="Header Files\fs">
       <UniqueIdentifier>{cd6d24c3-bb5a-4586-b8c8-c24a7bd82276}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Header Files\x64">
-      <UniqueIdentifier>{69486afa-3abc-49da-9f4b-fa67c478505f}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Header Files\android">
       <UniqueIdentifier>{753c90f8-6161-4777-8776-9d6917dae2a2}</UniqueIdentifier>
     </Filter>
     <Filter Include="Source Files\android">
       <UniqueIdentifier>{0783a878-f07c-448f-8e53-8bedc1c8366a}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Source Files\x64">
-      <UniqueIdentifier>{0074faf6-5e28-4a23-8bdf-a7ea6d8f25a6}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -75,9 +69,6 @@
     <ClInclude Include="typed_address.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="wall_clock.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="socket_types.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -96,9 +87,6 @@
     <ClInclude Include="android\java_bridge.h">
       <Filter>Header Files\android</Filter>
     </ClInclude>
-    <ClInclude Include="x64\native_clock.h">
-      <Filter>Header Files\x64</Filter>
-    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="string_util.cpp">
@@ -111,9 +99,6 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="param_package.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="wall_clock.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="fs\file.cpp">
@@ -133,9 +118,6 @@
     </ClCompile>
     <ClCompile Include="fs\fs_android.cpp">
       <Filter>Source Files\fs</Filter>
-    </ClCompile>
-    <ClCompile Include="x64\native_clock.cpp">
-      <Filter>Source Files\x64</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

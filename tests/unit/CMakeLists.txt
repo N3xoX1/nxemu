@@ -675,7 +675,7 @@ add_executable(test_nce_svc_range nce_svc_range/svc_range.cpp
     "${CMAKE_SOURCE_DIR}/src/nxemu-cpu/nce/patcher.cpp"
     "${CMAKE_SOURCE_DIR}/src/nxemu-cpu/nce/decode.cpp")
 target_include_directories(test_nce_svc_range BEFORE PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/nce_svc_range/stubs" "${CMAKE_SOURCE_DIR}/src/nxemu-cpu"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-cpu"
     "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/oaknut/include"
     "${CMAKE_SOURCE_DIR}/external/dynarmic/src" "${CMAKE_SOURCE_DIR}/external/mcl/include"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")

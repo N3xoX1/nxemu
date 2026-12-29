@@ -223,6 +223,11 @@ void UpdateNceEnabled()
         is_nce = false;
     }
 #endif
+    if (is_nce && g_settings->GetInt(NXCoreSetting::HostCounterFrequency) == 0)
+    {
+        LOG_WARNING(Common, "The host counter frequency is unknown, unable to natively execute code");
+        is_nce = false;
+    }
 #else
     const bool is_nce = false;
 #endif

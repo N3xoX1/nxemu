@@ -981,6 +981,9 @@
     <ClInclude Include="core\core_timing.h">
       <Filter>Header Files\core</Filter>
     </ClInclude>
+    <ClInclude Include="core\wall_clock.h">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
     <ClInclude Include="core\shared_cpu_clock.h">
       <Filter>Header Files\core</Filter>
     </ClInclude>
@@ -2621,6 +2624,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="core\core_timing.cpp">
+      <Filter>Source Files\core</Filter>
+    </ClCompile>
+    <ClCompile Include="core\wall_clock.cpp">
       <Filter>Source Files\core</Filter>
     </ClCompile>
     <ClCompile Include="core\hle_execution_time.cpp">
@@ -4662,7 +4668,13 @@
     <ClCompile Include="core\x64\cpu_wait.cpp">
       <Filter>Source Files\core\x64</Filter>
     </ClCompile>
+    <ClCompile Include="core\x64\native_clock.cpp">
+      <Filter>Source Files\core\x64</Filter>
+    </ClCompile>
     <ClInclude Include="core\x64\cpu_wait.h">
+      <Filter>Header Files\core\x64</Filter>
+    </ClInclude>
+    <ClInclude Include="core\x64\native_clock.h">
       <Filter>Header Files\core\x64</Filter>
     </ClInclude>
   </ItemGroup>

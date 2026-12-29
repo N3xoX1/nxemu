@@ -3,7 +3,7 @@
 
 #include "common/uint128.h"
 #include <cstdint>
-#include "yuzu_common/x64/native_clock.h"
+#include "core/x64/native_clock.h"
 #include "common/x64/rdtsc.h"
 
 namespace Common::X64 {

@@ -14,11 +14,12 @@
 #include "nce/read_thunk.h"
 #include "nce/store_thunk.h"
 #include "common/alignment.h"
-#include "yuzu_common/arm64/native_clock.h"
-#include "common/bit_cast.h"
 #include "common/literals.h"
 #include <cstdint>
 #include "common/asserts.h"
+#include <nxemu-core/settings/identifiers.h>
+
+extern IModuleSettings * g_settings;
 
 namespace Core::NCE
 {
@@ -1202,11 +1203,18 @@ void Patcher::WriteMsrHandler(ModuleDestLabel module_dest, oaknut::XReg src_reg)
     this->BranchToModule(module_dest);
 }
 
+// The guest counter as a 64.64 fixed-point multiple of the host's, low word first.
+static std::array<uint64_t, 2> GuestCounterFactor(uint32_t host_cntfrq)
+{
+    const uint64_t remainder = GuestCntfrq % host_cntfrq;
+    const uint64_t high_bits = (remainder << 32) / host_cntfrq;
+    const uint64_t low_bits = (((remainder << 32) % host_cntfrq) << 32) / host_cntfrq;
+    return {high_bits << 32 | low_bits, GuestCntfrq / host_cntfrq};
+}
+
 void Patcher::WriteCntpctHandler(ModuleDestLabel module_dest, oaknut::XReg dest_reg)
 {
-    static Common::Arm64::NativeClock clock{};
-    const auto factor = clock.GetGuestCNTFRQFactor();
-    const std::array<uint64_t, 2> raw_factor = Common::BitCast<std::array<uint64_t, 2>>(factor);
+    const std::array<uint64_t, 2> raw_factor = GuestCounterFactor(static_cast<uint32_t>(g_settings->GetInt(NXCoreSetting::HostCounterFrequency)));
 
     const auto use_x2_x3 = dest_reg.index() == 0 || dest_reg.index() == 1;
     oaknut::XReg scratch0 = use_x2_x3 ? X2 : X0;

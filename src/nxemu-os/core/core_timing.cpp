@@ -102,7 +102,7 @@ struct CoreTiming::Event {
     }
 };
 
-CoreTiming::CoreTiming() : clock{Common::CreateOptimalClock()} {}
+CoreTiming::CoreTiming() : clock{Common::CreateOptimalClock(osSettings.host_counter_frequency)} {}
 
 CoreTiming::~CoreTiming() {
     Reset();

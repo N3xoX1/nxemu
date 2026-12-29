@@ -59,6 +59,7 @@ void Check(bool value, const char* label) {
 }
 bool Enabled() { return settings.GetBool(NXCpuSetting::NceEnabled); }
 int main(int argc, char**) {
+    settings.SetInt(NXCoreSetting::HostCounterFrequency, 19200000);
     SetupCpuSetting();
     Check(settings.GetInt(NXCpuSetting::SystemCpuBackend) == static_cast<int>(CpuBackend::Nce),
           "NCE selected by default on a supported build");
@@ -72,6 +73,9 @@ int main(int argc, char**) {
         return failures != 0;
     }
     Check(Enabled(), "AArch64 / 39 bits: NCE");
+    settings.SetInt(NXCoreSetting::HostCounterFrequency, 0); UpdateNceEnabled();
+    Check(!Enabled(), "host counter frequency unknown: Dynarmic");
+    settings.SetInt(NXCoreSetting::HostCounterFrequency, 19200000); UpdateNceEnabled();
     settings.SetBool(NXCoreSetting::Has39BitAddressSpace, false);
     Check(!Enabled(), "AArch64 / 32 bits: Dynarmic");
     settings.SetBool(NXCoreSetting::Has36BitAddressSpace, true);
