@@ -536,6 +536,7 @@ private:
         {
             const File & file = current->files[i];
             if (handled.contains(i) || file.size < 64) continue;
+            Step(0); // a game can have hundreds of thousands of files
             const std::string start = current->storage->Read(file.offset, 8);
             const std::pair<std::string_view, Reader> * const format = std::ranges::find_if(formats, [&](const auto & one) { return start.starts_with(one.first); });
             if (format == std::end(formats)) continue;
