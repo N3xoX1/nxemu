@@ -38,7 +38,7 @@ using VideoCommon::ImageType;
 using VideoCommon::ImageViewType;
 using VideoCommon::Region2D;
 using VideoCore::Surface::PixelFormat;
-using IndexFormat = Tegra::Engines::Maxwell3D::Regs::IndexFormat;
+using VideoCommon::IR::IndexFormat;
 
 int failures = 0;
 void Check(bool ok, const std::string& message) {
@@ -375,9 +375,9 @@ int main(int argc, char** argv) {
         TestSampleCounts(gpu);
         Vulkan::QuadIndexedPass quads{device, gpu.scheduler, gpu.descriptors, gpu.staging,
                                       gpu.descriptor_queue};
-        TestQuads<std::uint8_t>(gpu, quads, IndexFormat::UnsignedByte);
-        TestQuads<std::uint16_t>(gpu, quads, IndexFormat::UnsignedShort);
-        TestQuads<std::uint32_t>(gpu, quads, IndexFormat::UnsignedInt);
+        TestQuads<std::uint8_t>(gpu, quads, IndexFormat::U8);
+        TestQuads<std::uint16_t>(gpu, quads, IndexFormat::U16);
+        TestQuads<std::uint32_t>(gpu, quads, IndexFormat::U32);
         gpu.scheduler.Finish();
     }
     dispatch.vkDestroyDebugUtilsMessengerEXT(*instance, messenger, nullptr);

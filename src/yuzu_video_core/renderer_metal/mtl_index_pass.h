@@ -7,7 +7,7 @@
 
 #include "yuzu_common/common_funcs.h"
 #include <cstdint>
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
 
@@ -80,8 +80,8 @@ public:
     /// Expands an indexed draw whose topology Metal cannot draw.
     /// @param num_indices Source indices the guest supplied.
     [[nodiscard]] ConvertedIndices Convert(
-        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology,
-        Tegra::Engines::Maxwell3D::Regs::IndexFormat format, uint32_t num_indices, uint32_t base_vertex,
+        VideoCommon::IR::Topology topology,
+        VideoCommon::IR::IndexFormat format, uint32_t num_indices, uint32_t base_vertex,
         MTL::Buffer* src, uint32_t src_offset);
 
     /// Widens an index buffer whose format Metal has no type for, and remaps a
@@ -95,7 +95,7 @@ public:
     ///        of remapping the marker, since a marker left in a list buffer is
     ///        fetched as a real, wildly out of bounds, vertex. Zero for strips
     ///        and fans, where Metal's own restart does the work.
-    [[nodiscard]] ConvertedIndices Widen(Tegra::Engines::Maxwell3D::Regs::IndexFormat format,
+    [[nodiscard]] ConvertedIndices Widen(VideoCommon::IR::IndexFormat format,
                                          uint32_t num_indices, uint32_t base_vertex, MTL::Buffer* src,
                                          uint32_t src_offset, uint32_t restart_index = 0xFFFFFFFFu,
                                          uint32_t list_verts_per_prim = 0);
@@ -112,18 +112,18 @@ public:
     /// @return num_indices is `primitives * verts_per_prim`, invalid when the
     ///         topology has no expansion here.
     [[nodiscard]] ConvertedIndices ExpandPrimitives(
-        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology,
-        Tegra::Engines::Maxwell3D::Regs::IndexFormat format, bool is_indexed, uint32_t count,
+        VideoCommon::IR::Topology topology,
+        VideoCommon::IR::IndexFormat format, bool is_indexed, uint32_t count,
         uint32_t base_vertex, MTL::Buffer* src, uint32_t src_offset);
 
     /// Vertices one primitive of @p topology is assembled from, or 0 when
     /// ExpandPrimitives() cannot express it.
     [[nodiscard]] static uint32_t VerticesPerPrimitive(
-        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology);
+        VideoCommon::IR::Topology topology);
 
     /// Primitives @p count indices of @p topology assemble into.
     [[nodiscard]] static uint32_t PrimitiveCount(
-        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, uint32_t count);
+        VideoCommon::IR::Topology topology, uint32_t count);
 
     /// Converts a transform-feedback byte count into indirect draw arguments,
     /// Vulkan's DrawIndirectByteCountEXT which Metal has no equivalent of. The

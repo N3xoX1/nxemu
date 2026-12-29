@@ -191,7 +191,7 @@ struct ImageView : VideoCommon::ImageViewBase {
 };
 
 struct Sampler {
-    Sampler(Runtime&, const Tegra::Texture::TSCEntry&) {}
+    Sampler(Runtime&, const VideoCommon::SamplerInfo&) {}
 };
 
 struct Framebuffer {

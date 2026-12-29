@@ -22,9 +22,9 @@ int main(int argc,char** argv)try {
                 // changes and channel switches must all retain their recipes.
                 regs->vertex_attrib_format[0].offset.Assign((i/3)%4*16);
                 regs->point_size=float((i/7)%3+1);
-                const auto hint=i%5?Tegra::Engines::Maxwell3D::EngineHint::None:Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro;
-                const auto topology=Maxwell::PrimitiveTopology::Triangles;
-                const auto guest=GuestPipelineState::Capture(*regs,topology,hint);
+                const auto hint=i%5?VideoCommon::IR::DrawParameterSource::Guest:VideoCommon::IR::DrawParameterSource::Host;
+                const auto topology=VideoCommon::IR::Topology::Triangles;
+                const auto guest=VideoCommon::CaptureRegisters(*regs,topology,hint);
                 GraphicsPipelineCacheKey key;key.prefix[0]=uint32_t((i/11)%3);key.state=guest.Project(features);
                 Journal::Entry entry{};entry[0]=bits;const auto words=LegacyWords(guest);
                 std::copy(words.begin(),words.end(),entry.begin()+1);std::copy(key.prefix.begin(),key.prefix.end(),entry.begin()+279);
@@ -81,20 +81,20 @@ int main(int argc,char** argv)try {
             GuestPipelineRecorder recorder(path,writer);
             FixedPipelineState recorded_state{};
             size_t fills=0;
-            const auto observe=[&](Maxwell::PrimitiveTopology topology){
+            const auto observe=[&](VideoCommon::IR::Topology topology){
                 return recorder.ObservePrefix(
-                    regs.get(),draws.Draw(*regs,topology,Tegra::Engines::Maxwell3D::EngineHint::None),
+                    regs.get(),draws.Draw(*regs,topology,VideoCommon::IR::DrawParameterSource::Guest),
                     draws.changes,[&](std::array<uint32_t,104>& out){out=prefix;++fills;},metal_features,
                     &memo,&recorded_state);
             };
-            Check(observe(Maxwell::PrimitiveTopology::Triangles));
+            Check(observe(VideoCommon::IR::Topology::Triangles));
             Check(memo!=0 && draws.changes==0 && fills==1);
-            Check(recorded_state.topology.Value()==Maxwell::PrimitiveTopology::Triangles);
+            Check(recorded_state.Topology()==VideoCommon::IR::Topology::Triangles);
             // Repeated identical draw hits the fast path and does not report a new recipe.
-            Check(!observe(Maxwell::PrimitiveTopology::Triangles) && fills==1);
+            Check(!observe(VideoCommon::IR::Topology::Triangles) && fills==1);
             // Same Metal PSO (Triangles vs TriangleStrip) records a new recipe and returns projected state.
-            Check(observe(Maxwell::PrimitiveTopology::TriangleStrip));
-            Check(recorded_state.topology.Value()==Maxwell::PrimitiveTopology::TriangleStrip);
+            Check(observe(VideoCommon::IR::Topology::TriangleStrip));
+            Check(recorded_state.Topology()==VideoCommon::IR::Topology::TriangleStrip);
         }
         const auto saved=Journal::Read(path);
         Check(saved.entries.size()==2 && saved.entries[0][0]==GuestPipelineRecorder::FeatureBits(metal_features));
@@ -107,9 +107,9 @@ int main(int argc,char** argv)try {
     auto regs=RecorderRegisters();
     DrawBlocksFixture draws;
     const DynamicFeatures features{};
-    const auto topology=Maxwell::PrimitiveTopology::Triangles;
-    const auto hint=Tegra::Engines::Maxwell3D::EngineHint::None;
-    GraphicsPipelineCacheKey key;key.state=GuestPipelineState::Capture(*regs,topology,hint).Project(features);
+    const auto topology=VideoCommon::IR::Topology::Triangles;
+    const auto hint=VideoCommon::IR::DrawParameterSource::Guest;
+    GraphicsPipelineCacheKey key;key.state=VideoCommon::CaptureRegisters(*regs,topology,hint).Project(features);
     Common::ThreadWorker writer(1,"flush test");
     {
         GuestPipelineRecorder recorder(path,writer);

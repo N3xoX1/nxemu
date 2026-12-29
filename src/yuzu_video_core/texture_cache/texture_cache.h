@@ -99,7 +99,7 @@ TextureCache<P>::TextureCache(Runtime & runtime_, Tegra::MaxwellDeviceMemoryMana
     // This way the null resource becomes a compile time constant
     void(slot_images.insert(NullImageParams{}));
     void(slot_image_views.insert(runtime, NullImageViewParams{}));
-    void(slot_samplers.insert(runtime, sampler_descriptor));
+    void(slot_samplers.insert(runtime, SamplerInfo(sampler_descriptor)));
 
     if constexpr (HAS_DEVICE_MEMORY_INFO)
     {
@@ -828,7 +828,7 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
     const uint64_t previous_view_epoch = runtime_view_epoch;
     bool resolve = mapping_changed || tics_changed || runtime_view_epoch != image_view_epoch;
     const bool targets_dirty = render_targets_changed ||
-                               maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets];
+                               graphics->dirty.flags[VideoCommon::Dirty::RenderTargets];
     const bool structure_changed = runtime_structure_epoch != image_structure_epoch;
     const bool new_frame = runtime_prepared_frame != frame_tick;
     const bool need_full_prepare = new_frame ||
@@ -2044,7 +2044,7 @@ bool TextureCache<P>::IsCompute3DImage(uint32_t index, bool is_integer, bool is_
 template <class P>
 bool TextureCache<P>::RescaleRenderTargets(const VideoCommon::IR::ClearCommand * clear)
 {
-    Tegra::Engines::Maxwell3D::DirtyState::Flags & flags = maxwell3d->dirty.flags;
+    VideoCommon::IR::DirtyState::Flags & flags = graphics->dirty.flags;
     uint32_t scale_rating = 0;
     bool rescaled = false;
     std::array<ImageId, NUM_RT> tmp_color_images{};
@@ -2165,7 +2165,7 @@ template <class P>
 void TextureCache<P>::UpdateRenderTargets(bool is_clear, const VideoCommon::IR::ClearCommand * clear)
 {
     using namespace VideoCommon::Dirty;
-    Tegra::Engines::Maxwell3D::DirtyState::Flags & flags = maxwell3d->dirty.flags;
+    VideoCommon::IR::DirtyState::Flags & flags = graphics->dirty.flags;
     // Aliases that never agree on a scale unbind a target on every pass
     static constexpr uint32_t MAX_PASSES = 2;
     uint32_t passes = 0;
@@ -2203,19 +2203,6 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, const VideoCommon::IR::
 
     const VideoCommon::IR::TargetsBlock & block = *ir_draw->targets;
     render_targets.draw_buffers = block.output_slots;
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
-    {
-        const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-        bool differs = regs.surface_clip.width != block.render_width || regs.surface_clip.height != block.render_height;
-        for (size_t index = 0; index < NUM_RT; ++index)
-        {
-            differs |= static_cast<uint8_t>(regs.rt_control.Map(index)) != block.output_slots[index];
-        }
-        if (differs)
-        {
-            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
-        }
-    }
     uint32_t up_scale = 1;
     uint32_t down_shift = 0;
     if (is_rescaling)
@@ -2325,7 +2312,7 @@ void TextureCache<P>::SyncEagerAliases()
             SynchronizeAliases(alias_id);
         }
     };
-    const Tegra::Engines::Maxwell3D::DirtyState::Flags & flags = maxwell3d->dirty.flags;
+    const VideoCommon::IR::DirtyState::Flags & flags = graphics->dirty.flags;
     const bool force = flags[VideoCommon::Dirty::RenderTargetControl];
     for (size_t index = 0; index < NUM_RT; ++index)
     {
@@ -4564,7 +4551,7 @@ void TextureCache<P>::InvalidateScale(Image & image)
         image.scale_tick = frame_tick + 1;
     }
     const std::span<const ImageViewId> image_view_ids = image.image_view_ids;
-    Tegra::Engines::Maxwell3D::DirtyState::Flags & dirty = maxwell3d->dirty.flags;
+    VideoCommon::IR::DirtyState::Flags & dirty = graphics->dirty.flags;
     dirty[Dirty::RenderTargets] = true;
     dirty[Dirty::ZetaBuffer] = true;
     for (size_t rt = 0; rt < NUM_RT; ++rt)
@@ -5343,7 +5330,7 @@ SamplerId TextureCache<P>::FindSampler(const TSCEntry & config)
     const auto [pair, is_new] = channel_state->samplers.try_emplace(config);
     if (is_new)
     {
-        pair->second = slot_samplers.insert(runtime, config);
+        pair->second = slot_samplers.insert(runtime, SamplerInfo(config));
     }
     return pair->second;
 }
@@ -5468,21 +5455,6 @@ ImageViewId TextureCache<P>::FindColorBuffer(size_t index, const VideoCommon::IR
     {
         info.emplace(surface, true, block.color_samples);
     }
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
-    {
-        const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-        const Tegra::Engines::Maxwell3D::Regs::RenderTargetConfig & rt = regs.rt[index];
-        const bool reg_target = index < regs.rt_control.count && rt.Address() != 0 &&
-                                rt.format != Tegra::RenderTargetFormat::NONE;
-        if (reg_target != info.has_value() ||
-            (reg_target &&
-             (rt.Address() != surface.address ||
-              (info->type != ImageType::Linear && rt.base_layer != surface.base_layer) ||
-              !SameRenderTargetInfo(ImageInfo(rt, regs.anti_alias_samples_mode), *info))))
-        {
-            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
-        }
-    }
     if (!info)
     {
         return ImageViewId{};
@@ -5534,63 +5506,12 @@ ImageViewId TextureCache<P>::FindDepthBuffer(const VideoCommon::IR::ClearCommand
     {
         info.emplace(surface, false, block.depth_samples);
     }
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
-    {
-        ImageInfo reg_info;
-        GPUVAddr reg_addr{};
-        const bool has_reg = DepthBufferInfo(reg_info, reg_addr);
-        if (has_reg != info.has_value() ||
-            (has_reg && (reg_addr != surface.address || !SameRenderTargetInfo(reg_info, *info))))
-        {
-            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
-        }
-    }
     if (!info)
     {
         return ImageViewId{};
     }
     return FindRenderTargetView(*info, surface.address,
                                 CanDiscardOnClear(*info, false, 0, clear));
-}
-
-template <class P>
-bool TextureCache<P>::DepthBufferInfo(ImageInfo & out_info, GPUVAddr & out_addr) const
-{
-    const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-    if (!regs.zeta_enable)
-    {
-        return false;
-    }
-    const GPUVAddr gpu_addr = regs.zeta.Address();
-    if (gpu_addr == 0)
-    {
-        return false;
-    }
-    Tegra::Texture::MsaaMode depth_samples = regs.anti_alias_samples_mode;
-    // TIR is only emulated with single-sample color targets.
-    if (regs.anti_alias_raster != Tegra::Engines::Maxwell3D::Regs::AntiAliasRaster::Mode1x1 &&
-        regs.anti_alias_samples_mode == Tegra::Texture::MsaaMode::Msaa1x1)
-    {
-        const Tegra::Texture::MsaaMode raster_mode = static_cast<Tegra::Texture::MsaaMode>(regs.anti_alias_raster);
-        bool use_raster =
-            regs.tir_mode == Tegra::Engines::Maxwell3D::Regs::TIRMode::RasterNTargetM;
-        if (!use_raster)
-        {
-            // Clears can come before tir_mode is enabled. Keep a depth buffer sized for the
-            // raster samples multisampled, or it switches between 1x and MSAA every frame.
-            const Tegra::Engines::Maxwell3D::Regs::RenderTargetConfig & rt0 = regs.rt[0];
-            use_raster = rt0.Address() != 0 && rt0.format != Tegra::RenderTargetFormat::NONE &&
-                         regs.zeta_size.width == rt0.width * NumSamplesX(raster_mode) &&
-                         regs.zeta_size.height == rt0.height * NumSamplesY(raster_mode);
-        }
-        if (use_raster)
-        {
-            depth_samples = raster_mode;
-        }
-    }
-    out_info = ImageInfo(regs.zeta, regs.zeta_size, depth_samples);
-    out_addr = gpu_addr;
-    return true;
 }
 
 template <class P>
@@ -6166,7 +6087,7 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
     ASSERT_MSG(False(image.flags & ImageFlagBits::Registered), "Image was not unregistered");
 
     // Mark render targets as dirty
-    Tegra::Engines::Maxwell3D::DirtyState::Flags & dirty = maxwell3d->dirty.flags;
+    VideoCommon::IR::DirtyState::Flags & dirty = graphics->dirty.flags;
     dirty[Dirty::RenderTargets] = true;
     dirty[Dirty::ZetaBuffer] = true;
     for (size_t rt = 0; rt < NUM_RT; ++rt)

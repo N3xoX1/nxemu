@@ -80,18 +80,19 @@ protected:
 /// buffer the guest macro fills
 class HostDrawParameters {
 public:
-    using Type = Maxwell3D::HLEReplacementAttributeType;
+    using Type = VideoCommon::IR::DrawParameter;
 
     HostDrawParameters(Maxwell3D& maxwell3d_, std::span<const std::pair<uint32_t, Type>> parameters)
         : maxwell3d{maxwell3d_} {
-        maxwell3d.engine_state = Maxwell3D::EngineHint::OnHLEMacro;
+        maxwell3d.graphics.parameter_source = VideoCommon::IR::DrawParameterSource::Host;
         for (const auto& [offset, type] : parameters) {
-            maxwell3d.SetHLEReplacementAttributeType(0, offset, type);
+            maxwell3d.graphics.draw_parameters.emplace(
+                VideoCommon::IR::DrawParameterTable::Key(0, offset), type);
         }
     }
     ~HostDrawParameters() {
-        maxwell3d.engine_state = Maxwell3D::EngineHint::None;
-        maxwell3d.replace_table.clear();
+        maxwell3d.graphics.parameter_source = VideoCommon::IR::DrawParameterSource::Guest;
+        maxwell3d.graphics.draw_parameters.clear();
     }
     HostDrawParameters(const HostDrawParameters&) = delete;
     HostDrawParameters& operator=(const HostDrawParameters&) = delete;
@@ -276,7 +277,7 @@ public:
         static constexpr std::array replaced{
             std::pair{0x640U, HostDrawParameters::Type::BaseVertex},
             std::pair{0x644U, HostDrawParameters::Type::BaseInstance},
-            std::pair{DrawIndexOffset, HostDrawParameters::Type::DrawID}};
+            std::pair{DrawIndexOffset, HostDrawParameters::Type::DrawIndex}};
         const Topology topology = static_cast<Topology>(parameters[2]);
         if (!IsTopologySafe(topology)) {
             // Only the two bases come from the draw: its index is in the constant buffer

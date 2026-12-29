@@ -9,7 +9,7 @@
 #include <memory>
 #include <boost/container/static_vector.hpp>
 #include <vulkan/vulkan.h>
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/renderer_vulkan/graphics_dynamic_states.h"
 #include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
@@ -17,7 +17,6 @@
 
 using Vulkan::VertexInputMapping;
 using boost::container::static_vector;
-using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 namespace Dirty = Vulkan::Dirty;
 namespace IR = VideoCommon::IR;
 using Bindings = boost::container::static_vector<VkVertexInputBindingDescription2EXT, 32>;
@@ -36,7 +35,7 @@ struct Device {
     bool CanUseDepthBoundsDynamicState() const { return depth_bounds; }
     VkFormat GetSupportedFormat(VkFormat format, uint32_t, int) const { return format; }
 };
-namespace MaxwellToVK {
+namespace IrToVK {
 enum FormatType { Buffer };
 // Invalid formats must fail, even in Release builds.
 #undef ASSERT_MSG
@@ -50,7 +49,7 @@ struct BufferCacheRuntime {
     uint32_t known_vertex_input_strides{};
     std::array<uint32_t, 32> vertex_input_strides{};
     void NotifyVertexBufferStride(uint32_t index, uint32_t stride,
-                                 Tegra::Engines::Maxwell3D::DirtyState::Flags& dirty) noexcept;
+                                 IR::DirtyState::Flags& dirty) noexcept;
 };
 #include "notify.inc"
 struct Capture {
@@ -74,13 +73,13 @@ struct Scheduler {
     template<class F>
     void Record(F callback) { callback(vk::CommandBuffer{&capture}); }
 };
-struct Engine {
-    Tegra::Engines::Maxwell3D::DirtyState dirty{};
+struct GraphicsState {
+    IR::DirtyState dirty{};
 };
 struct RasterizerVulkan {
     Device device;
-    Engine engine;
-    Engine* maxwell3d{&engine};
+    GraphicsState state;
+    GraphicsState* graphics{&state};
     BufferCacheRuntime buffer_cache_runtime;
     Scheduler scheduler;
     std::array<VkFormat, 512> vertex_format_cache{};
@@ -104,41 +103,41 @@ void Layout(RasterizerVulkan& f, uint32_t count, bool shared = false) {
         }
         f.buffers.buffers[i].stride = 64;
     }
-    f.engine.dirty.flags.set(Dirty::VertexInput);
+    f.state.dirty.flags.set(Dirty::VertexInput);
 }
 
 void Check() {
     auto owned = std::make_unique<RasterizerVulkan>();
     auto& f = *owned;
     const auto draw = [&f] {
-        Require(f.engine.dirty.flags[Dirty::VertexInput], "the caller saw a change");
+        Require(f.state.dirty.flags[Dirty::VertexInput], "the caller saw a change");
         f.RefreshVertexInput(f.input, f.buffers);
-        Require(!f.engine.dirty.flags[Dirty::VertexInput], "the change is recorded");
+        Require(!f.state.dirty.flags[Dirty::VertexInput], "the change is recorded");
     };
     Layout(f, 32);
-    f.engine.dirty.flags.set();
+    f.state.dirty.flags.set();
     draw();
     Require(f.scheduler.capture.attributes.size() == 32, "initial state includes attribute 31");
-    Require(f.engine.dirty.flags[Dirty::Scissors], "unrelated flags preserved");
+    Require(f.state.dirty.flags[Dirty::Scissors], "unrelated flags preserved");
     f.input.attributes[0].offset = 12;
-    f.engine.dirty.flags.set(Dirty::VertexInput);
+    f.state.dirty.flags.set(Dirty::VertexInput);
     draw();
     Require(f.scheduler.capture.attributes.size() == 32 &&
             f.scheduler.capture.attributes[0].offset == 12, "attribute 0 update preserves full state");
     f.input.attributes[31].offset = 20;
-    f.engine.dirty.flags.set(Dirty::VertexInput);
+    f.state.dirty.flags.set(Dirty::VertexInput);
     draw();
     Require(f.scheduler.capture.attributes.back().offset == 20, "highest attribute updated");
     f.input.instanced_mask = 1U << 31;
     f.input.divisors[31] = 7;
-    f.engine.dirty.flags.set(Dirty::VertexInput);
+    f.state.dirty.flags.set(Dirty::VertexInput);
     draw();
     Require(f.scheduler.capture.attributes.size() == 32 &&
             f.scheduler.capture.bindings.back().divisor == 7 &&
             f.scheduler.capture.bindings.back().inputRate == VK_VERTEX_INPUT_RATE_INSTANCE,
             "binding-only update preserves attributes and updates divisor");
     f.buffers.buffers[31].stride = 80;
-    f.buffer_cache_runtime.NotifyVertexBufferStride(31, 80, f.engine.dirty.flags);
+    f.buffer_cache_runtime.NotifyVertexBufferStride(31, 80, f.state.dirty.flags);
     draw();
     Require(f.scheduler.capture.bindings.back().stride == 80, "stride-only refresh");
     Layout(f, 4, true);
@@ -153,7 +152,7 @@ void Check() {
     // Invalidations (new command buffer / channel) must rebuild the whole state.
     Layout(f, 8);
     draw();
-    f.engine.dirty.flags.set(Dirty::VertexInput);
+    f.state.dirty.flags.set(Dirty::VertexInput);
     draw();
     Require(f.scheduler.capture.attributes.size() == 8, "command buffer invalidation");
     Layout(f, 2);
@@ -163,7 +162,7 @@ void Check() {
 
 void StridesAndPolicy() {
     BufferCacheRuntime runtime;
-    Tegra::Engines::Maxwell3D::DirtyState::Flags dirty;
+    IR::DirtyState::Flags dirty;
     runtime.NotifyVertexBufferStride(31, 0, dirty);
     Require(dirty[Dirty::VertexInput], "initial zero stride is known");
     dirty.reset(Dirty::VertexInput);

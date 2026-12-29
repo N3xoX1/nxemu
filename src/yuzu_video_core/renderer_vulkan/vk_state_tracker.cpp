@@ -7,9 +7,8 @@
 #include <initializer_list>
 
 #include <cstdint>
-#include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
 
@@ -17,9 +16,7 @@ namespace Vulkan {
 namespace {
 using namespace Dirty;
 using namespace VideoCommon::Dirty;
-using Tegra::Engines::Maxwell3D;
-using Regs = Maxwell3D::Regs;
-using Flags = Maxwell3D::DirtyState::Flags;
+using Flags = VideoCommon::IR::DirtyState::Flags;
 
 Flags MakeInvalidationFlags(const DynamicFeatures& features) {
     static constexpr int BASE_INVALIDATION_FLAGS[]{
@@ -187,13 +184,13 @@ IR::GroupMask StateTracker::DynamicGroups(const DynamicFeatures& features) {
     return groups;
 }
 
-void StateTracker::AddChanges(Maxwell3D& maxwell3d, const IR::StateChanges& changes,
+void StateTracker::AddChanges(IR::DirtyState& dirty, const IR::StateChanges& changes,
                               IR::GroupMask dynamic_groups) {
-    VideoCommon::Dirty::AddChanges(maxwell3d, changes, GROUP_FLAGS, dynamic_groups);
+    VideoCommon::Dirty::AddChanges(dirty, changes, GROUP_FLAGS, dynamic_groups);
 }
 
-void StateTracker::ChangeChannel(Tegra::Control::ChannelState& channel_state) {
-    flags = &channel_state.maxwell_3d->dirty.flags;
+void StateTracker::ChangeChannel(IR::GraphicsState& graphics) {
+    flags = &graphics.dirty.flags;
 }
 
 void StateTracker::InvalidateState() {

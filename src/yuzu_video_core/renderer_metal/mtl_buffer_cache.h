@@ -16,7 +16,7 @@
 #include "yuzu_video_core/buffer_cache/uniform_prefetch_ring.h"
 #include "yuzu_video_core/buffer_cache/memory_tracker_base.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/mtl_index_pass.h"
@@ -173,22 +173,22 @@ struct IndexBufferBinding {
 /// strips, triangles and triangle strips. Fans, quads, quad strips, polygons and line
 /// loops have to be expanded into an index buffer first.
 [[nodiscard]] bool NeedsIndexConversion(
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology);
+    VideoCommon::IR::Topology topology);
 
 /// Indices the expansion of @p count vertices produces, or @p count for a topology that
 /// needs no expansion.
 [[nodiscard]] uint32_t ConvertedIndexCount(
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, uint32_t count);
+    VideoCommon::IR::Topology topology, uint32_t count);
 
 /// The Metal primitive an expanded @p topology is drawn with.
 [[nodiscard]] MTL::PrimitiveType ConvertedPrimitive(
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology);
+    VideoCommon::IR::Topology topology);
 
 class BufferCacheRuntime : public VideoCommon::HostRuntimeCore<HostRuntimeTraits> {
     friend Buffer;
 
-    using PrimitiveTopology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
-    using IndexFormat = Tegra::Engines::Maxwell3D::Regs::IndexFormat;
+    using PrimitiveTopology = VideoCommon::IR::Topology;
+    using IndexFormat = VideoCommon::IR::IndexFormat;
 
 public:
     // Hooks of NxEmu's buffer cache, including GPU-side differential (64 KiB block delta)
@@ -227,7 +227,7 @@ public:
         return false;
     }
     void NotifyVertexBufferStride(uint32_t, uint32_t,
-                                  Tegra::Engines::Maxwell3D::DirtyState::Flags&) noexcept {}
+                                  VideoCommon::IR::DirtyState::Flags&) noexcept {}
 
     explicit BufferCacheRuntime(const Device& device_, MemoryAllocator& memory_allocator_,
                                 Scheduler& scheduler_, StagingBufferPool& staging_pool_);

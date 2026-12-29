@@ -9,17 +9,16 @@
 #include "common/asserts.h"
 #include "module_common/log.h"
 #include "yuzu_shader_recompiler/exception.h"
-#include "yuzu_shader_recompiler/frontend/maxwell/control_flow.h"
-#include "yuzu_shader_recompiler/object_pool.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/shader_cache.h"
 #include "yuzu_video_core/shader_environment.h"
 #include "yuzu_video_core/shader_memory_writes.h"
+#include "yuzu_video_core/stage_translation.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 
 namespace VideoCommon {
@@ -63,11 +62,11 @@ ShaderCache::ShaderCache(Tegra::MaxwellDeviceMemoryManager& device_memory_)
     : device_memory{device_memory_} {}
 
 bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
-    Tegra::Engines::Maxwell3D::DirtyState::Flags& dirty{maxwell3d->dirty.flags};
+    VideoCommon::IR::DirtyState::Flags& dirty{graphics->dirty.flags};
     // Removed shaders are freed: the stages that used them must be looked up again
     const bool stale = shader_infos_stale.load(std::memory_order_relaxed) &&
                        shader_infos_stale.exchange(false, std::memory_order_acquire);
-    if (!dirty[VideoCommon::Dirty::Shaders] && !stale && stage_engine == maxwell3d) {
+    if (!dirty[VideoCommon::Dirty::Shaders] && !stale && stage_engine == graphics) {
         return last_shaders_valid;
     }
     dirty[VideoCommon::Dirty::Shaders] = false;
@@ -84,26 +83,7 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
             sources[index] = ir_draw->program_table->Source(block.programs[index]);
         }
     }
-    using Regs = Tegra::Engines::Maxwell3D::Regs;
-    if (IR::GetMode() == IR::Mode::Verify) {
-        const Regs& regs = maxwell3d->regs;
-        const GPUVAddr region{regs.program_region.Address()};
-        StageSources reg_sources{};
-        uint8_t reg_enabled{0};
-        for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
-            const bool off = !regs.IsShaderConfigEnabled(index) ||
-                             (static_cast<Regs::ShaderType>(index) == Regs::ShaderType::Pixel &&
-                              !regs.rasterize_enable);
-            if (!off) {
-                reg_enabled |= static_cast<uint8_t>(1U << index);
-                reg_sources[index] = {region, region + regs.pipelines[index].offset};
-            }
-        }
-        if (sources != reg_sources || enabled_mask != reg_enabled) {
-            IR::ReportBackendMismatch(IR::BlockKind::Programs);
-        }
-    }
-    stage_engine = maxwell3d;
+    stage_engine = graphics;
     stage_sources = sources;
     for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
         if ((enabled_mask & (1U << index)) == 0) {
@@ -111,7 +91,7 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
             unique_hashes[index] = 0;
             continue;
         }
-        const Regs::ShaderType program{static_cast<Regs::ShaderType>(index)};
+        const VideoCommon::IR::ProgramSlot program{static_cast<VideoCommon::IR::ProgramSlot>(index)};
         const GPUVAddr base_addr{sources[index].code_base};
         const GPUVAddr shader_addr{sources[index].address};
         const uint32_t start_address{static_cast<uint32_t>(shader_addr - base_addr)};
@@ -125,7 +105,7 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
         }
         const ShaderInfo* shader_info{TryGet(*cpu_shader_addr)};
         if (!shader_info) {
-            GraphicsEnvironment env{*maxwell3d, *gpu_memory, program, *ir_draw, base_addr, start_address};
+            GraphicsEnvironment env{*graphics, *gpu_memory, program, *ir_draw, base_addr, start_address};
             shader_info = MakeShaderInfo(env, *cpu_shader_addr);
             if (!shader_info) {
                 shader_infos[index] = nullptr;
@@ -138,7 +118,7 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
         unique_hashes[index] = shader_info->unique_hash;
     }
     geometry_stages_write_memory = false;
-    for (size_t index = 0; index < static_cast<size_t>(Regs::ShaderType::Pixel); ++index) {
+    for (size_t index = 0; index < static_cast<size_t>(VideoCommon::IR::ProgramSlot::Fragment); ++index) {
         geometry_stages_write_memory |=
             shader_infos[index] != nullptr && shader_infos[index]->writes_memory;
     }
@@ -168,12 +148,12 @@ void ShaderCache::GetGraphicsEnvironments(GraphicsEnvironments& result,
         if (unique_hashes[index] == 0) {
             continue;
         }
-        const Tegra::Engines::Maxwell3D::Regs::ShaderType program{static_cast<Tegra::Engines::Maxwell3D::Regs::ShaderType>(index)};
+        const VideoCommon::IR::ProgramSlot program{static_cast<VideoCommon::IR::ProgramSlot>(index)};
         GraphicsEnvironment& env{result.envs[index]};
         // Looked up by RefreshStages from the draw's programs block
         const GPUVAddr base_addr{stage_sources[index].code_base};
         const uint32_t start_address{static_cast<uint32_t>(stage_sources[index].address - base_addr)};
-        env = GraphicsEnvironment{*maxwell3d, *gpu_memory, program, *ir_draw, base_addr, start_address,
+        env = GraphicsEnvironment{*graphics, *gpu_memory, program, *ir_draw, base_addr, start_address,
                                   shader_infos[index]->code, shader_infos[index]->size_bytes};
         result.env_ptrs[env_index++] = &env;
     }
@@ -330,8 +310,8 @@ const ShaderInfo* ShaderCache::MakeShaderInfo(GenericEnvironment& env, DAddr cpu
     } else {
         // Slow path, not really hit on commercial games
         // Build a control flow graph to get the real shader size
-        Shader::ObjectPool<Shader::Maxwell::Flow::Block> flow_block;
-        Shader::Maxwell::Flow::CFG cfg{env, flow_block, env.StartAddress()};
+        ShaderPools pools;
+        ReadProgramCode(pools, env, env.StartAddress());
         info->unique_hash = env.CalculateHash();
         info->size_bytes = env.ReadSizeBytes();
     }

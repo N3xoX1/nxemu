@@ -109,7 +109,9 @@ add_library(video_core STATIC
     shader_profile_codec.h
     renderer_vulkan/guest_pipeline_recipe_probe.h
     guest_pipeline_recorder.h
+    guest_pipeline_registers.cpp
     guest_pipeline_state.cpp
+    guest_pipeline_registers.h
     guest_pipeline_state.h
     numeric_type_variants.h
     android/performance_hint.cpp
@@ -130,6 +132,12 @@ add_library(video_core STATIC
     ir/compute_command.h
     ir/control_command.h
     ir/ir_types.h
+    ir/block_sender.h
+    ir/graphics_state.cpp
+    ir/graphics_state.h
+    ir/ir_stats.h
+    ir/maxwell_checks.cpp
+    ir/maxwell_checks.h
     ir/maxwell_frontend.cpp
     ir/maxwell_frontend.h
     ir/maxwell_lowering.cpp
@@ -183,7 +191,6 @@ add_library(video_core STATIC
     engines/sw_blitter/converter.cpp
     engines/sw_blitter/converter.h
     engines/algorithm.h
-    engines/const_buffer_info.h
     engines/draw_manager.cpp
     engines/draw_manager.h
     engines/engine_interface.h
@@ -334,6 +341,7 @@ add_library(video_core STATIC
     renderer_vulkan/descriptor_payload.h
     renderer_vulkan/draw_params.h
     renderer_vulkan/ir_to_vk.h
+    renderer_vulkan/ir_to_vk.cpp
     renderer_vulkan/maxwell_to_vk.cpp
     renderer_vulkan/maxwell_to_vk.h
     renderer_vulkan/pipeline_helper.h
@@ -439,7 +447,9 @@ add_library(video_core STATIC
     texture_cache/hash.h
     texture_cache/image_base.cpp
     texture_cache/image_base.h
+    texture_cache/sampler_info.cpp
     texture_cache/image_info.cpp
+    texture_cache/sampler_info.h
     texture_cache/image_info.h
     texture_cache/mip_levels.h
     texture_cache/image_view_base.cpp

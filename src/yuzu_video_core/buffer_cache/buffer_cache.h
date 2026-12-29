@@ -940,8 +940,8 @@ void BufferCache<P>::BindHostGeometryBuffers(bool is_indexed) {
         BindHostIndexBuffer();
     } else if (current_draw_indirect == nullptr) {
         const VertexRange vertices = CurrentVertexRange();
-        if (vertices.topology == Maxwell::PrimitiveTopology::Quads ||
-            vertices.topology == Maxwell::PrimitiveTopology::QuadStrip) {
+        if (vertices.topology == VideoCommon::IR::Topology::Quads ||
+            vertices.topology == VideoCommon::IR::Topology::QuadStrip) {
             runtime.BindQuadIndexBuffer(vertices.topology, vertices.first, vertices.count);
         }
     }
@@ -1270,8 +1270,8 @@ void BufferCache<P>::BindGraphicsStorageBuffer(size_t stage, size_t ssbo_index,
     channel_state->untracked_storage_buffers[stage] |=
         (SkipsWriteTracking(desc.untracked_writes_only) ? 1U : 0U) << ssbo_index;
 
-    const Tegra::Engines::Maxwell3D::State::ShaderStageInfo& cbufs = maxwell3d->state.shader_stages[stage];
-    const GPUVAddr ssbo_addr = cbufs.const_buffers[desc.cbuf_index].address + desc.cbuf_offset;
+    const VideoCommon::IR::StageConstantBuffers& cbufs = graphics->constant_buffers[stage];
+    const GPUVAddr ssbo_addr = cbufs[desc.cbuf_index].address + desc.cbuf_offset;
     channel_state->storage_buffers[stage][ssbo_index] = StorageBufferBinding(ssbo_addr, desc);
 }
 
@@ -1898,8 +1898,8 @@ typename BufferCache<P>::IndexRange BufferCache<P>::CurrentIndexRange() const {
         .first = args.first,
         .count = args.count,
         .index_bytes = VideoCommon::IR::IndexBytes(args.index_format),
-        .format = static_cast<Maxwell::IndexFormat>(args.index_format),
-        .topology = static_cast<Maxwell::PrimitiveTopology>(args.topology),
+        .format = args.index_format,
+        .topology = args.topology,
         .inline_indices = ir_draw->command.inline_indices,
     };
 }
@@ -1907,7 +1907,7 @@ typename BufferCache<P>::IndexRange BufferCache<P>::CurrentIndexRange() const {
 template <class P>
 typename BufferCache<P>::VertexRange BufferCache<P>::CurrentVertexRange() const {
     const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
-    return {static_cast<Maxwell::PrimitiveTopology>(args.topology), args.first, args.count};
+    return {args.topology, args.first, args.count};
 }
 
 template <class P>
@@ -1950,9 +1950,9 @@ void BufferCache<P>::BindHostIndexBuffer() {
     const Bindings::GeometryStamp& stamp = geometry_stamp;
     const uint64_t cur_dirty = cpu_dirty_signal.Value();
     if (indices.inline_indices.empty() &&
-        indices.topology != Maxwell::PrimitiveTopology::Quads &&
-        indices.topology != Maxwell::PrimitiveTopology::QuadStrip &&
-        indices.format != Maxwell::IndexFormat::UnsignedByte &&
+        indices.topology != VideoCommon::IR::Topology::Quads &&
+        indices.topology != VideoCommon::IR::Topology::QuadStrip &&
+        indices.format != VideoCommon::IR::IndexFormat::U8 &&
         stamp.channel == index_sync_stamp.channel &&
         stamp.frame == index_sync_stamp.frame && stamp.tick == index_sync_stamp.tick &&
         stamp.buffer_binding == index_sync_stamp.buffer_binding &&
@@ -1969,7 +1969,7 @@ void BufferCache<P>::BindHostIndexBuffer() {
     }
     TouchBuffer(buffer, channel_state->index_buffer.buffer_id);
     if constexpr (requires {
-                      runtime.BindHostQuadIndexBuffer(std::span<const uint8_t>{}, Maxwell::IndexFormat{},
+                      runtime.BindHostQuadIndexBuffer(std::span<const uint8_t>{}, VideoCommon::IR::IndexFormat{},
                                                       uint32_t{}, bool{});
                   }) {
         // Quads need their indices rewritten into triangles. The conversion pass ends the
@@ -1977,8 +1977,8 @@ void BufferCache<P>::BindHostIndexBuffer() {
         // (Fast RMX) issue ~150 such draws a frame. Expand indices only the CPU wrote on the
         // host instead.
         constexpr uint64_t HOST_QUAD_LIMIT = static_cast<uint64_t>(256_KiB);
-        const bool is_quads = indices.topology == Maxwell::PrimitiveTopology::Quads;
-        const bool is_strip = indices.topology == Maxwell::PrimitiveTopology::QuadStrip;
+        const bool is_quads = indices.topology == VideoCommon::IR::Topology::Quads;
+        const bool is_strip = indices.topology == VideoCommon::IR::Topology::QuadStrip;
         const uint32_t count = indices.count;
         const uint64_t quad_bytes_64 = uint64_t{count} * uint64_t{indices.index_bytes};
         const uint64_t quad_skip = uint64_t{indices.first} * uint64_t{indices.index_bytes};
@@ -2007,9 +2007,9 @@ void BufferCache<P>::BindHostIndexBuffer() {
         const DAddr address = channel_state->index_buffer.device_addr + skip;
         const uint32_t widen_size =
             current_draw_indirect ? size : std::min(indices.count, size - skip);
-        if (indices.format == Maxwell::IndexFormat::UnsignedByte &&
-            indices.topology != Maxwell::PrimitiveTopology::Quads &&
-            indices.topology != Maxwell::PrimitiveTopology::QuadStrip &&
+        if (indices.format == VideoCommon::IR::IndexFormat::U8 &&
+            indices.topology != VideoCommon::IR::Topology::Quads &&
+            indices.topology != VideoCommon::IR::Topology::QuadStrip &&
             indices.inline_indices.empty() && widen_size != 0 &&
             widen_size <= HOST_WIDEN_LIMIT && size <= HOST_WIDEN_MAX_BINDING &&
             runtime.WidensUint8IndicesOnHost() &&
@@ -2079,8 +2079,8 @@ void BufferCache<P>::BindHostIndexBuffer() {
 
 template <class P>
 void BufferCache<P>::BindHostVertexBuffers() {
-    using Flags = Tegra::Engines::Maxwell3D::DirtyState::Flags;
-    Flags& flags = maxwell3d->dirty.flags;
+    using Flags = VideoCommon::IR::DirtyState::Flags;
+    Flags& flags = graphics->dirty.flags;
     // Set when the command buffer state was invalidated, also by a submission during a sync below
     const auto flagged_mask = [&flags]() -> uint32_t {
         if (!flags[Dirty::VertexBuffers]) [[likely]] {
@@ -2514,7 +2514,7 @@ template <class P>
 void BufferCache<P>::UpdateIndexBuffer() {
     // We have to check for the dirty flags and index count
     // The index count is currently changed without updating the dirty flags
-    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
+    VideoCommon::IR::DirtyState::Flags& flags = graphics->dirty.flags;
     if (!flags[Dirty::IndexBuffer]) {
         return;
     }
@@ -2600,13 +2600,13 @@ void BufferCache<P>::UpdateIndexBuffer() {
 
 template <class P>
 void BufferCache<P>::UpdateVertexBuffers() {
-    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
-    if (!maxwell3d->dirty.flags[Dirty::VertexBuffers]) {
+    VideoCommon::IR::DirtyState::Flags& flags = graphics->dirty.flags;
+    if (!graphics->dirty.flags[Dirty::VertexBuffers]) {
         return;
     }
     flags[Dirty::VertexBuffers] = false;
 
-    using Flags = Tegra::Engines::Maxwell3D::DirtyState::Flags;
+    using Flags = VideoCommon::IR::DirtyState::Flags;
     const Flags buffers = (flags >> Dirty::VertexBuffer0) & Flags{(uint64_t{1} << NUM_VERTEX_BUFFERS) - 1};
     const uint32_t mask = static_cast<uint32_t>(buffers.to_ullong());
     channel_state->dirty_vertex_buffers_mask |= mask;
@@ -2617,24 +2617,11 @@ void BufferCache<P>::UpdateVertexBuffers() {
 
 template <class P>
 void BufferCache<P>::UpdateVertexBuffer(uint32_t index) {
-    if (!maxwell3d->dirty.flags[Dirty::VertexBuffer0 + index]) {
+    if (!graphics->dirty.flags[Dirty::VertexBuffer0 + index]) {
         return;
     }
     const VideoCommon::IR::VertexBuffersBlock::Buffer& range =
         ir_draw->vertex_buffers->buffers[index];
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
-        // A stream enabled at address 0 is no buffer either way
-        const Maxwell::VertexStream& array = maxwell3d->regs.vertex_streams[index];
-        const GPUVAddr reg_begin = array.Address();
-        const GPUVAddr reg_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
-        const bool reg_enabled = array.enable != 0;
-        if (range.stride != array.stride ||
-            (range.address != 0 && (!reg_enabled || range.address != reg_begin ||
-                                    range.address + range.size != reg_end)) ||
-            (range.address == 0 && reg_enabled && reg_begin != 0)) {
-            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::VertexBuffers);
-        }
-    }
     const uint32_t stride = range.stride;
     const bool enabled = range.address != 0;
     const GPUVAddr gpu_addr_begin = range.address;
@@ -2642,14 +2629,14 @@ void BufferCache<P>::UpdateVertexBuffer(uint32_t index) {
     // Rebasing a vertex buffer does not change its input layout. On Vulkan devices
     // without extended dynamic state, only a changed stride requires a refresh.
     if (runtime.NeedsVertexInputStrideTracking()) {
-        runtime.NotifyVertexBufferStride(index, stride, maxwell3d->dirty.flags);
+        runtime.NotifyVertexBufferStride(index, stride, graphics->dirty.flags);
     }
     if (!enabled) {
         channel_state->vertex_buffers[index] = NULL_BINDING;
         channel_state->active_vertex_buffers_mask &= ~(1U << index);
         channel_state->dirty_vertex_buffers_mask &= ~(1U << index);
         channel_state->vertex_sources[index] = {};
-        maxwell3d->dirty.flags[Dirty::VertexBuffer0 + index] = false;
+        graphics->dirty.flags[Dirty::VertexBuffer0 + index] = false;
         return;
     }
     const uint32_t address_size = static_cast<uint32_t>(gpu_addr_end - gpu_addr_begin);
@@ -3755,7 +3742,7 @@ void BufferCache<P>::UnbindDeletedBuffers(IsDeleted&& is_deleted) {
     const auto replace = [&scalar_replace](std::span<Binding> bindings) {
         std::ranges::for_each(bindings, scalar_replace);
     };
-    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
+    VideoCommon::IR::DirtyState::Flags& flags = graphics->dirty.flags;
 
     if (is_deleted(channel_state->index_buffer.buffer_id)) {
         channel_state->index_buffer.buffer_id = BufferId{};

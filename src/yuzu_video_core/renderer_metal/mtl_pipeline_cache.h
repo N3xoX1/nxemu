@@ -21,7 +21,6 @@
 #include <cstdint>
 #include "yuzu_common/thread_worker.h"
 #include "yuzu_video_core/ir/compute_command.h"
-#include "yuzu_shader_recompiler/frontend/maxwell/translate_program.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
 #include "yuzu_shader_recompiler/profile.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
@@ -210,7 +209,7 @@ private:
 
     [[nodiscard]] bool CanSkipCurrentDraw() const noexcept;
     [[nodiscard]] bool CanReuseLastLookup(
-        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology,
+        VideoCommon::IR::Topology topology,
         uint32_t hle_replacements) const noexcept;
     [[nodiscard]] bool QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key,
                                              std::string portable_key);
@@ -382,7 +381,7 @@ private:
     // register, shader, topology, channel, or cbuf-size dependency changed since last draw.
     GraphicsPipeline* fast_lookup_pipeline{};
     const void* fast_lookup_engine{};
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology fast_lookup_topology{};
+    VideoCommon::IR::Topology fast_lookup_topology{};
     uint32_t fast_lookup_hle_replacements{};
     uint64_t fast_lookup_revision{};
 

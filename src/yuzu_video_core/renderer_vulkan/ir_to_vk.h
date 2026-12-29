@@ -2,12 +2,16 @@
 
 #pragma once
 
-
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 #include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
+
+namespace Vulkan {
+class Device;
+}
 
 namespace Vulkan::IrToVK {
 
@@ -96,11 +100,8 @@ inline VkLogicOp LogicOp(IR::LogicOp op) {
     return static_cast<VkLogicOp>(op);
 }
 
-inline VkCullModeFlags CullMode(const IR::RasterBlock& raster) {
-    if (raster.cull_enable == 0) {
-        return VK_CULL_MODE_NONE;
-    }
-    switch (raster.cull_face) {
+inline VkCullModeFlags CullFace(IR::CullFace face) {
+    switch (face) {
     case IR::CullFace::Back:
         return VK_CULL_MODE_BACK_BIT;
     case IR::CullFace::FrontAndBack:
@@ -109,6 +110,13 @@ inline VkCullModeFlags CullMode(const IR::RasterBlock& raster) {
     default:
         return VK_CULL_MODE_FRONT_BIT;
     }
+}
+
+inline VkCullModeFlags CullMode(const IR::RasterBlock& raster) {
+    if (raster.cull_enable == 0) {
+        return VK_CULL_MODE_NONE;
+    }
+    return CullFace(raster.cull_face);
 }
 
 inline VkFrontFace FrontFace(IR::FrontFace face) {
@@ -121,6 +129,25 @@ inline VkColorComponentFlags ColorMask(const IR::BlendBlock::Target& target) {
                   VK_COLOR_COMPONENT_B_BIT == 4 && VK_COLOR_COMPONENT_A_BIT == 8);
     return target.write_mask;
 }
+
+/// The primitives the host draws: quads and line loops are expanded to lists
+[[nodiscard]] VkPrimitiveTopology PrimitiveTopology(IR::Topology topology);
+
+[[nodiscard]] VkIndexType IndexFormat(IR::IndexFormat format);
+
+[[nodiscard]] VkPolygonMode PolygonMode(IR::PolygonMode mode);
+
+[[nodiscard]] VkViewportCoordinateSwizzleNV ViewportSwizzle(IR::ViewportSwizzle swizzle);
+
+[[nodiscard]] VkFormat VertexFormat(const Device& device, IR::VertexNumeric type,
+                                    IR::VertexLayout size, bool bgra);
+
+/// Drops the last components that the shader does not read when the format is past the stride
+[[nodiscard]] VkFormat VertexFormat(const Device& device, IR::VertexNumeric type,
+                                    IR::VertexLayout size, uint32_t offset, uint32_t stride,
+                                    uint32_t used_components, bool bgra);
+
+[[nodiscard]] uint32_t VertexFormatSize(VkFormat format) noexcept;
 
 } // namespace Vulkan::IrToVK
 

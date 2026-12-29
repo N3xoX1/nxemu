@@ -246,6 +246,18 @@
     <ClInclude Include="ir\ir_types.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
+    <ClInclude Include="ir\block_sender.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\graphics_state.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\ir_stats.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\maxwell_checks.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
     <ClInclude Include="ir\maxwell_frontend.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
@@ -320,9 +332,6 @@
     </ClInclude>
     <ClInclude Include="control\scheduler.h">
       <Filter>Header Files\control</Filter>
-    </ClInclude>
-    <ClInclude Include="engines\const_buffer_info.h">
-      <Filter>Header Files\engines</Filter>
     </ClInclude>
     <ClInclude Include="engines\draw_manager.h">
       <Filter>Header Files\engines</Filter>
@@ -597,6 +606,9 @@
     <ClInclude Include="renderer_vulkan\blit_image.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="guest_pipeline_registers.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="guest_pipeline_state.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -790,6 +802,9 @@
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
     <ClInclude Include="texture_cache\image_base.h">
+      <Filter>Header Files\texture_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="texture_cache\sampler_info.h">
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
     <ClInclude Include="texture_cache\image_info.h">
@@ -1019,6 +1034,12 @@
     <ClCompile Include="host1x\control.cpp">
       <Filter>Source Files\host1x</Filter>
     </ClCompile>
+    <ClCompile Include="ir\graphics_state.cpp">
+      <Filter>Source Files\ir</Filter>
+    </ClCompile>
+    <ClCompile Include="ir\maxwell_checks.cpp">
+      <Filter>Source Files\ir</Filter>
+    </ClCompile>
     <ClCompile Include="ir\maxwell_frontend.cpp">
       <Filter>Source Files\ir</Filter>
     </ClCompile>
@@ -1157,8 +1178,14 @@
     <ClCompile Include="renderer_vulkan\blit_image.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
+    <ClCompile Include="guest_pipeline_registers.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="guest_pipeline_state.cpp">
       <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="renderer_vulkan\ir_to_vk.cpp">
+      <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\maxwell_to_vk.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
@@ -1290,6 +1317,9 @@
       <Filter>Source Files\texture_cache</Filter>
     </ClCompile>
     <ClCompile Include="texture_cache\image_base.cpp">
+      <Filter>Source Files\texture_cache</Filter>
+    </ClCompile>
+    <ClCompile Include="texture_cache\sampler_info.cpp">
       <Filter>Source Files\texture_cache</Filter>
     </ClCompile>
     <ClCompile Include="texture_cache\image_info.cpp">

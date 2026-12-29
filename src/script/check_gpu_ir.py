@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check direct GPU IR dependencies and live engine reads without building a backend."""
+"""Keep the guest GPU out of the caches and backends: they only know the GPU IR, so that another
+frontend (NVN, Ampere) can feed them."""
 from pathlib import Path
 import re
 import sys
@@ -7,56 +8,59 @@ import sys
 ROOT = Path(__file__).resolve().parents[1] / "yuzu_video_core"
 NEUTRAL = {"ir", "lifetime", "coherence", "bindings"}
 FRONTEND = {"ir/maxwell_frontend.cpp", "ir/maxwell_frontend.h",
-            "ir/maxwell_lowering.cpp", "ir/maxwell_lowering.h"}
-# Only the decode side has registers. In verify mode these consumers compare with a copy of them.
-OBSERVERS = {
-    "shader_cache.cpp": ("Mode::Verify",),
-    "buffer_cache/buffer_cache.h": ("Mode::Verify",),
-    "texture_cache/texture_cache.h": ("Mode::Verify", "DepthBufferInfo("),
-    "renderer_metal/mtl_draw.cpp": ("::VerifyDrawContext(",),
-    "renderer_vulkan/vk_draw_verify.cpp": ("const Maxwell& regs =",),
-    "renderer_vulkan/vk_draw_state.cpp": ("VerifyViewports(", "VerifyScissors("),
+            "ir/maxwell_lowering.cpp", "ir/maxwell_lowering.h",
+            "ir/maxwell_checks.cpp", "ir/maxwell_checks.h"}
+# The files that may name the registers of an engine, outside of the engines and of the decode side.
+REGISTER_USERS = {
+    # Verify mode compares the state with a copy of the registers
+    "renderer_metal/mtl_draw.cpp", "renderer_metal/mtl_draw_verify.cpp",
+    "renderer_metal/mtl_draw_verify.h", "renderer_vulkan/vk_draw_verify.cpp",
+    # Recorded recipes and shader files hold registers
+    "guest_pipeline_registers.cpp", "guest_pipeline_registers.h",
+    "shader_profile_guest_state.cpp",
 }
-# Legacy type dependencies during migration. Do not let new consumers join this list.
-TYPE_USERS = {
-    "maxwell_3d.h": set("""
-        buffer_cache_base.h mtl_buffer_cache.h mtl_draw.cpp
-        mtl_draw_resources.cpp mtl_draw_state.h mtl_draw_verify.h mtl_geometry_emulation.cpp
-        mtl_index_pass.h mtl_pipeline_cache.cpp mtl_rasterizer.cpp
-        maxwell_to_vk.cpp maxwell_to_vk.h vk_buffer_cache.h vk_compute_pass.h vk_draw_state.cpp
-        vk_draw_state.h vk_draw_verify.cpp vk_graphics_pipeline.h vk_pipeline_cache.cpp
-        vk_pipeline_cache.h vk_rasterizer.cpp vk_state_tracker.cpp vk_state_tracker.h
-        image_info.h shader_cache.cpp
-    """.split()),
-    "kepler_compute.h": set(),
-    "maxwell_dma.h": set(),
-    "fermi_2d.h": set(),
-}
+# The only files that may name the instruction set of the guest GPU
+SHADER_FRONTEND = {"stage_translation.cpp", "stage_translation.h", "shader_memory_writes.h",
+                   "shader_profile_static.cpp"}
+# The only files of the caches that may decode a sampler descriptor: backends read SamplerInfo
+DESCRIPTOR_USERS = {"texture_cache/sampler_info.cpp", "texture_cache/sampler_info.h",
+                    "texture_cache/texture_cache.h", "texture_cache/texture_cache_base.h"}
+ENGINE_HEADERS = {"maxwell_3d.h", "kepler_compute.h", "maxwell_dma.h", "fermi_2d.h",
+                  "draw_manager.h"}
+CONSUMERS = {"renderer_metal", "renderer_vulkan", "texture_cache", "buffer_cache", "query_cache"}
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)')
 READ = re.compile(r'\b(?:maxwell_?3d|kepler_compute|engine)\s*(?:->|\.)\s*regs\b', re.I)
+REGISTERS = re.compile(r'\bMaxwell3D(?:::|\s*[*&;])|\bKeplerCompute::')
+INSTRUCTIONS = re.compile(r'\bShader::Maxwell::|frontend/maxwell/')
+DESCRIPTOR = re.compile(r'\bTSCEntry\b')
 
 
 def check(name, source):
     group = name.partition("/")[0]
     neutral = group in NEUTRAL and name not in FRONTEND
-    consumer = group in {"renderer_metal", "renderer_vulkan", "texture_cache",
-                         "buffer_cache", "shader_environment.cpp", "shader_cache.cpp"}
-    lines = source.splitlines()
-    for number, line in enumerate(lines, 1):
+    # A file of the root is a consumer too, unless it feeds the engines
+    consumer = group in CONSUMERS or re.match(
+        r"(?:shader_|guest_pipeline_|stage_|dirty_flags|transform_feedback|pointer_windows"
+        r"|cbuf_size)", name) is not None
+    for number, line in enumerate(source.splitlines(), 1):
+        code = line.partition("//")[0]
         match = INCLUDE.match(line)
-        if consumer and match:
-            header = Path(match[1].replace("\\", "/")).name
-            if header in TYPE_USERS and Path(name).name not in TYPE_USERS[header]:
-                yield number, f"new engine dependency on {header}"
         if neutral and match:
             parts = Path(match[1].replace("\\", "/")).parts
             if ({"engines", "renderer_metal", "renderer_vulkan"} & set(parts)
                     or parts[-1].startswith(("maxwell_", "kepler_"))):
                 yield number, "engine or backend include in a neutral module"
-        if group not in {"engines", "capture"} and READ.search(line.partition("//")[0]):
-            context = "\n".join(lines[max(0, number - 5):number])
-            if not any(marker in context for marker in OBSERVERS.get(name, ())):
-                yield number, "read the lowered GPU command: the GPU thread has no registers"
+        if consumer and name not in REGISTER_USERS:
+            if match and Path(match[1].replace("\\", "/")).name in ENGINE_HEADERS:
+                yield number, "engine include: use the types of ir/ir_types.h"
+            if REGISTERS.search(code):
+                yield number, "engine type: use the types of ir/ir_types.h"
+        if (consumer or neutral) and name not in SHADER_FRONTEND and INSTRUCTIONS.search(code):
+            yield number, "guest instruction set: go through stage_translation.h"
+        if consumer and name not in DESCRIPTOR_USERS and DESCRIPTOR.search(code):
+            yield number, "sampler descriptor: read SamplerInfo"
+        if group not in {"engines", "capture"} and READ.search(code):
+            yield number, "read the lowered GPU command: the GPU thread has no registers"
 
 
 def main():

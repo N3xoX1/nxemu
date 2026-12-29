@@ -23,7 +23,7 @@ def main():
                                               'RasterizerVulkan::RefreshVertexInput'))
     (output / 'notify.inc').write_text(method(read('renderer_vulkan/vk_buffer_cache.cpp'),
                                             'BufferCacheRuntime::NotifyVertexBufferStride'))
-    (output / 'format.inc').write_text(method(read('renderer_vulkan/maxwell_to_vk.cpp'),
+    (output / 'format.inc').write_text(method(read('renderer_vulkan/ir_to_vk.cpp'),
                                             'VertexFormat'))
 
 if __name__ == '__main__':

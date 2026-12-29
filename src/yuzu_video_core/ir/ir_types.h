@@ -25,6 +25,9 @@ using GpuAddress = std::uint64_t;
 /// always gets a new id and ids never repeat (48-bit counter per instance).
 using BlockId = std::uint64_t;
 
+constexpr std::size_t MaxShaderStages = 5; ///< vertex, both tessellation ones, geometry, fragment
+constexpr std::size_t MaxConstantBuffers = 18; ///< per stage
+
 enum class Topology : std::uint8_t {
     Points,
     Lines,
@@ -222,6 +225,35 @@ enum class VertexLayout : std::uint8_t {
 }
 
 /// How the bits of a vertex attribute become the number the shader reads
+[[nodiscard]] constexpr std::uint32_t ComponentCount(VertexLayout layout) {
+    switch (layout) {
+    case VertexLayout::R32G32B32A32:
+    case VertexLayout::R16G16B16A16:
+    case VertexLayout::R8G8B8A8:
+    case VertexLayout::X8B8G8R8:
+    case VertexLayout::A2B10G10R10:
+        return 4;
+    case VertexLayout::R32G32B32:
+    case VertexLayout::R16G16B16:
+    case VertexLayout::R8G8B8:
+    case VertexLayout::B10G11R11:
+        return 3;
+    case VertexLayout::R32G32:
+    case VertexLayout::R16G16:
+    case VertexLayout::R8G8:
+    case VertexLayout::G8R8:
+        return 2;
+    case VertexLayout::R32:
+    case VertexLayout::R16:
+    case VertexLayout::R8:
+    case VertexLayout::A8:
+        return 1;
+    case VertexLayout::None:
+        break;
+    }
+    return 0;
+}
+
 enum class VertexNumeric : std::uint8_t {
     None,
     SNorm,
@@ -439,8 +471,20 @@ struct VertexBuffersBlock {
 /// same handle (see program_table.h).
 using ProgramHandle = std::uint32_t;
 
+/// Place of a program in a draw. VertexA runs before VertexB, in the same stage.
+enum class ProgramSlot : std::uint8_t {
+    VertexA,
+    VertexB,
+    TessControl,
+    TessEvaluation,
+    Geometry,
+    Fragment,
+    Count,
+};
+constexpr std::size_t MaxPrograms = static_cast<std::size_t>(ProgramSlot::Count);
+
 struct ProgramsBlock {
-    static constexpr std::size_t Count = 6; ///< VertexA, VertexB, TessCtrl, TessEval, Geometry, Fragment
+    static constexpr std::size_t Count = MaxPrograms; ///< by ProgramSlot
     /// Program of each stage, 0 when the stage is off. The fragment stage is off when
     /// rasterization is disabled.
     std::array<ProgramHandle, Count> programs;
@@ -692,6 +736,18 @@ static_assert(sizeof(RasterBlock) == 52 && sizeof(DepthStencilBlock) == 48 &&
 constexpr std::uint32_t IndexBytes(IndexFormat format) {
     return 1U << static_cast<std::uint32_t>(format);
 }
+
+/// Where shaders read the draw parameters (base vertex, base instance, draw index)
+enum class DrawParameterSource : std::uint32_t {
+    Guest, ///< the constant buffer the guest fills
+    Host,  ///< the draw. A frontend that replaces a guest macro sets it.
+};
+
+enum class DrawParameter : std::uint32_t {
+    BaseVertex,
+    BaseInstance,
+    DrawIndex,
+};
 
 /// The arguments of a draw. The GPU reads the ones of an indirect draw from a buffer: there the
 /// counts are what is known without it, and 0 when nothing is.

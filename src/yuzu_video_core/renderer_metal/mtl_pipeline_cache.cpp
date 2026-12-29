@@ -35,14 +35,13 @@
 #include "common/virtual_buffer.h"
 #include "yuzu_video_core/native_compile.h"
 #include "yuzu_video_core/shader_notify.h"
+#include "yuzu_video_core/stage_translation.h"
 #include "yuzu_video_core/shader_runtime_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_pipeline_cache.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
-#include "yuzu_shader_recompiler/frontend/maxwell/control_flow.h"
-#include "yuzu_shader_recompiler/frontend/maxwell/translate_program.h"
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/shader_environment.h"
 #include "yuzu_video_core/pipeline_cache_store.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
@@ -747,7 +746,6 @@ Shader::RuntimeInfo MakeRuntimeInfo(
     std::optional<Shader::IR::Attribute> forwarded_layer = std::nullopt,
     const std::array<Shader::TransformFeedbackVarying, 256>* xfb_varyings = nullptr,
     uint32_t xfb_count = 0) {
-    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
     Shader::RuntimeInfo info;
     VideoCommon::SetPreviousStage(info, previous_program);
 
@@ -780,13 +778,13 @@ Shader::RuntimeInfo MakeRuntimeInfo(
         // the SPIR-V describe the guest's actual domain.
         info.tess_clockwise = state.tessellation_clockwise != 0;
         info.tess_primitive = VideoCommon::ToTessPrimitive(
-            static_cast<Maxwell::Tessellation::DomainType>(state.tessellation_domain));
+            static_cast<VideoCommon::IR::TessPrimitive>(state.tessellation_domain));
         info.tess_spacing = VideoCommon::ToTessSpacing(
-            static_cast<Maxwell::Tessellation::Spacing>(state.tessellation_spacing));
+            static_cast<VideoCommon::IR::TessSpacing>(state.tessellation_spacing));
         break;
     case Shader::Stage::Geometry:
         info.input_topology =
-            VideoCommon::ToInputTopology(static_cast<Maxwell::PrimitiveTopology>(state.topology));
+            VideoCommon::ToInputTopology(static_cast<VideoCommon::IR::Topology>(state.topology));
         if (program.output_topology == Shader::OutputTopology::PointList) {
             info.fixed_state_point_size = point_size;
         }
@@ -807,11 +805,8 @@ Shader::RuntimeInfo MakeRuntimeInfo(
         // uses_demote_to_helper_invocation is false for exactly the alpha-tested
         // surfaces that make this dangerous. Saying no costs nothing, the
         // hardware may apply early-Z anyway.
-        const Tegra::Engines::Maxwell3D::Regs::ComparisonOp alpha_op =
-            static_cast<Tegra::Engines::Maxwell3D::Regs::ComparisonOp>(state.alpha_test_func);
         const bool alpha_test_discards =
-            alpha_op != Tegra::Engines::Maxwell3D::Regs::ComparisonOp::Always_GL &&
-            alpha_op != Tegra::Engines::Maxwell3D::Regs::ComparisonOp::Always_D3D;
+            state.AlphaTestFunc() != VideoCommon::IR::CompareOp::Always;
         info.alpha_to_coverage_dither = state.EmulatesAlphaToCoverageDither();
         const bool dither_discards =
             info.alpha_to_coverage_dither && program.info.stores_frag_alpha[0];
@@ -842,8 +837,7 @@ Shader::RuntimeInfo MakeRuntimeInfo(
         // Alpha test is fixed function on Maxwell and Metal has no equivalent,
         // so the recompiler emits it. Without this every alpha-tested surface
         // draws as a solid quad.
-        info.alpha_test_func = VideoCommon::ToCompareFunction(
-            static_cast<Tegra::Engines::Maxwell3D::Regs::ComparisonOp>(state.alpha_test_func));
+        info.alpha_test_func = VideoCommon::ToCompareFunction(state.AlphaTestFunc());
         info.alpha_test_reference = std::bit_cast<float>(state.alpha_test_ref);
 
         info.dual_source_blend = state.dual_source_blend != 0;
@@ -869,7 +863,7 @@ Shader::RuntimeInfo MakeRuntimeInfo(
 
     // How many vertices one geometry shader invocation reads.
     info.input_topology =
-        VideoCommon::ToInputTopology(static_cast<Maxwell::PrimitiveTopology>(state.topology));
+        VideoCommon::ToInputTopology(static_cast<VideoCommon::IR::Topology>(state.topology));
     // The constant the guest's shaders read as YDirection, set for every stage as on Vulkan.
     info.y_negate = state.y_direction_negate;
 
@@ -1067,70 +1061,35 @@ static_assert(std::has_unique_object_representations_v<PortableComputeKey>);
 constexpr size_t PORTABLE_RECORD_ID_BYTES = 32;
 
 GraphicsPipelineCacheKey ProjectImportedGraphics(const Device& device, const Profile::Recipe& recipe) {
-    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
-    using EngineHint = Tegra::Engines::Maxwell3D::EngineHint;
-    using namespace Profile::GuestState;
-
-    std::array<uint32_t, RegisterCount> words{};
-    Maxwell::PrimitiveTopology topology{};
-    EngineHint engine_hint{};
-    for (const auto& [address, value] : *recipe.guest_registers) {
-        if (address < words.size()) {
-            words[address] = value;
-        } else if (address == TopologyKey) {
-            topology = static_cast<Maxwell::PrimitiveTopology>(value);
-        } else if (address == EngineHintKey) {
-            engine_hint = static_cast<EngineHint>(value);
-        }
-    }
-    Maxwell regs;
-    static_assert(sizeof(regs) == sizeof(words));
-    std::memcpy(&regs, words.data(), sizeof(regs));
-
-    IR::TargetsBlock targets{};
-    IR::RasterBlock raster{};
-    IR::DepthStencilBlock depth_stencil{};
-    IR::BlendBlock blend{};
-    IR::VertexInputBlock vertex_input{};
-    IR::VertexBuffersBlock vertex_buffers{};
-    IR::Lower(regs, targets);
-    IR::Lower(regs, raster);
-    IR::Lower(regs, depth_stencil);
-    IR::Lower(regs, blend);
-    IR::Lower(regs, vertex_input);
-    IR::Lower(regs, vertex_buffers);
+    const Profile::GuestState::RecordedDraw draw = Profile::GuestState::LowerRecorded(*recipe.guest_registers);
 
     PipelineAttachments attachments;
-    for (uint32_t index = 0; index < targets.output_formats.size(); ++index) {
-        const VideoCore::Surface::PixelFormat guest = targets.output_formats[index];
+    for (uint32_t index = 0; index < draw.targets.output_formats.size(); ++index) {
+        const VideoCore::Surface::PixelFormat guest = draw.targets.output_formats[index];
         if (guest != VideoCore::Surface::PixelFormat::Invalid) {
             attachments.formats[index] = SurfaceFormat(device, guest).format;
             attachments.num_color = index + 1;
         }
     }
-    const Tegra::Texture::MsaaMode samples = regs.tir_mode == Maxwell::TIRMode::RasterNTargetM
-                             ? static_cast<Tegra::Texture::MsaaMode>(regs.anti_alias_raster)
-                             : regs.anti_alias_samples_mode;
-    attachments.sample_count = std::min(static_cast<uint32_t>(VideoCommon::NumSamples(samples)),
+    attachments.sample_count = std::min(static_cast<uint32_t>(VideoCommon::NumSamples(draw.samples)),
                                         device.GetMaxSampleCount());
-    attachments.assume_readable_depth_2d = regs.zeta_enable && attachments.sample_count == 1;
+    attachments.assume_readable_depth_2d = draw.has_depth && attachments.sample_count == 1;
     return {
         .unique_hashes = recipe.shader_hashes,
         .state = BuildFixedPipelineState(device.SupportsDepth24Stencil8(),
                                          PipelineBlocks{
-                                             .targets = targets,
-                                             .raster = raster,
-                                             .depth_stencil = depth_stencil,
-                                             .blend = blend,
-                                             .vertex_input = vertex_input,
-                                             .vertex_buffers = vertex_buffers,
-                                             .topology = static_cast<IR::Topology>(topology),
-                                             .captures_outputs =
-                                                 regs.transform_feedback_enabled != 0,
+                                             .targets = draw.targets,
+                                             .raster = draw.raster,
+                                             .depth_stencil = draw.depth_stencil,
+                                             .blend = draw.blend,
+                                             .vertex_input = draw.vertex_input,
+                                             .vertex_buffers = draw.vertex_buffers,
+                                             .topology = draw.topology,
+                                             .captures_outputs = draw.captures_outputs,
                                              .has_geometry_stage = recipe.shader_hashes[4] != 0,
                                          },
                                          attachments),
-        .hle_replacements = engine_hint == EngineHint::OnHLEMacro ? 1u : 0u,
+        .hle_replacements = draw.parameter_source == IR::DrawParameterSource::Host ? 1u : 0u,
         .cbuf_sizes = recipe.cbuf_sizes,
         .texture_pool = recipe.texture_pool,
     };
@@ -2284,12 +2243,12 @@ void PipelineCache::DrainCompletedGraphicsPipelines() {
 bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key,
                                           std::string portable_key) {
     constexpr size_t MAX_PENDING_GRAPHICS = 512;
-    if (pending_graphics.size() >= MAX_PENDING_GRAPHICS || maxwell3d == nullptr ||
+    if (pending_graphics.size() >= MAX_PENDING_GRAPHICS || graphics == nullptr ||
         gpu_memory == nullptr) {
         return false;
     }
     std::shared_ptr<const VideoCommon::GraphicsEnvironment::Snapshot> snapshot = VideoCommon::GraphicsEnvironment::CaptureSnapshot(
-        *maxwell3d, *gpu_memory, *ir_draw, VideoCommon::GraphicsStageMask(key.unique_hashes),
+        *graphics, *gpu_memory, *ir_draw, VideoCommon::GraphicsStageMask(key.unique_hashes),
         snapshot_cache);
     if (!snapshot) {
         return false;
@@ -2332,15 +2291,15 @@ bool PipelineCache::QueueGraphicsPipeline(const GraphicsPipelineCacheKey& key,
 }
 
 bool PipelineCache::CanReuseLastLookup(
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology,
+    VideoCommon::IR::Topology topology,
     uint32_t hle_replacements) const noexcept {
-    const Tegra::Engines::Maxwell3D::DirtyState& dirty = maxwell3d->dirty;
+    const VideoCommon::IR::DirtyState& dirty = graphics->dirty;
     // The Shaders flag tells every other program of this channel, and fast_lookup_engine
     // detects channel switches.
     return !dirty.pipeline_key_changed && !dirty.flags[VideoCommon::Dirty::Shaders] &&
            !shader_infos_stale.load(std::memory_order_relaxed) &&
            fast_lookup_pipeline != nullptr && fast_lookup_pipeline == current_graphics_pipeline &&
-           looked_up_generation == graphics_state_generation && fast_lookup_engine == maxwell3d &&
+           looked_up_generation == graphics_state_generation && fast_lookup_engine == graphics &&
            fast_lookup_topology == topology &&
            fast_lookup_hle_replacements == hle_replacements &&
            fast_lookup_revision == cbuf_size_dependencies.Revision();
@@ -2453,8 +2412,8 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
     // Without this a pipeline built outside a macro draw is reused inside one, where the base
     // vertex it reads from the constant buffer was never written, and the reverse.
     uint32_t hle_replacements = 0;
-    if (maxwell3d->engine_state == Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro) {
-        for (const auto& [address, type] : maxwell3d->replace_table) {
+    if (graphics->parameter_source == VideoCommon::IR::DrawParameterSource::Host) {
+        for (const auto& [address, type] : graphics->draw_parameters) {
             hle_replacements |= 1u << static_cast<uint32_t>(type);
         }
     }
@@ -2465,7 +2424,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         }
         VideoCommon::FixedPipelineState recorded_state{};
         const bool recorded = guest_recipe_recorder->ObservePrefix(
-            maxwell3d, *ir_draw, maxwell3d->dirty.recipe_changes,
+            graphics, *ir_draw, graphics->dirty.recipe_changes,
             [&](std::array<uint32_t, 104>& out) {
                 const PortableGraphicsPrefix prefix{
                     .unique_hashes = graphics_key.unique_hashes,
@@ -2520,19 +2479,19 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         }
     };
 
-    const Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology =
-        static_cast<Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology>(ir_draw->command.args.topology);
+    const VideoCommon::IR::Topology topology =
+        ir_draw->command.args.topology;
     if (CanReuseLastLookup(topology, hle_replacements)) {
         observe_recipe(current_graphics_pipeline);
         return BuiltPipeline(current_graphics_pipeline, can_skip_fn, can_skip_ctx);
     }
     fast_lookup_pipeline = nullptr;
-    maxwell3d->dirty.pipeline_key_changed = false;
+    graphics->dirty.pipeline_key_changed = false;
 
     const auto finish_lookup = [&](GraphicsPipeline* pipeline) -> GraphicsPipeline* {
         if (pipeline != nullptr && pipeline == current_graphics_pipeline) {
             fast_lookup_pipeline = pipeline;
-            fast_lookup_engine = maxwell3d;
+            fast_lookup_engine = graphics;
             fast_lookup_topology = topology;
             fast_lookup_hle_replacements = hle_replacements;
             fast_lookup_revision = cbuf_size_dependencies.Revision();
@@ -2549,7 +2508,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
     }
     const std::array<std::array<uint32_t, 18>, 5> prev_cbuf_sizes = graphics_key.cbuf_sizes;
     const std::array<uint32_t, 2> prev_texture_pool = graphics_key.texture_pool;
-    graphics_cbuf_size_state.RefreshKey(graphics_key, cbuf_size_dependencies, *maxwell3d,
+    graphics_cbuf_size_state.RefreshKey(graphics_key, cbuf_size_dependencies, *graphics,
                                         *ir_draw->resource_tables);
     if (previous_hashes == graphics_key.unique_hashes &&
         looked_up_generation == graphics_state_generation &&
@@ -2920,7 +2879,6 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     ShaderPools& pools, const GraphicsPipelineCacheKey& key,
     const GraphicsEnvironments& environments, bool build_in_parallel,
     bool is_numeric_variant) try {
-    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
     // No guest-register access from here down, and the pools are a parameter
     // because the disk cache rebuilds pipelines on several threads at once.
@@ -2947,7 +2905,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     const bool is_simple_vs_fs =
         stage_cache != nullptr && !uses_vertex_a && uses_vertex_b && key.unique_hashes[2] == 0 &&
         key.unique_hashes[3] == 0 && key.unique_hashes[4] == 0 &&
-        (!key.state.xfb_enabled || maxwell3d == nullptr);
+        (!key.state.xfb_enabled || graphics == nullptr);
     const size_t expected_simple_envs = has_fragment ? 2u : 1u;
 
     if (is_simple_vs_fs && envs.size() >= expected_simple_envs) {
@@ -2983,14 +2941,11 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
             screen_position_generics = cached_vs->screen_position_generics;
         } else {
             RecordingEnvironment rec_vs{env_vs};
-            const uint32_t cfg_offset{
-                static_cast<uint32_t>(rec_vs.StartAddress() + sizeof(Shader::ProgramHeader))};
-            Shader::Maxwell::Flow::CFG cfg(rec_vs, pools.flow_block, cfg_offset, false);
             Shader::IR::Program program =
-                Shader::Maxwell::TranslateProgram(pools.inst, pools.block, rec_vs, cfg, graphics_host_info);
+                VideoCommon::TranslateStage(pools, rec_vs, graphics_host_info);
             const Shader::RuntimeInfo runtime_info =
                 MakeRuntimeInfo(key.state, program, nullptr, /*has_geometry=*/false);
-            Shader::Maxwell::ConvertLegacyToGeneric(program, runtime_info);
+            VideoCommon::ConvertLegacyToGeneric(program, runtime_info);
             screen_position_generics = Shader::Optimization::FindScreenPositionGenerics(program);
             const std::vector<uint32_t> code{
                 Shader::Backend::SPIRV::EmitSPIRV(graphics_profile, runtime_info, program, binding)};
@@ -3031,17 +2986,14 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
             } else {
                 pools.ReleaseContents();
                 RecordingEnvironment rec_fs{env_fs};
-                const uint32_t cfg_offset{
-                    static_cast<uint32_t>(rec_fs.StartAddress() + sizeof(Shader::ProgramHeader))};
-                Shader::Maxwell::Flow::CFG cfg(rec_fs, pools.flow_block, cfg_offset, false);
-                Shader::IR::Program program = Shader::Maxwell::TranslateProgram(pools.inst, pools.block, rec_fs,
-                                                                 cfg, graphics_host_info);
+                Shader::IR::Program program =
+                    VideoCommon::TranslateStage(pools, rec_fs, graphics_host_info);
                 Shader::IR::Program prev_stub{};
                 prev_stub.info.stores = infos[VERTEX]->stores;
                 prev_stub.info.legacy_stores_mapping = infos[VERTEX]->legacy_stores_mapping;
                 const Shader::RuntimeInfo runtime_info =
                     MakeRuntimeInfo(key.state, program, &prev_stub, /*has_geometry=*/false);
-                Shader::Maxwell::ConvertLegacyToGeneric(program, runtime_info);
+                VideoCommon::ConvertLegacyToGeneric(program, runtime_info);
                 FindColorAttachmentReads(program, key.state, screen_position_generics);
                 if (program.info.loads[Shader::IR::Attribute::PositionY]) {
                     program.info.uses_render_area = true;
@@ -3078,7 +3030,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     VideoCommon::GraphicsPrograms programs;
 
     size_t env_index{0};
-    for (size_t index = 0; index < Maxwell::MaxShaderProgram; ++index) {
+    for (size_t index = 0; index < VideoCommon::IR::MaxPrograms; ++index) {
         if (key.unique_hashes[index] == 0) {
             continue;
         }
@@ -3110,7 +3062,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     std::optional<Shader::IR::Attribute> forwarded_layer;
     if (device.SupportsViewportIndexLayer()) {
         forwarded_layer = VideoCommon::FoldLayerGeometry(
-            programs, key.unique_hashes, static_cast<Maxwell::PrimitiveTopology>(key.state.topology));
+            programs, key.unique_hashes, static_cast<VideoCommon::IR::Topology>(key.state.topology));
     }
 
     // Metal has no stream-out stage so transform feedback rides the capture
@@ -3150,7 +3102,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     Shader::Info vtg_vertex_guest_info;
     Shader::Info vtg_geometry_guest_info;
     const std::optional<Shader::VtgTopology> vtg_topology =
-        VideoCommon::ToVtgTopology(static_cast<Maxwell::PrimitiveTopology>(key.state.topology));
+        VideoCommon::ToVtgTopology(static_cast<VideoCommon::IR::Topology>(key.state.topology));
     if (Metal::Options::GeometryEmulation() && !forwarded_layer && vtg_topology &&
         key.unique_hashes[GEOMETRY_PROGRAM] != 0 && key.unique_hashes[2] == 0 &&
         key.unique_hashes[3] == 0 && uses_vertex_b) {
@@ -3161,14 +3113,14 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         Shader::DropPointerWindows(geometry.info);
         const Shader::RuntimeInfo vertex_runtime =
             MakeRuntimeInfo(key.state, vertex, nullptr, /*has_geometry=*/true);
-        Shader::Maxwell::ConvertLegacyToGeneric(vertex, vertex_runtime);
+        VideoCommon::ConvertLegacyToGeneric(vertex, vertex_runtime);
         Shader::RuntimeInfo geometry_runtime =
             MakeRuntimeInfo(key.state, geometry, &vertex, /*has_geometry=*/true);
         // Clip-space depth conversion and Y-negate happen in the generated
         // passthrough vertex stage, not inside the compute geometry kernel.
         geometry_runtime.convert_depth_mode = false;
         geometry_runtime.y_negate = false;
-        Shader::Maxwell::ConvertLegacyToGeneric(geometry, geometry_runtime);
+        VideoCommon::ConvertLegacyToGeneric(geometry, geometry_runtime);
 
         Shader::VaryingState geometry_stores = geometry.info.stores;
         if (!device.SupportsViewportIndexLayer()) {
@@ -3225,7 +3177,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
                 vtg->geometry_layout = geometry_layout;
             }
 
-            vtg_passthrough = Shader::Maxwell::GenerateVtgPassthroughVertex(
+            vtg_passthrough = VideoCommon::GenerateVtgPassthroughVertex(
                 pools.inst, pools.block, geometry, geometry_stores, geometry_layout);
             Shader::RuntimeInfo passthrough_runtime =
                 MakeRuntimeInfo(key.state, vtg_passthrough, nullptr, /*has_geometry=*/false);
@@ -3287,7 +3239,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     const bool reads_color_attachments = !vtg_emulation && !want_xfb_capture;
     uint32_t screen_position_generics{};
 
-    for (size_t index = uses_vertex_a && uses_vertex_b ? 1 : 0; index < Maxwell::MaxShaderProgram;
+    for (size_t index = uses_vertex_a && uses_vertex_b ? 1 : 0; index < VideoCommon::IR::MaxPrograms;
          ++index) {
         if (key.unique_hashes[index] == 0) {
             continue;
@@ -3355,7 +3307,7 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         const Shader::RuntimeInfo runtime_info{
             MakeRuntimeInfo(key.state, program, previous_stage, /*has_geometry=*/false,
                             forwarded_layer)};
-        Shader::Maxwell::ConvertLegacyToGeneric(program, runtime_info);
+        VideoCommon::ConvertLegacyToGeneric(program, runtime_info);
         if (reads_color_attachments) {
             if (program.stage == Shader::Stage::Fragment) {
                 FindColorAttachmentReads(program, key.state, screen_position_generics);
@@ -3578,9 +3530,7 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     }
 
     RecordingEnvironment rec_env{env};
-    Shader::Maxwell::Flow::CFG cfg{rec_env, pools.flow_block, rec_env.StartAddress()};
-    Shader::IR::Program program{
-        Shader::Maxwell::TranslateProgram(pools.inst, pools.block, rec_env, cfg, host_info)};
+    Shader::IR::Program program{VideoCommon::TranslateCompute(pools, rec_env, host_info)};
 
     // A kernel asking for more threadgroup memory than the device has can't be
     // dispatched at all. First try packing 16-byte-strided records down to 12

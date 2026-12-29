@@ -9,8 +9,6 @@
 
 namespace VideoCommon::Dirty {
 
-using Tegra::Engines::Maxwell3D;
-
 void SetGroupFlags(GroupFlags& table, IR::StateGroup group, std::initializer_list<int> flags) {
     for (const int flag : flags) {
         table[static_cast<std::size_t>(group)][flag] = true;

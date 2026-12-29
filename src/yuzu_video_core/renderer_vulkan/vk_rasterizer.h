@@ -42,9 +42,6 @@ class EmuWindow;
 
 namespace Tegra {
 
-namespace Engines {
-class Maxwell3D;
-}
 
 } // namespace Tegra
 

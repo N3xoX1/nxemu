@@ -121,7 +121,7 @@ protected:
     /// Where the code of each stage RefreshStages looked up is
     std::array<IR::ProgramSource, NUM_PROGRAMS> stage_sources{};
     /// Channel the stages were looked up for: its Shaders flag knows nothing of the others
-    const Tegra::Engines::Maxwell3D* stage_engine{};
+    const VideoCommon::IR::GraphicsState* stage_engine{};
     bool last_shaders_valid = false;
     /// Set when shaders are removed: shader_infos may point to freed shaders
     std::atomic<bool> shader_infos_stale{false};

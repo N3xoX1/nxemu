@@ -58,7 +58,7 @@ public:
 
     VideoCommon::StreamerInterface* GetStreamerInterface(VideoCommon::QueryType query_type);
 
-    void Bind3DEngine(Tegra::Engines::Maxwell3D* maxwell3d);
+    void BindGraphicsState(VideoCommon::IR::GraphicsState* graphics);
 
     [[nodiscard]] bool IsTransformFeedbackEnabled() const noexcept;
 
@@ -66,7 +66,7 @@ public:
     void ViewFeedback(Func&& func);
 
     /// Topology of the last draw
-    [[nodiscard]] Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology DrawTopology() const;
+    [[nodiscard]] VideoCommon::IR::Topology DrawTopology() const;
 
 private:
     void HostConditionalRenderingCompareValueImpl(VideoCommon::LookupData object, bool is_equal);

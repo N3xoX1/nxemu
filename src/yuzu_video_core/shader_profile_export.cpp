@@ -479,10 +479,10 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
             // every other normalized byte (programs, sizes, pool and state).
             VideoCommon::FixedPipelineState state{};
             state.raw2 = static_cast<uint32_t>(At(key, 420, 4));
-            using Hint = Tegra::Engines::Maxwell3D::EngineHint;
-            if (state.app_stage == Hint::None)
+            using Hint = VideoCommon::IR::DrawParameterSource;
+            if (state.app_stage == Hint::Guest)
             {
-                state.app_stage.Assign(Hint::OnHLEMacro);
+                state.app_stage.Assign(Hint::Host);
                 std::string twin = key;
                 Put(twin, 420, state.raw2, 4);
                 found = source.find(twin);

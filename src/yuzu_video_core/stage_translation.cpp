@@ -4,7 +4,6 @@
 #include <utility>
 
 #include "module_common/log.h"
-#include "yuzu_shader_recompiler/frontend/maxwell/translate_program.h"
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
 #include "yuzu_shader_recompiler/program_header.h"
 #include "yuzu_shader_recompiler/runtime_info.h"
@@ -13,13 +12,33 @@
 
 namespace VideoCommon {
 
+namespace {
+uint32_t StageStart(const Shader::Environment& env) {
+    return static_cast<uint32_t>(env.StartAddress() + sizeof(Shader::ProgramHeader));
+}
+} // Anonymous namespace
+
+void ReadProgramCode(ShaderPools& pools, Shader::Environment& env, uint32_t start,
+                     bool exits_to_next) {
+    Shader::Maxwell::Flow::CFG cfg(env, pools.flow_block, start, exits_to_next);
+}
+
+Shader::IR::Program TranslateStage(ShaderPools& pools, Shader::Environment& env,
+                                   const Shader::HostTranslateInfo& host_info, bool is_vertex_a) {
+    Shader::Maxwell::Flow::CFG cfg(env, pools.flow_block, StageStart(env), is_vertex_a);
+    return Shader::Maxwell::TranslateProgram(pools.inst, pools.block, env, cfg, host_info);
+}
+
+Shader::IR::Program TranslateCompute(ShaderPools& pools, Shader::Environment& env,
+                                     const Shader::HostTranslateInfo& host_info) {
+    Shader::Maxwell::Flow::CFG cfg(env, pools.flow_block, env.StartAddress());
+    return Shader::Maxwell::TranslateProgram(pools.inst, pools.block, env, cfg, host_info);
+}
+
 void TranslateGraphicsProgram(ShaderPools& pools, Shader::Environment& env,
                               const Shader::HostTranslateInfo& host_info,
                               GraphicsPrograms& programs, size_t index, bool uses_vertex_a) {
-    const uint32_t cfg_offset = static_cast<uint32_t>(env.StartAddress() + sizeof(Shader::ProgramHeader));
-    Shader::Maxwell::Flow::CFG cfg(env, pools.flow_block, cfg_offset, index == 0);
-    Shader::IR::Program program =
-        Shader::Maxwell::TranslateProgram(pools.inst, pools.block, env, cfg, host_info);
+    Shader::IR::Program program = TranslateStage(pools, env, host_info, index == 0);
     if (uses_vertex_a && index == 1) {
         programs[index] = Shader::Maxwell::MergeDualVertexPrograms(programs[0], program, env);
     } else {
@@ -28,13 +47,13 @@ void TranslateGraphicsProgram(ShaderPools& pools, Shader::Environment& env,
 }
 
 std::optional<Shader::IR::Attribute> FoldLayerGeometry(
-    GraphicsPrograms& programs, const std::array<uint64_t, Maxwell::MaxShaderProgram>& unique_hashes,
-    Maxwell::PrimitiveTopology topology) {
-    constexpr size_t vertex = static_cast<size_t>(Maxwell::ShaderType::VertexB);
-    constexpr size_t geometry = static_cast<size_t>(Maxwell::ShaderType::Geometry);
+    GraphicsPrograms& programs, const std::array<uint64_t, VideoCommon::IR::MaxPrograms>& unique_hashes,
+    VideoCommon::IR::Topology topology) {
+    constexpr size_t vertex = static_cast<size_t>(VideoCommon::IR::ProgramSlot::VertexB);
+    constexpr size_t geometry = static_cast<size_t>(VideoCommon::IR::ProgramSlot::Geometry);
     if (unique_hashes[geometry] == 0 || unique_hashes[vertex] == 0 ||
-        unique_hashes[static_cast<size_t>(Maxwell::ShaderType::TessellationInit)] != 0 ||
-        unique_hashes[static_cast<size_t>(Maxwell::ShaderType::Tessellation)] != 0) {
+        unique_hashes[static_cast<size_t>(VideoCommon::IR::ProgramSlot::TessControl)] != 0 ||
+        unique_hashes[static_cast<size_t>(VideoCommon::IR::ProgramSlot::TessEvaluation)] != 0) {
         return std::nullopt;
     }
     const uint32_t input_vertices = Shader::InputTopologyVertices::vertices(ToInputTopology(topology));

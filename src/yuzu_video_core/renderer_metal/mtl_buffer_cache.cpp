@@ -61,8 +61,8 @@ struct TrackedReadbackParams {
     uint32_t page_base;
 };
 
-VideoCommon::IndexExpansion ExpansionOf(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) {
-    using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
+VideoCommon::IndexExpansion ExpansionOf(VideoCommon::IR::Topology topology) {
+    using Topology = VideoCommon::IR::Topology;
     using VideoCommon::IndexExpansion;
     switch (topology) {
     case Topology::Quads:
@@ -97,8 +97,8 @@ const char* BufferLabel(MTL::Buffer* buffer) {
 
 } // Anonymous namespace
 
-bool SupportsPrimitiveRestart(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) {
-    using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
+bool SupportsPrimitiveRestart(VideoCommon::IR::Topology topology) {
+    using Topology = VideoCommon::IR::Topology;
     switch (topology) {
     case Topology::Points:
     case Topology::Lines:
@@ -112,16 +112,16 @@ bool SupportsPrimitiveRestart(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology
     }
 }
 
-bool NeedsIndexConversion(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) {
+bool NeedsIndexConversion(VideoCommon::IR::Topology topology) {
     return ExpansionOf(topology) != VideoCommon::IndexExpansion::None;
 }
 
-uint32_t ConvertedIndexCount(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, uint32_t count) {
+uint32_t ConvertedIndexCount(VideoCommon::IR::Topology topology, uint32_t count) {
     return static_cast<uint32_t>(VideoCommon::ExpandedIndexCount(ExpansionOf(topology), count));
 }
 
-MTL::PrimitiveType ConvertedPrimitive(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) {
-    using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
+MTL::PrimitiveType ConvertedPrimitive(VideoCommon::IR::Topology topology) {
+    using Topology = VideoCommon::IR::Topology;
     return topology == Topology::LineLoop ? MTL::PrimitiveTypeLineStrip
                                           : MTL::PrimitiveTypeTriangle;
 }
@@ -905,8 +905,8 @@ ConvertedIndices BufferCacheRuntime::ConvertIndicesOnHost(PrimitiveTopology topo
     if (output == 0 || output > MAX_HOST_OUTPUT) {
         return {};
     }
-    const uint32_t index_size = index_format == IndexFormat::UnsignedByte    ? 1
-                           : index_format == IndexFormat::UnsignedShort ? 2
+    const uint32_t index_size = index_format == IndexFormat::U8    ? 1
+                           : index_format == IndexFormat::U16 ? 2
                                                                         : 4;
     const uint8_t* const base = static_cast<const uint8_t*>(buffer->contents());
     if (base == nullptr ||
@@ -938,8 +938,8 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
         return;
     }
 
-    const uint32_t index_size = index_format == IndexFormat::UnsignedByte    ? 1
-                           : index_format == IndexFormat::UnsignedShort ? 2
+    const uint32_t index_size = index_format == IndexFormat::U8    ? 1
+                           : index_format == IndexFormat::U16 ? 2
                                                                         : 4;
     // Applied to the source, because a converted buffer starts at its own index zero.
     const uint32_t source_offset = offset + first_index * index_size;
@@ -979,11 +979,11 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
     // Metal always restarts at the index type's maximum and offers no register to move it
     // or switch it off, so any other guest restart index means rewriting to 32-bit.
     const uint32_t metal_restart =
-        index_format == IndexFormat::UnsignedShort ? 0xFFFFu : 0xFFFFFFFFu;
+        index_format == IndexFormat::U16 ? 0xFFFFu : 0xFFFFFFFFu;
     const bool topology_restarts = SupportsPrimitiveRestart(topology);
     // 0xFFFFFFFF while drawing 16-bit indices means "never restart", and guests do it.
-    const uint32_t format_max = index_format == IndexFormat::UnsignedShort ? 0xFFFFu
-                           : index_format == IndexFormat::UnsignedByte ? 0xFFu
+    const uint32_t format_max = index_format == IndexFormat::U16 ? 0xFFFFu
+                           : index_format == IndexFormat::U8 ? 0xFFu
                                                                        : 0xFFFFFFFFu;
     const bool restart_reachable = restart_index <= format_max;
     // Every one of these conditions matters: rewriting an index buffer costs a compute
@@ -991,13 +991,13 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
     // attachment. Widening one that did not need it cost ~170 dispatches per submission.
     const bool needs_restart_remap = restart_enabled && topology_restarts &&
                                      restart_reachable &&
-                                     index_format != IndexFormat::UnsignedByte &&
+                                     index_format != IndexFormat::U8 &&
                                      restart_index != metal_restart;
 
     // Restart turned OFF is its own problem: Metal can't turn it off, so a 16-bit strip
     // still gets cut at a legitimate vertex 0xFFFF. Widening to 32-bit fixes that.
     const bool needs_restart_disable_widen = !restart_enabled && topology_restarts &&
-                                             index_format == IndexFormat::UnsignedShort;
+                                             index_format == IndexFormat::U16;
 
     // A LIST topology with restart enabled is the case both branches above miss, and the
     // one that faults the GPU. Metal restarts on strips and fans only, so a marker in a
@@ -1011,7 +1011,7 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
     const bool needs_list_restart_scrub = list_verts_per_prim > 1;
 
     // Metal has no 8-bit index type, so widen.
-    if (index_format == IndexFormat::UnsignedByte || needs_restart_remap ||
+    if (index_format == IndexFormat::U8 || needs_restart_remap ||
         needs_restart_disable_widen || needs_list_restart_scrub) {
         const uint32_t remap =
             restart_enabled && restart_reachable && (topology_restarts || needs_list_restart_scrub)
@@ -1028,7 +1028,7 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
     // 16-bit index buffer's GPU address is only 2-byte aligned (offset % 4 == 2), e.g.
     // BOTW's packed clipmap terrain and water sub-meshes. Realign the drawn slice into
     // a 4-byte-aligned staging buffer without splitting the active render pass.
-    if (index_format == IndexFormat::UnsignedShort && (source_offset & 3u) != 0 &&
+    if (index_format == IndexFormat::U16 && (source_offset & 3u) != 0 &&
         num_indices > 0) {
         const size_t bytes = static_cast<size_t>(num_indices) * sizeof(uint16_t);
         const uint8_t* const src = cpu_readable ? static_cast<const uint8_t*>(buffer->contents()) : nullptr;
@@ -1061,7 +1061,7 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
     index_binding.buffer = buffer;
     index_binding.gpu_address = gpu_address != 0 ? gpu_address : buffer->gpuAddress();
     index_binding.offset = offset;
-    index_binding.type = index_format == IndexFormat::UnsignedInt ? MTL::IndexTypeUInt32
+    index_binding.type = index_format == IndexFormat::U32 ? MTL::IndexTypeUInt32
                                                                   : MTL::IndexTypeUInt16;
     index_binding.valid = true;
 }

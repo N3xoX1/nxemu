@@ -16,6 +16,10 @@ namespace VideoCore {
 class RasterizerInterface;
 }
 
+namespace VideoCommon::IR {
+class GraphicsState;
+}
+
 namespace Tegra {
 
 class GPU;
@@ -43,6 +47,9 @@ struct ChannelState {
     ChannelState& operator=(ChannelState&& other) noexcept = default;
 
     void Init(GPU& gpu, uint64_t program_id, bool signal_fences_at_decode);
+
+    /// The draw state that the backends see. Another 3D frontend would give its own.
+    [[nodiscard]] VideoCommon::IR::GraphicsState& Graphics() const;
 
     void BindRasterizer(VideoCore::RasterizerInterface* rasterizer);
 

@@ -10,8 +10,8 @@ int main(int argc,char** argv)try {
     auto regs=RecorderRegisters();
     std::unique_ptr<DrawBlocksFixture> draws=std::make_unique<DrawBlocksFixture>();
     const DynamicFeatures features{};
-    const auto topology=Maxwell::PrimitiveTopology::Triangles;
-    const auto hint=Tegra::Engines::Maxwell3D::EngineHint::None;
+    const auto topology=VideoCommon::IR::Topology::Triangles;
+    const auto hint=VideoCommon::IR::DrawParameterSource::Guest;
     std::vector<Journal::Entry> expected;
     Common::ThreadWorker writer(1,"hash identity test");
     {
@@ -19,7 +19,7 @@ int main(int argc,char** argv)try {
         for(const uint32_t format:{0x09400000U,0x11400000U,0x09400000U,0x11400000U}){
             regs->reg_array[attributes+1]=format;
             regs->reg_array[attributes+4]=format;
-            const auto guest=GuestPipelineState::Capture(*regs,topology,hint);
+            const auto guest=VideoCommon::CaptureRegisters(*regs,topology,hint);
             GraphicsPipelineCacheKey key;key.state=guest.Project(features);
             Journal::Entry entry{};const auto words=LegacyWords(guest);
             std::copy(words.begin(),words.end(),entry.begin()+1);std::copy(key.prefix.begin(),key.prefix.end(),entry.begin()+279);

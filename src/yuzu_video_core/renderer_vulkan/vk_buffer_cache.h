@@ -11,7 +11,7 @@
 #include "yuzu_video_core/buffer_cache/memory_tracker_base.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
 #include "yuzu_video_core/buffer_cache/view_index.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
@@ -126,8 +126,8 @@ class QuadIndexBuffer;
 class BufferCacheRuntime : public VideoCommon::HostRuntimeCore<HostRuntimeTraits> {
     friend Buffer;
 
-    using PrimitiveTopology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
-    using IndexFormat = Tegra::Engines::Maxwell3D::Regs::IndexFormat;
+    using PrimitiveTopology = VideoCommon::IR::Topology;
+    using IndexFormat = VideoCommon::IR::IndexFormat;
 
 public:
     /// Whether the host can read this much of the buffer without a copy, once its last use is over
@@ -287,7 +287,7 @@ public:
     void BindVertexBuffers(VideoCommon::HostBindings<Buffer>& bindings);
 
     void NotifyVertexBufferStride(uint32_t index, uint32_t stride,
-                                  Tegra::Engines::Maxwell3D::DirtyState::Flags& dirty) noexcept;
+                                  VideoCommon::IR::DirtyState::Flags& dirty) noexcept;
 
     [[nodiscard]] bool NeedsVertexInputStrideTracking() const noexcept {
         return track_vertex_input_strides;

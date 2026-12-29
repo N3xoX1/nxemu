@@ -2,32 +2,34 @@
 #include <array>
 #include <cstdio>
 #include "nxemu-video/video_settings.h"
+#include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/texture_cache/image_info.h"
 #include "yuzu_video_core/texture_cache/util.h"
 
 VideoSettings videoSettings{};
 
 int main() {
-    using Regs = Tegra::Engines::Maxwell3D::Regs;
-    constexpr auto samples = Tegra::Texture::MsaaMode::Msaa1x1;
+    using Surface = VideoCommon::IR::TargetsBlock::Surface;
+    using VideoCore::Surface::PixelFormat;
+    using VideoCommon::ImageInfo;
     unsigned failures{};
     const auto check = [&](bool ok, const char* label) {
         if (!ok) { ++failures; std::fprintf(stderr, "FAIL: %s\n", label); }
     };
     for (uint32_t height : {230U, 288U, 289U, 720U}) {
-        Regs::RenderTargetConfig color{};
-        color.format = Tegra::RenderTargetFormat::A8B8G8R8_UNORM;
-        color.width = 240;
-        color.height = height;
-        color.depth.Assign(1U);
-        Regs::Zeta depth{};
-        depth.format = Tegra::DepthFormat::Z24_UNORM_S8_UINT;
-        Regs::ZetaSize depth_size{};
-        depth_size.width = color.width;
-        depth_size.height = height;
-        depth_size.depth.Assign(1U);
-        const VideoCommon::ImageInfo color_info{color, samples};
-        const VideoCommon::ImageInfo depth_info{depth, depth_size, samples};
+        constexpr uint32_t width = 240;
+        const Surface color{
+            .address = 0x10000,
+            .format = PixelFormat::A8B8G8R8_UNORM,
+            .width = width,
+            .height = height,
+            .layers = 1,
+            .tiling = VideoCommon::IR::SurfaceTiling::Block,
+        };
+        Surface depth = color;
+        depth.format = PixelFormat::S8_UINT_D24_UNORM;
+        const ImageInfo color_info{color, true, 1};
+        const ImageInfo depth_info{depth, false, 1};
         check(color_info.rescaleable == depth_info.rescaleable,
               "color and depth prepass use the same resolution eligibility");
         check(depth_info.rescaleable == (height > 288),
@@ -42,15 +44,15 @@ int main() {
         texture.g_type.Assign(Tegra::Texture::ComponentType::UNORM);
         texture.b_type.Assign(Tegra::Texture::ComponentType::UNORM);
         texture.a_type.Assign(Tegra::Texture::ComponentType::UNORM);
-        texture.width_minus_one.Assign(color.width - 1);
+        texture.width_minus_one.Assign(width - 1);
         texture.height_minus_1.Assign(height - 1);
         check(VideoCommon::ImageInfo{texture}.rescaleable == depth_info.rescaleable,
               "sampling the depth image does not reintroduce a different scale");
         texture.max_mip_level.Assign(5U);
         check(VideoCommon::ImageInfo{texture}.rescaleable == depth_info.rescaleable,
               "a mip chain, like a depth pyramid, scales like its base level");
-        depth.tile_mode.block_depth.Assign(1U);
-        check(!VideoCommon::ImageInfo{depth, depth_size, samples}.rescaleable,
+        depth.block_slices_log2 = 1;
+        check(!ImageInfo{depth, false, 1}.rescaleable,
               "block depth restrictions are preserved");
     }
     Tegra::Texture::TICEntry pyramid{};
