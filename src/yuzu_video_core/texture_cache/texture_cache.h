@@ -165,8 +165,9 @@ bool TextureCache<P>::QueueGCReadback(ImageId id)
         {
             return true;
         }
+        // The staging pool can hand out a larger buffer, which leaves the queue above the limit
         const size_t capacity = std::bit_ceil(size_t(image.unswizzled_size_bytes));
-        if (capacity > GC_READBACK_LIMIT - gc_readback_bytes)
+        if (gc_readback_bytes + capacity > GC_READBACK_LIMIT)
         {
             return false;
         }
@@ -244,6 +245,9 @@ uint64_t TextureCache<P>::PollGCReadbacks()
     uint64_t evicted_bytes = 0;
     if constexpr (SUPPORTS_ASYNC_GC)
     {
+        // Many readbacks can end in the same frame, and writing them all back would hold it
+        const bool may_wait = total_used_memory < memory_levels.critical;
+        size_t written_bytes = 0;
         while (!gc_readbacks.empty())
         {
             GCReadback & readback = gc_readbacks.front();
@@ -267,6 +271,11 @@ uint64_t TextureCache<P>::PollGCReadbacks()
                 lru_cache.GetTick(image.lru_index) == readback.last_use_tick &&
                 owner != address_spaces.end() &&
                 owner->second.storage_id * 2 == readback.storage_index;
+            if (unchanged && may_wait && written_bytes != 0 &&
+                written_bytes + image.unswizzled_size_bytes > GC_WRITE_BACK_PER_FRAME)
+            {
+                break;
+            }
             gc_readback_ids.erase(id);
             if (unchanged)
             {
@@ -275,6 +284,7 @@ uint64_t TextureCache<P>::PollGCReadbacks()
                 if (!guard.Covered())
                 {
                     WriteBackImage(*owner->second.gpu_memory, image, copies, readback.map.mapped_span);
+                    written_bytes += image.unswizzled_size_bytes;
                 }
                 evicted_bytes += ImageTrackedBytes(image);
                 if (IsMemoryProfileEnabled())

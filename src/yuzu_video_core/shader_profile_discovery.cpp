@@ -898,6 +898,20 @@ std::string HexBytes(std::string_view bytes)
 }
 } // namespace
 
+std::string SourceContext(const ExportOptions & options)
+{
+    const std::array names{options.base, options.update};
+    std::array<std::string, 2> parts;
+    for (size_t i = 0; i < names.size(); ++i)
+    {
+        if (names[i].empty()) continue;
+        const uint64_t title = options.title_id | (i ? 0x800 : 0);
+        parts[i] = ProgramPart(OpenContainer(Local(options.game_root, names[i]), names[i], options.title_id, i ? options.nx_update_version : 0), title);
+        if (parts[i].empty()) return {};
+    }
+    return ContentContext(options.title_id, parts[0], parts[1]);
+}
+
 void ResolveRecordedSources(ExportOptions & options)
 {
     Check(ValidContext(options.context), "No identified shader capture. Play and stop this version before exporting.");

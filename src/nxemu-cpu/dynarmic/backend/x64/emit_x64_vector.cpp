@@ -34,11 +34,11 @@ using namespace Xbyak::util;
 // Differential tests can remove AVX-512 features for these NEON operations only.
 // Never enable an instruction the CPU and OS did not report.
 static bool UseNeonAVX512(const BlockOfCode& code, HostFeature features) {
-    return !(jit_test_variant & 524288) && code.HasHostFeature(HostFeature::AVX512_Ortho | features);
+    return !(jit_test_variant & 2097152) && code.HasHostFeature(HostFeature::AVX512_Ortho | features);
 }
 
 static bool UseReferenceNeon() {
-    return (jit_test_variant & 262144) != 0;
+    return (jit_test_variant & 1048576) != 0;
 }
 
 template<typename Function>

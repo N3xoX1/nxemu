@@ -191,7 +191,7 @@ void Test(bool benchmark, bool dump, bool limit_neon) {
     config.callbacks = &e;
     config.enable_cycle_counting = false;
     config.notify_compilation = true;
-    config.test_variant = limit_neon ? 524288 : 0;
+    config.test_variant = limit_neon ? 2097152 : 0;
     config.fastmem_pointer = e.memory.data();
     config.fastmem_address_space_bits = 64;
     config.silently_mirror_fastmem = false;

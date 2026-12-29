@@ -157,6 +157,12 @@ inline bool OutOfLineRoundTiesAway() {
     return (jit_test_variant & 32768) != 0;
 }
 
+/// Test variant bit 262144: vector FADD, FSUB, FMUL, FDIV, FMAX and FMIN call the NaN code, and vector
+/// compares flush denormals before comparing (the code generation before), for differential tests
+inline bool OutOfLineVectorFP() {
+    return (jit_test_variant & 262144) != 0;
+}
+
 inline bool SharedTerminalHandlers() {
     return (jit_test_variant & 131072) != 0;
 }

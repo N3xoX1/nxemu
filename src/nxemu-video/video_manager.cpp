@@ -280,6 +280,8 @@ struct VideoManager::Impl
                 try {
                     const VideoCommon::ShaderProfile::LoadedContentDescription content = VideoCommon::ShaderProfile::DescribeLoadedContent(m_modules.Systemloader(), program_id);
                     if (!content.context.empty()) {
+                        import_request.base_version = content.provenance["base_version"].asString();
+                        import_request.update_version = content.provenance["update_version"].asString();
                         const std::filesystem::path cache = Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir) / fmt::format("{:016x}", program_id);
                         const bool modded = content.context != content.game_context;
                         g_settings->SetBool(NXCoreSetting::ShaderRecordingOff, modded);

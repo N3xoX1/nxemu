@@ -385,6 +385,21 @@ int main() try {
             refused = true;
         }
         Require(refused, "truncated Unity bundle");
+
+        // One block stored as it is, larger than what is read at once: only the parts of use are read.
+        const uint64_t large = VideoCommon::ShaderProfile::MaxDecodedResource + 4096;
+        const std::string one_block = std::string(16, '\0') + Big(1, 4) + entry(large + file.size(), large + file.size(), 0x40) + Big(2, 4) + node(0, large, "a.resS") + node(large, file.size(), "b");
+        std::string head = std::string("UnityFS\0", 8) + Big(7, 4) + std::string("5.x.x\0", 6) + std::string("2021.3\0", 7) + Big(0, 8) + Big(one_block.size(), 4) + Big(one_block.size(), 4) + Big(0, 4);
+        head.resize((head.size() + 15) / 16 * 16);
+        head += one_block;
+        size_t whole = 0;
+        Unity::BundleFiles(head.size() + large + file.size(), [&](uint64_t at, uint64_t size) {
+            Require(size <= 4096, "small reads of a large Unity block");
+            std::string bytes = at < head.size() ? head.substr(at, size) : at < head.size() + large ? std::string() : file.substr(at - head.size() - large, size);
+            bytes.resize(size);
+            return bytes;
+        }, [&](std::string_view one) { whole += one == file; });
+        Require(whole == 1, "large Unity block");
     }
     for (const auto [first, stride, sizes, control] : {std::array{0x10u, 0x108u, 0u, 8u}, std::array{0x18u, 0x110u, 8u, 0x58u}, std::array{0x18u, 0x110u, 8u, 0x60u}}) {
         Scan scan;

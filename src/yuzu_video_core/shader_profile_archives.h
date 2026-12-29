@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Archives of single engines, and the ZIP directory several of them share. Layouts of PACx (Hedgehog
-// Engine 2) and VZIP (Star Fox on Switch 2) from BananaNative (GPL-3.0).
+// Engine 2) and VZIP (Star Fox on Switch 2) from BananaNative (GPL-3.0), of Heaps from Peanuts Native
+// (GPL-3.0).
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -25,6 +26,7 @@ struct ZipEntry
     uint64_t header, stored, size; // header: where the member starts
     uint16_t method;
     bool encrypted;
+    std::string name;
 };
 // The directory at the end of a ZIP or ZIP64 file; empty when there is none. Throws when it is damaged.
 std::vector<ZipEntry> ZipDirectory(uint64_t size, const ReadBytes & read);
@@ -51,12 +53,24 @@ void ScanIdcl(uint64_t size, const ReadBytes & read, const std::string & origin,
 inline constexpr std::string_view CpkMagic{"CPK ", 4}; // CRI Middleware (Bayonetta 1 and 2)
 // Returns whether a file of the archive is named after shaders.
 bool ScanCpk(uint64_t size, const ReadBytes & read, const std::string & origin, const SearchOutput & out);
+inline constexpr std::string_view VfsMagic{"VFS3\x01\0\0\0", 8}; // Level-5 (Ni no Kuni)
+void ScanVfs(uint64_t size, const ReadBytes & read, const std::string & origin, const SearchOutput & out);
+inline constexpr std::string_view HeapsMagic{"PAK", 3}; // Heaps, version 0 or 1 (Dead Cells)
+// Gives the programs of its shader cache, which keeps them in base64. False when it is no such archive.
+bool ScanHeaps(uint64_t size, const ReadBytes & read, const std::string & origin, const SearchOutput & out);
 
-// PlatinumGames' DAT files, which name the programs they hold. Empty when the bytes are not one.
-struct DatMember
+inline constexpr std::string_view CryPackMagic{"CPCK", 4}; // CryEngine (Crysis Remastered)
+// Gives each shader of a compiled shader file (.fxcb), decoded. Throws when it is damaged.
+void CryPackShaders(std::string_view data, const std::function<void(std::string_view)> & shader);
+// The name of such a file without its folder nor its stage: the same for the programs of one technique.
+std::string CryPackName(std::string_view file);
+
+// Files that name the programs they hold: PlatinumGames' DAT and Level-5's PACK. Empty when the bytes
+// are neither.
+struct NamedMember
 {
     uint64_t offset, size;
     std::string name; // in lower case; the same for the programs of one shader
 };
-std::vector<DatMember> DatMembers(std::string_view data);
+std::vector<NamedMember> NamedMembers(std::string_view data);
 } // namespace VideoCommon::ShaderProfile

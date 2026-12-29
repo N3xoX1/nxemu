@@ -131,22 +131,32 @@ std::vector<Library::Range> Ranges(std::string_view table, size_t entry)
     return ranges;
 }
 
-// A .ushaderbytecode file, version 2 (Unreal 4.26 and later). False when the bytes are not one.
-bool SearchArchive(std::string_view file, const std::string & origin, const Output & out)
+// A .ushaderbytecode file, version 2 (Unreal 4.26 and later), of which `read` gives parts. False when
+// the bytes are not one.
+bool SearchArchive(uint64_t file_size, const ReadBytes & read, const std::string & origin, const Output & out)
 {
     constexpr size_t Hash = 20, Entry = 17, Preload = 16, Material = 16;
     struct Shader
     {
         uint64_t offset;
-        uint32_t stored, size;
+        uint32_t stored, size, index;
     };
     std::vector<Shader> shaders;
-    std::string_view code;
+    std::string tables;
     Library library;
     try
     {
-        Cursor cursor{file};
-        if (cursor.Next<uint32_t>() != 2) return false;
+        if (file_size < 4 || Load<uint32_t>(read(0, 4), 0) != 2) return false;
+        uint64_t end = 4;
+        for (const size_t size : {Hash, Hash, Material, Entry, Preload, sizeof(uint32_t)})
+        {
+            if (end + 4 > file_size) return false;
+            end += 4 + uint64_t{Load<uint32_t>(read(end, 4), 0)} * size;
+        }
+        if (end > file_size || end > MaxChunk) return false;
+        out.read(end);
+        tables = read(0, end);
+        Cursor cursor{tables, 4};
         cursor.Array(Hash); // of the materials
         const size_t count = cursor.Array(Hash).size() / Hash;
         const std::string_view materials = cursor.Array(Material); // the indices' range, then the preloads'
@@ -155,36 +165,49 @@ bool SearchArchive(std::string_view file, const std::string & origin, const Outp
         cursor.Array(Preload);
         library.Shaders(count);
         library.Materials(Ranges(materials, Material), cursor.Array(4));
-        code = file.substr(static_cast<size_t>(cursor.at));
-        for (size_t at = 0; at < entries.size(); at += Entry)
-            shaders.push_back({Load<uint64_t>(entries, at), Load<uint32_t>(entries, at + 8), Load<uint32_t>(entries, at + 12)});
+        for (size_t i = 0; i < count; ++i)
+        {
+            const Shader shader{Load<uint64_t>(entries, i * Entry), Load<uint32_t>(entries, i * Entry + 8), Load<uint32_t>(entries, i * Entry + 12), static_cast<uint32_t>(i)};
+            if (shader.size <= MaxShader && shader.offset <= file_size - end && shader.stored <= file_size - end - shader.offset) shaders.push_back(shader);
+        }
+        for (Shader & shader : shaders) shader.offset += end;
     }
     catch (const BadData &)
     {
         return false;
     }
-    std::vector<std::pair<size_t, size_t>> batches; // first shader, end
+    // Read in the order they are stored, those near each other at once.
+    std::ranges::stable_sort(shaders, {}, &Shader::offset);
+    struct Part
+    {
+        size_t first, end;
+        uint64_t from, to; // in the file
+    };
+    std::vector<Part> batches;
     uint64_t size{};
     for (size_t i = 0; i < shaders.size(); ++i)
     {
-        if (batches.empty() || size >= Batch)
+        const uint64_t from = shaders[i].offset, to = from + shaders[i].stored;
+        if (batches.empty() || size >= Batch || to > batches.back().from + 2 * Batch)
         {
-            batches.emplace_back(i, i);
+            batches.push_back({i, i, from, to});
             size = 0;
         }
-        batches.back().second = i + 1;
-        size += std::min(shaders[i].size, MaxShader);
+        batches.back().end = i + 1;
+        batches.back().to = std::max(batches.back().to, to);
+        size += shaders[i].size;
     }
     Parallel(batches.size(), [&](size_t i) {
-        out.read(0);
+        const Part & batch = batches[i];
+        out.read(batch.to - batch.from);
+        const std::string stored = read(batch.from, batch.to - batch.from);
         std::string bytes, decoded;
         std::vector<Library::Part> parts;
-        for (size_t s = batches[i].first; s < batches[i].second; ++s)
+        for (size_t s = batch.first; s < batch.end; ++s)
         {
             const Shader & shader = shaders[s];
-            if (shader.size > MaxShader || shader.offset > code.size() || shader.stored > code.size() - shader.offset ||
-                !DecompressShaders(code.substr(static_cast<size_t>(shader.offset), shader.stored), shader.size, decoded)) continue;
-            parts.push_back({bytes.size(), static_cast<uint32_t>(s)});
+            if (!DecompressShaders(Sub(stored, shader.offset - batch.from, shader.stored), shader.size, decoded)) continue;
+            parts.push_back({bytes.size(), shader.index});
             bytes += decoded;
             bytes.resize((bytes.size() + 3) & ~size_t{3}, '\0');
         }
@@ -400,6 +423,7 @@ void SearchGroup(IoLibrary & from, size_t index, const std::string & chunk, cons
     from.library.Search(bytes, from.origin + "#shaders" + std::to_string(index), parts, out);
 }
 
+constexpr uint64_t EntrySize = 53; // of what is written before a file of a pak, without its compressed blocks
 struct PakFile
 {
     std::string path;
@@ -411,6 +435,7 @@ struct PakIndex
 {
     std::vector<PakFile> files; // those that can hold shaders
     std::vector<std::string> methods;
+    bool without_names{}; // `files` are shader archives, named after their offsets
 };
 std::string ReadText(Cursor & cursor)
 {
@@ -422,10 +447,14 @@ std::string ReadText(Cursor & cursor)
     for (size_t i = 0; i + 2 < text.size(); i += 2) result.push_back(text[i + 1] == 0 && static_cast<uint8_t>(text[i]) < 128 ? text[i] : '?');
     return result;
 }
+bool IsArchive(std::string_view path)
+{
+    return LowerCase(path).ends_with(".ushaderbytecode");
+}
 bool CanHoldShaders(std::string_view path)
 {
     const std::string name = LowerCase(path);
-    return name.ends_with(".ushaderbytecode") || name.ends_with(".uexp") || name.ends_with(".uasset") || name.find("globalshadercache") != std::string::npos;
+    return IsArchive(name) || name.ends_with(".uexp") || name.ends_with(".uasset") || name.find("globalshadercache") != std::string::npos;
 }
 PakFile ReadPakFile(std::string path, std::string_view entries, uint64_t at)
 {
@@ -440,25 +469,109 @@ PakFile ReadPakFile(std::string path, std::string_view entries, uint64_t at)
     file.offset = number(31);
     file.size = number(30);
     file.stored = file.method ? number(29) : file.size;
-    if (encrypted || file.size > MaxChunk || file.stored > MaxChunk) return {};
+    const bool in_place = file.method == 0 && IsArchive(file.path); // read in parts, whatever its size
+    if (encrypted || (!in_place && (file.size > MaxChunk || file.stored > MaxChunk))) return {};
     if (block_count == 1) file.blocks.push_back(static_cast<uint32_t>(file.stored));
     else
         for (uint32_t i = 0; i < block_count; ++i) file.blocks.push_back(cursor.Next<uint32_t>());
     return file;
 }
-// Empty when the file is no such pak, or its index is encrypted.
-std::optional<PakIndex> ReadPakIndex(const ContainerFile & file)
+// The files of a pak whose list of files is encrypted: each is stored after its own entry, in the clear.
+// Only the shader archives that are not encrypted are given: they tell what they are.
+std::vector<PakFile> ArchivesWithoutIndex(const ContainerFile & pak, uint64_t end, const Output & out)
+{
+    constexpr uint64_t Alignment = 16, Window = 4096, MaxPadding = 1024 * 1024, MaxBlocks = 65536;
+    std::string window;
+    uint64_t window_at{};
+    const auto bytes = [&](uint64_t at, uint64_t size) {
+        if (at > end || size > end - at) throw BadData("pak entry past the end");
+        if (at < window_at || at + size > window_at + window.size())
+        {
+            out.read(0);
+            window_at = at;
+            window = pak.read(at, std::min(std::max(Window, size), end - at));
+        }
+        return Sub(window, at - window_at, size);
+    };
+    struct Entry
+    {
+        uint64_t header, stored;
+        bool as_is, encrypted;
+    };
+    // uint64_t 0, uint64_t stored, uint64_t size, uint32_t method, uint8_t sha1[20], the compressed
+    // blocks after their count, uint8_t encrypted, uint32_t block_size.
+    const auto entry_at = [&](uint64_t at) -> std::optional<Entry> {
+        if (at > end || EntrySize > end - at) return {};
+        const std::string head(bytes(at, EntrySize));
+        const uint64_t stored = Load<uint64_t>(head, 8), size = Load<uint64_t>(head, 16);
+        const uint32_t method = Load<uint32_t>(head, 24);
+        uint64_t blocks{};
+        if (method != 0)
+        {
+            const uint32_t count = Load<uint32_t>(head, 48);
+            if (count == 0 || count > MaxBlocks) return {};
+            blocks = 4 + 16 * uint64_t{count};
+        }
+        else if (stored != size || std::string_view(head).substr(28, 20).find_first_not_of('\0') == std::string_view::npos) return {};
+        const uint64_t header = EntrySize + blocks;
+        if (Load<uint64_t>(head, 0) != 0 || method > 5 || header > end - at || stored > end - at - header) return {};
+        if (blocks && Load<uint64_t>(bytes(at, header), 52) != header) return {}; // where the first block is
+        const uint8_t encrypted = static_cast<uint8_t>(bytes(at, header)[header - 5]);
+        if (encrypted > 1 || (!blocks && Load<uint32_t>(head, 49) != 0)) return {};
+        return Entry{header, stored, method == 0, encrypted != 0};
+    };
+    std::vector<PakFile> archives;
+    for (uint64_t at = 0; at < end;)
+    {
+        // The next entry is right here, at a multiple of 16, or after more zero bytes: it starts with
+        // 8 of them, so that where they end tells.
+        const uint64_t aligned = (at + Alignment - 1) / Alignment * Alignment;
+        std::optional<Entry> entry;
+        uint64_t next = aligned;
+        if (at == aligned || (aligned < end && bytes(at, aligned - at).find_first_not_of('\0') == std::string_view::npos)) entry = entry_at(next);
+        if (!entry) entry = entry_at(next = at);
+        if (!entry)
+        {
+            size_t zeros = std::string_view::npos;
+            uint64_t from = at;
+            for (; zeros == std::string_view::npos && from < end && from - at < MaxPadding; from += Window)
+                zeros = bytes(from, std::min(Window, end - from)).find_first_not_of('\0');
+            if (zeros == std::string_view::npos) break; // nothing but padding
+            next = (from - Window + zeros) / Alignment * Alignment;
+            if (next > at) entry = entry_at(next);
+        }
+        if (!entry) throw BadData("pak without a readable list of files");
+        const uint64_t data = next + entry->header;
+        if (entry->as_is && !entry->encrypted && entry->stored > 24 && Load<uint32_t>(bytes(data, 4), 0) == 2)
+        {
+            PakFile archive{std::to_string(next)};
+            archive.offset = next;
+            archive.size = archive.stored = entry->stored;
+            archives.push_back(std::move(archive));
+        }
+        at = data + (entry->encrypted ? (entry->stored + Alignment - 1) / Alignment * Alignment : entry->stored);
+    }
+    return archives;
+}
+// Empty when the file is no such pak.
+std::optional<PakIndex> ReadPakIndex(const ContainerFile & file, const Output & out)
 {
     constexpr uint64_t FooterSize = 221;
     constexpr uint32_t Magic = 0x5A6F12E1;
     if (!LowerCase(file.name).ends_with(".pak") || file.size < FooterSize + 64) return {};
     const std::string footer = file.read(file.size - FooterSize, FooterSize);
-    if (Load<uint32_t>(footer, 17) != Magic || Load<uint32_t>(footer, 21) != 11 || footer[16] != 0) return {};
+    if (Load<uint32_t>(footer, 17) != Magic || Load<uint32_t>(footer, 21) != 11 || static_cast<uint8_t>(footer[16]) > 1) return {};
     const auto read = [&](uint64_t offset, uint64_t size) {
         if (offset > file.size || size > file.size - offset || size > MaxChunk) throw BadData("pak index out of range");
         return file.read(offset, size);
     };
     PakIndex result;
+    if (footer[16] != 0)
+    {
+        result.without_names = true;
+        result.files = ArchivesWithoutIndex(file, std::min(Load<uint64_t>(footer, 25), file.size - FooterSize), out);
+        return result;
+    }
     for (size_t i = 0; i < 5; ++i)
     {
         const std::string_view method = std::string_view(footer).substr(61 + i * 32, 32);
@@ -491,8 +604,8 @@ std::optional<PakIndex> ReadPakIndex(const ContainerFile & file)
 std::string DecodePakFile(const ContainerFile & pak, const PakIndex & index, const PakFile & file)
 {
     // The entry is written again before the data.
-    const uint64_t header = 53 + (file.method ? 4 + 16 * uint64_t{file.blocks.size()} : 0);
-    if (file.offset > pak.size || header + file.stored > pak.size - file.offset) throw BadData("pak file past the end");
+    const uint64_t header = EntrySize + (file.method ? 4 + 16 * uint64_t{file.blocks.size()} : 0);
+    if (file.offset > pak.size || header + file.stored > pak.size - file.offset || file.stored > MaxChunk) throw BadData("pak file past the end");
     std::string stored = pak.read(file.offset + header, file.stored);
     if (file.method == 0) return stored;
     const std::string_view method = file.method <= index.methods.size() ? std::string_view{index.methods[file.method - 1]} : "unknown";
@@ -605,7 +718,8 @@ std::set<size_t> ScanIoStore(const std::vector<ContainerFile> & files, const Out
 
 std::set<size_t> ScanPaks(const std::vector<ContainerFile> & files, const Output & out)
 {
-    std::set<size_t> handled;
+    std::set<size_t> handled, without_names;
+    bool found_without_names{};
     for (size_t i = 0; i < files.size(); ++i)
     {
         const ContainerFile & pak = files[i];
@@ -613,15 +727,25 @@ std::set<size_t> ScanPaks(const std::vector<ContainerFile> & files, const Output
         std::optional<PakIndex> index;
         try
         {
-            index = ReadPakIndex(pak);
+            index = ReadPakIndex(pak, out);
         }
         catch (const std::exception & error)
         {
             out.error(pak.name + ": " + error.what());
         }
         if (!index) continue;
-        handled.insert(i);
-        const auto search = [&](const PakFile & file, bool archive) {
+        (index->without_names ? without_names : handled).insert(i);
+        const auto search_archive = [&](const PakFile & file) {
+            if (file.method != 0 || file.offset > pak.size || EntrySize + file.stored > pak.size - file.offset) return false;
+            const uint64_t start = file.offset + EntrySize;
+            return SearchArchive(file.stored, [&](uint64_t offset, uint64_t size) { return pak.read(start + offset, size); }, pak.name + "#" + file.path, out);
+        };
+        if (index->without_names)
+        {
+            for (const PakFile & file : index->files) found_without_names |= search_archive(file);
+            continue;
+        }
+        const auto search = [&](const PakFile & file) {
             const std::string origin = pak.name + "#" + file.path;
             out.read(file.stored);
             std::string bytes;
@@ -635,13 +759,17 @@ std::set<size_t> ScanPaks(const std::vector<ContainerFile> & files, const Output
                 return;
             }
             out.decoded(bytes.size());
-            if (!archive || !SearchArchive(bytes, origin, out)) out.bytes(bytes, origin);
+            const ReadBytes read = [&](uint64_t offset, uint64_t size) { return std::string(Sub(bytes, offset, size)); };
+            if (!IsArchive(file.path) || !SearchArchive(bytes.size(), read, origin, out)) out.bytes(bytes, origin);
         };
         // An archive is searched by several threads itself.
-        const std::ranges::subrange<std::vector<PakFile>::iterator> archives = std::ranges::stable_partition(index->files, [](const PakFile & file) { return !LowerCase(file.path).ends_with(".ushaderbytecode"); });
-        Parallel(static_cast<size_t>(archives.begin() - index->files.begin()), [&](size_t f) { search(index->files[f], false); });
-        for (const PakFile & file : archives) search(file, true);
+        const std::ranges::subrange<std::vector<PakFile>::iterator> archives = std::ranges::stable_partition(index->files, [](const PakFile & file) { return !IsArchive(file.path); });
+        Parallel(static_cast<size_t>(archives.begin() - index->files.begin()), [&](size_t f) { search(index->files[f]); });
+        for (const PakFile & file : archives)
+            if (!search_archive(file)) search(file);
     }
+    // A game that keeps its shaders in archives has none in its other files.
+    if (found_without_names) handled.merge(without_names);
     return handled;
 }
 
