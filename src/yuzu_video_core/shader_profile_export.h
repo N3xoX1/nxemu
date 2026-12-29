@@ -27,6 +27,8 @@ struct ExportOptions
     // Leave out synthetic recipes no draw confirmed (origin 1): the file then holds only what was
     // drawn, recorded or predicted and seen drawn. Players' exports do; a base pack does not.
     bool drop_unconfirmed{};
+    // Search only the program contents of the title, as the search of a running game does.
+    bool program_only{};
     int compression_level{19}; // Offline export only.
     Progress progress;
 };

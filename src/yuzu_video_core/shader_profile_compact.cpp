@@ -165,7 +165,9 @@ const std::array<const char *, 7> Fields{"local_memory_size", "texture_bound", "
 // Not stored: both follow from the start address and the program size.
 constexpr size_t StartAddress = 2, ReadLowest = 3, ReadHighest = 4;
 const std::array<const char *, 4> Maps{"texture_types", "texture_pixel_formats", "cbuf_values", "cbuf_replacements"};
-const std::array<const char *, 7> Encodings{"raw", "yaz0", "nso-lz4", "bktr-raw", "bktr-yaz0", "zstd", "bktr-zstd"};
+const std::array Encodings{"raw", "yaz0", "nso-lz4", "bktr-raw", "bktr-yaz0", "zstd", "bktr-zstd", "game-file"};
+// A file of the game to search: its programs have no other place, and offset 0.
+constexpr uint64_t GameFile = 7;
 // Resources stored as BKTR spans of their bytes, rather than one range of one NCA.
 bool Spanned(uint64_t kind)
 {
@@ -253,6 +255,7 @@ struct ContentLocation
     uint64_t offset{}, size{};
     std::shared_ptr<NxGame> nx;
     uint32_t file{};
+    const GameContents::Open * open{}; // read through it: path is a key only, and offset is 0
 };
 // Reads the file that holds one content: a container, or an NCA of an .nx.
 class ContentInput
@@ -262,7 +265,8 @@ public:
     {
         nx = content.nx;
         file = content.file;
-        if (nx) return;
+        open = content.open;
+        if (nx || open) return;
         input.close();
         input.clear();
         input.open(content.path, std::ios::binary);
@@ -270,6 +274,11 @@ public:
     }
     void Read(uint64_t offset, std::span<char> bytes)
     {
+        if (open)
+        {
+            open->read(offset, bytes);
+            return;
+        }
         if (nx)
         {
             nx->Read(file, offset, bytes);
@@ -285,6 +294,7 @@ private:
     std::ifstream input;
     std::shared_ptr<NxGame> nx;
     uint32_t file{};
+    const GameContents::Open * open{};
 };
 using ContentMap = std::map<std::string, ContentLocation>;
 const ContentLocation & Locate(const ContentMap & contents, const std::string & name)
@@ -474,6 +484,9 @@ constexpr uint32_t SectionTag(const char (&name)[5])
 constexpr uint32_t MetaSection = SectionTag("META"), ContextSection = SectionTag("CTXT"), SourceSection = SectionTag("SRCF"),
               ResourceSection = SectionTag("RSRC"), ProgramSection = SectionTag("PROG"), EnvironmentSection = SectionTag("ENVS"),
               StateSection = SectionTag("STAT"), BindingSection = SectionTag("BIND"), RecipeSection = SectionTag("RCPS");
+constexpr uint32_t SearchSection = SectionTag("SRCH"); // optional
+// In the search section: a recipe the search of that version does not give.
+constexpr uint64_t NotOfVersion = static_cast<uint64_t>(Likelihood::Unlikely) + 1;
 constexpr std::array RequiredSections{MetaSection, ContextSection, SourceSection, ResourceSection, ProgramSection,
                                       EnvironmentSection, StateSection, BindingSection, RecipeSection};
 constexpr uint64_t SectionRequired = 1;
@@ -810,7 +823,7 @@ void WriteRegisters(Writer & table, const GuestState::Registers & registers)
 std::string PackCompact(const JsonValue & profile, int compression_level)
 {
     Allowed(profile, {"format", "version", "title_id", "guest_state_version", "content_label", "revision", "note", "full_game", "versions",
-                      "shaders", "environments", "recipes", "unresolved_recipes", "source_files", "source_context"});
+                      "shaders", "environments", "recipes", "unresolved_recipes", "source_files", "source_context", "search_method"});
     Check(profile["shaders"].isObject() && profile["shaders"].size() <= ProfileLimits{}.programs && profile["environments"].isObject() &&
               profile["environments"].size() <= ProfileLimits{}.environments && profile["recipes"].isArray() &&
               profile["recipes"].size() <= ProfileLimits{}.recipes,
@@ -957,11 +970,11 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
         for (const JsonValue & resource : resources)
         {
             const std::string encoding = resource["encoding"].asString();
-            const std::array<const char *, 7>::const_iterator it = std::find(Encodings.begin(), Encodings.end(), encoding);
+            const auto it = std::find(Encodings.begin(), Encodings.end(), encoding);
             Check(it != Encodings.end(), "Unknown compact resource encoding");
             const uint64_t kind = static_cast<uint64_t>(it - Encodings.begin());
             table.Var(kind);
-            Check(Spanned(kind) || source_names.contains(resource["file"].asString()), "Resource outside the game contents");
+            Check(Spanned(kind) || kind == GameFile || source_names.contains(resource["file"].asString()), "Resource outside the game contents");
             for (const JsonValue & span : resource["physical_spans"])
                 Check(source_names.contains(span["file"].asString()), "Resource outside the game contents");
             if (!Spanned(kind)) table.Text(resource["file"].asString());
@@ -1031,7 +1044,7 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
                 table.Var(resource);
                 uint64_t & end = ends[resource];
                 table.Var(ZigZag(static_cast<int64_t>(offset - end)));
-                end = offset + p.size;
+                if (resources[resource]["encoding"].asString() != Encodings[GameFile]) end = offset + p.size;
             }
         }
         sections.emplace_back(ProgramSection, std::move(table.bytes));
@@ -1169,13 +1182,14 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
             std::vector<std::pair<uint32_t, size_t>> envs; // portable stage, environment
             std::vector<size_t> contexts;
             bool synthetic{}, played{};
+            std::map<size_t, Likelihood> searched; // by version
         };
         std::map<std::string, size_t> seen;
         std::vector<Entry> table;
         for (const JsonValue & r : profile["recipes"])
         {
             Allowed(r, {"kind", "guest_words", "shader_hashes", "cbuf_sizes", "texture_pool", "environments", "shader_hash", "shared_memory_size",
-                        "workgroup_size", "texture_table_size", "source_context", "source_contexts", "synthetic", "played"});
+                        "workgroup_size", "texture_table_size", "source_context", "source_contexts", "synthetic", "played", "likelihood"});
             Check((r["synthetic"].isNull() || r["synthetic"].isBool()) && (r["played"].isNull() || r["played"].isBool()), "Invalid recipe origin");
             const std::string kind = r["kind"].asString();
             Check(kind == "compute" || kind == "graphics", "Invalid recipe kind");
@@ -1230,6 +1244,15 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
             Entry & entry = table[found->second];
             entry.synthetic = entry.synthetic && synthetic;
             entry.played = entry.played || played;
+            Check(r["likelihood"].isNull() || r["likelihood"].isObject(), "Invalid recipe likelihood");
+            if (r["likelihood"].isObject())
+                for (const std::string & context : r["likelihood"].GetMemberNames())
+                {
+                    const uint64_t likelihood = Number(r["likelihood"][context]);
+                    Check(likelihood < NotOfVersion, "Invalid recipe likelihood");
+                    const auto [kept, added] = entry.searched.emplace(context_index(context), static_cast<Likelihood>(likelihood));
+                    if (!added) kept->second = std::min(kept->second, static_cast<Likelihood>(likelihood));
+                }
             for (const std::string & context : RecipeContexts(profile, r))
                 if (const size_t index = context_index(context); std::find(entry.contexts.begin(), entry.contexts.end(), index) == entry.contexts.end())
                     entry.contexts.push_back(index);
@@ -1260,13 +1283,34 @@ std::string PackCompact(const JsonValue & profile, int compression_level)
             }
         }
         sections.emplace_back(RecipeSection, std::move(out.bytes));
+        if (!profile["search_method"].isNull())
+        {
+            Writer search;
+            search.Var(Number(profile["search_method"]));
+            std::set<size_t> versions;
+            for (const Entry & entry : table)
+                for (const auto & [version, likelihood] : entry.searched) versions.insert(version);
+            Check(!versions.empty(), "A search of no version");
+            search.Var(versions.size());
+            for (const size_t version : versions)
+            {
+                search.Var(version);
+                for (const Entry & entry : table)
+                {
+                    if (!entry.synthetic || entry.played) continue;
+                    const std::map<size_t, Likelihood>::const_iterator found = entry.searched.find(version);
+                    search.Var(found == entry.searched.end() ? NotOfVersion : static_cast<uint64_t>(found->second));
+                }
+            }
+            sections.emplace_back(SearchSection, std::move(search.bytes));
+        }
     }
     Writer payload;
     payload.Var(sections.size());
     for (const auto & [tag, body] : sections)
     {
         payload.Fixed(tag, 4);
-        payload.Var(SectionRequired);
+        payload.Var(tag == SearchSection ? 0 : SectionRequired);
         payload.Var(body.size());
     }
     for (const auto & [tag, body] : sections)
@@ -1307,6 +1351,7 @@ ContentProbes MakeContentProbes(const std::vector<Resource>& resources,
         const Program& program = programs[id];
         for (const Locator& locator : program.locators) {
             const Resource& resource = resources[locator.resource];
+            if (resource.kind == GameFile) continue;
             if (resource.kind == 0) {
                 if (program.size <= MaxProbeBytes)
                     probes[resource.file].push_back({{{resource.file, locator.offset, program.size}},
@@ -1356,13 +1401,27 @@ bool NamedAfterTitle(const std::filesystem::path & path, std::string_view title)
 // of the first 4 KiB identify an NCA; every program read from it is still verified.
 ContentMap LocateContents(const std::filesystem::path & root, uint64_t title_id, const std::vector<SourceFile> & sources,
                           const std::set<std::string> & needed, Timing::Metrics * timings, const ResourceProgress & progress,
-                          const ContentProbes& probes)
+                          ContentProbes probes, const GameContents * game)
 {
     ContentMap found;
     std::map<std::string, std::vector<ContentLocation>> alternatives;
     std::vector<const SourceFile *> pending;
     for (const SourceFile & source : sources)
         if (needed.contains(source.name)) pending.push_back(&source);
+    if (game)
+        for (const GameContents::Open & content : game->open)
+        {
+            std::string header(static_cast<size_t>(std::min<uint64_t>(content.size, 4096)), '\0');
+            content.read(0, std::span(header));
+            header = Hash(header, timings);
+            std::erase_if(pending, [&](const SourceFile * source) {
+                if (source->size != content.size) return false;
+                ContentLocation location{std::filesystem::u8path(source->name), 0, content.size, {}, 0, &content};
+                const bool same = source->header == header;
+                (same ? found[source->name] : alternatives[source->name].emplace_back()) = std::move(location);
+                return same;
+            });
+        }
     if (pending.empty()) return found;
     std::vector<std::filesystem::path> containers;
     size_t entries{};
@@ -1445,12 +1504,12 @@ ContentMap LocateContents(const std::filesystem::path & root, uint64_t title_id,
         catch (const std::exception &) { /* Not a readable plaintext container. */ }
     }
     for (const SourceFile* source : pending) {
-        const ContentProbes::const_iterator choices = probes.find(source->name);
-        if (choices == probes.end()) continue;
+        const std::vector<ContentProbe>& choices = probes.try_emplace(source->name).first->second;
         for (const ContentLocation& candidate : alternatives[source->name]) {
             Check(!progress || progress(0, 1), "Shader profile operation cancelled");
-            bool matched{};
-            for (const ContentProbe& probe : choices->second) {
+            // The running game has one content of this size: it needs no probe to be worth reading.
+            bool matched = choices.empty() && candidate.open;
+            for (const ContentProbe& probe : choices) {
                 try { matched = MatchesContentProbe(candidate, probe, timings); }
                 catch (const std::runtime_error&) { matched = false; }
                 if (matched) break;
@@ -1490,6 +1549,10 @@ struct Parsed
     std::vector<Env> envs;
     std::vector<Pending> pending;
     size_t unresolved{};
+    // The searches of the whole game the recipes never drawn come from, by version; method 0 without one.
+    uint64_t search_method{};
+    std::map<std::string, std::vector<uint8_t>, std::less<>> searches; // the likelihood of each of pending, or NotOfVersion
+    bool Searched(size_t recipe) const { return search_method && pending[recipe].recipe.synthetic && !pending[recipe].recipe.played; }
 };
 std::vector<SourceFile> ReadSourceFiles(Reader & in, std::set<std::string> & names)
 {
@@ -1517,7 +1580,7 @@ std::vector<Resource> ReadResources(Reader & in, const std::set<std::string> & s
         if (!Spanned(r.kind))
         {
             r.file = in.Text();
-            Check(source_names.contains(r.file), "Compact resource outside the game contents");
+            Check(r.kind == GameFile ? ValidProfileText(r.file, 4096) && !r.file.empty() : source_names.contains(r.file), "Compact resource outside the game contents");
         }
         if (r.kind == 1 || r.kind == 2 || r.kind == 5)
         {
@@ -1579,6 +1642,7 @@ void CheckLocator(const std::vector<Resource> & resources, const Program & p, co
         Check(other.resource != l.resource || other.offset != l.offset, "Duplicate compact locator");
     const Resource & resource = resources[l.resource];
     Check(l.offset <= UINT64_MAX - p.size, "Compact program offset overflow");
+    if (resource.kind == GameFile) Check(l.offset == 0, "Compact program offset in a searched file");
     if (resource.kind != 0)
         Check(l.offset <= MaxDecodedResource && p.size <= MaxDecodedResource - l.offset, "Compact program resource bounds");
     if (resource.kind == 2 || resource.kind == 3 || Zstd(resource.kind))
@@ -1721,7 +1785,7 @@ Parsed Parse(std::string_view payload, uint64_t title_id, bool retain_guest_regi
         {
             Check(size <= payload.size() - in.pos, "Truncated shader file section");
             const std::string_view body = in.Take(static_cast<size_t>(size));
-            if (std::find(RequiredSections.begin(), RequiredSections.end(), tag) != RequiredSections.end())
+            if (std::find(RequiredSections.begin(), RequiredSections.end(), tag) != RequiredSections.end() || tag == SearchSection)
                 sections.emplace(tag, body);
             else
                 // A section this version does not know: skipped, unless it changes how the file is read.
@@ -1790,7 +1854,7 @@ Parsed Parse(std::string_view payload, uint64_t title_id, bool retain_guest_regi
                       "Compact program offset overflow");
                 l.offset = end + static_cast<uint64_t>(delta);
                 CheckLocator(resources, p, l);
-                end = l.offset + p.size;
+                if (resources[l.resource].kind != GameFile) end = l.offset + p.size;
                 p.locators.push_back(l);
             }
             code_budget += p.size;
@@ -1948,6 +2012,26 @@ Parsed Parse(std::string_view payload, uint64_t title_id, bool retain_guest_regi
             parsed.pending.push_back(std::move(p));
         }
     });
+    if (sections.contains(SearchSection))
+        ReadSection(sections, SearchSection, [&](Reader & in) {
+            parsed.search_method = in.Var();
+            const uint64_t versions = in.Var();
+            Check(parsed.search_method && versions && versions <= contexts.size(), "Invalid search of the game");
+            for (uint64_t version = 0; version < versions; ++version)
+            {
+                const uint64_t index = in.Var();
+                Check(index && index <= contexts.size(), "Invalid search of the game");
+                const auto [search, added] = parsed.searches.try_emplace(contexts[index - 1]);
+                Check(added, "Two searches of one version");
+                search->second.reserve(parsed.pending.size());
+                for (size_t i = 0; i < parsed.pending.size(); ++i)
+                {
+                    const uint64_t likelihood = parsed.Searched(i) ? in.Var() : NotOfVersion;
+                    Check(likelihood <= NotOfVersion, "Invalid recipe likelihood");
+                    search->second.push_back(static_cast<uint8_t>(likelihood));
+                }
+            }
+        });
     Identify(parsed);
     return parsed;
 }
@@ -2010,7 +2094,7 @@ void RunBounded(size_t count, const std::vector<uint64_t>& footprints, const Res
 // The emulator hash of program bytes: what the shader cache names a program by.
 void AddNeededFiles(std::set<std::string> & needed, const Resource & resource)
 {
-    if (!Spanned(resource.kind)) needed.insert(resource.file);
+    if (!Spanned(resource.kind) && resource.kind != GameFile) needed.insert(resource.file);
     for (const Span & span : resource.spans)
         needed.insert(span.file);
 }
@@ -2027,7 +2111,7 @@ struct LoadedPrograms
 // Reads and verifies the needed programs from the game, or from programs already
 // in memory. Every byte loaded is checked against the program's identity.
 LoadedPrograms LoadPrograms(Parsed & parsed, const std::set<size_t> & needed_programs, const std::filesystem::path & root, uint64_t title_id,
-                            Timing::Metrics * timings, const ResourceProgress & progress, const ProgramMap * existing_programs)
+                            Timing::Metrics * timings, const ResourceProgress & progress, const ProgramMap * existing_programs, const GameContents * game = nullptr)
 {
     const std::vector<SourceFile> & source_files = parsed.source_files;
     std::vector<Resource> & resources = parsed.resources;
@@ -2064,7 +2148,7 @@ LoadedPrograms LoadPrograms(Parsed & parsed, const std::set<size_t> & needed_pro
         contents = LocateContents(root, title_id, source_files, needed, timings,
                                   progress ? ResourceProgress([&](size_t, size_t) { return progress(0, candidate_resources.size()); })
                                            : ResourceProgress{},
-                                  MakeContentProbes(resources, programs, unresolved_programs));
+                                  MakeContentProbes(resources, programs, unresolved_programs), game);
     }
     Timing::Timer resources_timer(timings, Timing::Phase::ResourceTotal);
     // Zstd dictionaries load once, before the resources that use them. One that
@@ -2131,9 +2215,9 @@ LoadedPrograms LoadPrograms(Parsed & parsed, const std::set<size_t> & needed_pro
     {
         std::map<size_t, std::vector<Request>> groups;
         for (size_t id : unresolved_programs)
-            if (pass < programs[id].locators.size())
+            if (pass < programs[id].locators.size() && resources[programs[id].locators[pass].resource].kind != GameFile)
                 groups[programs[id].locators[pass].resource].emplace_back(id, programs[id].locators[pass].offset);
-        if (groups.empty()) break;
+        if (groups.empty()) continue;
         // Groups are independent: each reads and decodes its own resource and fills
         // only its own programs. Largest first, so the longest decode starts first.
         std::vector<Job> jobs;
@@ -2332,7 +2416,7 @@ static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::
                                            Timing::Metrics * timings, const ResourceProgress & progress, ImportReport * report,
                                            std::string_view target_context, const std::set<std::string> * existing_recipes,
                                            const ProgramMap * existing_programs, bool allow_cross_version,
-                                           const MissingProgramResolver& find_missing, bool retain_guest_registers)
+                                           const MissingProgramResolver& find_missing, bool retain_guest_registers, bool leave_searched)
 {
     Timing::Timer schema_timer(timings, Timing::Phase::SchemaAndLocators);
     Parsed parsed = Parse(payload, title_id, retain_guest_registers);
@@ -2375,6 +2459,13 @@ static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::
     for (size_t i = 0; i < pending.size(); ++i)
     {
         const Pending & p = pending[i];
+        // Those are compiled once, not kept with the recipes of play.
+        if (leave_searched && parsed.Searched(i))
+        {
+            compatible[i] = false;
+            ++outcome.searched;
+            continue;
+        }
         if (!compatible[i])
         {
             ++outcome.skipped;
@@ -2393,7 +2484,7 @@ static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::
     if (needed_programs.empty())
     {
         if (report) *report = outcome;
-        if (outcome.reused) return {};
+        if (outcome.reused || outcome.searched) return {};
         throw std::runtime_error("No recipes match the installed base/update identity; export a profile from an identified capture");
     }
     LoadedPrograms loaded = LoadPrograms(parsed, needed_programs, root, title_id, timings, progress, existing_programs);
@@ -2460,7 +2551,7 @@ static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::
     }
     outcome.accepted = result.size();
     if (report) *report = outcome;
-    Check(!result.empty() || outcome.reused, "No compatible shader recipes: local resources are missing or incompatible");
+    Check(!result.empty() || outcome.reused || outcome.searched, "No compatible shader recipes: local resources are missing or incompatible");
     if (timings)
     {
         timings->Add(Timing::Counter::Programs, programs.size());
@@ -2473,10 +2564,65 @@ static std::vector<Recipe> ReadCompactImpl(std::string_view payload, const std::
 std::vector<Recipe> ReadCompact(std::string_view payload, const std::filesystem::path & root, uint64_t title_id, size_t * unresolved_count,
                                 Timing::Metrics * timings, const ResourceProgress & progress, ImportReport * report, std::string_view target_context,
                                 const std::set<std::string> * existing_recipes, const ProgramMap * existing_programs, bool allow_cross_version,
-                                const MissingProgramResolver& find_missing, bool retain_guest_registers)
+                                const MissingProgramResolver& find_missing, bool retain_guest_registers, bool leave_searched)
 {
     return ReadCompactImpl(payload, root, title_id, unresolved_count, timings, progress, report, target_context, existing_recipes,
-                           existing_programs, allow_cross_version, find_missing, retain_guest_registers);
+                           existing_programs, allow_cross_version, find_missing, retain_guest_registers, leave_searched);
+}
+// The likelihoods of the search of this version, or null.
+static const std::vector<uint8_t> * FindSearch(const Parsed & parsed, const GameVersion & version, uint32_t method)
+{
+    if (parsed.search_method < method || !ValidContext(version.context)) return nullptr;
+    const auto same_dump = parsed.searches.find(version.context);
+    if (same_dump != parsed.searches.end()) return &same_dump->second;
+    if (version.base.empty()) return nullptr;
+    for (const GameVersion & held : parsed.versions)
+        if (held.base == version.base && held.update == version.update)
+            if (const auto search = parsed.searches.find(held.context); search != parsed.searches.end()) return &search->second;
+    return nullptr;
+}
+bool HoldsSearch(std::string_view payload, uint64_t title_id, const GameVersion & version, uint32_t method)
+{
+    return FindSearch(Parse(payload, title_id), version, method) != nullptr;
+}
+std::vector<FoundRecipe> ReadSearched(std::string_view payload, const GameContents & game, uint64_t title_id,
+                                      const GameVersion & version, uint32_t method, const ResourceProgress & progress)
+{
+    Parsed parsed = Parse(payload, title_id);
+    const std::vector<uint8_t> * search = FindSearch(parsed, version, method);
+    if (!search) return {};
+    const std::vector<uint8_t> & likelihoods = *search;
+    std::set<size_t> needed;
+    for (size_t i = 0; i < parsed.pending.size(); ++i)
+        if (likelihoods[i] != NotOfVersion)
+            for (const uint32_t id : parsed.pending[i].ids) needed.insert(parsed.envs[id].program);
+    if (needed.empty()) return {};
+    ProgramMap searched;
+    std::set<std::string> files;
+    for (const size_t id : needed)
+        for (const Locator & locator : parsed.programs[id].locators)
+            if (const Resource & resource = parsed.resources[locator.resource]; resource.kind == GameFile) files.insert(resource.file);
+    if (!files.empty() && game.search) searched = game.search(files, progress);
+    const std::vector<std::shared_ptr<const std::string>> codes = LoadPrograms(parsed, needed, game.root, title_id, nullptr, progress, &searched, &game).codes;
+    for (const size_t id : needed)
+        if (!codes[id]) return {};
+    std::vector<SharedShaderBytes> environments(parsed.envs.size());
+    std::vector<FoundRecipe> result;
+    for (size_t i = 0; i < parsed.pending.size(); ++i)
+    {
+        if (likelihoods[i] == NotOfVersion) continue;
+        Pending & pending = parsed.pending[i];
+        for (const uint32_t id : pending.ids)
+        {
+            const Env & env = parsed.envs[id];
+            if (!environments[id].size()) environments[id] = Environment(env, codes[env.program], nullptr);
+            pending.recipe.environments.push_back(environments[id]);
+            pending.recipe.shader_hashes[pending.recipe.compute ? 0 : GraphicsSlot(env.fields[6])] = ProgramHash(*codes[env.program]);
+        }
+        pending.recipe.source_context = version.context;
+        result.push_back({std::move(pending.recipe), static_cast<Likelihood>(likelihoods[i])});
+    }
+    return result;
 }
 std::string ProgramIdentity(std::string_view code)
 {

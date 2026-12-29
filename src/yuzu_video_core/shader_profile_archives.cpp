@@ -8,9 +8,11 @@
 #include "yuzu_video_core/shader_profile_parallel.h"
 #include "yuzu_video_core/shader_profile_resources.h"
 #include <algorithm>
+#include <array>
 #include <map>
 #include <memory>
 #include <ooz_decode.h>
+#include <optional>
 
 namespace VideoCommon::ShaderProfile
 {
@@ -39,8 +41,8 @@ std::vector<ZipEntry> ZipDirectory(uint64_t size, const ReadBytes & read)
     {
         const std::string_view fixed = cursor.Bytes(46);
         if (!fixed.starts_with(std::string_view{"PK\1\2", 4})) throw BadData("bad ZIP directory");
-        ZipEntry entry{Load<uint32_t>(fixed, 42), Load<uint32_t>(fixed, 20), Load<uint32_t>(fixed, 24), Load<uint16_t>(fixed, 10), (Load<uint16_t>(fixed, 8) & 1) != 0};
-        cursor.Bytes(Load<uint16_t>(fixed, 28)); // name
+        ZipEntry entry{Load<uint32_t>(fixed, 42), Load<uint32_t>(fixed, 20), Load<uint32_t>(fixed, 24), Load<uint16_t>(fixed, 10), (Load<uint16_t>(fixed, 8) & 1) != 0, {}};
+        entry.name = cursor.Bytes(Load<uint16_t>(fixed, 28));
         Cursor extra{cursor.Bytes(Load<uint16_t>(fixed, 30))};
         cursor.Bytes(Load<uint16_t>(fixed, 32)); // comment
         while (extra.at + 4 <= extra.data.size())
@@ -440,6 +442,7 @@ void ScanIdcl(uint64_t size, const ReadBytes & read, const std::string & origin,
         if (name(names) != "renderProgResource") continue;
         const uint64_t offset = Load<uint64_t>(entry, 0x38), stored = Load<uint64_t>(entry, 0x40), decoded = Load<uint64_t>(entry, 0x48);
         const uint8_t method = Load<uint8_t>(entry, 0x70);
+        if (stored == 0) continue; // a .meta lists the entries of the .resources, without their bytes
         // Several have the same name: one for each set of options.
         files.push_back({std::string(name(names + 1)) + "#" + std::to_string(at / EntrySize), [=, &read, &out] {
             if (offset > size || stored > size - offset || stored > MaxDecodedResource) throw BadData("range past the end");
@@ -597,12 +600,237 @@ bool ScanCpk(uint64_t size, const ReadBytes & read, const std::string & origin, 
     return !files.empty();
 }
 
-std::vector<DatMember> DatMembers(std::string_view data)
+void ScanVfs(uint64_t size, const ReadBytes & read, const std::string & origin, const SearchOutput & out)
 {
-    std::vector<DatMember> members;
-    if (!data.starts_with(std::string_view{"DAT\0", 4})) return members;
+    // The magic, the folders after their count, the files after their count, where the names are, the
+    // data, then the names of the files and those of the folders, by number.
+    constexpr uint64_t FoldersAt = 8, FolderSize = 20, FileSize = 24;
+    constexpr uint32_t Zstd = 3;
+    const auto number_at = [&](uint64_t at) {
+        if (at > size || size - at < 4) throw BadData("VFS table out of range");
+        return uint64_t{Load<uint32_t>(read(at, 4), 0)};
+    };
+    const uint64_t files_at = FoldersAt + 4 + number_at(FoldersAt) * FolderSize, count = number_at(files_at), base = files_at + 4 + count * FileSize + 4;
+    if (base > size || base > MaxDecodedResource) throw BadData("VFS table out of range");
+    out.read(base - files_at);
+    const std::string table = read(files_at + 4, count * FileSize);
+    const uint64_t names_at = number_at(base - 4);
+    if (names_at > size || size - names_at > MaxDecodedResource) throw BadData("VFS names out of range");
+    out.read(size - names_at);
+    const std::string text = read(names_at, size - names_at);
+    Cursor cursor{text};
+    const auto names = [&] {
+        const uint32_t number = cursor.Next<uint32_t>();
+        if (number > text.size() / 4) throw BadData("VFS names out of range");
+        std::vector<std::string_view> result(number);
+        for (std::string_view & name : result) name = cursor.Array(1);
+        return result;
+    };
+    const std::vector<std::string_view> file_names = names(), folder_names = names();
+    std::vector<NamedFile> files;
+    for (Cursor file{table}; file.at < table.size();)
+    {
+        file.Bytes(4); // hash of the name
+        const uint32_t number = file.Next<uint32_t>(), method = file.Next<uint32_t>(), folder = file.Next<uint32_t>();
+        const uint64_t offset = base + file.Next<uint32_t>(), stored = file.Next<uint32_t>();
+        if (number >= file_names.size() || folder >= folder_names.size()) throw BadData("VFS file without a name");
+        std::string name = std::string(folder_names[folder]) + "/" + std::string(file_names[number]);
+        if (!IsShaderName(name)) continue;
+        files.push_back({std::move(name), [=, &read, &out] {
+            if (method != Zstd || offset > size || stored > size - offset) throw BadData("unknown VFS compression or range");
+            out.read(stored);
+            const std::string bytes = read(offset, stored);
+            const uint32_t decoded = Load<uint32_t>(bytes, 0);
+            if (decoded > MaxDecodedResource) throw BadData("file too large");
+            return DecodeOldZstd(std::string_view(bytes).substr(4), decoded);
+        }});
+    }
+    GiveFiles(files, origin, out);
+}
+
+namespace
+{
+// Where a file is in the tree of a Heaps archive; the cursor is left after the entry.
+std::optional<std::pair<uint64_t, uint64_t>> FindHeapsFile(Cursor & cursor, std::string_view wanted, int depth = 0)
+{
+    constexpr uint8_t Folder = 1, LongPosition = 2;
+    if (depth > 32) throw BadData("Heaps folders too deep");
+    const std::string_view name = cursor.Bytes(cursor.Next<uint8_t>());
+    const uint8_t flags = cursor.Next<uint8_t>();
+    std::optional<std::pair<uint64_t, uint64_t>> found;
+    if (flags & Folder)
+    {
+        for (uint32_t left = cursor.Next<uint32_t>(); left > 0; --left)
+            if (const std::optional<std::pair<uint64_t, uint64_t>> file = FindHeapsFile(cursor, wanted, depth + 1)) found = file;
+        return found;
+    }
+    uint64_t position{};
+    if (flags & LongPosition)
+    {
+        const double value = cursor.Next<double>();
+        if (!(value >= 0 && value < 1e15)) throw BadData("Heaps file out of range");
+        position = static_cast<uint64_t>(value);
+    }
+    else position = cursor.Next<uint32_t>();
+    const uint32_t size = cursor.Next<uint32_t>();
+    cursor.Bytes(4); // checksum
+    if (name == wanted) found.emplace(position, size);
+    return found;
+}
+// Whole groups of 4 characters; false when they are no base64.
+bool AppendBase64(std::string_view text, std::string & out)
+{
+    if (text.empty() || text.size() % 4) return false;
+    const auto value = [](char c) {
+        return c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52 : c == '+' ? 62 : c == '/' ? 63 : -1;
+    };
+    const size_t padding = text.ends_with("==") ? 2 : text.ends_with('=') ? 1 : 0, digits = text.size() - padding, start = out.size();
+    uint32_t bits{};
+    for (size_t i = 0; i < text.size(); ++i)
+    {
+        const int digit = i < digits ? value(text[i]) : 0;
+        if (digit < 0)
+        {
+            out.resize(start);
+            return false;
+        }
+        bits = bits << 6 | static_cast<uint32_t>(digit);
+        if (i % 4 != 3) continue;
+        for (const int shift : {16, 8, 0}) out += static_cast<char>(bits >> shift);
+        bits = 0;
+    }
+    out.resize(out.size() - padding);
+    return true;
+}
+} // namespace
+
+bool ScanHeaps(uint64_t size, const ReadBytes & read, const std::string & origin, const SearchOutput & out)
+{
+    // The magic, uint8_t version, uint32_t header size, uint32_t data size, in version 1 a hash of 64
+    // characters, the tree of files, then "DATA" and what the header size does not count: the files.
+    constexpr uint64_t Start = 12, HashSize = 64;
+    constexpr std::string_view Cache = "shaders.cache.nx", Binary = "//BIN=";
+    const std::string start = read(0, std::min(size, Start));
+    const uint8_t version = Load<uint8_t>(start, 3);
+    const uint64_t header_size = Load<uint32_t>(start, 4);
+    if (version > 1 || header_size <= Start || header_size > size || header_size > MaxDecodedResource) return false;
+    const std::string header = read(0, header_size);
+    std::optional<std::pair<uint64_t, uint64_t>> file;
     try
     {
+        Cursor cursor{header, Start + (version ? HashSize : 0)};
+        file = FindHeapsFile(cursor, Cache);
+        if (cursor.Bytes(4) != "DATA") return false;
+    }
+    catch (const BadData &)
+    {
+        return false;
+    }
+    out.read(header_size);
+    if (!file) return true;
+    const auto [position, stored] = *file;
+    if (position > size - header_size || stored > size - header_size - position || stored > MaxDecodedResource) throw BadData("range past the end");
+    out.read(stored);
+    const std::string text = read(header_size + position, stored);
+    // The source of each program ends with what the game's compiler made of it: //BIN=<base64>#
+    std::string programs;
+    for (size_t at = text.find(Binary); at != std::string::npos; at = text.find(Binary, at))
+    {
+        at += Binary.size();
+        const size_t end = text.find('#', at);
+        if (end == std::string::npos) break;
+        if (!AppendBase64(std::string_view(text).substr(at, end - at), programs)) out.error(origin + "#" + std::string(Cache) + ": damaged base64 at " + std::to_string(at));
+        programs.resize((programs.size() + 3) & ~size_t{3}, '\0');
+    }
+    out.decoded(programs.size());
+    out.bytes(programs, origin + "#" + std::string(Cache));
+    return true;
+}
+
+namespace
+{
+// LZSS over a ring of 4 KB: a byte of flags, lowest bit first, then for each flag a byte as it is (1)
+// or two bytes, a place in the ring and a length (0).
+std::string DecodeLzss(std::string_view data, uint32_t size)
+{
+    constexpr size_t Ring = 0x1000, Start = 0xfee, Shortest = 3;
+    if (size > MaxDecodedResource) throw BadData("LZSS size");
+    std::array<char, Ring> ring{};
+    std::string out;
+    out.reserve(size);
+    const auto put = [&](char byte) {
+        ring[(Start + out.size()) % Ring] = byte;
+        out += byte;
+    };
+    Cursor cursor{data};
+    while (out.size() < size)
+    {
+        const uint8_t flags = cursor.Next<uint8_t>();
+        for (int bit = 0; bit < 8 && out.size() < size; ++bit)
+        {
+            if (flags >> bit & 1)
+            {
+                put(cursor.Next<char>());
+                continue;
+            }
+            const uint8_t low = cursor.Next<uint8_t>(), high = cursor.Next<uint8_t>();
+            const size_t from = low | (high & 0xf0u) << 4;
+            for (size_t i = 0; i < (high & 15u) + Shortest && out.size() < size; ++i) put(ring[(from + i) % Ring]);
+        }
+    }
+    return out;
+}
+} // namespace
+
+void CryPackShaders(std::string_view data, const std::function<void(std::string_view)> & shader)
+{
+    // The magic, uint32_t version, uint32_t count, uint64_t where the index is, the entries, then the
+    // index: uint32_t hash, uint32_t stored size and flags (upper 8 bits), uint32_t offset. An entry is
+    // its decoded size, then LZSS. Those without the flag are tables that name the others.
+    constexpr uint32_t Packed = 0x0c000000, SizeMask = 0x00ffffff;
+    constexpr uint64_t EntrySize = 12;
+    if (Sub(data, 8, 4) == "Ver:") return; // the list of the files
+    const uint64_t count = Load<uint32_t>(data, 8), index = Load<uint64_t>(data, 12);
+    if (index > data.size() || data.size() - index != count * EntrySize) throw BadData("CPCK index");
+    for (uint64_t at = index; at < data.size(); at += EntrySize)
+    {
+        const uint32_t stored = Load<uint32_t>(data, at + 4);
+        if ((stored & Packed) != Packed) continue;
+        const std::string_view entry = Sub(data, Load<uint32_t>(data, at + 8), stored & SizeMask);
+        shader(DecodeLzss(entry.substr(std::min<size_t>(entry.size(), 4)), Load<uint32_t>(entry, 0)));
+    }
+}
+
+std::string CryPackName(std::string_view file)
+{
+    std::string name = LowerCase(file.substr(file.find_last_of("/\\") + 1));
+    name.resize(std::min(name.find('.'), name.size()));
+    if (name.ends_with("vs") || name.ends_with("ps")) name.resize(name.size() - 2);
+    return name;
+}
+
+std::vector<NamedMember> NamedMembers(std::string_view data)
+{
+    std::vector<NamedMember> members;
+    const bool dat = data.starts_with(std::string_view{"DAT\0", 4});
+    if (!dat && !data.starts_with(std::string_view{"PACK\x01\0", 6})) return members;
+    try
+    {
+        if (!dat)
+        {
+            // After the count, a name and an offset each, in big endian. A member ends where the next starts.
+            uint64_t at = 8;
+            for (uint64_t left = LoadBig(data, 6, 2); left > 0; --left)
+            {
+                const std::string_view name = Text(data, at);
+                const uint64_t offset = LoadBig(data, at + name.size() + 1, 4);
+                if (offset > data.size() || (!members.empty() && offset < members.back().offset)) throw BadData("range past the end");
+                if (!members.empty()) members.back().size = offset - members.back().offset;
+                members.push_back({offset, data.size() - offset, LowerCase(name)});
+                at += name.size() + 5;
+            }
+            return members;
+        }
         const uint64_t count = Load<uint32_t>(data, 4), names_at = Load<uint32_t>(data, 16), name_size = Load<uint32_t>(data, names_at);
         const std::string_view offsets = Sub(data, Load<uint32_t>(data, 8), count * 4), sizes = Sub(data, Load<uint32_t>(data, 20), count * 4), names = Sub(data, names_at + 4, count * name_size);
         for (uint64_t i = 0; i < count; ++i)

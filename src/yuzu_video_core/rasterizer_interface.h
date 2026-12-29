@@ -48,6 +48,7 @@ struct ShaderImportRequest {
     ISystemloader* loader{};
     bool import_only{true};
     std::string build; // version of NXEmu
+    std::string base_version, update_version; // of the game; the second is empty without an update
 };
 
 /// How guest memory sharing a host page with a CPU access can be exposed.

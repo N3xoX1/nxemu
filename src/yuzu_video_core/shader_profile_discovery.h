@@ -4,6 +4,7 @@
 #include "yuzu_video_core/shader_profile_export.h"
 #include "yuzu_video_core/shader_profile_identity.h"
 #include "yuzu_video_core/shader_profile.h"
+#include "yuzu_video_core/shader_profile_compact.h"
 #include <map>
 #include <functional>
 #include <set>
@@ -13,6 +14,8 @@ namespace VideoCommon::ShaderProfile
 // Offline only: select the local base/update whose program headers match the
 // recorded context. Never guess from a display version or the newest filename.
 void ResolveRecordedSources(ExportOptions & options);
+// The context of the base and update the options name; empty when either is not a game of that title.
+std::string SourceContext(const ExportOptions & options);
 // Searches shader archives in the active game and update for unresolved program identities.
 ProgramMap FindActiveRomfsPrograms(ISystemloader& loader, uint64_t title_id,
                                    const std::set<std::string>& missing,
@@ -69,6 +72,11 @@ ActiveGameFiles OpenActiveGameFiles(ISystemloader & loader, uint64_t title_id);
 // from several threads, one at a time; returning false stops the search, which then throws. While
 // `playing`, the reads leave the loader to the game.
 HarvestReport HarvestPrograms(const ActiveGameFiles & files, uint64_t title_id, const ResourceProgress & progress, const std::atomic<bool> * playing = nullptr);
+// The same files, for ReadSearched. The arguments must stay while they are read.
+GameContents OpenGameContents(const ActiveGameFiles & files, uint64_t title_id, const std::atomic<bool> * playing = nullptr);
+GameContents OpenGameContents(const ExportOptions & options);
+// The name in the game of the file a program comes from.
+std::string OriginFile(const std::string & origin);
 // The same search in files given one by one, such as those of an extracted game.
 struct LooseFile
 {
