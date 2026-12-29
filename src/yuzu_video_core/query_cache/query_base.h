@@ -28,6 +28,7 @@ class QueryBase {
 public:
     static constexpr uint32_t AsyncSkipByteMaskBits = 0xFFFFU;
     static constexpr uint32_t AsyncInvalidatedBit = 1U << 16;
+    static constexpr uint32_t AsyncPageProtectedBit = 1U << 17;
     static constexpr uint32_t AsyncFinalValueSyncedBit = 1U << 18;
     static constexpr uint32_t AsyncPublishedBit = 1U << 19;
     static constexpr uint32_t AsyncReadPublishedBit = 1U << 20;
@@ -124,6 +125,15 @@ public:
 
     void MarkAsyncPublished() noexcept {
         async_cancel_flags.fetch_or(AsyncPublishedBit, std::memory_order_release);
+    }
+
+    /// The pages of this report count it: whoever writes it can now release them.
+    void MarkPageProtected() noexcept {
+        async_cancel_flags.fetch_or(AsyncPageProtectedBit, std::memory_order_release);
+    }
+
+    [[nodiscard]] bool IsPageProtected() const noexcept {
+        return (async_cancel_flags.load(std::memory_order_acquire) & AsyncPageProtectedBit) != 0;
     }
 
     /// A CPU read wrote this report before its fence retired.

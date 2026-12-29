@@ -84,7 +84,7 @@ static void Initialise(Maxwell& regs) {
 static void TestRecordedFormat() {
     static_assert(sizeof(FixedPipelineState) == RECORDED_STATE_BYTES);
     static_assert(GuestPipelineState::WordCount == 278);
-    const auto maxwell = std::make_unique<Maxwell>();
+    const std::unique_ptr<Maxwell> maxwell = std::make_unique<Maxwell>();
     Maxwell& regs = *maxwell;
     uint64_t hash = 0;
     const auto add = [&hash](const void* data, size_t size) {

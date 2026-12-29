@@ -431,6 +431,17 @@ target_include_directories(test_query_pending_results PRIVATE "${CMAKE_SOURCE_DI
 target_compile_features(test_query_pending_results PRIVATE cxx_std_20)
 nxemu_unit_test(test_query_pending_results LINUX)
 
+# The production query cache: a CPU read next to a report the GPU thread is still protecting
+add_executable(test_query_result_protection query_fences/result_protection.cpp
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video/video_settings.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video/video_enum_strings.cpp")
+target_include_directories(test_query_result_protection PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/src/nxemu-video"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
+target_link_libraries(test_query_result_protection PRIVATE nxemu_test_support video_core
+    Threads::Threads)
+nxemu_unit_test(test_query_result_protection)
+
 add_executable(test_startup_wait session_lifecycle/startup_wait.cpp)
 target_include_directories(test_startup_wait PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_compile_features(test_startup_wait PRIVATE cxx_std_20)

@@ -111,7 +111,12 @@ void CheckCancelAndByteMask() {
     // Independent flags do not disturb the 16-bit byte mask.
     long_query.MarkHostSynced();
     long_query.MarkAsyncPublished();
-    Check(long_query.IsHostSynced() && long_query.IsAsyncPublished(), "async bits set");
+    Check(!long_query.IsPageProtected(), "page not counted yet");
+    long_query.MarkPageProtected();
+    Check(long_query.IsHostSynced() && long_query.IsAsyncPublished() && long_query.IsPageProtected(),
+          "async bits set");
+    Check(long_query.HostRange().offset == 4 && long_query.HostRange().size == 4,
+          "flags preserve the host range");
     Check(long_query.SkipByteMask() == 0x0F0FU, "flags preserve byte mask");
 
     // Overwriting full 16 bytes completes the mask.

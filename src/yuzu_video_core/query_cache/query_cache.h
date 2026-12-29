@@ -487,6 +487,11 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     }
     if (protect) {
         UpdateProtectedResult(cpu_addr, result_size, 1);
+        if constexpr (requires { impl->runtime.WaitReportTick(uint64_t{}); }) {
+            // The report was visible before its pages counted it. Only now can a CPU read of
+            // another result write this one and release them.
+            query->MarkPageProtected();
+        }
     }
     std::function<void()> operation([this, streamer, query_base = query, query_location, cpu_addr,
                                      pointer, pointer_timestamp, result_size, behind_readback,
@@ -826,8 +831,8 @@ bool QueryCacheBase<Traits>::TryWritePendingResults(DAddr addr, size_t size) {
             }
             // A published report is about to leave the pending results on the fencing thread
             const QueryBase& query = *impl->ObtainQuery(result.location);
-            return impl->runtime.ReportTick(query) <= tick && !query.IsAsyncPublished() &&
-                   !query.IsAsyncInvalidated() &&
+            return impl->runtime.ReportTick(query) <= tick && query.IsPageProtected() &&
+                   !query.IsAsyncPublished() && !query.IsAsyncInvalidated() &&
                    False(query.flags & QueryFlagBits::IsInvalidated) &&
                    impl->device_memory.template GetPointer<uint8_t>(result.address) != nullptr &&
                    (False(query.flags & QueryFlagBits::HasTimestamp) ||
