@@ -1,27 +1,144 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
-#include <cstring>
-#if defined(__aarch64__)
-#include <arm_neon.h>
-#endif
 #include <cstdint>
+#include <cstring>
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+#include <arm_neon.h>
+#elif defined(__x86_64__) || defined(_M_X64)
+#include <immintrin.h>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
+#endif
 
 namespace Core {
 
 namespace nce_detail {
-inline bool EqualBlock64(const uint8_t * a, const uint8_t * b) noexcept {
-#if defined(__aarch64__)
-    const uint8x16_t d0 = veorq_u8(vld1q_u8(a + 0), vld1q_u8(b + 0));
-    const uint8x16_t d1 = veorq_u8(vld1q_u8(a + 16), vld1q_u8(b + 16));
-    const uint8x16_t d2 = veorq_u8(vld1q_u8(a + 32), vld1q_u8(b + 32));
-    const uint8x16_t d3 = veorq_u8(vld1q_u8(a + 48), vld1q_u8(b + 48));
-    const uint8x16_t diff = vorrq_u8(vorrq_u8(d0, d1), vorrq_u8(d2, d3));
-    return vmaxvq_u32(vreinterpretq_u32_u8(diff)) == 0;
+
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+inline bool HasAvx2() noexcept {
+    static const bool supported = []() noexcept {
+#if defined(_MSC_VER)
+        int regs[4]{};
+        __cpuid(regs, 0);
+        if (regs[0] < 7) return false;
+        __cpuid(regs, 1);
+        constexpr unsigned req = (1U << 26) | (1U << 27) | (1U << 28);
+        if ((static_cast<unsigned>(regs[2]) & req) != req || (_xgetbv(0) & 6) != 6) return false;
+        __cpuidex(regs, 7, 0);
+        return (regs[1] & (1 << 5)) != 0;
 #else
-    return std::memcmp(a, b, 64) == 0;
+        __builtin_cpu_init();
+        return __builtin_cpu_supports("avx2");
 #endif
+    }();
+    return supported;
+}
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#define NXEMU_NCE_TARGET(isa) __declspec(noinline)
+#else
+#define NXEMU_NCE_TARGET(isa) __attribute__((target(isa), noinline))
+#endif
+
+inline uint32_t DiffMask64WordsSse2(const uint8_t * a, const uint8_t * b) noexcept {
+    const auto eq = [&](size_t off) {
+        return _mm_cmpeq_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i *>(a + off)),
+                               _mm_loadu_si128(reinterpret_cast<const __m128i *>(b + off)));
+    };
+    const uint32_t m =
+        static_cast<uint32_t>(_mm_movemask_ps(_mm_castsi128_ps(eq(0)))) |
+        (static_cast<uint32_t>(_mm_movemask_ps(_mm_castsi128_ps(eq(16)))) << 4) |
+        (static_cast<uint32_t>(_mm_movemask_ps(_mm_castsi128_ps(eq(32)))) << 8) |
+        (static_cast<uint32_t>(_mm_movemask_ps(_mm_castsi128_ps(eq(48)))) << 12);
+    return m ^ 0xFFFFu;
+}
+
+NXEMU_NCE_TARGET("avx2")
+inline uint32_t DiffMask64WordsAvx2(const uint8_t * a, const uint8_t * b) noexcept {
+    const __m256i eq0 = _mm256_cmpeq_epi32(_mm256_loadu_si256(reinterpret_cast<const __m256i *>(a)),
+                                           _mm256_loadu_si256(reinterpret_cast<const __m256i *>(b)));
+    const __m256i eq1 = _mm256_cmpeq_epi32(_mm256_loadu_si256(reinterpret_cast<const __m256i *>(a + 32)),
+                                           _mm256_loadu_si256(reinterpret_cast<const __m256i *>(b + 32)));
+    const uint32_t m =
+        (static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(eq0))) |
+         (static_cast<uint32_t>(_mm256_movemask_ps(_mm256_castsi256_ps(eq1))) << 8)) ^
+        0xFFFFu;
+    _mm256_zeroupper();
+    return m;
+}
+
+inline uint64_t MergeReadbackWordsSse2(uint8_t * page_ref, uint8_t * page_dst, uint64_t pos,
+                                       uint64_t chunk_off, const uint8_t * src,
+                                       uint64_t aligned_end) noexcept {
+    for (; pos + 16 <= aligned_end; pos += 16) {
+        const __m128i d = _mm_loadu_si128(reinterpret_cast<const __m128i *>(page_dst + pos));
+        const __m128i r = _mm_loadu_si128(reinterpret_cast<const __m128i *>(page_ref + pos));
+        const __m128i s = _mm_loadu_si128(reinterpret_cast<const __m128i *>(src + (pos - chunk_off)));
+        const __m128i eq = _mm_cmpeq_epi32(d, r);
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(page_dst + pos),
+                         _mm_or_si128(_mm_and_si128(eq, s), _mm_andnot_si128(eq, d)));
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(page_ref + pos),
+                         _mm_or_si128(_mm_and_si128(eq, s), _mm_andnot_si128(eq, r)));
+    }
+    return pos;
+}
+
+NXEMU_NCE_TARGET("avx2")
+inline uint64_t MergeReadbackWordsAvx2(uint8_t * page_ref, uint8_t * page_dst, uint64_t pos,
+                                       uint64_t chunk_off, const uint8_t * src,
+                                       uint64_t aligned_end) noexcept {
+    for (; pos + 32 <= aligned_end; pos += 32) {
+        const __m256i d = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(page_dst + pos));
+        const __m256i r = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(page_ref + pos));
+        const __m256i s = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(src + (pos - chunk_off)));
+        const __m256i eq = _mm256_cmpeq_epi32(d, r);
+        _mm256_storeu_si256(reinterpret_cast<__m256i *>(page_dst + pos), _mm256_blendv_epi8(d, s, eq));
+        _mm256_storeu_si256(reinterpret_cast<__m256i *>(page_ref + pos), _mm256_blendv_epi8(r, s, eq));
+    }
+    _mm256_zeroupper();
+    return MergeReadbackWordsSse2(page_ref, page_dst, pos, chunk_off, src, aligned_end);
+}
+#undef NXEMU_NCE_TARGET
+#endif
+
+// Bit i (0..15) is 1 iff 4-byte word i differs between a and b. Zero means all 64 bytes match.
+inline uint32_t DiffMask64Words(const uint8_t * a, const uint8_t * b) noexcept {
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    const auto eq = [&](size_t off) {
+        return vceqq_u32(vreinterpretq_u32_u8(vld1q_u8(a + off)),
+                         vreinterpretq_u32_u8(vld1q_u8(b + off)));
+    };
+    const uint16x8_t lo = vcombine_u16(vmovn_u32(eq(0)), vmovn_u32(eq(16)));
+    const uint16x8_t hi = vcombine_u16(vmovn_u32(eq(32)), vmovn_u32(eq(48)));
+    const uint16_t w_lo[8] = {1, 2, 4, 8, 16, 32, 64, 128};
+    const uint16_t w_hi[8] = {256, 512, 1024, 2048, 4096, 8192, 16384, 32768};
+    const uint16x8_t bits =
+        vorrq_u16(vandq_u16(lo, vld1q_u16(w_lo)), vandq_u16(hi, vld1q_u16(w_hi)));
+    return static_cast<uint32_t>(vaddvq_u16(bits)) ^ 0xFFFFu;
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+    static const auto fn = HasAvx2() ? DiffMask64WordsAvx2 : DiffMask64WordsSse2;
+    return fn(a, b);
+#else
+    if (std::memcmp(a, b, 64) == 0) {
+        return 0;
+    }
+    uint32_t mask = 0;
+    for (uint32_t w = 0; w < 16; ++w) {
+        uint32_t wa, wb;
+        std::memcpy(&wa, a + w * 4, 4);
+        std::memcpy(&wb, b + w * 4, 4);
+        mask |= static_cast<uint32_t>(wa != wb) << w;
+    }
+    return mask;
+#endif
+}
+
+inline bool EqualBlock64(const uint8_t * a, const uint8_t * b) noexcept {
+    return DiffMask64Words(a, b) == 0;
 }
 } // namespace nce_detail
 
@@ -43,9 +160,38 @@ void ForEachNceWrittenRange(const uint8_t * current, const uint8_t * snapshot, u
     for (uint64_t block = 0; block < page_size;) {
         const uint64_t block_size = std::min(granularity, page_size - block);
         const uint64_t end = block + block_size;
-        const bool same = block_size == 64 ? nce_detail::EqualBlock64(current + block, snapshot + block)
-                                           : (std::memcmp(current + block, snapshot + block, block_size) == 0);
-        if (same) {
+        if (block_size == 64) {
+            const uint32_t diff = nce_detail::DiffMask64Words(current + block, snapshot + block);
+            if (diff == 0) {
+                finish(block);
+            } else if (diff == 0xFFFFu) {
+                if (begin == page_size) {
+                    begin = block;
+                }
+            } else {
+                uint32_t w = 0;
+                while (w < 16) {
+                    const uint32_t shifted = diff >> w;
+                    if (shifted == 0) {
+                        finish(block + w * word);
+                        break;
+                    }
+                    if ((shifted & 1u) == 0) {
+                        finish(block + w * word);
+                        w += static_cast<uint32_t>(std::countr_zero(shifted));
+                    } else {
+                        if (begin == page_size) {
+                            begin = block + w * word;
+                        }
+                        const uint32_t run = static_cast<uint32_t>(std::countr_one(shifted));
+                        w += run;
+                        if (w < 16) {
+                            finish(block + w * word);
+                        }
+                    }
+                }
+            }
+        } else if (std::memcmp(current + block, snapshot + block, block_size) == 0) {
             finish(block);
         } else {
             for (uint64_t offset = block; offset < end;) {
@@ -123,7 +269,7 @@ inline void MergeNceReadbackWords(uint8_t * page_ref, uint8_t * page_dst, uint64
     }
 
     const uint64_t aligned_end = chunk_end & ~uint64_t{3};
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
     for (; pos + 16 <= aligned_end; pos += 16)
     {
         const uint32x4_t d = vreinterpretq_u32_u8(vld1q_u8(page_dst + pos));
@@ -133,6 +279,10 @@ inline void MergeNceReadbackWords(uint8_t * page_ref, uint8_t * page_dst, uint64
         vst1q_u8(page_dst + pos, vreinterpretq_u8_u32(vbslq_u32(eq, s, d)));
         vst1q_u8(page_ref + pos, vreinterpretq_u8_u32(vbslq_u32(eq, s, r)));
     }
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+    static const auto merge_fn = nce_detail::HasAvx2() ? nce_detail::MergeReadbackWordsAvx2
+                                                       : nce_detail::MergeReadbackWordsSse2;
+    pos = merge_fn(page_ref, page_dst, pos, chunk_off, src, aligned_end);
 #endif
     for (; pos + 4 <= aligned_end; pos += 4)
     {
@@ -221,7 +371,7 @@ inline void MergeNceReadbackWordsMulti(uint8_t * const * page_refs, size_t ref_c
     }
 
     const uint64_t aligned_end = chunk_end & ~uint64_t{3};
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
     for (; pos + 16 <= aligned_end; pos += 16)
     {
         const uint32x4_t d = vreinterpretq_u32_u8(vld1q_u8(page_dst + pos));
@@ -237,6 +387,26 @@ inline void MergeNceReadbackWordsMulti(uint8_t * const * page_refs, size_t ref_c
         {
             const uint32x4_t rk = vreinterpretq_u32_u8(vld1q_u8(page_refs[k] + pos));
             vst1q_u8(page_refs[k] + pos, vreinterpretq_u8_u32(vbslq_u32(eq, s, rk)));
+        }
+    }
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+    for (; pos + 16 <= aligned_end; pos += 16)
+    {
+        const __m128i d = _mm_loadu_si128(reinterpret_cast<const __m128i *>(page_dst + pos));
+        const __m128i s = _mm_loadu_si128(reinterpret_cast<const __m128i *>(src + (pos - chunk_off)));
+        __m128i eq = _mm_cmpeq_epi32(d, d);
+        for (size_t k = 0; k < ref_count; ++k)
+        {
+            const __m128i rk = _mm_loadu_si128(reinterpret_cast<const __m128i *>(page_refs[k] + pos));
+            eq = _mm_and_si128(eq, _mm_cmpeq_epi32(d, rk));
+        }
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(page_dst + pos),
+                         _mm_or_si128(_mm_and_si128(eq, s), _mm_andnot_si128(eq, d)));
+        for (size_t k = 0; k < ref_count; ++k)
+        {
+            const __m128i rk = _mm_loadu_si128(reinterpret_cast<const __m128i *>(page_refs[k] + pos));
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(page_refs[k] + pos),
+                             _mm_or_si128(_mm_and_si128(eq, s), _mm_andnot_si128(eq, rk)));
         }
     }
 #endif

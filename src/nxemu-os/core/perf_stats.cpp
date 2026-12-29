@@ -10,6 +10,9 @@
 #include <thread>
 #include <fmt/format.h>
 #include "os_settings.h"
+#include "yuzu_common/fs/file.h"
+#include "yuzu_common/fs/fs.h"
+#include "yuzu_common/fs/path_util.h"
 #include "core/perf_stats.h"
 
 using namespace std::chrono_literals;
@@ -22,6 +25,32 @@ using std::chrono::microseconds;
 constexpr std::size_t IgnoreFrames = 5;
 
 namespace Core {
+
+PerfStats::PerfStats(uint64_t title_id_) : title_id(title_id_) {
+    const char* trace = std::getenv("NXEMU_FRAME_TRACE");
+    if (trace && trace[0] == '1') {
+        frame_trace = std::make_unique<Common::GameFrameTrace<>>();
+    }
+}
+
+PerfStats::~PerfStats() {
+    if (frame_trace && !frame_trace->Samples().empty()) {
+        const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+        const auto path = Common::FS::GetYuzuPath(Common::FS::YuzuPath::LogDir) /
+                          fmt::format("game-frames-{:016X}-{}.csv", title_id, timestamp);
+        if (Common::FS::CreateParentDir(path)) {
+            Common::FS::IOFile file(path, Common::FS::FileAccessMode::Write,
+                                    Common::FS::FileType::TextFile);
+            std::string csv{"GameFrameMs\n"};
+            for (double ms : frame_trace->Samples()) {
+                fmt::format_to(std::back_inserter(csv), "{:.6f}\n", ms);
+            }
+            void(file.WriteString(csv));
+        }
+    }
+
+}
 
 void PerfStats::BeginSystemFrame() {
     std::scoped_lock lock{object_mutex};
@@ -47,11 +76,18 @@ void PerfStats::EndSystemFrame() {
 
 void PerfStats::EndGameFrame() {
     game_frames.fetch_add(1, std::memory_order_relaxed);
-    if (!measure_game_frames.load(std::memory_order_relaxed)) {
+    const bool measure = measure_game_frames.load(std::memory_order_relaxed);
+    if (!measure && !frame_trace) {
         return;
     }
-
-    const Clock::rep now = Clock::now().time_since_epoch().count();
+    const auto stamp = Clock::now();
+    if (frame_trace) {
+        frame_trace->Record(stamp);
+    }
+    if (!measure) {
+        return;
+    }
+    const Clock::rep now = stamp.time_since_epoch().count();
     const Clock::rep previous = last_game_frame.exchange(now, std::memory_order_relaxed);
     if (previous == 0) {
         return;
@@ -78,6 +114,7 @@ void PerfStats::MeasureGameFrames(bool measure) {
 }
 
 void PerfStats::RestartGameFrames() {
+    if (frame_trace) frame_trace->Restart();
     last_game_frame.store(0, std::memory_order_relaxed);
 }
 
@@ -114,7 +151,7 @@ PerfStatsResults PerfStats::GetAndResetStats(microseconds current_system_time_us
     const auto interval = duration_cast<DoubleSecs>(now - reset_point).count();
 
     const auto system_us_per_second = (current_system_time_us - reset_point_system_us) / interval;
-    const auto current_frames = static_cast<double>(game_frames.load(std::memory_order_relaxed));
+    const auto current_frames = static_cast<double>(game_frames.exchange(0, std::memory_order_relaxed));
     const auto current_fps = current_frames / interval;
     const Clock::rep last_frame = last_game_frame.load(std::memory_order_relaxed);
     const Clock::duration longest_frame{
@@ -142,7 +179,6 @@ PerfStatsResults PerfStats::GetAndResetStats(microseconds current_system_time_us
     reset_point_system_us = current_system_time_us;
     accumulated_frametime = Clock::duration::zero();
     system_frames = 0;
-    game_frames.store(0, std::memory_order_relaxed);
     previous_fps = current_fps;
 
     return results;

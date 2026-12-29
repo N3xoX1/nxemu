@@ -2780,6 +2780,28 @@ body.compact #profile .select-icon
 /* How the game runs: a panel in the corner of it, that the game shows
    through. Its sizes are in em: its font size, which the user sets, is the
    size of all of it. */
+#gpu-capture
+{
+    display: none;
+    position: absolute;
+    right: 14dp;
+    top: 14dp;
+    z-index: 3;
+    padding: 8dp 14dp;
+    border-radius: 6dp;
+    background-color: rgba(7, 11, 20, 230);
+    color: #ffffff;
+    font-size: 15dp;
+    font-weight: bold;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+#gpu-capture.shown
+{
+    display: block;
+}
+
 #performance
 {
     display: none;
