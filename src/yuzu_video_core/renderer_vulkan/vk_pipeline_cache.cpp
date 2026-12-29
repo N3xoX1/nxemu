@@ -3478,7 +3478,7 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     const ShaderInfo* shader) {
     const GPUVAddr program_base{qmd.program_base};
     ComputeEnvironment env{qmd, *gpu_memory, program_base, qmd.program_start};
-    env.SetCachedSize(shader->size_bytes);
+    env.SetCachedCode(shader->code, shader->size_bytes);
 
     main_pools.ReleaseContents();
     std::unique_ptr<ComputePipeline> pipeline{CreateComputePipeline(main_pools, key, env, nullptr, true)};
@@ -3510,7 +3510,7 @@ std::unique_ptr<ComputePipeline> PipelineCache::BuildComputeNumericVariant(
     const std::shared_ptr<const ShaderInfo> shader{ComputeShader(command)};
     ComputeEnvironment env{command, *gpu_memory, command.program_base, command.program_start};
     if (shader) {
-        env.SetCachedSize(shader->size_bytes);
+        env.SetCachedCode(shader->code, shader->size_bytes);
     }
     main_pools.ReleaseContents();
     return CreateComputePipeline(main_pools, key, env, nullptr, false, nullptr, true);

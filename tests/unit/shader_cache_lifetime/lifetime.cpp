@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "../fast_copy/fixture.h"
-#include "nxemu-video/video_settings.h"
 #include "yuzu_shader_recompiler/program_header.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/dirty_flags.h"
@@ -21,7 +20,8 @@
 #include <utility>
 #include <vector>
 
-VideoSettings videoSettings{};
+IModuleNotification* g_notify{};
+IModuleSettings* g_settings{};
 
 namespace {
 
@@ -100,10 +100,10 @@ struct Fixture {
     TestRasterizer rasterizer;
     Tegra::MaxwellDeviceMemoryManager device{physical};
     Tegra::MemoryManager gpu{device, 32, 1ULL << 32};
-    std::unique_ptr<uint64_t[]> maxwell3d_storage =
-        std::make_unique<uint64_t[]>((sizeof(Tegra::Engines::Maxwell3D) + sizeof(uint64_t) - 1) / sizeof(uint64_t));
-    Tegra::Engines::Maxwell3D& maxwell3d =
-        *reinterpret_cast<Tegra::Engines::Maxwell3D*>(maxwell3d_storage.get());
+    // On the heap: it is large
+    std::unique_ptr<Tegra::Engines::Maxwell3D> maxwell3d_storage =
+        std::make_unique<Tegra::Engines::Maxwell3D>(gpu);
+    Tegra::Engines::Maxwell3D& maxwell3d = *maxwell3d_storage;
     TestShaderCache cache{device};
 
     VideoCommon::IR::TargetsBlock targets{};

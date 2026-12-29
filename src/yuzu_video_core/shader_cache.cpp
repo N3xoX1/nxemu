@@ -308,6 +308,7 @@ std::shared_ptr<const ShaderInfo> ShaderCache::MakeShaderInfo(GenericEnvironment
     if (const std::optional<uint64_t> cached_hash{env.Analyze()}) {
         info->unique_hash = *cached_hash;
         info->size_bytes = env.CachedSizeBytes();
+        info->code = env.ShareAnalyzedCode();
     } else {
         // Slow path, not really hit on commercial games
         // Build a control flow graph to get the real shader size
@@ -315,9 +316,9 @@ std::shared_ptr<const ShaderInfo> ShaderCache::MakeShaderInfo(GenericEnvironment
         Shader::Maxwell::Flow::CFG cfg{env, flow_block, env.StartAddress()};
         info->unique_hash = env.CalculateHash();
         info->size_bytes = env.ReadSizeBytes();
+        info->code = env.ShareCachedCode(info->size_bytes);
     }
     const size_t size_bytes{info->size_bytes};
-    info->code = env.ShareCachedCode(info->size_bytes);
     if (env.ShaderStage() == Shader::Stage::VertexB) {
         info->vertex_input_type_mask = DeclaredInputTypeMask(env.SPH());
     }

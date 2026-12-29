@@ -2803,7 +2803,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
         const GPUVAddr program_base{command.program_base};
         VideoCommon::ComputeEnvironment env{command, *gpu_memory, program_base,
                                             command.program_start};
-        env.SetCachedSize(shader->size_bytes);
+        env.SetCachedCode(shader->code, shader->size_bytes);
         std::unique_ptr<ComputePipeline> built =
             CreateComputePipeline(main_pools, compute_key, env, true, &command);
         if (built) {
@@ -3537,7 +3537,7 @@ std::unique_ptr<ComputePipeline> PipelineCache::BuildComputeNumericVariant(
     VideoCommon::ComputeEnvironment env{command, *gpu_memory, command.program_base,
                                         command.program_start};
     if (shader != nullptr) {
-        env.SetCachedSize(shader->size_bytes);
+        env.SetCachedCode(shader->code, shader->size_bytes);
     }
     return CreateComputePipeline(main_pools, key, env, false, &command, true);
 }
