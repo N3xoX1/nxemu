@@ -203,6 +203,16 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
     endif()
     nxemu_unit_test(test_dynarmic_side_exits LINUX)
 
+    # Vector arithmetic, min/max and compares: NaNs, signed zeros, denormals and the invalid flag.
+    add_executable(test_dynarmic_vector_fp dynarmic_vector_fp/jit.cpp
+        $<TARGET_OBJECTS:nxemu-cpu>)
+    target_include_directories(test_dynarmic_vector_fp PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_dynarmic_vector_fp PRIVATE common yuzu_common module_common fmt merry::mcl)
+    if(ARCHITECTURE_x86_64)
+        target_link_libraries(test_dynarmic_vector_fp PRIVATE ${_cpu_x64_libs})
+    endif()
+    nxemu_unit_test(test_dynarmic_vector_fp LINUX)
+
     # Returns, vector pairs, barriers, masks, linked blocks and exclusives through the emitted code.
     add_executable(test_dynarmic_codegen dynarmic_codegen/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
