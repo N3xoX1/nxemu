@@ -959,11 +959,6 @@ void VideoManager::SyncpointRegisterGuestAction(uint32_t fence_id, uint32_t targ
     });
 }
 
-bool VideoManager::WaitHost(uint32_t syncpoint_id, uint32_t expected_value, std::stop_token stop)
-{
-    return impl->m_host1x->GetSyncpointManager().WaitHost(syncpoint_id, expected_value, stop);
-}
-
 
 VideoPresentationState VideoManager::GetPresentationState() {
     return VideoCore::presentation_status.Read();
