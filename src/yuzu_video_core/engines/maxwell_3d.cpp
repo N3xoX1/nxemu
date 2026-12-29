@@ -37,6 +37,9 @@ constexpr uint32_t MacroRegistersStart = 0xE00;
 
 /// Stream size at which the decode thread hands a block to the GPU thread
 constexpr size_t PublishWords = 4096;
+/// The same when the GPU thread is about to have nothing to run. Smaller blocks cost the decode
+/// thread more than the GPU thread gains.
+constexpr size_t EarlyPublishWords = 256;
 
 /// Shadow scratch register where the driver keeps the mask of the instance counts it draws
 constexpr uint32_t InstanceMaskRegister = 0xD1B;
@@ -285,6 +288,8 @@ void Maxwell3D::ProcessMacro(uint32_t method, const uint32_t * base_start, uint3
         macro_segments.clear();
         current_macro_dirty = false;
         current_macro_payload = false;
+        // A macro that draws can be the only method of a long part of the list
+        PublishRegularly();
     }
 }
 
@@ -527,7 +532,16 @@ void Maxwell3D::CallMethod(uint32_t method, uint32_t method_argument, bool is_la
     }
     FrontCallMethod(method, argument, method_argument);
     // Hand work to the GPU thread regularly so it runs while this side decodes
-    if (stream.Size() >= PublishWords && IsThreaded())
+    PublishRegularly();
+}
+
+void Maxwell3D::PublishRegularly()
+{
+    if (stream.Size() < EarlyPublishWords || !IsThreaded())
+    {
+        return;
+    }
+    if (stream.Size() >= PublishWords || back_queue->IsRunningOut())
     {
         Publish();
     }

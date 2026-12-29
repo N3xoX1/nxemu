@@ -10,6 +10,7 @@
 
 #include "common/alignment.h"
 #include "yuzu_video_core/address_types.h"
+#include "yuzu_video_core/frame_log.h"
 #include <cstdint>
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state.h"
@@ -552,6 +553,7 @@ public:
             Self().Buffers().TickFrame();
         }
         Self().AfterFrameEnd();
+        FrameLog::EndFrame();
     }
 
 protected:
@@ -647,6 +649,10 @@ private:
         }
         // Pages no cache registered are skipped without taking any lock.
         which = Self().DeviceMemory().FilterFlushCaches(addr, size, which);
+        if (which == CacheType::None) {
+            return;
+        }
+        const FrameLog::Part frame_part{FrameTime::Readback};
         if (True(which & CacheType::TextureCache)) {
             std::scoped_lock lock{Self().Textures().mutex};
             Self().Textures().DownloadMemory(addr, size, native_read);

@@ -9,6 +9,7 @@ functions = []
 for name, signature in (
         ('renderer_vulkan/vk_buffer_cache.cpp', 'void BufferCacheRuntime::NotifyRecorded('),
         ('renderer_vulkan/vk_buffer_cache.cpp', 'bool BufferCacheRuntime::CanReorderUpload('),
+        ('renderer_vulkan/vk_buffer_cache.cpp', 'uint64_t BufferCacheRuntime::DirectDownloadTick('),
         ('renderer_vulkan/vk_query_cache.cpp',
          'template <typename SyncValuesType>\nvoid QueryCacheRuntime::SyncValues(')):
     text = (video_core / name).read_text()

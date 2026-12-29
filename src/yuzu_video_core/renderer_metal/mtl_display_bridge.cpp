@@ -9,6 +9,7 @@
 #include "video_settings.h"
 #include "common/thread.h"
 #include <cstdint>
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_display_bridge.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
@@ -167,6 +168,7 @@ MTL::Texture* DisplayBridge::Texture(const Vulkan::Frame* frame) const {
 }
 
 Vulkan::Frame* DisplayBridge::AcquireFrame(uint32_t width, uint32_t height) {
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Display};
     Vulkan::Frame* frame = nullptr;
     uint64_t metal_tick = 0;
     {

@@ -121,6 +121,7 @@ struct Fixture : Engines::EngineInterface {
   // Decode side state; without a decode thread the stream runs on DrainStream
   using HLECall = Maxwell3D::HLECall;
   static constexpr size_t PublishWords = 4096;
+  static constexpr size_t EarlyPublishWords = 256;
   Regs front_regs{};
   Engines::WordStream stream;
   static constexpr size_t NoCBData = ~size_t{};
@@ -148,8 +149,10 @@ struct Fixture : Engines::EngineInterface {
   unsigned refreshes{}, unflushed_refreshes{};
   struct Back {
     template <typename F> void RunExclusive(F&& f) { f(); }
+    bool IsRunningOut() const { return false; }
   } back;
   Back* back_queue = &back;
+  void PublishRegularly();
   void FrontHLEMacro(CachedMacro*, const std::vector<uint32_t>&, uint32_t);
   void FrontConstBufferData(std::span<const uint32_t>);
   void FrontInlineUpload(GPUVAddr, uint32_t, const uint32_t*);

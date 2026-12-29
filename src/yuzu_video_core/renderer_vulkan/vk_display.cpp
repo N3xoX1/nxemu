@@ -5,6 +5,7 @@
 
 #include "module_common/log.h"
 #include "video_settings.h"
+#include "yuzu_video_core/display_pace.h"
 #include "yuzu_video_core/host_shaders/blit_color_float_frag_spv.h"
 #include "yuzu_video_core/host_shaders/full_screen_triangle_vert_spv.h"
 #include "yuzu_video_core/renderer_vulkan/present/util.h"
@@ -468,7 +469,14 @@ bool Display::PresentImage(Frame* frame, bool fresh, bool* submitted) {
             break;
         }
     }
-    const bool presented = swapchain.Present(render_semaphore);
+    // Only the frames of the game come at the pace of the emulated display
+    const bool timed = fresh && swapchain.CanTimePresents();
+    const bool presented = swapchain.Present(render_semaphore, timed ? ++last_present_id : 0);
+    if (timed && presented) {
+        present_timer.Presented(last_present_id);
+    } else if (fresh) {
+        VideoCore::display_pace.Stop();
+    }
 
     presented_serial = interface_serial;
     interface_presented.notify_all();

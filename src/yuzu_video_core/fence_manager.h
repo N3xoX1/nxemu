@@ -15,6 +15,7 @@
 
 #include "module_common/log.h"
 #include "yuzu_video_core/fence_profile.h"
+#include "yuzu_video_core/frame_log.h"
 #include <cstdint>
 #include "yuzu_video_core/parallel_readback_copy.h"
 #include "common/scope_exit.h"
@@ -321,6 +322,7 @@ private:
     }
 
     void PopAsyncFlushes() {
+        const FrameLog::Part frame_part{FrameTime::Readback};
         {
             std::scoped_lock lock{texture_cache.mutex};
             texture_cache.PopAsyncFlushes();

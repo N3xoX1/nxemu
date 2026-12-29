@@ -20,6 +20,7 @@
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/guest_memory.h"
@@ -407,6 +408,7 @@ void TextureCache<P>::CancelGCReadback(ImageId id)
 template <class P>
 uint64_t TextureCache<P>::FinishGCReadbacks()
 {
+    const FrameLog::Part frame_part{FrameTime::Memory};
     gc_removed_views.clear();
     const uint64_t evicted_bytes = PollGCReadbacks();
     if (evicted_bytes != 0)
@@ -435,6 +437,7 @@ void TextureCache<P>::InvalidateCollectedImages()
 template <class P>
 uint64_t TextureCache<P>::RunGarbageCollector()
 {
+    const FrameLog::Part frame_part{FrameTime::Memory};
     gc_removed_views.clear();
     uint64_t evicted_bytes = PollGCReadbacks();
     const size_t queued_before = gc_readbacks.size();
@@ -571,11 +574,11 @@ uint64_t TextureCache<P>::RunGarbageCollector()
             }
             if constexpr (SUPPORTS_ASYNC_GC)
             {
-                if (!aggressive_mode && image.unswizzled_size_bytes > 0 &&
-                    image.unswizzled_size_bytes <= GC_READBACK_LIMIT)
+                // The readback queue is full, or too small for this image
+                const bool fits_in_queue = image.unswizzled_size_bytes > 0 &&
+                                           image.unswizzled_size_bytes <= GC_READBACK_LIMIT;
+                if (!memory_levels.MayWaitForReadback(total_used_memory, fits_in_queue))
                 {
-                    // Async GC readback queue is saturated; defer eviction to a later
-                    // tick instead of stalling the GPU with a synchronous Finish().
                     return false;
                 }
             }
@@ -4175,6 +4178,7 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
         // Only upload modified images
         return;
     }
+    const FrameLog::Part frame_part{FrameTime::Textures};
     const DirtySpanTracker pending_dirty = image.dirty_spans;
     const uint64_t pending_serial = image.guest_readback_serial;
     ClearDirtySpans(image);
@@ -4671,6 +4675,7 @@ void TextureCache<P>::CancelAsyncDecode(ImageId image_id)
 template <class P>
 void TextureCache<P>::TickAsyncDecode()
 {
+    const FrameLog::Part frame_part{FrameTime::Textures};
     bool has_uploads{};
     std::vector<std::shared_ptr<AsyncDecodeContext>>::iterator i = async_decodes.begin();
     for (; i != async_decodes.end(); ++i)
@@ -4790,6 +4795,7 @@ template <class P>
 ImageId TextureCache<P>::InsertImage(const ImageInfo & info, GPUVAddr gpu_addr,
                                      RelaxedOptions options, bool discard_contents)
 {
+    const FrameLog::Part frame_part{FrameTime::Textures};
     std::optional<DAddr> cpu_addr = gpu_memory->GpuToCpuAddress(gpu_addr);
     if (!cpu_addr)
     {
@@ -4973,9 +4979,17 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
     for (const ImageId overlap_id : join_ignore_textures)
     {
         Image & overlap = slot_images[overlap_id];
-        if (True(overlap.flags & ImageFlagBits::GpuModified))
+        // The new image takes this one's place without a copy between them: what the GPU wrote goes
+        // through guest memory. A remapped image no longer has any there.
+        if (!discard_contents && False(overlap.flags & ImageFlagBits::Remapped) &&
+            overlap.IsSafeDownload())
         {
-            UNIMPLEMENTED();
+            AsyncBuffer map = runtime.DownloadStagingBuffer(overlap.unswizzled_size_bytes);
+            const boost::container::small_vector<BufferImageCopy, 16> copies =
+                FullDownloadCopies(overlap.info);
+            overlap.DownloadMemory(map, copies);
+            runtime.FinishMidDraw();
+            WriteBackImage(*gpu_memory, overlap, copies, map.mapped_span);
         }
         if (True(overlap.flags & ImageFlagBits::Tracked))
         {

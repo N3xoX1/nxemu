@@ -154,11 +154,20 @@ Swapchain::AcquireResult Swapchain::AcquireNextImage(uint64_t timeout_ns) {
     return AcquireResult::Acquired;
 }
 
-bool Swapchain::Present(VkSemaphore render_semaphore) {
+bool Swapchain::Present(VkSemaphore render_semaphore, uint64_t present_id) {
     const vk::Queue present_queue{device.GetPresentQueue()};
+    const VkPresentIdKHR present_ids{
+        .sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR,
+        .pNext = nullptr,
+        .swapchainCount = 1,
+        .pPresentIds = &present_id,
+    };
+    if (present_id != 0) {
+        last_present_id = present_id;
+    }
     const VkPresentInfoKHR present_info{
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
-        .pNext = nullptr,
+        .pNext = present_id != 0 ? &present_ids : nullptr,
         .waitSemaphoreCount = render_semaphore ? 1U : 0U,
         .pWaitSemaphores = &render_semaphore,
         .swapchainCount = 1,
@@ -201,6 +210,28 @@ bool Swapchain::Present(VkSemaphore render_semaphore) {
         frame_index = 0;
     }
     return result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
+}
+
+bool Swapchain::CanTimePresents() const {
+    return device.CanWaitForPresents() && (present_mode == VK_PRESENT_MODE_FIFO_KHR ||
+                                           present_mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR);
+}
+
+bool Swapchain::WaitForPresent(uint64_t present_id) {
+    // In slices, as the swapchain can only be destroyed between two waits
+    constexpr uint64_t SliceNs = 20'000'000;
+    for (uint32_t slice = 0; slice < 10 && !destroying.load(); ++slice) {
+        std::scoped_lock lock{wait_mutex};
+        if (!swapchain || present_id < first_present_id) {
+            return false;
+        }
+        const VkResult result =
+            device.GetLogical().WaitForPresentKHR(*swapchain, present_id, SliceNs);
+        if (result != VK_TIMEOUT) {
+            return result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR;
+        }
+    }
+    return false;
 }
 
 void Swapchain::CreateSwapchain(const VkSurfaceCapabilitiesKHR& capabilities) {
@@ -280,7 +311,10 @@ void Swapchain::CreateSwapchain(const VkSurfaceCapabilitiesKHR& capabilities) {
     const VkSurfaceCapabilitiesKHR updated_capabilities = physical_device.GetSurfaceCapabilitiesKHR(surface);
     swapchain_ci.imageExtent = ChooseSwapExtent(updated_capabilities, width, height);
     // Don't add code within this and the swapchain creation.
-    swapchain = device.GetLogical().CreateSwapchainKHR(swapchain_ci);
+    {
+        std::scoped_lock lock{wait_mutex};
+        swapchain = device.GetLogical().CreateSwapchainKHR(swapchain_ci);
+    }
 
     extent = swapchain_ci.imageExtent;
 
@@ -308,9 +342,14 @@ void Swapchain::Destroy() {
     // carry binary render semaphore state into a different swapchain.
     render_semaphores.clear();
     images.clear();
+    // The thread that waits for an image must be done with the swapchain
+    destroying.store(true);
+    std::scoped_lock lock{wait_mutex};
+    first_present_id = last_present_id + 1;
     // image_count keeps the last value: the presentation resources sized by it
     // must not be rebuilt for a swapchain that is only gone while minimized.
     swapchain.reset();
+    destroying.store(false);
 }
 
 bool Swapchain::NeedsPresentModeUpdate() const {

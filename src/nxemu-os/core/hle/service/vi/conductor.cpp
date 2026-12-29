@@ -140,7 +140,13 @@ int64_t Conductor::GetNextTicks() const
 
     const float effective_fps =
         60.f / static_cast<float>(m_swap_interval.load(std::memory_order_relaxed));
-    return static_cast<int64_t>(speed_scale * (1000000000.f / effective_fps));
+    const double period = static_cast<double>(speed_scale) * (1000000000.0 / effective_fps);
+    if (speed_scale != 1.f)
+    {
+        return static_cast<int64_t>(period);
+    }
+    // At normal speed, stay with a host display that is slightly slower
+    return static_cast<int64_t>(period * (1.0 + m_system.GetVideo().DisplayStretchPpm() / 1e6));
 }
 
 } // namespace Service::VI

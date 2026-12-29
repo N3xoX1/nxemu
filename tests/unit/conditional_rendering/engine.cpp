@@ -77,6 +77,8 @@ struct Fixture {
  // Commands for the execute side: the test runs single-threaded, so publish right after every
  // call that has one (PublishWords=1) instead of batching like production.
  static constexpr uint32_t PublishWords = 1;
+ static constexpr uint32_t EarlyPublishWords = 1;
+ struct Back { bool IsRunningOut() const { return false; } } back; Back* back_queue=&back;
  Engines::WordStream stream;
  // No register belongs to an IR block here
  std::array<uint8_t,Regs::NUM_REGS> ir_use_indices{};
@@ -97,6 +99,7 @@ struct Fixture {
  std::optional<Regs::ReportSemaphore::Compare> ReadRenderCondition(bool,bool);
  void FrontCallMethod(uint32_t,uint32_t,uint32_t);
  void CallMethod(uint32_t,uint32_t,bool);
+ void PublishRegularly();
  void PushMethod(uint32_t m,uint32_t a){method_sink.emplace_back(m,a);}
  void ConsumeSink(){for(auto [m,a]:method_sink)FrontWrite(m,ProcessShadowRam(m,a));method_sink.clear();}
  void ProcessMacro(uint32_t,const uint32_t*,uint32_t,bool){}

@@ -3292,6 +3292,9 @@ public:
     /// Decode side: hands the queued methods to the GPU thread, or runs them at once without
     /// a decode thread.
     void Publish();
+    /// Hands work to the GPU thread while this side decodes: a large block, or a small one when
+    /// the GPU thread is about to have nothing to run
+    void PublishRegularly();
 
     /// Decode side: queues a draw, with the state of the registers. Inline indices are the ones of
     /// an indexed draw without index buffer.

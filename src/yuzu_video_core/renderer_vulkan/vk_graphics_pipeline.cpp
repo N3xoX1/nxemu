@@ -17,6 +17,7 @@
 #include "common/alignment.h"
 #include "common/bit_field.h"
 #include "yuzu_video_core/address_types.h"
+#include "yuzu_video_core/frame_log.h"
 #include <array>
 #include <cstdint>
 #include "common/div_ceil.h"
@@ -1637,7 +1638,12 @@ GraphicsPipeline* GraphicsPipeline::ConfigureImpl(bool is_indexed, bool is_indir
     }
     const uint64_t pre_rt_view_content = texture_cache.ViewContentSignal();
     if (!updated_render_targets) {
+        const uint64_t bound_tick = scheduler.CurrentTick();
         texture_cache.UpdateRenderTargets(false);
+        if (scheduler.CurrentTick() != bound_tick) [[unlikely]] {
+            // Making a new target waited for the GPU: the new command buffer has no geometry
+            buffer_cache.BindHostGeometryBuffers(is_indexed);
+        }
     }
     if (large_cache_hit) {
         rescaling = RescalingPushConstant(large_cache_hit->rescaling);
@@ -2104,7 +2110,12 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     if (maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets] || changes.view_binding ||
         (had_view_content_change && !texture_cache.AreRenderTargetsClean()) ||
         pub.alias_sync_count != texture_cache.AliasSyncCount()) {
+        const uint64_t bound_tick = scheduler.CurrentTick();
         texture_cache.UpdateRenderTargets(false);
+        if (scheduler.CurrentTick() != bound_tick) [[unlikely]] {
+            // Making a new target waited for the GPU: the new command buffer has no geometry
+            return false;
+        }
     } else {
         texture_cache.MarkRenderTargetsModified();
     }
@@ -2706,6 +2717,7 @@ GraphicsPipeline* GraphicsPipeline::ConfigureVtg(bool is_indexed, bool is_indire
 
     if (runs && !build_complete.load(std::memory_order_acquire)) {
         scheduler.Record([this](vk::CommandBuffer) {
+            const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
             BuildIfQueued();
             std::unique_lock lock{build_mutex};
             build_condvar.wait(lock,
@@ -3021,6 +3033,7 @@ void GraphicsPipeline::ConfigureTransformFeedback(bool is_indexed) {
 
     if (!build_complete.load(std::memory_order_acquire)) {
         scheduler.Record([this](vk::CommandBuffer) {
+            const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
             BuildIfQueued();
             std::unique_lock lock{build_mutex};
             build_condvar.wait(lock,
@@ -3256,6 +3269,7 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
     if (!build_complete.load(std::memory_order_acquire)) {
         // Completion includes failure, so a failed build cannot strand this worker.
         scheduler.Record([this](vk::CommandBuffer) {
+            const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
             BuildIfQueued();
             std::unique_lock lock{build_mutex};
             build_condvar.wait(lock, [this] { return build_complete.load(std::memory_order_acquire); });

@@ -11,6 +11,7 @@
 
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
 #include "yuzu_video_core/gpu_time_status.h"
+#include "yuzu_video_core/frame_log.h"
 
 #include "common/scope_exit.h"
 #include "common/spin_lock.h"
@@ -89,6 +90,7 @@ void Scheduler::Finish(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore)
 
 void Scheduler::WaitWorker() {
     const StallProfile profile{"worker_wait", CurrentTick()};
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Recorder};
     DispatchWork();
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
     const Common::Android::PerformanceHintWait hint_wait;
@@ -481,6 +483,16 @@ uint64_t Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wa
                                                   VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
                                                   WRITE_BARRIER);
             current_upload_cmdbuf.End();
+        }
+        if (device.ReadsBuffersInPlace()) {
+            static constexpr VkMemoryBarrier HOST_BARRIER{
+                .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                .pNext = nullptr,
+                .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+                .dstAccessMask = VK_ACCESS_HOST_READ_BIT,
+            };
+            cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                                   0, HOST_BARRIER);
         }
         gpu_timer->End(cmdbuf, signal_value);
         cmdbuf.End();

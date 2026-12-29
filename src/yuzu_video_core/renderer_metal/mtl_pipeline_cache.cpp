@@ -25,6 +25,7 @@
 #include <cstdint>
 #include "video_settings.h"
 #include "yuzu_video_core/dirty_flags.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/memory_budget.h"
 #include "yuzu_video_core/program_match.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"
@@ -2700,6 +2701,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
     std::string portable_key = CapturePortableGraphicsKey(graphics_key);
     GraphicsEnvironments environments;
     GetGraphicsEnvironments(environments, graphics_key.unique_hashes);
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Shaders};
     std::unique_ptr<GraphicsPipeline> built = CreateGraphicsPipeline(main_pools, graphics_key, environments);
     if (built) {
         built->MarkRequiredForDraw();
@@ -2789,6 +2791,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
         VideoCommon::ComputeEnvironment env{command, *gpu_memory, program_base,
                                             command.program_start};
         env.SetCachedSize(shader->size_bytes);
+        const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Shaders};
         std::unique_ptr<ComputePipeline> built =
             CreateComputePipeline(main_pools, compute_key, env, true, &command);
         if (built) {
