@@ -28,7 +28,7 @@ struct CheatProcessMetadata {
 };
 
 // These are resource limits, not fixed storage allocations.
-inline constexpr std::size_t MaxCheatTextBytes = CheatFileText::MaxBatchBytes;
+inline constexpr std::size_t MaxCheatTextBytes = CHEAT_FILE_TEXT_MAX_BATCH_BYTES;
 inline constexpr std::size_t MaxCheatEntries = 8192;
 inline constexpr std::size_t MaxCheatNameBytes = 1024;
 inline constexpr std::size_t MaxCheatOpcodes = 16384;

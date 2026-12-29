@@ -169,7 +169,7 @@ nxinterface IKProcessPageTable
 };
 
 struct NativeCodeEntry;
-using EmitNceThunkFn = bool (*)(void * ctx, uint64_t thunk_va, uint32_t * out_words, size_t max_words, size_t * out_word_count, NativeCodeEntry * out_restarts, size_t max_restarts, size_t * out_restart_count);
+typedef bool (*EmitNceThunkFn)(void * ctx, uint64_t thunk_va, uint32_t * out_words, size_t max_words, size_t * out_word_count, NativeCodeEntry * out_restarts, size_t max_restarts, size_t * out_restart_count);
 
 nxinterface IKernelProcess
 {
