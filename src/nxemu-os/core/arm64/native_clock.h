@@ -3,14 +3,14 @@
 
 #pragma once
 
-#include "yuzu_common/wall_clock.h"
+#include "core/wall_clock.h"
 #include <cstdint>
 
 namespace Common::Arm64 {
 
 class NativeClock final : public WallClock {
 public:
-    explicit NativeClock();
+    explicit NativeClock(uint64_t host_cntfrq);
 
     std::chrono::nanoseconds GetTimeNS() const override;
 
@@ -26,14 +26,8 @@ public:
 
     bool IsNative() const override;
 
-    static int64_t GetHostCNTFRQ();
-
 public:
     using FactorType = unsigned __int128;
-
-    FactorType GetGuestCNTFRQFactor() const {
-        return guest_cntfrq_factor;
-    }
 
 private:
     FactorType ns_cntfrq_factor;

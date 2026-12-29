@@ -3,16 +3,16 @@
 
 #include "common/steady_clock.h"
 #include <cstdint>
-#include "yuzu_common/wall_clock.h"
+#include "core/wall_clock.h"
 
 #if defined(_M_X64) || defined(ARCHITECTURE_x86_64)
 #include "common/x64/cpu_detect.h"
-#include "yuzu_common/x64/native_clock.h"
+#include "core/x64/native_clock.h"
 #include "common/x64/rdtsc.h"
 #endif
 
 #if defined(_M_ARM64) || defined(ARCHITECTURE_arm64)
-#include "yuzu_common/arm64/native_clock.h"
+#include "core/arm64/native_clock.h"
 #endif
 
 namespace Common {
@@ -55,7 +55,7 @@ public:
     }
 };
 
-std::unique_ptr<WallClock> CreateOptimalClock() {
+std::unique_ptr<WallClock> CreateOptimalClock([[maybe_unused]] uint32_t host_counter_frequency) {
 #if defined(_M_X64) || defined(ARCHITECTURE_x86_64)
     const auto& caps = GetCPUCaps();
 
@@ -68,7 +68,10 @@ std::unique_ptr<WallClock> CreateOptimalClock() {
         return std::make_unique<StandardWallClock>();
     }
 #elif defined(_M_ARM64) || defined(ARCHITECTURE_arm64)
-    return std::make_unique<Arm64::NativeClock>();
+    if (host_counter_frequency == 0) {
+        return std::make_unique<StandardWallClock>();
+    }
+    return std::make_unique<Arm64::NativeClock>(host_counter_frequency);
 #else
     return std::make_unique<StandardWallClock>();
 #endif

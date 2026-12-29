@@ -10,6 +10,9 @@
 #include "nce/patcher.h"
 #include <nxemu-module-spec/operating_system.h>
 
+// The patcher reads the host counter frequency from it, for counter reads this test does not have.
+IModuleSettings * g_settings = nullptr;
+
 namespace
 {
 constexpr uint32_t Switch1MaxSvcId = 0x7F;

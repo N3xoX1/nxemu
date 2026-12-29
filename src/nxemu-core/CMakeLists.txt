@@ -24,6 +24,7 @@ add_library(nxemu_core STATIC
     app_init.cpp
     asserts.cpp
     crash_dump.cpp
+    host_counter.cpp
     logging.cpp
     notification.cpp
     play_time.cpp

@@ -10,10 +10,10 @@
 #include <cstdint>
 #include "common/intrusive_list.h"
 #include "common/uuid.h"
-#include "yuzu_common/wall_clock.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/psc/time/errors.h"
+#include "core/wall_clock.h"
 
 namespace Core {
 class System;

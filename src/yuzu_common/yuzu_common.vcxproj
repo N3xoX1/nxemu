@@ -52,8 +52,6 @@
     <ClInclude Include="string_util.h" />
     <ClInclude Include="thread_worker.h" />
     <ClInclude Include="typed_address.h" />
-    <ClInclude Include="wall_clock.h" />
-    <ClInclude Include="x64\native_clock.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="address_space.cpp" />
@@ -66,8 +64,6 @@
     <ClCompile Include="page_table.cpp" />
     <ClCompile Include="param_package.cpp" />
     <ClCompile Include="string_util.cpp" />
-    <ClCompile Include="wall_clock.cpp" />
-    <ClCompile Include="x64\native_clock.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
