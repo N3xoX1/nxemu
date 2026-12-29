@@ -32,7 +32,7 @@ Conductor::Conductor(Core::System & system, Container & container, DisplayList &
             "ScreenComposition",
             [this](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
                 m_signal.Set();
-                return std::chrono::nanoseconds(this->GetNextTicks());
+                return std::chrono::nanoseconds(this->ScheduleNextFrame());
             });
     } else {
         m_event = Core::Timing::CreateEvent(
@@ -40,7 +40,7 @@ Conductor::Conductor(Core::System & system, Container & container, DisplayList &
             [this](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
                 m_signal.Set();
                 m_system.SpeedLimiter().DoSpeedLimiting(m_system.CoreTiming().GetGlobalTimeUs());
-                return std::chrono::nanoseconds(this->GetNextTicks());
+                return std::chrono::nanoseconds(this->ScheduleNextFrame());
             });
     }
 
@@ -109,6 +109,16 @@ void Conductor::VsyncThread(std::stop_token token)
 
         this->ProcessVsync();
     }
+}
+
+int64_t Conductor::ScheduleNextFrame()
+{
+    // Without a speed limit the game never waits for the screen: these events are too close to each
+    // other to stay awake for each one
+    constexpr int64_t MinPreciseFrameNs = 2'000'000;
+    const int64_t ticks = GetNextTicks();
+    m_event->precise.store(ticks >= MinPreciseFrameNs, std::memory_order_relaxed);
+    return ticks;
 }
 
 int64_t Conductor::GetNextTicks() const
