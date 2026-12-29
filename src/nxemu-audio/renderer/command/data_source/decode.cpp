@@ -13,6 +13,82 @@
 #include "yuzu_common/guest_memory.h"
 #include <nxemu-module-spec/cpu.h>
 
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+#include <arm_neon.h>
+#elif defined(__x86_64__) || defined(_M_X64)
+#include "nxemu-audio/renderer/simd_x64.h"
+#endif
+
+namespace
+{
+void ConvertFloatMonoToPcm16(int16_t * dst, const float * src, uint32_t count) noexcept
+{
+    constexpr float scale_val = static_cast<float>(std::numeric_limits<int16_t>::max());
+    constexpr float min_val = static_cast<float>(std::numeric_limits<int16_t>::min());
+    uint32_t i = 0;
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    const float32x4_t vmax = vdupq_n_f32(scale_val);
+    const float32x4_t vmin = vdupq_n_f32(min_val);
+    for (; i + 8 <= count; i += 8)
+    {
+        const float32x4_t f0 = vmaxq_f32(vmin, vminq_f32(vmax, vmulq_f32(vld1q_f32(src + i), vmax)));
+        const float32x4_t f1 = vmaxq_f32(vmin, vminq_f32(vmax, vmulq_f32(vld1q_f32(src + i + 4), vmax)));
+        vst1q_s16(dst + i, vqmovn_high_s32(vqmovn_s32(vcvtq_s32_f32(f0)), vcvtq_s32_f32(f1)));
+    }
+#elif defined(__x86_64__) || defined(_M_X64)
+    const __m128 vmax = _mm_set1_ps(scale_val);
+    const __m128 vmin = _mm_set1_ps(min_val);
+    for (; i + 8 <= count; i += 8)
+    {
+        const __m128 f0 = _mm_max_ps(vmin, _mm_min_ps(vmax, _mm_mul_ps(_mm_loadu_ps(src + i), vmax)));
+        const __m128 f1 = _mm_max_ps(vmin, _mm_min_ps(vmax, _mm_mul_ps(_mm_loadu_ps(src + i + 4), vmax)));
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(dst + i),
+                         _mm_packs_epi32(_mm_cvttps_epi32(f0), _mm_cvttps_epi32(f1)));
+    }
+#endif
+    constexpr int32_t min_i16{std::numeric_limits<int16_t>::min()};
+    constexpr int32_t max_i16{std::numeric_limits<int16_t>::max()};
+    for (; i < count; ++i)
+    {
+        const int32_t sample{static_cast<int32_t>(src[i] * scale_val)};
+        dst[i] = static_cast<int16_t>(std::clamp(sample, min_i16, max_i16));
+    }
+}
+
+void DeinterleaveStereoInt16(int16_t * dst, const int16_t * src, uint32_t count, uint32_t target_channel) noexcept
+{
+    uint32_t i = 0;
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    for (; i + 16 <= count; i += 16)
+    {
+        const int16x8x2_t d0 = vld2q_s16(src + i * 2);
+        const int16x8x2_t d1 = vld2q_s16(src + (i + 8) * 2);
+        vst1q_s16(dst + i, d0.val[target_channel]);
+        vst1q_s16(dst + i + 8, d1.val[target_channel]);
+    }
+#elif defined(__x86_64__) || defined(_M_X64)
+    const int shift = target_channel == 0 ? 16 : 0;
+    for (; i + 8 <= count; i += 8)
+    {
+        __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i *>(src + i * 2));
+        __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i *>(src + i * 2 + 8));
+        if (shift != 0)
+        {
+            a = _mm_slli_epi32(a, 16);
+            b = _mm_slli_epi32(b, 16);
+        }
+        a = _mm_srai_epi32(a, 16);
+        b = _mm_srai_epi32(b, 16);
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(dst + i), _mm_packs_epi32(a, b));
+    }
+#endif
+    for (; i < count; ++i)
+    {
+        dst[i] = src[i * 2 + target_channel];
+    }
+}
+} // namespace
+
 constexpr uint32_t TempBufferSize = 0x3F00;
 constexpr std::array<uint8_t, 3> PitchBySrcQuality = {4, 8, 4};
 
@@ -51,6 +127,11 @@ static uint32_t DecodePcm(IMemory & memory, std::span<int16_t> out_buffer, const
                 out_buffer[i] = static_cast<int16_t>(std::clamp(sample, min, max));
             }
         }
+        else if (channel_count == 2 && (req.target_channel == 0 || req.target_channel == 1))
+        {
+            DeinterleaveStereoInt16(out_buffer.data(), samples.data(), samples_to_decode,
+                                    static_cast<uint32_t>(req.target_channel));
+        }
         else
         {
             for (uint32_t i = 0; i < samples_to_decode; i++)
@@ -73,11 +154,7 @@ static uint32_t DecodePcm(IMemory & memory, std::span<int16_t> out_buffer, const
 
         if constexpr (std::is_floating_point_v<T>)
         {
-            for (uint32_t i = 0; i < samples_to_decode; i++)
-            {
-                int32_t sample{static_cast<int32_t>(samples[i * channel_count + req.target_channel] * std::numeric_limits<int16_t>::max())};
-                out_buffer[i] = static_cast<int16_t>(std::clamp(sample, min, max));
-            }
+            ConvertFloatMonoToPcm16(out_buffer.data(), samples.data(), samples_to_decode);
         }
         else
         {

@@ -5,6 +5,145 @@
 
 #include "nxemu-audio/renderer/command/resample/resample.h"
 
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+#include <arm_neon.h>
+#elif defined(__x86_64__) || defined(_M_X64)
+#include "nxemu-audio/renderer/simd_x64.h"
+#endif
+
+namespace
+{
+
+// Bit-exact polyphase FIR tap kernels matching FixedPoint<56, 8>:
+// sum_{k=0}^{T-1} trunc((float(input[k]) * lut[k]) * 256.0f) >> 8.
+// Every individual product fits in int32_t (<= 32768 * 1.0 * 256 = 2^23) and the sum of up to 8
+// taps is <= 2^26, well within signed 32-bit range without overflow.
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+inline int32_t Fir4Tap(const int16_t * samples, const float * coeffs) noexcept
+{
+    const float32x4_t s = vcvtq_f32_s32(vmovl_s16(vld1_s16(samples)));
+    const float32x4_t c = vld1q_f32(coeffs);
+    const int32x4_t q = vcvtq_s32_f32(vmulq_n_f32(vmulq_f32(s, c), 256.0f));
+    return vaddvq_s32(q) >> 8;
+}
+
+inline int32_t Fir8Tap(const int16_t * samples, const float * coeffs) noexcept
+{
+    const int16x8_t raw = vld1q_s16(samples);
+    const float32x4_t s0 = vcvtq_f32_s32(vmovl_s16(vget_low_s16(raw)));
+    const float32x4_t s1 = vcvtq_f32_s32(vmovl_high_s16(raw));
+    const int32x4_t q0 = vcvtq_s32_f32(vmulq_n_f32(vmulq_f32(s0, vld1q_f32(coeffs)), 256.0f));
+    const int32x4_t q1 = vcvtq_s32_f32(vmulq_n_f32(vmulq_f32(s1, vld1q_f32(coeffs + 4)), 256.0f));
+    return vaddvq_s32(vaddq_s32(q0, q1)) >> 8;
+}
+#elif defined(__x86_64__) || defined(_M_X64)
+#if defined(_MSC_VER) && !defined(__clang__)
+#define NXEMU_RESAMPLE_ISA(isa) __declspec(noinline)
+#else
+#define NXEMU_RESAMPLE_ISA(isa) __attribute__((target(isa), noinline))
+#endif
+
+inline int32_t HSum4Sse2(__m128i v) noexcept
+{
+    const __m128i hi = _mm_unpackhi_epi64(v, v);
+    const __m128i sum2 = _mm_add_epi32(v, hi);
+    const __m128i sum1 = _mm_add_epi32(sum2, _mm_shuffle_epi32(sum2, 0x55));
+    return _mm_cvtsi128_si32(sum1);
+}
+
+inline void Resample4TapSse2(int32_t * output, const int16_t * input, const float * lut,
+                             const Common::FixedPoint<49, 15> & sample_rate_ratio,
+                             Common::FixedPoint<49, 15> & fraction, uint32_t samples_to_write) noexcept
+{
+    const __m128 scale = _mm_set1_ps(256.0f);
+    const __m128i zero = _mm_setzero_si128();
+    uint32_t read_index{0};
+    for (uint32_t i = 0; i < samples_to_write; i++)
+    {
+        const int64_t lut_index{(fraction.get_frac() >> 8) * 4};
+        const __m128i raw = _mm_loadl_epi64(reinterpret_cast<const __m128i *>(input + read_index));
+        const __m128i s32 = _mm_srai_epi32(_mm_unpacklo_epi16(zero, raw), 16);
+        const __m128 prod = _mm_mul_ps(_mm_cvtepi32_ps(s32), _mm_loadu_ps(lut + lut_index));
+        const __m128i q = _mm_cvttps_epi32(_mm_mul_ps(prod, scale));
+        output[i] = HSum4Sse2(q) >> 8;
+        fraction += sample_rate_ratio;
+        read_index += static_cast<uint32_t>(fraction.to_int_floor());
+        fraction.clear_int();
+    }
+}
+
+NXEMU_RESAMPLE_ISA("sse4.1")
+inline void Resample4TapSse41(int32_t * output, const int16_t * input, const float * lut,
+                              const Common::FixedPoint<49, 15> & sample_rate_ratio,
+                              Common::FixedPoint<49, 15> & fraction, uint32_t samples_to_write) noexcept
+{
+    const __m128 scale = _mm_set1_ps(256.0f);
+    uint32_t read_index{0};
+    for (uint32_t i = 0; i < samples_to_write; i++)
+    {
+        const int64_t lut_index{(fraction.get_frac() >> 8) * 4};
+        const __m128i s32 = _mm_cvtepi16_epi32(
+            _mm_loadl_epi64(reinterpret_cast<const __m128i *>(input + read_index)));
+        const __m128 prod = _mm_mul_ps(_mm_cvtepi32_ps(s32), _mm_loadu_ps(lut + lut_index));
+        const __m128i q = _mm_cvttps_epi32(_mm_mul_ps(prod, scale));
+        output[i] = HSum4Sse2(q) >> 8;
+        fraction += sample_rate_ratio;
+        read_index += static_cast<uint32_t>(fraction.to_int_floor());
+        fraction.clear_int();
+    }
+}
+
+inline void Resample8TapSse2(int32_t * output, const int16_t * input, const float * lut,
+                             const Common::FixedPoint<49, 15> & sample_rate_ratio,
+                             Common::FixedPoint<49, 15> & fraction, uint32_t samples_to_write) noexcept
+{
+    const __m128 scale = _mm_set1_ps(256.0f);
+    const __m128i zero = _mm_setzero_si128();
+    uint32_t read_index{0};
+    for (uint32_t i = 0; i < samples_to_write; i++)
+    {
+        const int64_t lut_index{(fraction.get_frac() >> 8) * 8};
+        const __m128i raw = _mm_loadu_si128(reinterpret_cast<const __m128i *>(input + read_index));
+        const __m128i lo32 = _mm_srai_epi32(_mm_unpacklo_epi16(zero, raw), 16);
+        const __m128i hi32 = _mm_srai_epi32(_mm_unpackhi_epi16(zero, raw), 16);
+        const __m128 p0 = _mm_mul_ps(_mm_cvtepi32_ps(lo32), _mm_loadu_ps(lut + lut_index));
+        const __m128 p1 = _mm_mul_ps(_mm_cvtepi32_ps(hi32), _mm_loadu_ps(lut + lut_index + 4));
+        const __m128i q = _mm_add_epi32(_mm_cvttps_epi32(_mm_mul_ps(p0, scale)),
+                                        _mm_cvttps_epi32(_mm_mul_ps(p1, scale)));
+        output[i] = HSum4Sse2(q) >> 8;
+        fraction += sample_rate_ratio;
+        read_index += static_cast<uint32_t>(fraction.to_int_floor());
+        fraction.clear_int();
+    }
+}
+
+NXEMU_RESAMPLE_ISA("avx2")
+inline void Resample8TapAvx2(int32_t * output, const int16_t * input, const float * lut,
+                             const Common::FixedPoint<49, 15> & sample_rate_ratio,
+                             Common::FixedPoint<49, 15> & fraction, uint32_t samples_to_write) noexcept
+{
+    const __m256 scale = _mm256_set1_ps(256.0f);
+    uint32_t read_index{0};
+    for (uint32_t i = 0; i < samples_to_write; i++)
+    {
+        const int64_t lut_index{(fraction.get_frac() >> 8) * 8};
+        const __m256i s32 = _mm256_cvtepi16_epi32(
+            _mm_loadu_si128(reinterpret_cast<const __m128i *>(input + read_index)));
+        const __m256 prod = _mm256_mul_ps(_mm256_cvtepi32_ps(s32), _mm256_loadu_ps(lut + lut_index));
+        const __m256i q = _mm256_cvttps_epi32(_mm256_mul_ps(prod, scale));
+        const __m128i sum4 = _mm_add_epi32(_mm256_castsi256_si128(q), _mm256_extracti128_si256(q, 1));
+        output[i] = HSum4Sse2(sum4) >> 8;
+        fraction += sample_rate_ratio;
+        read_index += static_cast<uint32_t>(fraction.to_int_floor());
+        fraction.clear_int();
+    }
+    _mm256_zeroupper();
+}
+#undef NXEMU_RESAMPLE_ISA
+#endif
+
+} // namespace
+
 static void ResampleLowQuality(std::span<int32_t> output, std::span<const int16_t> input, const Common::FixedPoint<49, 15> & sample_rate_ratio, Common::FixedPoint<49, 15> & fraction, const uint32_t samples_to_write)
 {
     if (sample_rate_ratio == 1.0f)
@@ -296,6 +435,20 @@ static void ResampleNormalQuality(std::span<int32_t> output, std::span<const int
         lut = lut2;
     }
 
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    uint32_t read_index{0};
+    for (uint32_t i = 0; i < samples_to_write; i++)
+    {
+        const int64_t lut_index{(fraction.get_frac() >> 8) * 4};
+        output[i] = Fir4Tap(input.data() + read_index, lut.data() + lut_index);
+        fraction += sample_rate_ratio;
+        read_index += static_cast<uint32_t>(fraction.to_int_floor());
+        fraction.clear_int();
+    }
+#elif defined(__x86_64__) || defined(_M_X64)
+    static const auto kernel = AudioCore::Renderer::X64Simd::DetectFeatures().sse41 ? Resample4TapSse41 : Resample4TapSse2;
+    kernel(output.data(), input.data(), lut.data(), sample_rate_ratio, fraction, samples_to_write);
+#else
     uint32_t read_index{0};
     for (uint32_t i = 0; i < samples_to_write; i++)
     {
@@ -309,6 +462,7 @@ static void ResampleNormalQuality(std::span<int32_t> output, std::span<const int
         read_index += static_cast<uint32_t>(fraction.to_int_floor());
         fraction.clear_int();
     }
+#endif
 }
 
 static void ResampleHighQuality(std::span<int32_t> output, std::span<const int16_t> input, const Common::FixedPoint<49, 15> & sample_rate_ratio, Common::FixedPoint<49, 15> & fraction, const uint32_t samples_to_write)
@@ -847,6 +1001,20 @@ static void ResampleHighQuality(std::span<int32_t> output, std::span<const int16
         lut = lut1;
     }
 
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    uint32_t read_index{0};
+    for (uint32_t i = 0; i < samples_to_write; i++)
+    {
+        const int64_t lut_index{(fraction.get_frac() >> 8) * 8};
+        output[i] = Fir8Tap(input.data() + read_index, lut.data() + lut_index);
+        fraction += sample_rate_ratio;
+        read_index += static_cast<uint32_t>(fraction.to_int_floor());
+        fraction.clear_int();
+    }
+#elif defined(__x86_64__) || defined(_M_X64)
+    static const auto kernel = AudioCore::Renderer::X64Simd::DetectFeatures().avx2 ? Resample8TapAvx2 : Resample8TapSse2;
+    kernel(output.data(), input.data(), lut.data(), sample_rate_ratio, fraction, samples_to_write);
+#else
     uint32_t read_index{0};
     for (uint32_t i = 0; i < samples_to_write; i++)
     {
@@ -864,6 +1032,7 @@ static void ResampleHighQuality(std::span<int32_t> output, std::span<const int16
         read_index += static_cast<uint32_t>(fraction.to_int_floor());
         fraction.clear_int();
     }
+#endif
 }
 
 void Resample(std::span<int32_t> output, std::span<const int16_t> input, const Common::FixedPoint<49, 15> & sample_rate_ratio, Common::FixedPoint<49, 15> & fraction, const uint32_t samples_to_write, const SrcQuality src_quality)
