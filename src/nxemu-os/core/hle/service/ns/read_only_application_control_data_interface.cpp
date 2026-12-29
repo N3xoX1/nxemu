@@ -23,11 +23,11 @@ namespace Service::NS
 
 namespace {
 Result ReadControlData(Core::System& system, uint64_t application_id, std::vector<uint8_t>& data) {
-    data.resize(ApplicationControlData::MaxSize);
+    data.resize(APPLICATION_CONTROL_DATA_MAX_SIZE);
     uint32_t actual_size{};
     const auto status = system.GetSystemloader().GetPMControlData(application_id, data.data(),
         static_cast<uint32_t>(data.size()), actual_size);
-    if (status != LoaderResultStatus::Success || actual_size < ApplicationControlData::NacpSize ||
+    if (status != LoaderResultStatus::Success || actual_size < APPLICATION_CONTROL_DATA_NACP_SIZE ||
         actual_size > data.size()) {
         LOG_ERROR(Service_NS, "Control-data read failed: application_id={:016X}, status={}, size={:#x}",
                   application_id, static_cast<uint32_t>(status), actual_size);
@@ -79,7 +79,7 @@ void IReadOnlyApplicationControlDataInterface::ReplyApplicationControlData(HLERe
     // The two flag bytes are padding in the legacy command and must be ignored there.
     IPC::RequestParser parser{ctx};
     const auto input = parser.PopRaw<Input>();
-    std::vector<uint8_t> buffer(std::min(ctx.GetWriteBufferSize(), size_t{ApplicationControlData::MaxSize}));
+    std::vector<uint8_t> buffer(std::min(ctx.GetWriteBufferSize(), size_t{APPLICATION_CONTROL_DATA_MAX_SIZE}));
     ControlDataResponse response;
     const OutBuffer<BufferAttr_HipcMapAlias> output{std::span<uint8_t>{buffer}};
     const Result result = modern
