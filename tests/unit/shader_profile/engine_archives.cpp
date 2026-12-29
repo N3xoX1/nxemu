@@ -719,6 +719,18 @@ void CheckProgress() {
         Require(stopped, "search cancelled");
     }
 }
+// Closing the game waits for the search: it must not look into every file first.
+void CheckCancelledAmongManyFiles() {
+    constexpr size_t Files = 1000, Stop = 10;
+    std::atomic<size_t> reads{};
+    LooseFiles files;
+    for (size_t i = 0; i < Files; ++i)
+        files.romfs.push_back({"file" + std::to_string(i) + ".bin", 64, [&](uint64_t, uint64_t size) { ++reads; return std::string(size, '\0'); }});
+    bool stopped = false;
+    try { HarvestPrograms(files, [&](size_t, size_t) { return reads < Stop; }); }
+    catch (const std::runtime_error &) { stopped = true; }
+    Require(stopped && reads <= Stop, "a search among many files stops at once");
+}
 // A frame that names a dictionary of the game is decoded with it, also where no locator can name either.
 void CheckZstdDictionary() {
     const std::string_view hex =
@@ -799,5 +811,6 @@ int main() try {
     CheckZstdFrames();
     CheckBareControls();
     CheckProgress();
+    CheckCancelledAmongManyFiles();
     std::cout << "engine archives verified\n";
 } catch (const std::exception & error) { std::cerr << error.what() << '\n'; return 1; }
