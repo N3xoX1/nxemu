@@ -537,6 +537,12 @@ void RasterizerMetal::ConfigureGraphicsResources(
     // memory, so sampling it returns pre-pass contents.
     m_texture_cache.CheckFeedbackLoop(
         std::span<const VideoCommon::ImageViewInOut>(views.data(), views.size()));
+    // What this draw reads through a table is unknown, and what it writes may have been read
+    // before the guest's barrier.
+    if (m_texture_cache_runtime.IsReadBarrierPending() &&
+        (runtime_table != nullptr || pipeline.HasStorageWrites())) {
+        m_scheduler.RequestOutsideRenderPassOperationContext();
+    }
 
     {
         size_t texel_view_it = 0;

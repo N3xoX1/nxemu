@@ -83,8 +83,19 @@ public:
         return scheduler.RenderPassEndTick();
     }
 
+    /// The guest wants to read what the open pass wrote. The pass ends only when a draw does.
+    void DeferReadBarrier() noexcept {
+        read_barrier_tick = scheduler.RenderPassEndTick();
+    }
+    [[nodiscard]] bool IsReadBarrierPending() const noexcept {
+        return read_barrier_tick == scheduler.RenderPassEndTick();
+    }
+
     Scheduler& scheduler;
     StagingBufferPool& staging_pool;
+
+private:
+    uint64_t read_barrier_tick{~uint64_t{0}};
 };
 
 /// Device buffers that image conversions copy through, one for each power of two. A buffer leaves

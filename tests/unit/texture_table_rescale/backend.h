@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -125,9 +126,20 @@ struct Runtime {
     void CopyImageMSAA(Image&, Image&, std::span<const VideoCommon::ImageCopy>) {}
     template <typename Framebuffer, typename ImageView>
     void ConvertImage(Framebuffer*, ImageView&, ImageView&) {}
-    void BarrierFeedbackLoop() {}
+    /// Render passes ended so far
+    uint64_t passes{};
+    std::optional<uint64_t> read_barrier;
+    void BarrierFeedbackLoop() {
+        ++passes;
+    }
     uint64_t AttachmentBarrierTick() const {
-        return 0;
+        return passes;
+    }
+    void DeferReadBarrier() {
+        read_barrier = passes;
+    }
+    bool IsReadBarrierPending() const {
+        return read_barrier == passes;
     }
 };
 

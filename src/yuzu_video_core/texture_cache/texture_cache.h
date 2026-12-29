@@ -1057,7 +1057,8 @@ void TextureCache<P>::FillComputeImageViews(std::span<ImageViewInOut> views)
 template <class P>
 void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
 {
-    if (!videoSettings.barrier_feedback_loops || views.empty())
+    // The setting skips the loops a game does not ask for, not the reads after its barriers
+    if ((!videoSettings.barrier_feedback_loops && !runtime.IsReadBarrierPending()) || views.empty())
     {
         return;
     }
@@ -1181,6 +1182,17 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
     {
         runtime.BarrierFeedbackLoop();
     }
+}
+
+template <class P>
+bool TextureCache<P>::DeferReadBarrier()
+{
+    if (last_rt_written_tick != runtime.AttachmentBarrierTick() + 1)
+    {
+        return false;
+    }
+    runtime.DeferReadBarrier();
+    return true;
 }
 
 namespace {
@@ -3089,6 +3101,10 @@ bool TextureCache<P>::BlitImage(const VideoCommon::IR::BlitSurface & dst,
     const ImageId dst_id = images.dst_id;
     const ImageId src_id = images.src_id;
 
+    if (runtime.IsReadBarrierPending())
+    {
+        runtime.BarrierFeedbackLoop();
+    }
     PrepareImage(src_id, false, false);
     PrepareImage(dst_id, true, false);
 

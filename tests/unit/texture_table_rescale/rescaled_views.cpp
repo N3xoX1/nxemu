@@ -823,12 +823,53 @@ void EvictedReuploadAndAccount() {
           "re-uploading an evicted texture increments the re-upload counter");
 }
 
+/// A barrier of the game ends the pass at the first draw that reads what the pass wrote, and only
+/// there. The setting that skips the loops a game does not ask for changes nothing to it.
+void PassKeptAtBarrier() {
+    for (const bool every_loop : {true, false}) {
+        videoSettings.barrier_feedback_loops = every_loop;
+        Fixture f;
+        f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+        f.WriteTexture(1, MakeTexture(OTHER_ADDRESS, TARGET_HEIGHT));
+        f.WriteTexture(2, MakeTexture(SHARED_ADDRESS, TEXTURE_HEIGHT));
+        f.targets.colors[0] =
+            Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+        f.BindTargets();
+        // Whether a draw that samples the texture ends the pass
+        const auto ends_pass = [&](uint32_t index, bool dimensions_only = false) {
+            std::array<ImageViewInOut, 1> views{
+                {{.index = index, .dimensions_only = dimensions_only}}};
+            f.cache->SynchronizeGraphicsDescriptors();
+            f.cache->FillGraphicsImageViews<true>(views);
+            const uint64_t before = f.runtime.passes;
+            f.cache->CheckFeedbackLoop(views);
+            return f.runtime.passes != before;
+        };
+        Check(!f.cache->DeferReadBarrier(), "a pass with writes the cache does not know has to end");
+        Check(!ends_pass(0), "nothing was written yet");
+
+        f.cache->MarkRenderTargetsWritten(1, false);
+        Check(f.cache->DeferReadBarrier() && f.runtime.passes == 0, "the barrier keeps the pass");
+        Check(!ends_pass(1), "a draw reading another texture keeps it");
+        Check(!ends_pass(0, true), "so does a draw reading only the size of the target");
+        f.cache->MarkRenderTargetsWritten(1, false);
+        Check(ends_pass(0), "a draw reading the target ends it");
+        Check(!ends_pass(0), "the next one reads what is in memory");
+
+        f.cache->MarkRenderTargetsWritten(1, false);
+        Check(f.cache->DeferReadBarrier() && ends_pass(2), "so does one reading an alias of it");
+        f.cache->MarkRenderTargetsWritten(1, false);
+        Check(ends_pass(0) == every_loop, "without a barrier the setting decides");
+    }
+    videoSettings.barrier_feedback_loops = true;
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 24> SCENARIOS{{
+constexpr std::array<Scenario, 25> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -853,6 +894,7 @@ constexpr std::array<Scenario, 24> SCENARIOS{{
     {"evicted_overlaps_stay_under_the_limit", EvictedOverlapsStayUnderTheLimit},
     {"evicted_overlaps_are_spread", EvictedOverlapsAreSpread},
     {"evicted_reupload_and_account", EvictedReuploadAndAccount},
+    {"pass_kept_at_barrier", PassKeptAtBarrier},
 }};
 
 } // namespace

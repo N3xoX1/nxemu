@@ -237,6 +237,11 @@ public:
 
     /// Marks that the latest recorded command already established an execution barrier
     /// from all earlier pipeline stages to ALL_COMMANDS_BIT.
+    /// Stages the barrier at the end of the open pass waits for, on top of its attachments.
+    void WaitAtPassEnd(VkPipelineStageFlags stages) noexcept {
+        pass_end_stages |= stages;
+    }
+
     void MarkExecutionIdle() noexcept {
         execution_idle_epoch = record_epoch;
     }
@@ -500,6 +505,7 @@ private:
 
     uint32_t num_renderpass_images = 0;
     bool transform_feedback_counters_written = false;
+    VkPipelineStageFlags pass_end_stages = 0;
     uint64_t render_pass_end_tick = 0;
     uint64_t record_epoch = 0;
     uint64_t context_epoch = 0;

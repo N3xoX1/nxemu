@@ -275,6 +275,10 @@ public:
     }
 
     /// True when the shaders write to buffers or images, on top of the render targets.
+    [[nodiscard]] bool UsesTextureTable() const noexcept {
+        return uses_texture_table;
+    }
+
     [[nodiscard]] bool WritesStorage() const noexcept {
         return writes_storage;
     }

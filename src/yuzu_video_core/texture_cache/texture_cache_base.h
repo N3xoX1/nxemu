@@ -428,6 +428,10 @@ public:
     /// Handle feedback loops during draws.
     void CheckFeedbackLoop(std::span<const ImageViewInOut> views);
 
+    /// Leaves a guest barrier to the next draws. False when the open pass has to end now:
+    /// CheckFeedbackLoop does not know what it wrote.
+    [[nodiscard]] bool DeferReadBarrier();
+
     /// Marks the render targets a draw writes, for the feedback loop checks of later draws.
     void MarkRenderTargetsWritten(uint32_t color_mask, bool depth);
 

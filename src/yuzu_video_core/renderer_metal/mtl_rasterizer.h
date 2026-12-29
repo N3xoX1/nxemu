@@ -137,6 +137,9 @@ public:
                                                       uint32_t* unscaled_height = nullptr);
 
 private:
+    /// Ends the open pass at a guest barrier, or leaves that to the next draws when they can tell.
+    void EndPassAtBarrier();
+
     friend class VideoCommon::RasterizerCore<RasterizerMetal>;
 
     // What RasterizerCore asks
