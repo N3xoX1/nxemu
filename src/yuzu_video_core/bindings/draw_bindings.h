@@ -60,7 +60,6 @@ private:
 
 inline constexpr size_t NUM_STAGES = 5;
 inline constexpr size_t NUM_UNIFORM_SLOTS = 18;
-inline constexpr size_t MAX_WATCHED_SLOTS = NUM_STAGES * NUM_UNIFORM_SLOTS;
 
 /// Per-channel uniform slot bind versions and a compact ring buffer of CBData device-address
 /// writes. Zero work on draws when nothing changed; pipelines only check their own 3-8 watched

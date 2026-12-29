@@ -25,7 +25,7 @@
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
-#include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
+#include "yuzu_video_core/numeric_type_variants.h"
 
 namespace VideoCore {
 class ShaderNotify;
@@ -47,9 +47,6 @@ enum class PipelineStage : size_t {
 };
 
 constexpr size_t NUM_PIPELINE_STAGES = static_cast<size_t>(PipelineStage::Count);
-
-/// Stages the render pipeline itself is built from.
-constexpr size_t NUM_RENDER_PIPELINE_STAGES = 2;
 
 /// Maxwell program index backing each Metal stage. The buffer cache is indexed
 /// by Maxwell stage (VertexB 0, Geometry 3, Fragment 4) and not by PipelineStage.
@@ -213,12 +210,6 @@ public:
         return use_slot_tables;
     }
 
-    /// Whether the vertex stage samples/reads textures or images that a prior
-    /// render pass's attachments may have written.
-    [[nodiscard]] bool VertexReadsTextures() const noexcept {
-        return vertex_reads_textures;
-    }
-
     /// Whether the vertex stage reads SSBOs, texel buffers, or global memory
     /// that a prior render pass's fragment storage writes may have modified.
     [[nodiscard]] bool VertexReadsBuffers() const noexcept {
@@ -285,7 +276,7 @@ public:
             if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
                 return expected;
             }
-            return Vulkan::PixelFormatNumericType(format_at(id));
+            return VideoCommon::PixelFormatNumericType(format_at(id));
         };
         if (numeric_variants->Matches(type_at)) {
             numeric_variants->active = nullptr;
@@ -381,15 +372,6 @@ public:
         return std::atomic_ref<uint32_t>(words[1]).load(std::memory_order_relaxed) == 0;
     }
 
-    /// Whether the guest declared a geometry stage this pipeline runs without,
-    /// so the draw path can report it per draw rather than per compile.
-    void SetDroppedGeometry() noexcept {
-        dropped_geometry = true;
-    }
-    [[nodiscard]] bool DroppedGeometry() const noexcept {
-        return dropped_geometry;
-    }
-
     /// The guest vertex program as a capture kernel (for transform feedback).
     /// Null until the build finishes, and stays null if it failed.
     [[nodiscard]] MTL::ComputePipelineState* CaptureHandle() const noexcept {
@@ -414,11 +396,6 @@ private:
     [[nodiscard]] bool BuildGeometryPipelines();
     [[nodiscard]] bool BuildVtgPipelines();
     [[nodiscard]] Owned<MTL::VertexDescriptor> BuildVertexDescriptor() const;
-    /// The capture kernel's equivalent of the vertex descriptor. Mirrors
-    /// MTLVertexDescriptor except step functions run against the dispatch grid.
-    /// Unused right now, the capture kernel fetches its attributes manually
-    /// (InjectManualVertexFetch) instead of taking them through stage_in.
-    [[nodiscard]] Owned<MTL::StageInputOutputDescriptor> BuildStageInputDescriptor() const;
     void SignalBuilt();
 
     const Device& device;
@@ -438,7 +415,6 @@ private:
     bool has_storage_writes{};
     bool has_vertex_storage_writes{};
     bool use_slot_tables{};
-    bool vertex_reads_textures{};
     bool vertex_reads_buffers{};
     bool binds_only_uniform_buffers{};
     bool has_stable_bindings{};
@@ -446,7 +422,7 @@ private:
     uint32_t enabled_vertex_slots{};
     VideoCommon::Bindings::WatchedSlotTable watched_slots;
     mutable std::unique_ptr<PublishedHandles> published_handles;
-    struct NumericVariants : Vulkan::NumericTypeVariantCache<GraphicsPipeline> {
+    struct NumericVariants : VideoCommon::NumericTypeVariantCache<GraphicsPipeline> {
         NumericVariantBuilder builder;
     };
     std::unique_ptr<NumericVariants> numeric_variants;
@@ -456,7 +432,6 @@ private:
     /// Null unless this pipeline captures transform feedback.
     std::unique_ptr<GeometryEmulation> geometry;
     std::unique_ptr<VtgEmulation> vtg;
-    bool dropped_geometry{};
     bool required_for_draw{};
     uint64_t recipe_prefix{};
     std::shared_ptr<std::string> portable_record_id;

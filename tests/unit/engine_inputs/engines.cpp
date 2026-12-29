@@ -303,13 +303,16 @@ template <typename T>
 void TestQuadIndices() {
     const std::array<T, 9> indices{90, 91, 92, 93, 94, 95, 96, 97, 98};
     const auto* const bytes = reinterpret_cast<const std::uint8_t*>(indices.data());
-    for (const bool is_strip : {false, true}) {
+    for (const std::uint32_t which : {0u, 1u, 2u, 3u}) {
+        const bool is_strip = (which & 1) != 0;
+        const bool last = (which & 2) != 0;
         const std::uint32_t step = Vulkan::QuadStep(is_strip);
         const std::uint32_t quads = Vulkan::QuadCount(8, is_strip);
-        const std::array<std::uint32_t, 6> corners = Vulkan::QuadCorners(is_strip, false);
+        const std::array<std::uint32_t, 6> corners = Vulkan::QuadCorners(is_strip, last);
         std::vector<std::uint32_t> out(quads * 6 + 1, 0xDEAD);
         // One index in: not aligned for the wider types either
-        Vulkan::ExpandQuadIndices<T>(bytes + sizeof(T), quads, step, corners, out.data());
+        VideoCommon::ExpandGuestIndices(is_strip ? VideoCommon::IndexExpansion::QuadStrip : VideoCommon::IndexExpansion::Quads,
+                                        last, bytes + sizeof(T), sizeof(T), 8, 0, out.data());
         for (std::uint32_t i = 0; i < quads * 6; ++i) {
             Check(out[i] == 91 + i / 6 * step + corners[i % 6], "the values of the guest, from the first index");
         }

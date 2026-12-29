@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include "common/json.h"
+#include "yuzu_video_core/shader_profile.h"
+#include "yuzu_video_core/shader_profile_journal.h"
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -42,6 +44,11 @@ struct ExportReport
 };
 // Throws on cancellation/error; publication is atomic and never replaces an output.
 ExportReport Export(const ExportOptions & options);
+// Keeps what an import found of each version, so that exporting it later neither loses a recipe nor
+// searches the game again. entries: the imported recipes of each version, by its context.
+void SaveImportedRecipes(const std::filesystem::path & cache, uint64_t title, const std::filesystem::path & file,
+                         std::string_view current_context, const std::vector<Recipe> & recipes,
+                         const std::map<std::string, std::vector<Journal::Entry>> & entries);
 // Environment ids from content only (sorted maps, no header digest), with
 // shader keys renamed by `shaders`; environments of `dropped` shaders and the
 // recipes using them are removed.

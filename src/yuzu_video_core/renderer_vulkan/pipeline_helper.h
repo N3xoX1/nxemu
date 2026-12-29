@@ -555,4 +555,94 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
     }
 }
 
+// Counts the descriptors of a texture table set for its allocator
+inline DescriptorBankInfo TextureTableBankInfo(
+    std::span<const VkDescriptorSetLayoutBinding> bindings) {
+    DescriptorBankInfo bank{};
+    for (const VkDescriptorSetLayoutBinding& binding : bindings) {
+        switch (binding.descriptorType) {
+        case VK_DESCRIPTOR_TYPE_SAMPLER:
+            bank.samplers += binding.descriptorCount;
+            break;
+        case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+            bank.textures += binding.descriptorCount;
+            break;
+        default:
+            bank.sampled_images += binding.descriptorCount;
+            break;
+        }
+    }
+    bank.score = static_cast<int32_t>(bank.textures + bank.sampled_images + bank.samplers);
+    return bank;
+}
+
+inline void WriteTextureTableSet(const vk::Device& device, VkDescriptorSet set,
+                                 std::span<const VkDescriptorSetLayoutBinding> bindings,
+                                 std::span<const VkDescriptorImageInfo> table) {
+    boost::container::small_vector<VkWriteDescriptorSet, 4> writes;
+    const VkDescriptorImageInfo* entries{table.data()};
+    for (const VkDescriptorSetLayoutBinding& binding : bindings) {
+        writes.push_back({
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .pNext = nullptr,
+            .dstSet = set,
+            .dstBinding = binding.binding,
+            .dstArrayElement = 0,
+            .descriptorCount = binding.descriptorCount,
+            .descriptorType = binding.descriptorType,
+            .pImageInfo = entries,
+            .pBufferInfo = nullptr,
+            .pTexelBufferView = nullptr,
+        });
+        entries += binding.descriptorCount;
+    }
+    device.UpdateDescriptorSets(writes, {});
+}
+
+// Appends the entries of one stage in the order its shader declares them: the direct textures,
+// then the runtime samplers. scales gets one value per direct texture.
+template <typename StageInfo>
+void AppendRuntimeTextureTable(TextureCache& texture_cache, const StageInfo& info,
+                               const VideoCommon::RuntimeTextureTable& table,
+                               std::vector<VkDescriptorImageInfo>& entries,
+                               std::vector<uint8_t>& scales) {
+    ImageView& null_view = texture_cache.GetImageView(VideoCommon::NULL_IMAGE_VIEW_ID);
+    for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
+        if (!desc.is_direct) {
+            continue;
+        }
+        const size_t start = entries.size();
+        entries.resize(start + desc.count, VkDescriptorImageInfo{
+                                                .imageView = null_view.Handle(desc.type),
+                                                .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                            });
+        bool is_rescaled = false;
+        for (const auto& [index, id] : table.images) {
+            if (index >= desc.count) {
+                break;
+            }
+            const ImageView& view = texture_cache.GetImageView(id);
+            const VkImageView handle = view.Handle(desc.type);
+            // Entries that the image type of the shader cannot view keep the null view
+            if (handle != VK_NULL_HANDLE &&
+                !VideoCore::Surface::IsPixelFormatInteger(view.format)) {
+                entries[start + index].imageView = handle;
+                is_rescaled |= texture_cache.IsRescaling(view);
+            }
+        }
+        scales.push_back(is_rescaled);
+    }
+    for (uint32_t index = 0; index < info.runtime_sampler_count; ++index) {
+        const VideoCommon::SamplerId id = index < table.samplers.size() ? table.samplers[index]
+                                                      : VideoCommon::NULL_SAMPLER_ID;
+        const Sampler& sampler = texture_cache.GetSampler(id);
+        // The sampled image is unknown here, so the guest anisotropy is kept as is
+        entries.push_back({
+            .sampler = sampler.HasAddedAnisotropy() ? sampler.HandleWithDefaultAnisotropy()
+                                                    : sampler.Handle(),
+            .imageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        });
+    }
+}
+
 } // namespace Vulkan

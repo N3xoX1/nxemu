@@ -8,7 +8,6 @@
 #include <array>
 #include <bit>
 #include <climits>
-#include <cstdlib>
 #include <limits>
 #include <mutex>
 #include <optional>
@@ -19,6 +18,7 @@
 #include "common/alignment.h"
 #include "common/asserts.h"
 #include "module_common/log.h"
+#include "yuzu_video_core/memory_budget.h"
 #include <cstdint>
 
 namespace VideoCommon {
@@ -380,11 +380,7 @@ private:
     }
 
     void LogMemory() const {
-        static const bool profile_memory = [] {
-            const char* const value = std::getenv("NXEMU_MEMORY_PROFILE");
-            return value != nullptr && value[0] == '1';
-        }();
-        if (!profile_memory || frame % 300 != 0) {
+        if (!VideoCommon::IsMemoryProfileEnabled() || frame % 300 != 0) {
             return;
         }
         const auto held_mib = [](const Cache& cache) {

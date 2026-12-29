@@ -10,7 +10,7 @@
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
 
 namespace Vulkan {

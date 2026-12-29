@@ -7,8 +7,8 @@
 #include <limits>
 #include <mutex>
 #include <cstdint>
+#include "core/wall_clock.h"
 #include "yuzu_common/hardware_properties.h"
-#include "yuzu_common/wall_clock.h"
 
 namespace Core::Timing {
 

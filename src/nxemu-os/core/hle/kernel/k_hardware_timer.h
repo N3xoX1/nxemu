@@ -6,7 +6,7 @@
 #include <limits>
 
 #include "core/hle/kernel/k_hardware_timer_base.h"
-#include "yuzu_common/wall_clock.h"
+#include "core/wall_clock.h"
 
 namespace Core::Timing {
 struct EventType;

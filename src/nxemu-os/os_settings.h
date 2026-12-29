@@ -57,6 +57,7 @@ struct OSSettings
     bool uncapped_present;
     uint16_t speed_limit;
     uint16_t global_speed_limit;
+    uint32_t host_counter_frequency;
 
     // Video
     bool use_reactive_flushing;

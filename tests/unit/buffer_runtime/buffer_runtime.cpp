@@ -128,7 +128,7 @@ void TestMoveAhead() {
 /// The conversion as the shaders of both backends write it, one output index at a time.
 uint32_t Reference(IndexExpansion expansion, uint32_t at, uint32_t count) {
     static constexpr uint32_t quads[]{0, 1, 2, 0, 2, 3};
-    static constexpr uint32_t strips[]{0, 3, 1, 0, 2, 3};
+    static constexpr uint32_t strips[]{0, 1, 3, 0, 3, 2};
     switch (expansion) {
     case IndexExpansion::Quads:
         return at / 6 * 4 + quads[at % 6];
@@ -154,7 +154,7 @@ void TestExpansion(IndexExpansion expansion, uint32_t count) {
     std::memcpy(bytes.data() + 1, indices.data(), count * sizeof(T)); // Unaligned on purpose
     const uint32_t total = static_cast<uint32_t>(ExpandedIndexCount(expansion, count));
     std::vector<uint32_t> out(total + 1, 0xDEADBEEF);
-    ExpandGuestIndices(expansion, bytes.data() + 1, sizeof(T), count, 5, out.data());
+    ExpandGuestIndices(expansion, false, bytes.data() + 1, sizeof(T), count, 5, out.data());
     for (uint32_t i = 0; i < total; ++i) {
         const uint32_t from = Reference(expansion, i, count);
         CHECK(from < count && out[i] == indices[from] + 5u);

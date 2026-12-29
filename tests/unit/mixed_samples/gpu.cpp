@@ -279,9 +279,10 @@ void TestQuads(Gpu& gpu, Vulkan::QuadIndexedPass& pass, IndexFormat format) {
             for (const bool last : {false, true}) {
                 const std::uint32_t quads = Vulkan::QuadCount(COUNT, is_strip);
                 std::vector<std::uint32_t> expected(quads * 6);
-                Vulkan::ExpandQuadIndices<T>(
-                    reinterpret_cast<const std::uint8_t*>(indices.data() + first), quads,
-                    Vulkan::QuadStep(is_strip), Vulkan::QuadCorners(is_strip, last), expected.data());
+                VideoCommon::ExpandGuestIndices(
+                    is_strip ? VideoCommon::IndexExpansion::QuadStrip : VideoCommon::IndexExpansion::Quads,
+                    last, reinterpret_cast<const std::uint8_t*>(indices.data() + first), sizeof(T),
+                    COUNT, 0, expected.data());
                 const auto [buffer, offset] = pass.Assemble(
                     format, COUNT, first, source.buffer, static_cast<std::uint32_t>(source.offset),
                     static_cast<std::uint32_t>(size), is_strip, last);

@@ -20,10 +20,34 @@ enum class IndexExpansion : uint8_t {
     LineLoop,
 };
 
-/// Corners of the two triangles of a quad. The order decides which side faces the camera, and has to
-/// be the one of the index conversion shaders of both backends.
-inline constexpr std::array<uint32_t, 6> QUAD_CORNERS{0, 1, 2, 0, 2, 3};
-inline constexpr std::array<uint32_t, 6> QUAD_STRIP_CORNERS{0, 3, 1, 0, 2, 3};
+/// Quads of a quad list or strip of num_vertices vertices.
+[[nodiscard]] constexpr uint32_t QuadCount(uint32_t num_vertices, bool is_strip) noexcept {
+    if (num_vertices < 4) {
+        return 0;
+    }
+    return is_strip ? (num_vertices - 2) / 2 : num_vertices / 4;
+}
+
+/// Vertices from the start of a quad to the start of the next one.
+[[nodiscard]] constexpr uint32_t QuadStep(bool is_strip) noexcept {
+    return is_strip ? 2 : 4;
+}
+
+/// Vertices of a quad that its two triangles are made of. Going around a quad of a list takes its
+/// vertices in order, and a quad of a strip 0, 1, 3, 2: both triangles go the same way around, so
+/// they face as the quad does. Flat values come from the first vertex of a quad or from its last,
+/// which starts or ends both triangles. The hardware splits quads from the first vertex to the
+/// opposite one: only a list whose last vertex provokes has to be split along the other diagonal.
+/// The index conversion shader of Metal has the corners of a first vertex that provokes.
+[[nodiscard]] constexpr std::array<uint32_t, 6> QuadCorners(bool is_strip,
+                                                            bool provoking_last) noexcept {
+    if (is_strip) {
+        return provoking_last ? std::array<uint32_t, 6>{0, 1, 3, 2, 0, 3}
+                              : std::array<uint32_t, 6>{0, 1, 3, 0, 3, 2};
+    }
+    return provoking_last ? std::array<uint32_t, 6>{0, 1, 3, 1, 2, 3}
+                          : std::array<uint32_t, 6>{0, 1, 2, 0, 2, 3};
+}
 
 /// Indices that @p count vertices give. Computed on 64 bits: the count comes from the guest.
 [[nodiscard]] constexpr uint64_t ExpandedIndexCount(IndexExpansion expansion,
@@ -46,14 +70,15 @@ inline constexpr std::array<uint32_t, 6> QUAD_STRIP_CORNERS{0, 3, 1, 0, 2, 3};
 /// Writes the ExpandedIndexCount(expansion, count) indices of @p count vertices, vertex(i) being the
 /// i-th one.
 template <typename Vertex>
-void ExpandIndices(IndexExpansion expansion, uint32_t count, uint32_t* out, Vertex&& vertex) {
+void ExpandIndices(IndexExpansion expansion, bool provoking_last, uint32_t count, uint32_t* out,
+                   Vertex&& vertex) {
     const uint64_t total = ExpandedIndexCount(expansion, count);
     switch (expansion) {
     case IndexExpansion::Quads:
     case IndexExpansion::QuadStrip: {
         const bool strip = expansion == IndexExpansion::QuadStrip;
-        const std::array<uint32_t, 6>& corners = strip ? QUAD_STRIP_CORNERS : QUAD_CORNERS;
-        const uint32_t stride = strip ? 2 : 4;
+        const std::array<uint32_t, 6> corners = QuadCorners(strip, provoking_last);
+        const uint32_t stride = QuadStep(strip);
         const uint32_t quads = static_cast<uint32_t>(total / 6);
         for (uint32_t quad = 0; quad < quads; ++quad) {
             const uint32_t base = quad * stride;
@@ -93,10 +118,11 @@ void ExpandIndices(IndexExpansion expansion, uint32_t count, uint32_t* out, Vert
 }
 
 /// Same from the guest's indices of @p index_size bytes, with @p base added to each.
-inline void ExpandGuestIndices(IndexExpansion expansion, const uint8_t* source,
-                               uint32_t index_size, uint32_t count, uint32_t base, uint32_t* out) {
+inline void ExpandGuestIndices(IndexExpansion expansion, bool provoking_last,
+                               const uint8_t* source, uint32_t index_size, uint32_t count,
+                               uint32_t base, uint32_t* out) {
     const auto expand = [&]<typename T>(T) {
-        ExpandIndices(expansion, count, out, [source, base](uint32_t at) {
+        ExpandIndices(expansion, provoking_last, count, out, [source, base](uint32_t at) {
             T value;
             std::memcpy(&value, source + size_t{at} * sizeof(T), sizeof(T));
             return static_cast<uint32_t>(value) + base;

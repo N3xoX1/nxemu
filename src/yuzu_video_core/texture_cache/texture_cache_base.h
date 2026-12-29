@@ -144,7 +144,6 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
     static constexpr size_t UNSET_CHANNEL{std::numeric_limits<size_t>::max()};
 
     static constexpr MemoryBudget::Floor MEMORY_FLOOR{.expected = 1_GiB + 125_MiB, .critical = 1_GiB + 625_MiB};
-    static constexpr size_t GC_EMERGENCY_COUNTS = 2;
     static constexpr uint64_t COSTLY_KEEP_TICKS = 300;
 
     using Runtime = typename P::Runtime;
@@ -204,6 +203,26 @@ public:
                              Coherence::ManagerMode mode = Coherence::ManagerMode::Off) noexcept {
         coherence_manager = manager;
         coherence_mode = mode;
+    }
+
+    void SetMemoryUsageAccount(MemoryUsageAccount* account) noexcept {
+        memory_usage = account;
+    }
+
+    [[nodiscard]] uint64_t GetDeviceLocalMemory() const noexcept {
+        if constexpr (HAS_DEVICE_MEMORY_INFO) {
+            return runtime.GetDeviceLocalMemory();
+        } else {
+            return 0;
+        }
+    }
+
+    [[nodiscard]] bool CanReportMemoryUsage() const noexcept {
+        return runtime.CanReportMemoryUsage();
+    }
+
+    [[nodiscard]] EvictionReuploadCounter::Stats EvictionStats() const noexcept {
+        return eviction_reuploads.GetStats();
     }
 
     void TickFrame();
@@ -424,15 +443,15 @@ public:
                                      uint64_t size, bool upload);
     void RecordGraphicsImageAccesses(std::span<const ImageViewInOut> views, uint32_t color_write_mask,
                                      bool depth_read, bool depth_write, bool has_runtime_table);
+    void RecordImageViewAccesses(std::span<const ImageViewInOut> views,
+                                 Coherence::AccessStage sampled_stage,
+                                 Coherence::AccessStage storage_stage, bool has_runtime_table);
     void RecordComputeImageAccesses(std::span<const ImageViewInOut> views, bool has_runtime_table);
     void RecordDrawTextureAccesses(uint64_t tick, const ImageView& src_view);
     void RecordPresentAccess(uint64_t tick, const ImageView& view);
 
     /// Get the sampler from the graphics descriptor table in the specified index
     Sampler* GetGraphicsSampler(uint32_t index);
-
-    /// Get the sampler from the compute descriptor table in the specified index
-    Sampler* GetComputeSampler(uint32_t index);
 
     /// Get the sampler id from the graphics descriptor table in the specified index
     SamplerId GetGraphicsSamplerId(uint32_t index);
@@ -482,12 +501,6 @@ public:
     /// resolve differently at any draw
     [[nodiscard]] bool GraphicsTablesTracked() const noexcept {
         return tables_tracked;
-    }
-
-    /// Raised when the images behind the same views must be prepared again before they are
-    /// sampled: written by the CPU, through a buffer or an alias, or at a new frame
-    [[nodiscard]] bool ViewContentSignalMatches(uint64_t seen) const noexcept {
-        return view_content_signal.Value() == seen;
     }
 
     /// Prepares already-resolved views for sampling without re-reading guest descriptor tables.
@@ -582,11 +595,6 @@ public:
     /// UpdateRenderTargets should be called before this
     [[nodiscard]] ImageViewId ColorBufferViewId(size_t index) const noexcept {
         return render_targets.color_buffer_ids[index];
-    }
-
-    /// Image view bound as the depth render target, null when none is
-    [[nodiscard]] ImageViewId DepthBufferViewId() const noexcept {
-        return render_targets.depth_buffer_id;
     }
 
     /// Find a framebuffer with the currently bound render targets
@@ -739,8 +747,6 @@ public:
     std::atomic<bool> has_pending_readback_commit{false};
 
 private:
-    void DeduplicateDownloads();
-
     /// Iterate over all page indices in a range
     template <typename Func>
     static void ForEachCPUPage(DAddr addr, size_t size, Func&& func) {
@@ -777,7 +783,10 @@ private:
     void OnChannelErase(size_t storage_id) final override;
 
     /// Runs the Garbage Collector.
-    void RunGarbageCollector();
+    uint64_t RunGarbageCollector();
+    /// Evicts the images whose readback is done, and nothing else
+    uint64_t FinishGCReadbacks();
+    void InvalidateCollectedImages();
 
     void PrepareRenderTargets(bool is_clear, const VideoCommon::IR::ClearCommand* clear);
 
@@ -880,6 +889,13 @@ private:
 
     template <typename Func>
     void ForEachSparseImageInRegion(size_t as_id, GPUVAddr gpu_addr, size_t size, Func&& func);
+
+    template <typename Func>
+    void ForEachImageInPageTable(TextureCacheGPUMap& page_table, GPUVAddr gpu_addr, size_t size,
+                                 Func& func);
+
+    /// The last modified image of a list that has one at least
+    [[nodiscard]] ImageId NewestImage(std::span<const ImageId> image_ids) const;
 
     /// Iterates over all the images in a region calling func
     template <typename Func>
@@ -992,7 +1008,12 @@ private:
     void CancelAsyncDecode(ImageId image_id);
     void TickAsyncDecode();
     bool QueueGCReadback(ImageId id);
-    void PollGCReadbacks();
+    /// Images the GPU wrote later cover all the guest memory of the image
+    [[nodiscard]] bool IsCoveredByNewerWrites(ImageId id, const ImageBase& image);
+    uint64_t PollGCReadbacks();
+    [[nodiscard]] uint64_t ImageBaseBytes(const ImageBase& image) noexcept;
+    /// With the scaled copy
+    [[nodiscard]] uint64_t ImageTrackedBytes(const ImageBase& image) noexcept;
     void CancelPendingDownloads(ImageId id);
     /// CancelPendingDownloads for several images, in one walk of the queued downloads
     void CancelPendingDownloads(std::span<const ImageId> ids);
@@ -1133,8 +1154,6 @@ private:
     Common::SlotVector<ImageAlloc> slot_image_allocs;
     Common::SlotVector<Sampler> slot_samplers;
     Common::SlotVector<Framebuffer> slot_framebuffers;
-
-    // TODO: This data structure is not optimal and it should be reworked
 
     std::vector<PendingDownload> uncommitted_downloads;
     std::deque<std::vector<PendingDownload>> committed_downloads;
@@ -1321,6 +1340,10 @@ private:
         uint64_t gpu_modified_clears{};
     };
     RenderTargetMark rt_mark{};
+
+    MemoryUsageAccount* memory_usage = nullptr;
+    uint64_t tracked_texture_bytes = 0;
+    EvictionReuploadCounter eviction_reuploads{};
 };
 
 } // namespace VideoCommon

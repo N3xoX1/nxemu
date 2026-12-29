@@ -330,8 +330,9 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
     UpdateScissorsState(*blocks.viewports);
     if (state_tracker.TouchDepthBias()) {
         float units = raster.depth_bias_constant;
-        if (!device.SupportsD24DepthBuffer() && IR::IsD24(blocks.targets->depth_format)) {
-            units = IR::D24DepthBiasUnits(units, program_id);
+        if (videoSettings.ignore_d24_depth_bias && !device.SupportsD24DepthBuffer() &&
+            IR::IsD24(blocks.targets->depth_format)) {
+            units = 0.0f;
         }
         scheduler.Record([units, clamp = raster.depth_bias_clamp,
                           slope = raster.depth_bias_slope](vk::CommandBuffer cmdbuf) {

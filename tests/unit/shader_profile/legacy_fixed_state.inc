@@ -1,5 +1,5 @@
 // Frozen pre-refactor renderer Refresh body, GPL-2.0-or-later; independent test oracle.
-struct LegacyState : Vulkan::FixedPipelineState {
+struct LegacyState : VideoCommon::FixedPipelineState {
 void RefreshReference(const Maxwell& regs, Maxwell::PrimitiveTopology topology_, Tegra::Engines::Maxwell3D::EngineHint hint, const DynamicFeatures& features, FixedPipelineState::RefreshFlags& dirty) {
 
     raw1 = 0;

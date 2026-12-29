@@ -41,6 +41,7 @@
     <ClInclude Include="..\nxemu-module-spec\video.h" />
     <ClInclude Include="app_init.h" />
     <ClInclude Include="crash_dump.h" />
+    <ClInclude Include="host_counter.h" />
     <ClInclude Include="i18n\plural_rule.h" />
     <ClInclude Include="i18n\translation.h" />
     <ClInclude Include="play_time.h" />
@@ -75,6 +76,7 @@
     <ClCompile Include="app_init.cpp" />
     <ClCompile Include="asserts.cpp" />
     <ClCompile Include="crash_dump.cpp" />
+    <ClCompile Include="host_counter.cpp" />
     <ClCompile Include="i18n\plural_rule.cpp" />
     <ClCompile Include="i18n\translation.cpp" />
     <ClCompile Include="play_time.cpp" />

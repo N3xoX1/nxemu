@@ -64,6 +64,13 @@ private:
     [[nodiscard]] MTL::Texture* UploadFramebuffer(const Tegra::FramebufferConfig& config);
     void RenderCaptureLayerLocked(std::span<const Tegra::FramebufferConfig> framebuffers);
 
+    struct Layer {
+        MTL::Texture* source;
+        Common::Rectangle<float> crop;
+    };
+    /// Image of a composited layer and the part of it to show, when there is one
+    [[nodiscard]] std::optional<Layer> ResolveLayer(const Tegra::FramebufferConfig& config);
+
     Tegra::GPU& m_gpu;
 
     Device m_device;
@@ -77,9 +84,6 @@ private:
 
     Tegra::MaxwellDeviceMemoryManager& m_device_memory;
 
-    /// Reused across frames, only reallocated when the layout changes.
-    /// Guest-side bytes, read out of device memory before unswizzling.
-    Common::ScratchBuffer<uint8_t> m_framebuffer_source;
     /// Linear bytes handed to Metal.
     Common::ScratchBuffer<uint8_t> m_framebuffer_staging;
 

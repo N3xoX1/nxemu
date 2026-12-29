@@ -61,9 +61,6 @@ public:
 
     void EndEncoding();
 
-    /// For the few things that encode into a command buffer instead of an encoder (MetalFX).
-    [[nodiscard]] MTL4::CommandBuffer* MTL4CommandBuffer() const;
-
     /// All of it encoder state, so reset it whenever an encoder is opened or re-entered.
     struct RenderStateCache {
         static constexpr uint32_t MAX_BUFFERS = 31;
@@ -221,20 +218,9 @@ public:
 
     void RequestOutsideRenderPassOperationContext();
 
-    /// Closes any open encoder without looking at the render-pass mirror. See the definition.
-    void RequestCloseEncoders();
-
-    /// Ends the pass so a texture that is also an attachment can be sampled, but only if a draw
-    /// wrote depth since the last break. Each break stores and reloads every attachment.
-    void RequestFeedbackBarrier();
-
     /// Pass the state too: a stale last_requested_pass answers for an encoder the worker no
     /// longer has.
     void NotifyRenderPassOpened(const RenderPassState& state);
-
-    void MarkDepthWritten() noexcept {
-        pass_wrote_depth.store(true, std::memory_order_release);
-    }
 
     /// Attachment bits for MarkPassDrawn: bit i is colour attachment i.
     static constexpr uint32_t DEPTH_ATTACHMENT_BIT = 1u << 8;
@@ -273,10 +259,6 @@ public:
             return;
         }
         RequestOutsideRenderPassOperationContext();
-    }
-
-    [[nodiscard]] bool IsRenderPassActive() const noexcept {
-        return recorded_pass_active.load(std::memory_order_acquire);
     }
 
     /// Returns true when a render pass compatible with @p state is currently open.
@@ -331,10 +313,6 @@ public:
         DispatchWorkLocked();
         (void)chunk->RecordVariableBatch(header, item, max_items);
     }
-
-    using RenderEncoderRef = RenderEncoder;
-    using ComputeEncoderRef = ComputeEncoder;
-    using BlitEncoderRef = BlitEncoder;
 
     /// Record with chunk_mutex already held, see the comment in Flush.
     template <typename T>
@@ -607,9 +585,8 @@ private:
 
     void WaitCommitted(uint64_t tick);
 
-    /// See RequestFeedbackBarrier. Atomic because recording helpers and concurrent
+    /// State of the open pass. Atomic because recording helpers and concurrent
     /// NCE/applet threads can read/reset these flags without sharing a single lock.
-    std::atomic<bool> pass_wrote_depth{false};
     std::atomic<uint32_t> pass_written_attachments{0};
     std::atomic<bool> pass_storage_writes{false};
     std::atomic<bool> flush_at_pass_boundary{false};

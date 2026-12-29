@@ -251,8 +251,6 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
 
     static constexpr MemoryBudget::Floor MEMORY_FLOOR{.expected = 512_MiB, .critical = 1_GiB};
 
-    static constexpr bool DISABLE_DOWNLOADS = true;
-
     using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
     using Runtime = typename P::Runtime;
@@ -283,6 +281,10 @@ public:
         delayed_destruction_ring.Attach(manager);
     }
 
+    void SetMemoryUsageAccount(MemoryUsageAccount* account) noexcept {
+        memory_usage = account;
+    }
+
     void TickFrame();
 
     void WriteMemory(DAddr device_addr, uint64_t size);
@@ -304,8 +306,6 @@ public:
 
     /// The CPU wrote somewhere in the range: keeps what the GPU wrote there
     void CoarseWriteMemory(DAddr device_addr, uint64_t size);
-
-    void CachedWriteMemory(DAddr device_addr, uint64_t size);
 
     bool OnCPUWrite(DAddr device_addr, uint64_t size);
 
@@ -343,10 +343,6 @@ public:
     /// Updates only the uniform buffers named by `mask` for `stage`
     void UpdateUniformBuffersMask(size_t stage, uint32_t mask);
 
-    /// Updates the index, vertex and uniform buffers, for a draw that binds no other buffer and
-    /// owns the graphics binding state
-    void UpdateDrawBuffers(bool is_indexed, bool is_indirect = false);
-
     /// Who set the graphics binding state of the current channel last (enabled uniform slots,
     /// storage and texture buffers). Setting the uniform buffer state clears it.
     void SetGraphicsStateOwner(const void* owner) noexcept {
@@ -382,11 +378,6 @@ public:
     /// Returns true when the binding used ephemeral per-tick memory (stream or in-place hold).
     bool BindHostUniformBuffer(size_t stage, uint32_t index);
 
-    /// Returns the BufferId currently bound to (stage, index), or NULL_BUFFER_ID
-    [[nodiscard]] BufferId UniformBufferId(size_t stage, uint32_t index) const noexcept {
-        return channel_state->uniform_buffers[stage][index].buffer_id;
-    }
-
     /// Returns the resolved device range [begin, end) of a uniform slot (or {0, ~0} if
     /// clamped/unmapped while enabled, {0, 0} if disabled).
     [[nodiscard]] std::pair<DAddr, DAddr> UniformBufferDeviceRange(size_t stage, uint32_t index,
@@ -400,11 +391,6 @@ public:
             return {0, ~DAddr{0}};
         }
         return {b.device_addr, b.device_addr + b.size};
-    }
-
-    /// Per-buffer write version (bumped on any CPU/engine/DMA/GPU write overlapping the buffer)
-    [[nodiscard]] uint32_t BufferWriteVersion(BufferId id) const noexcept {
-        return id ? slot_buffers[id].WriteVersion() : 0U;
     }
 
     /// The host buffer and write version a published set watches for the uniform slot whose
@@ -882,7 +868,7 @@ private:
         }
     }
 
-    void RunGarbageCollector();
+    uint64_t RunGarbageCollector();
 
     void BindHostIndexBuffer();
 
@@ -900,6 +886,14 @@ private:
     void BindHostGraphicsStorageBuffers(size_t stage);
 
     void BindHostGraphicsTextureBuffers(size_t stage);
+
+    /// @param mark_written Called for a written buffer that is not sparse
+    template <typename MarkWritten>
+    void BindHostStorageBuffer(const Binding& binding, bool is_written, MarkWritten&& mark_written);
+
+    template <typename MarkWritten>
+    void BindHostTextureBuffer(const TextureBufferBinding& binding, bool is_written,
+                               MarkWritten&& mark_written);
 
     void BindHostTransformFeedbackBuffers();
 
@@ -1034,6 +1028,13 @@ private:
     void DownloadBufferMemory(Buffer& buffer_id);
 
     void DownloadBufferMemory(Buffer& buffer_id, DAddr device_addr, uint64_t size);
+
+    /// Clears the bindings to buffers about to be deleted, and marks what they fed as dirty
+    template <typename IsDeleted>
+    void UnbindDeletedBuffers(IsDeleted&& is_deleted);
+
+    /// Keeps the host buffer until the GPU is done with it, and frees its slot
+    void RetireBuffer(BufferId buffer_id);
 
     void DeleteBuffer(BufferId buffer_id, bool do_not_mark = false);
 
@@ -1319,5 +1320,9 @@ private:
     /// Raised each time a buffer is registered in or unregistered from page_table
     uint64_t page_table_generation = 1;
     Common::ScratchBuffer<uint8_t> tmp_buffer;
+
+    MemoryUsageAccount* memory_usage = nullptr;
+    uint64_t tracked_buffer_bytes = 0;
+    EvictionReuploadCounter eviction_reuploads{};
 };
 } // namespace VideoCommon

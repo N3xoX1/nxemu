@@ -98,7 +98,6 @@ private:
 
 };
 
-// TODO: should these be separate classes instead?
 using GuestDescriptorQueue = UpdateDescriptorQueue;
 using ComputePassDescriptorQueue = UpdateDescriptorQueue;
 

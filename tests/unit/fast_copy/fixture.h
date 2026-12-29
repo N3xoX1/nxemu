@@ -142,8 +142,10 @@ struct TestMemory : IDeviceMemory, IMemory {
         page_count = 0;
         return nullptr;
     }
+    /// CPU accesses to a result the GPU has not written yet fault
+    bool protects_query_results{};
     bool ProtectsQueryResults() override {
-        return false;
+        return protects_query_results;
     }
     bool NceTrackReads(uint64_t vaddr) override {
         return false;

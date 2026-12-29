@@ -3,8 +3,8 @@
 
 #include <bit>
 #include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/cdma_pusher.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/host1x/control.h"
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/host1x/nvdec.h"

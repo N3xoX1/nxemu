@@ -1,4 +1,5 @@
 #include "app_init.h"
+#include "host_counter.h"
 #include "logging.h"
 #include "settings/core_settings.h"
 #include "settings/identifiers.h"
@@ -41,6 +42,7 @@ bool AppInit(const char * baseDirectory, const char * appDirectory, const char *
 
     SetupCoreSetting();
 
+    settings_store.SetInt(NXCoreSetting::HostCounterFrequency, static_cast<int32_t>(HostCounterFrequency()));
     settings_store.SetString(NXCoreSetting::AppBaseDirectory, app_base.GetDriveDirectory().c_str());
     settings_store.SetString(NXCoreSetting::AppDirectory, appDirectory);
     Common::FS::SetAppDirectory(std::string(appDirectory));

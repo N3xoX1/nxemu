@@ -84,7 +84,8 @@ protected:
     using CPUTickToGPUTickRatio = std::ratio<GPUTickFreq, CPUTickFreq>;
 };
 
-std::unique_ptr<WallClock> CreateOptimalClock();
+// host_counter_frequency is the frequency of the host's arm64 counter, 0 on other hosts.
+std::unique_ptr<WallClock> CreateOptimalClock(uint32_t host_counter_frequency);
 
 std::unique_ptr<WallClock> CreateStandardWallClock();
 

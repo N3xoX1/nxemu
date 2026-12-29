@@ -399,7 +399,7 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& m
     track_vertex_input_strides =
         SupportsDirectVertexInput(device) && !device.IsExtExtendedDynamicStateSupported();
     if (device.GetDriverID() != VK_DRIVER_ID_QUALCOMM_PROPRIETARY) {
-        // TODO: FixMe: Uint8Pass compute shader does not build on some Qualcomm drivers.
+        // Uint8Pass compute shader does not build on some Qualcomm drivers.
         uint8_pass = std::make_unique<Uint8Pass>(device, scheduler, descriptor_pool, staging_pool,
                                                  compute_pass_descriptor_queue);
     }
@@ -1120,8 +1120,8 @@ void BufferCacheRuntime::BindHostQuadIndexBuffer(std::span<const uint8_t> indice
                            : index_format == IndexFormat::UnsignedShort ? 2
                                                                         : 4;
     const size_t available_indices = indices.size() / index_size;
-    const uint32_t quads =
-        QuadCount(static_cast<uint32_t>(std::min<size_t>(num_indices, available_indices)), is_strip);
+    const uint32_t count = static_cast<uint32_t>(std::min<size_t>(num_indices, available_indices));
+    const uint32_t quads = QuadCount(count, is_strip);
     if (quads == 0) {
         ReserveNullBuffer();
         scheduler.InvalidateIndexBinding();
@@ -1131,20 +1131,10 @@ void BufferCacheRuntime::BindHostQuadIndexBuffer(std::span<const uint8_t> indice
         return;
     }
     StagingBufferRef staging = staging_pool.Request(size_t{quads} * 6 * sizeof(uint32_t), MemoryUsage::Upload);
-    uint32_t* const out = reinterpret_cast<uint32_t*>(staging.mapped_span.data());
-    const std::array<uint32_t, 6> corners = QuadCorners(is_strip, quads_provoke_last);
-    const uint32_t step = QuadStep(is_strip);
-    switch (index_size) {
-    case 1:
-        ExpandQuadIndices<uint8_t>(indices.data(), quads, step, corners, out);
-        break;
-    case 2:
-        ExpandQuadIndices<uint16_t>(indices.data(), quads, step, corners, out);
-        break;
-    default:
-        ExpandQuadIndices<uint32_t>(indices.data(), quads, step, corners, out);
-        break;
-    }
+    VideoCommon::ExpandGuestIndices(is_strip ? VideoCommon::IndexExpansion::QuadStrip
+                                             : VideoCommon::IndexExpansion::Quads,
+                                    quads_provoke_last, indices.data(), index_size, count, 0,
+                                    reinterpret_cast<uint32_t*>(staging.mapped_span.data()));
     scheduler.InvalidateIndexBinding();
     scheduler.Record([buffer = staging.buffer, offset = staging.offset](vk::CommandBuffer cmdbuf) {
         cmdbuf.BindIndexBuffer(buffer, offset, VK_INDEX_TYPE_UINT32);

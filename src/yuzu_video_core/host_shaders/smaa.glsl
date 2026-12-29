@@ -562,7 +562,6 @@ SamplerState PointSampler { Filter = MIN_MAG_MIP_POINT; AddressU = Clamp; Addres
 #define int4 ivec4
 #define bool2 bvec2
 #define bool3 bvec3
-#define bool3 bvec3
 #define bool4 bvec4
 #endif
 

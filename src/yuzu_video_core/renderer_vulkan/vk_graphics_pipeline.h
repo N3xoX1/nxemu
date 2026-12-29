@@ -27,8 +27,8 @@
 #include "yuzu_shader_recompiler/vtg_as_compute.h"
 #include "yuzu_video_core/descriptor_lookup.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
-#include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
+#include "yuzu_video_core/numeric_type_variants.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/pointer_windows.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
@@ -41,6 +41,14 @@ class ShaderNotify;
 }
 
 namespace Vulkan {
+
+using Maxwell = Tegra::Engines::Maxwell3D::Regs;
+using VideoCommon::CollectNumericTypeBindings;
+using VideoCommon::DynamicFeatures;
+using VideoCommon::FixedPipelineState;
+using VideoCommon::NumericTypeBinding;
+using VideoCommon::NumericTypeVariantCache;
+using VideoCommon::PixelFormatNumericType;
 
 using VideoCommon::CompactStageInfo;
 using VideoCommon::DescriptorCbufReader;
@@ -362,6 +370,7 @@ private:
     [[nodiscard]] uint32_t ColorWriteMask() const;
 
     void RequestRenderPass();
+    void TraceDraw(std::span<const VideoCommon::ImageViewInOut> views);
 
     void UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextureTable& table);
     void ConfigureDraw(const VideoCommon::Bindings::RescalingMasks& rescaling,

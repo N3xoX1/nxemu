@@ -6,7 +6,6 @@
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/memory_manager.h"
 
 namespace VideoCommon {

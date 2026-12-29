@@ -17,7 +17,7 @@
 #include "yuzu_video_core/renderer_vulkan/native_pipeline_build_queue.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/descriptor_lookup.h"
-#include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
+#include "yuzu_video_core/numeric_type_variants.h"
 #include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
@@ -31,6 +31,11 @@ class ShaderNotify;
 }
 
 namespace Vulkan {
+
+using VideoCommon::CollectNumericTypeBindings;
+using VideoCommon::NumericTypeBinding;
+using VideoCommon::NumericTypeVariantCache;
+using VideoCommon::PixelFormatNumericType;
 
 using VideoCommon::CompactStageInfo;
 using VideoCommon::DescriptorCbufReader;

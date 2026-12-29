@@ -17,6 +17,16 @@ for name, signature in (
     functions.append(text[start:end])
 output.write_text('\n'.join(functions))
 
+# Metal keeps the marks of the submission being recorded only
+text = (video_core / 'renderer_metal/mtl_buffer_cache.cpp').read_text()
+functions = []
+for signature in ('void Buffer::MarkUsage(', 'void Buffer::TouchUsageTick(',
+                  'bool Buffer::IsRegionUsed('):
+    start = text.index(signature)
+    end = text.index('\n}\n', start) + 3
+    functions.append(text[start:end])
+output.with_name('metal_usage.inc').write_text('\n'.join(functions))
+
 # The image copies of the DMA engine are a member of the class shared by the hosts
 text = (video_core / 'accelerate_dma.h').read_text()
 start = text.index('    template <bool IS_IMAGE_UPLOAD>\n    bool DmaBufferImageCopy(')
