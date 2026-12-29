@@ -5,7 +5,7 @@
 
 #include <type_traits>
 
-#include "yuzu_common/format.h"
+#include "common/format.h"
 
 // adapted from https://github.com/fmtlib/fmt/issues/2704
 // a generic formatter for enum classes

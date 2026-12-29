@@ -60,6 +60,9 @@
     <ClInclude Include="file.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="format.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="hex_util.h">
       <Filter>Header Files</Filter>
     </ClInclude>

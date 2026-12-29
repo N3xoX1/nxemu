@@ -36,7 +36,6 @@
     <ClInclude Include="android\java_bridge.h" />
     <ClInclude Include="common_funcs.h" />
     <ClInclude Include="fence.h" />
-    <ClInclude Include="format.h" />
     <ClInclude Include="fs\filesystem_interfaces.h" />
     <ClInclude Include="guest_memory.h" />
     <ClInclude Include="fs\file.h" />
@@ -50,7 +49,6 @@
     <ClInclude Include="page_table.h" />
     <ClInclude Include="param_package.h" />
     <ClInclude Include="socket_types.h" />
-    <ClInclude Include="crash_dump.h" />
     <ClInclude Include="string_util.h" />
     <ClInclude Include="thread_worker.h" />
     <ClInclude Include="typed_address.h" />
@@ -67,7 +65,6 @@
     <ClCompile Include="fs\path_util.cpp" />
     <ClCompile Include="page_table.cpp" />
     <ClCompile Include="param_package.cpp" />
-    <ClCompile Include="crash_dump.cpp" />
     <ClCompile Include="string_util.cpp" />
     <ClCompile Include="wall_clock.cpp" />
     <ClCompile Include="x64\native_clock.cpp" />

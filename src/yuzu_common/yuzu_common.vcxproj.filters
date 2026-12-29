@@ -33,9 +33,6 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="crash_dump.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="string_util.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -90,9 +87,6 @@
     <ClInclude Include="nvdata.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="format.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="hardware_properties.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -107,9 +101,6 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="crash_dump.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="string_util.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
