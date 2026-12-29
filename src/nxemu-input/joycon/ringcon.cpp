@@ -3,7 +3,7 @@
 
 #include "joycon/ringcon.h"
 #include "device_interface.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 Joycon_RingConProtocol::Joycon_RingConProtocol(std::shared_ptr<JoyconHandle> handle) :
     JoyconCommonProtocol(std::move(handle))

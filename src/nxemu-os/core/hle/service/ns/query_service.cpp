@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/logging/log.h"
 #include "common/uuid.h"
 #include <cstdint>
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/ns/query_service.h"
 #include "core/hle/service/service.h"
+#include "module_common/log.h"
 
 namespace Service::NS {
 

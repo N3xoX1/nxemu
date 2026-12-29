@@ -7,7 +7,7 @@
 
 #include "input_controller.h"
 #include "input_settings.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 bool InputController::SetVibration(InputDeviceIndex device, const InputVibration & vibration_value)
 {

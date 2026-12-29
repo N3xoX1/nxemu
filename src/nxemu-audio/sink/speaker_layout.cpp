@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "nxemu-audio/sink/speaker_layout.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>

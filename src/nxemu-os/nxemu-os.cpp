@@ -1,8 +1,8 @@
 #include "os_manager.h"
 #include "os_settings.h"
 #include <memory>
+#include <module_common/module_setup.h>
 #include <stdio.h>
-#include <yuzu_common/module_setup.h>
 
 std::unique_ptr<OSManager> g_osManager;
 IModuleNotification * g_notify = nullptr;
@@ -61,6 +61,11 @@ void CALL ModuleCleanup()
     Common::CleanupModule();
     g_settings = nullptr;
     g_notify = nullptr;
+}
+
+void CALL SystemReady(IFunctionHooks & functionHooks)
+{
+    g_osManager->SystemReady(functionHooks);
 }
 
 /*

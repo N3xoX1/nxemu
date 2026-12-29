@@ -1,9 +1,9 @@
 #include "video_manager.h"
 #include "video_settings.h"
 #include <memory>
+#include <module_common/module_setup.h>
 #include <nxemu-video/version.h>
 #include <stdio.h>
-#include <yuzu_common/module_setup.h>
 
 std::unique_ptr<VideoManager> g_videoManager;
 IModuleNotification * g_notify = nullptr;
@@ -61,6 +61,10 @@ void CALL ModuleCleanup()
     Common::CleanupModule();
     g_settings = nullptr;
     g_notify = nullptr;
+}
+
+void CALL SystemReady(IFunctionHooks & /*functionHooks*/)
+{
 }
 
 /*

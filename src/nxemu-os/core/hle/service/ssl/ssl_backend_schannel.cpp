@@ -8,11 +8,11 @@
 #include <mutex>
 
 #include "common/error.h"
+#include "module_common/log.h"
 #include "yuzu_common/fs/file.h"
 #include "common/hex_util.h"
 #include <cstdint>
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/logging/log.h"
 
 #include "core/hle/service/ssl/ssl_backend.h"
 #include "core/internal_network/network.h"

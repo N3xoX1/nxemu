@@ -83,7 +83,6 @@ public:
     void WaitGuest(uint32_t syncpoint_id, uint32_t expected_value);
 
     void WaitHost(uint32_t syncpoint_id, uint32_t expected_value);
-    bool WaitHost(uint32_t syncpoint_id, uint32_t expected_value, std::stop_token stop);
     bool WaitCompleted(uint32_t syncpoint_id, uint32_t expected_value, std::stop_token stop);
 
     bool IsReadyGuest(uint32_t syncpoint_id, uint32_t expected_value) const {

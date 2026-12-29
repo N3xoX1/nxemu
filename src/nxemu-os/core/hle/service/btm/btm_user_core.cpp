@@ -3,11 +3,11 @@
 
 #include <memory>
 
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/btm/btm_user_core.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "module_common/log.h"
 
 namespace Service::BTM {
 

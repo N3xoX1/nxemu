@@ -7,12 +7,12 @@
 #include <vector>
 
 #include "common/alignment.h"
-#include "yuzu_common/assert_format.h"
 #include <array>
 #include <cstdint>
 #include "common/literals.h"
-#include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/vulkan_common/vma.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"

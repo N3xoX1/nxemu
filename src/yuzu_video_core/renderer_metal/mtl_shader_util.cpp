@@ -30,8 +30,8 @@
 
 #include "common/cityhash.h"
 #include <cstdint>
+#include "module_common/log.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 #include "common/thread.h"
 #include "video_settings.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
@@ -1023,6 +1023,13 @@ std::unordered_map<LibraryKey, std::shared_ptr<PendingLibrary>, LibraryKeyHash> 
 std::shared_mutex library_constants_mutex;
 std::unordered_map<const MTL::Library*, bool> library_has_constants;
 
+/// A new library can get the address of a freed one, whose answer must not apply to it:
+/// Metal aborts on a function with constants that is not specialized.
+void ForgetLibraryConstants(const MTL::Library* library) {
+    std::unique_lock lock{library_constants_mutex};
+    library_has_constants.erase(library);
+}
+
 } // Anonymous namespace
 
 void ClearLibraryCache(uint64_t device_registry_id) {
@@ -1159,6 +1166,7 @@ Owned<MTL::Library> BuildLibrary(const Device& device, const MslShader& shader) 
         LOG_ERROR(Shader_MSL, "Failed to compile MSL: {}", DescribeError(error));
         return {};
     }
+    ForgetLibraryConstants(library.get());
 
     Owned<MTL::Library> result;
     std::vector<Owned<MTL::Library>> evicted;
@@ -1312,6 +1320,63 @@ private:
 };
 
 } // Anonymous namespace
+
+Owned<MTL::Library> BuildHostLibrary(const Device& device, std::span<const uint32_t> spirv,
+                                     const char* name, uint32_t push_constant_index,
+                                     std::optional<uint32_t> specialization) {
+    try {
+        const MslShader shader = RunOnLargeStack([&] {
+            spirv_cross::CompilerMSL compiler{spirv.data(), spirv.size()};
+
+            spirv_cross::CompilerMSL::Options options = compiler.get_msl_options();
+            options.platform = device.IsMobile() ? spirv_cross::CompilerMSL::Options::iOS
+                                                 : spirv_cross::CompilerMSL::Options::macOS;
+            options.set_msl_version(3, 1);
+            options.argument_buffers = false;
+            options.enable_decoration_binding = true;
+            options.buffer_size_buffer_index = HOST_SHADER_SIZES_INDEX;
+            compiler.set_msl_options(options);
+
+            // Their positions are written for Vulkan, where Y points down.
+            spirv_cross::CompilerGLSL::Options common = compiler.get_common_options();
+            common.vertex.flip_vert_y = true;
+            compiler.set_common_options(common);
+
+            spirv_cross::MSLResourceBinding push_constants{};
+            push_constants.stage = compiler.get_execution_model();
+            push_constants.desc_set = spirv_cross::kPushConstDescSet;
+            push_constants.binding = spirv_cross::kPushConstBinding;
+            push_constants.msl_buffer = push_constant_index;
+            compiler.add_msl_resource_binding(push_constants);
+
+            if (specialization) {
+                for (const spirv_cross::SpecializationConstant& constant :
+                     compiler.get_specialization_constants()) {
+                    compiler.get_constant(constant.id).m.c[0].r[0].u32 = *specialization;
+                }
+            }
+            return MslShader{.source = compiler.compile(), .entry_point = "main0"};
+        });
+
+        ScopedAutoreleasePool pool;
+        NS::Error* error = nullptr;
+        MTL::CompileOptions* options = MTL::CompileOptions::alloc()->init();
+        options->setLanguageVersion(MTL::LanguageVersion3_1);
+        Owned<MTL::Library> library =
+            Adopt(device.GetDevice()->newLibrary(ToNSString(shader.source), options, &error));
+        options->release();
+        if (!library) {
+            LOG_ERROR(Render_Metal, "Failed to compile the host shader '{}': {}", name,
+                      DescribeError(error));
+            return library;
+        }
+        ForgetLibraryConstants(library.get());
+        return library;
+    } catch (const std::exception& e) {
+        LOG_ERROR(Render_Metal, "Failed to translate the host shader '{}': {}", name, e.what());
+        return {};
+    }
+}
 
 MslShader RunOnLargeStack(std::function<MslShader()> translate) {
 #if defined(__APPLE__)

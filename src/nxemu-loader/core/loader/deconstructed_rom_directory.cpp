@@ -10,16 +10,18 @@
 #include "core/file_sys/romfs.h"
 #include "core/file_sys/romfs_factory.h"
 #include "core/loader/nso.h"
+#include "loader_settings.h"
+#include "module_common/log.h"
 #include "system_loader.h"
 #include "common/interface_pointer.h"
 #include "common/interface_pointer_def.h"
-#include "yuzu_common/logging/log.h"
 #include <cstring>
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <optional>
 #include <cctype>
+#include <string>
 #include <string_view>
 #include <vector>
 #include <nxemu-core/settings/identifiers.h>
@@ -108,7 +110,7 @@ std::vector<FileSys::VirtualDir> FindSidecarDirectories(const FileSys::VirtualDi
 }
 
 template <size_t N>
-void LogNvnFunctions(const std::array<const char *, N> & modules, const std::array<std::optional<Loader::NvnFunctionScanner::Result>, N> & results)
+void LogNvnFunctions(const std::array<const char *, N> & modules, const std::array<Loader::ModuleHooks, N> & hooks)
 {
     std::chrono::microseconds elapsed{};
     const char * not_recognised = nullptr;
@@ -116,11 +118,11 @@ void LogNvnFunctions(const std::array<const char *, N> & modules, const std::arr
     bool found = false;
     for (size_t i = 0; i < N; i++)
     {
-        if (!results[i])
+        if (!hooks[i].nvn_functions)
         {
             continue;
         }
-        const Loader::NvnFunctionScanner::Result & result = *results[i];
+        const Loader::NvnFunctionScanner::Result & result = *hooks[i].nvn_functions;
         scanned = true;
         elapsed += result.elapsed;
         if (result.status == Loader::NvnFunctionScanner::Status::NotRecognised)
@@ -150,6 +152,33 @@ void LogNvnFunctions(const std::array<const char *, N> & modules, const std::arr
         {
             LOG_INFO(Loader, "No NVN in the modules of this program ({:.1f} ms)", milliseconds);
         }
+    }
+}
+
+template <size_t N>
+void LogFunctionHooks(const Loader::FunctionHooks & wanted, const std::array<const char *, N> & modules, const std::array<Loader::ModuleHooks, N> & hooks)
+{
+    std::string missing;
+    for (uint32_t hook = 0; hook < wanted.Count(); hook++)
+    {
+        bool found = false;
+        for (size_t i = 0; i < N; i++)
+        {
+            const uint32_t places = hooks[i].plan ? hooks[i].plan->CountWritten(hook) : 0;
+            if (places != 0)
+            {
+                LOG_INFO(Loader, "Hooked {} in {} ({} places)", wanted.Name(hook), modules[i], places);
+                found = true;
+            }
+        }
+        if (!found)
+        {
+            missing += (missing.empty() ? "" : ", ") + wanted.Name(hook);
+        }
+    }
+    if (!missing.empty())
+    {
+        LOG_INFO(Loader, "Not hooked in this game: {}", missing);
     }
 }
 
@@ -360,8 +389,9 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
     // Both passes take the patch manager: patch sets add pages after a module, which the layout must hold
     const FileSys::PatchManager pm{metadata.GetTitleID(), loader.GetFileSystemController(), loader.GetContentProvider()};
     const bool is_64bit_program = metadata.Is64BitProgram();
-    std::array<std::optional<HleZstdPatcher::Plan>, std::size(static_modules)> zstd_plans;
-    std::array<std::optional<NvnFunctionScanner::Result>, std::size(static_modules)> nvn_functions;
+    const bool list_nvn_functions = g_settings->DebugSettingsEnabled() && loaderSettings.findNvnFunctions;
+    std::array<ModuleHooks, std::size(static_modules)> module_hooks;
+    module_hooks.fill({.wanted = &loader.GetFunctionHooks(), .list_nvn_functions = list_nvn_functions});
 
     // Use the NSO module loader to figure out the code layout
     for (size_t i = 0; i < static_modules.size(); i++)
@@ -379,7 +409,7 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
 
         const bool should_pass_arguments = std::strcmp(module, "rtld") == 0;
         const int32_t patch_index = patch_ctx ? patch_ctx->GetLastIndex() : -1;
-        const std::optional<uint64_t> tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, code_size, should_pass_arguments, false, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &zstd_plans[i], &nvn_functions[i]);
+        const std::optional<uint64_t> tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, code_size, should_pass_arguments, false, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &module_hooks[i]);
         if (!tentative_next_load_addr)
         {
             return {LoaderResultStatus::ErrorLoadingNSO, {}};
@@ -392,7 +422,10 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
         code_size = *tentative_next_load_addr;
     }
 
-    LogNvnFunctions(static_modules, nvn_functions);
+    if (list_nvn_functions)
+    {
+        LogNvnFunctions(static_modules, module_hooks);
+    }
 
     // Add patch size to the total module size
     code_size += patch_ctx ? patch_ctx->GetTotalPatchSize() : 0;
@@ -426,7 +459,7 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
         const uint64_t load_addr{next_load_addr};
         const bool should_pass_arguments = std::strcmp(module, "rtld") == 0;
         const int32_t patch_index = patch_ctx ? patch_ctx->GetIndex((uint32_t)i) : -1;
-        const std::optional<uint64_t> tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, load_addr, should_pass_arguments, true, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &zstd_plans[i], &nvn_functions[i]);
+        const std::optional<uint64_t> tentative_next_load_addr = AppLoader_NSO::LoadModule(loader, systemModules, *module_file, load_addr, should_pass_arguments, true, pm, patch_ctx.Get(), patch_index, is_application, is_64bit_program, &module_hooks[i]);
         if (!tentative_next_load_addr)
         {
             return {LoaderResultStatus::ErrorLoadingNSO, {}};
@@ -446,6 +479,10 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
         }
         modules.insert_or_assign(load_addr, module);
         LOG_DEBUG(Loader, "loaded module {} @ {:#X}", module, load_addr);
+    }
+    if (is_application)
+    {
+        LogFunctionHooks(loader.GetFunctionHooks(), static_modules, module_hooks);
     }
 
     if (standalone)

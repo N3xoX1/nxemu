@@ -65,6 +65,7 @@ Flags MakeInvalidationFlags(const DynamicFeatures& features) {
         if (features.has_extended_dynamic_state_3_enables) {
             flags[LogicOpEnable] = true;
             flags[DepthClampEnable] = true;
+            flags[CoverageModulation] = true;
         }
     }
     if (features.has_dynamic_vertex_input) {
@@ -93,6 +94,7 @@ GroupFlags MakeGroupFlags() {
     set(IR::StateGroup::CullMode, {CullMode});
     set(IR::StateGroup::FrontFace, {FrontFace});
     set(IR::StateGroup::DepthClamp, {DepthClampEnable, StateEnable});
+    set(IR::StateGroup::CoverageModulation, {CoverageModulation, StateEnable});
     set(IR::StateGroup::Discard, {RasterizerDiscardEnable, StateEnable});
     set(IR::StateGroup::PrimitiveRestart, {PrimitiveRestartEnable, StateEnable});
     set(IR::StateGroup::StencilValues,
@@ -176,7 +178,8 @@ IR::GroupMask StateTracker::DynamicGroups(const DynamicFeatures& features) {
     }
     if (features.has_extended_dynamic_state_3_enables) {
         groups |= IR::GroupBit(IR::StateGroup::LogicOpEnable) |
-                  IR::GroupBit(IR::StateGroup::DepthClamp);
+                  IR::GroupBit(IR::StateGroup::DepthClamp) |
+                  IR::GroupBit(IR::StateGroup::CoverageModulation);
     }
     if (features.has_dynamic_vertex_input) {
         groups |= IR::GroupBit(IR::StateGroup::VertexInput);
@@ -187,10 +190,6 @@ IR::GroupMask StateTracker::DynamicGroups(const DynamicFeatures& features) {
 void StateTracker::AddChanges(Maxwell3D& maxwell3d, const IR::StateChanges& changes,
                               IR::GroupMask dynamic_groups) {
     VideoCommon::Dirty::AddChanges(maxwell3d, changes, GROUP_FLAGS, dynamic_groups);
-}
-
-void StateTracker::SetupTables(Tegra::Control::ChannelState& channel_state) {
-    TakeChangesFromBlocks(channel_state.maxwell_3d->dirty);
 }
 
 void StateTracker::ChangeChannel(Tegra::Control::ChannelState& channel_state) {

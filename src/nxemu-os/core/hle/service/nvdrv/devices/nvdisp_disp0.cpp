@@ -3,9 +3,9 @@
 
 #include <boost/container/small_vector.hpp>
 
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_common/nvdata.h"
-#include "yuzu_common/logging/log.h"
-#include "yuzu_common/assert_format.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/frame_step.h"

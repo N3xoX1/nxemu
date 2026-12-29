@@ -10,8 +10,8 @@
 #include <span>
 
 #include "common/cityhash.h"
+#include "module_common/log.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 
 #include "core/hle/service/bcat/bcat_result.h"
 #include "core/hle/service/bcat/bcat_types.h"

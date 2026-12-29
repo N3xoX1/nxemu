@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <module_common/log.h>
+#include <nxemu-core/logging/backend.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
 #include <nxemu-module-spec/input.h>
@@ -14,8 +16,6 @@
 #include <nxemu/ui/i18n/translation.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <yuzu_common/fs/fs_util.h>
-#include <yuzu_common/logging/backend.h>
-#include <yuzu_common/logging/log.h>
 #ifdef __APPLE__
 #include <malloc/malloc.h>
 #endif

@@ -14,7 +14,7 @@
 #include <thread>
 #include <unordered_map>
 
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_common/socket_types.h"
 #include "core/hle/result.h"
 #include "core/hle/service/ldn/ldn_results.h"

@@ -3,14 +3,14 @@
 
 #include <algorithm>
 #include <cstring>
-#include "yuzu_common/assert_format.h"
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/hle/service/nvdrv/core/container.h"
 #include "core/hle/service/nvdrv/devices/ioctl_serialization.h"
 #include "core/hle/service/nvdrv/devices/nvhost_ctrl_gpu.h"
 #include "core/hle/service/nvdrv/nvdrv.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 
 namespace Service::Nvidia::Devices {
 

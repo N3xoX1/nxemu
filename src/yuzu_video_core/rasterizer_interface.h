@@ -95,12 +95,6 @@ public:
         return true;
     }
 
-    /// True when DrawIndirect never returns false for an indexed draw, whatever the pipeline.
-    /// Fixed for the device, the decode thread reads it.
-    virtual bool SupportsNativeIndexedIndirect() const {
-        return false;
-    }
-
     /// Dispatches an draw texture invocation
     virtual void DrawTexture(const VideoCommon::IR::DrawTextureCommand&) = 0;
 
@@ -134,11 +128,8 @@ public:
                                       const VideoCommon::UniformPrefetch& prefetch) {}
     virtual void ResetUniformPrefetch(uint64_t position) {}
 
-    /// Signal a GPU based semaphore as a fence
+    /// Run func once the GPU has completed the work before it, without blocking the caller
     virtual void SignalFence(std::function<void()>&& func) = 0;
-
-    /// Arm an explicit memory-operation synchronization fence without blocking the DMA pusher.
-    virtual void SignalMemoryOperationFence(std::function<void()>&& func) = 0;
 
     /// Signal a fence and wait for its deferred synchronization operations to complete.
     virtual void WaitForFence() = 0;
@@ -157,9 +148,6 @@ public:
 
     /// Release all pending fences.
     virtual void ReleaseFences(bool force = true) = 0;
-
-    /// Notify rasterizer that all caches should be flushed to Switch memory
-    virtual void FlushAll() = 0;
 
     /// Notify rasterizer that any caches of the specified region should be flushed to Switch memory
     virtual void FlushRegion(DAddr addr, uint64_t size,
@@ -186,7 +174,6 @@ public:
     /// Lock-free: true when guest memory sharing a host page with a CPU access may wait for an
     /// asynchronous copy that keeps it inaccessible until it is published.
     virtual bool AwaitsProtectedDownload(DAddr addr, uint64_t size) { return false; }
-    virtual bool AwaitsProtectedBufferDownload(DAddr addr, uint64_t size) { return false; }
     virtual bool HasReadCachedProtectedDownloads() const { return false; }
     virtual void WaitProtectedBufferDownloads(DAddr addr, uint64_t size) {}
 
@@ -339,9 +326,6 @@ public:
     virtual void BindChannel(Tegra::Control::ChannelState& channel) {}
 
     virtual void ReleaseChannel(int32_t channel_id) {}
-
-    /// Register the address as a Transform Feedback Object
-    virtual void RegisterTransformFeedback(GPUVAddr tfb_object_addr) {}
 
     /// Returns true when the rasterizer has Draw Transform Feedback capabilities
     virtual bool HasDrawTransformFeedback() {

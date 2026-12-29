@@ -16,7 +16,7 @@ if(NXEMU_BUILD_FSR_TESTS)
         endif()
         add_test(NAME nxemu_profile_${_profile_variant} COMMAND nxemu_profile_${_profile_variant}_tests)
     endforeach()
-    add_executable(nxemu_reconstruction_tests ../../tests/fsr/reconstruction_tests.cpp ../../tests/common/assert_stubs.cpp)
+    add_executable(nxemu_reconstruction_tests ../../tests/fsr/reconstruction_tests.cpp ../../tests/common/assert_stubs.cpp ../../tests/common/support_stubs.cpp)
     target_include_directories(nxemu_reconstruction_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
     target_link_libraries(nxemu_reconstruction_tests PRIVATE shader_recompiler yuzu_common)
     add_test(NAME nxemu_reconstruction COMMAND nxemu_reconstruction_tests)
@@ -109,7 +109,6 @@ add_library(video_core STATIC
     shader_profile_codec.h
     renderer_vulkan/guest_pipeline_recipe_probe.h
     renderer_vulkan/guest_pipeline_recorder.h
-    renderer_vulkan/guest_recipe_input_cache.h
     android/performance_hint.cpp
     android/performance_hint.h
     buffer_cache/buffer_base.h
@@ -141,16 +140,22 @@ add_library(video_core STATIC
     buffer_cache/buffer_cache_base.h
     buffer_cache/buffer_cache.cpp
     buffer_cache/buffer_cache.h
+    buffer_cache/index_expansion.h
     buffer_cache/memory_tracker_base.h
     buffer_cache/readback_reference.h
+    buffer_cache/readback_shadow.h
+    buffer_cache/transfer_profile.h
+    buffer_cache/uniform_prefetch_ring.h
     buffer_cache/usage_tracker.h
     buffer_cache/view_index.h
     buffer_cache/word_manager.h
     cache_types.h
     flush_region_cache_filter.h
     capture.h
+    cbuf_size_dependencies.h
     cdma_pusher.cpp
     cdma_pusher.h
+    completed_keys.h
     composite_request.h
     capture/gpu_capture.cpp
     capture/gpu_capture.h
@@ -242,13 +247,19 @@ add_library(video_core STATIC
     coalesced_memory_copy.h
     differential_memory_copy.h
     fence_manager.h
+    fence_profile.h
     gpu.cpp
     gpu.h
+    gpu_ticks.h
     gpu_thread.cpp
     gpu_thread.h
     guest_memory.h
+    incomplete_frame_hold.h
     invalidation_accumulator.h
+    lock_order.cpp
+    lock_order.h
     lru_cache.h
+    memory_budget.h
     memory_manager.cpp
     memory_manager.h
     multi_level_page_table.cpp
@@ -260,13 +271,16 @@ add_library(video_core STATIC
     default_presentation_profile.cpp
     default_presentation_profile.h
     present.h
+    present_push_constants.h
     present_sharpening.h
     area_sampling.h
+    program_match.h
     pte_kind.h
     range_map.h
     range_mutex.h
     recursive_mutex.h
     slot_vector.h
+    staging_buffer_pool.h
     query_cache/bank_base.h
     query_cache/pending_results.h
     query_cache/query_bank_operations.h
@@ -277,6 +291,9 @@ add_library(video_core STATIC
     query_cache/types.h
     rare_readbacks.cpp
     rare_readbacks.h
+    accelerate_dma.h
+    host_runtime_core.h
+    rasterizer_core.h
     rasterizer_interface.h
     renderer_base.cpp
     renderer_base.h
@@ -297,7 +314,6 @@ add_library(video_core STATIC
     renderer_vulkan/present/layer.h
     renderer_vulkan/present/scale_capture.h
     renderer_vulkan/present/scale_trace.h
-    renderer_vulkan/present/present_push_constants.h
     renderer_vulkan/present/smaa.cpp
     renderer_vulkan/present/smaa.h
     renderer_vulkan/present/util.cpp
@@ -306,12 +322,12 @@ add_library(video_core STATIC
     renderer_vulkan/present/window_adapt_pass.h
     renderer_vulkan/blit_image.cpp
     renderer_vulkan/blit_image.h
-    renderer_vulkan/descriptor_lookup.h
+    descriptor_lookup.h
     renderer_vulkan/numeric_type_variants.h
     renderer_vulkan/descriptor_limits.h
     renderer_vulkan/descriptor_copy_cache.h
     renderer_vulkan/descriptor_payload.h
-    renderer_vulkan/cbuf_size_dependencies.h
+    renderer_vulkan/draw_params.h
     renderer_vulkan/fixed_pipeline_state.cpp
     renderer_vulkan/fixed_pipeline_state.h
     renderer_vulkan/ir_to_vk.h
@@ -341,10 +357,10 @@ add_library(video_core STATIC
     renderer_vulkan/vk_draw_state.cpp
     renderer_vulkan/vk_draw_state.h
     renderer_vulkan/vk_draw_verify.cpp
-    renderer_vulkan/vk_fence_manager.cpp
     renderer_vulkan/vk_fence_manager.h
     renderer_vulkan/vk_gpu_timer.cpp
     renderer_vulkan/vk_gpu_timer.h
+    renderer_vulkan/vk_pass_counters.h
     renderer_vulkan/vk_pass_profile.h
     renderer_vulkan/vk_graphics_pipeline.cpp
     renderer_vulkan/vk_graphics_pipeline.h
@@ -363,7 +379,6 @@ add_library(video_core STATIC
     renderer_vulkan/vk_render_pass_cache.h
     renderer_vulkan/vk_resource_pool.cpp
     renderer_vulkan/vk_resource_pool.h
-    renderer_vulkan/upload_order_tracker.h
     renderer_vulkan/vk_bindless_heap.cpp
     renderer_vulkan/vk_bindless_heap.h
     renderer_vulkan/vk_scheduler.cpp
@@ -378,6 +393,7 @@ add_library(video_core STATIC
     renderer_vulkan/vk_swapchain.h
     renderer_vulkan/swapchain_formats.h
     renderer_vulkan/present_recovery.h
+    renderer_vulkan/quad_index_table.h
     renderer_vulkan/vk_texture_cache.cpp
     renderer_vulkan/vk_texture_cache.h
     renderer_vulkan/vk_texture_cache_base.cpp
@@ -394,7 +410,12 @@ add_library(video_core STATIC
     load_progress.h
     native_compile.h
     shader_notify.cpp
+    shader_runtime_state.cpp
+    shader_runtime_state.h
+    stage_translation.cpp
+    stage_translation.h
     shader_notify.h
+    shader_resources.h
     smaa_area_tex.h
     smaa_search_tex.h
     surface.cpp
@@ -426,6 +447,8 @@ add_library(video_core STATIC
     texture_cache/texture_cache.h
     texture_cache/texture_cache_base.h
     texture_cache/types.h
+    texture_cache/reinterpret_copies.cpp
+    texture_cache/reinterpret_copies.h
     texture_cache/util.cpp
     texture_cache/util.h
     textures/astc.h
@@ -441,10 +464,13 @@ add_library(video_core STATIC
     textures/workers.h
     transform_feedback.cpp
     transform_feedback.h
+    upload_order_tracker.h
     video_core.cpp
     video_core.h
+    written_buffers.h
     watermark.cpp
     watermark.h
+    vtg_draw.h
     vulkan_common/vulkan_debug_callback.cpp
     vulkan_common/vulkan_debug_callback.h
     vulkan_common/vulkan_device.cpp
@@ -472,7 +498,14 @@ add_library(video_core STATIC
 target_include_directories(video_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 option(NXEMU_VK_PASS_PROFILE "Build optional Vulkan render pass timing" OFF)
 if(NXEMU_VK_PASS_PROFILE)
-    target_compile_definitions(video_core PRIVATE NXEMU_VK_PASS_PROFILE=1)
+    target_compile_definitions(video_core PUBLIC NXEMU_VK_PASS_PROFILE=1)
+endif()
+option(NXEMU_CHECK_LOCK_ORDER "Report the locks that threads take in orders that can block each other" OFF)
+target_compile_definitions(video_core PUBLIC
+    $<$<OR:$<BOOL:${NXEMU_CHECK_LOCK_ORDER}>,$<CONFIG:Debug>>:NXEMU_CHECK_LOCK_ORDER=1>)
+option(NXEMU_DEPENDENCY_TRACKER "Build the tracker that checks the order of GPU accesses (NXEMU_DEP_VERIFY)" OFF)
+if(NXEMU_DEPENDENCY_TRACKER)
+    target_compile_definitions(video_core PUBLIC NXEMU_DEPENDENCY_TRACKER=1)
 endif()
 option(NXEMU_COHERENCE_OBSERVER "Build the GPU memory coherency observer (debug counters)" OFF)
 if(NXEMU_COHERENCE_OBSERVER)

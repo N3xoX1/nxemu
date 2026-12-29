@@ -15,6 +15,7 @@ class ModuleBase
     typedef void(CALL * tyGetModuleInfo)(MODULE_INFO * info);
     typedef int(CALL * tyModuleInitialize)(ModuleInterfaces & interfaces);
     typedef void(CALL * tyModuleCleanup)();
+    typedef void(CALL * tySystemReady)(IFunctionHooks & functionHooks);
     typedef void(CALL * tyEmulationStarting)();
     typedef void(CALL * tyEmulationStopping)(bool wait);
     typedef void(CALL * tyFlushSettings)();
@@ -24,6 +25,7 @@ public:
     ~ModuleBase();
 
     bool Load(const char * fileName, IModuleNotification * notification, IModuleSettings * settings);
+    ModuleBase::tySystemReady SystemReady;
     ModuleBase::tyEmulationStarting EmulationStarting;
     ModuleBase::tyEmulationStopping EmulationStopping;
     ModuleBase::tyModuleCleanup ModuleCleanup;

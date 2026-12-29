@@ -3,7 +3,7 @@
 
 #include "joycon/generic_functions.h"
 #include "device_interface.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 Joycon_GenericProtocol::Joycon_GenericProtocol(std::shared_ptr<JoyconHandle> handle) :
     JoyconCommonProtocol(std::move(handle))

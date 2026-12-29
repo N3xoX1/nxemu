@@ -9,7 +9,7 @@
 #include "core/hle/service/bcat/delivery_cache_file_service.h"
 #include "core/hle/service/bcat/delivery_cache_storage_service.h"
 #include "core/hle/service/cmif_serialization.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Service::BCAT {
 

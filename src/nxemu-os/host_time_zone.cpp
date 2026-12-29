@@ -10,8 +10,8 @@
 #include <fmt/chrono.h>
 #include <fmt/core.h>
 
-#include "yuzu_common/logging/log.h"
 #include "host_time_zone.h"
+#include "module_common/log.h"
 #include <array>
 #include <cstdint>
 

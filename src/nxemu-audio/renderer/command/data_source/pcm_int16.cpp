@@ -3,10 +3,10 @@
 
 #include <span>
 
+#include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/data_source/decode.h"
 #include "nxemu-audio/renderer/command/data_source/pcm_int16.h"
-#include "yuzu_common/logging/formatter.h"
 
 void PcmInt16DataSourceVersion1Command::Dump(const CommandListProcessor & processor, std::string & string)
 {

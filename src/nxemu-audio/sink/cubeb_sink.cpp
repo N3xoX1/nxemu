@@ -8,10 +8,10 @@
 #include <vector>
 
 #include "common/scope_exit.h"
+#include "module_common/log.h"
 #include "nxemu-audio/common/common.h"
 #include "nxemu-audio/sink/cubeb_sink.h"
 #include "nxemu-audio/sink/sink_stream.h"
-#include "yuzu_common/logging/log.h"
 
 #ifdef _WIN32
 #include <objbase.h>

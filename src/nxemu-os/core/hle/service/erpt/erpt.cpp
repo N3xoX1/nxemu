@@ -3,12 +3,12 @@
 
 #include <memory>
 
-#include "yuzu_common/logging/log.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/erpt/erpt.h"
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
 #include "core/hle/service/sm/sm.h"
+#include "module_common/log.h"
 
 namespace Service::ERPT {
 

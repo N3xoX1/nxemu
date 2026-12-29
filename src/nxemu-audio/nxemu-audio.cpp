@@ -1,8 +1,8 @@
 #include "audio_settings.h"
 #include "audio_system.h"
 #include <memory>
+#include <module_common/module_setup.h>
 #include <stdio.h>
-#include <yuzu_common/module_setup.h>
 
 std::unique_ptr<AudioSystem> g_audioSystem;
 IModuleNotification * g_notify = nullptr;
@@ -40,6 +40,10 @@ void CALL ModuleCleanup()
     Common::CleanupModule();
     g_settings = nullptr;
     g_notify = nullptr;
+}
+
+void CALL SystemReady(IFunctionHooks & /*functionHooks*/)
+{
 }
 
 void CALL EmulationStarting()

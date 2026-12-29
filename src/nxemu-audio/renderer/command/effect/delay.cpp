@@ -3,9 +3,9 @@
 
 #include <cstring>
 
+#include "module_common/log.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/effect/delay.h"
-#include "yuzu_common/logging/log.h"
 
 static void SetDelayEffectParameter(const DelayParameterVersion1 & params, DelayState & state)
 {

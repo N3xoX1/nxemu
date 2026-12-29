@@ -7,9 +7,9 @@
 
 #include "core/core.h"
 #include "core/core_timing.h"
+#include "module_common/log.h"
 #include "nxemu-os/os_settings.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 
 namespace AudioCore
 {

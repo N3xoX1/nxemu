@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include <bit>
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/cdma_pusher.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/host1x/control.h"
@@ -11,7 +12,6 @@
 #include "yuzu_video_core/host1x/sync_manager.h"
 #include "yuzu_video_core/host1x/vic.h"
 #include "yuzu_video_core/memory_manager.h"
-#include "yuzu_common/assert_format.h"
 
 namespace Tegra {
 CDmaPusher::CDmaPusher(Host1x::Host1x& host1x_, std::stop_token stop_) : stop{stop_},
@@ -77,6 +77,13 @@ void CDmaPusher::ProcessEntries(ChCommandHeaderList&& entries)
 
 void CDmaPusher::ExecuteCommand(uint32_t state_offset, uint32_t data)
 {
+    // The guest chooses the 12-bit offset, and masks and incrementing writes go past it
+    const bool is_thi_class = current_class == ChClassId::NvDec || current_class == ChClassId::GraphicsVic;
+    if (is_thi_class && state_offset >= sizeof(ThiRegisters) / sizeof(uint32_t))
+    {
+        LOG_ERROR(HW_GPU, "Class {:#x} has no method {:#x}, dropping {:#x}", static_cast<uint32_t>(current_class), state_offset, data);
+        return;
+    }
     switch (current_class)
     {
     case ChClassId::NvDec:

@@ -29,6 +29,57 @@ struct ComputeImageSpan {
     bool is_write{};
 };
 
+/// What one compute dispatch reads and writes
+template <typename BufferHandle, typename ImageHandle, std::size_t MaxBuffers = 48,
+          std::size_t MaxImages = 24>
+struct ComputeDispatchAccesses {
+    using BufferSpan = ComputeBufferSpan<BufferHandle>;
+    using ImageSpan = ComputeImageSpan<ImageHandle>;
+
+    std::array<BufferSpan, MaxBuffers> buffers{};
+    std::array<ImageSpan, MaxImages> images{};
+    std::size_t num_buffers{};
+    std::size_t num_images{};
+    bool untracked{}; ///< Some accesses are missing: the dispatch conflicts with everything
+    bool has_image_writes{};
+    bool dynamic_image_reads{};
+
+    constexpr void Reset() noexcept {
+        num_buffers = 0;
+        num_images = 0;
+        untracked = false;
+        has_image_writes = false;
+        dynamic_image_reads = false;
+    }
+
+    constexpr void PushBuffer(BufferHandle buffer, std::uint64_t offset, std::uint64_t size,
+                              std::uint64_t dev_addr, std::uint64_t dev_size,
+                              bool is_write) noexcept {
+        if (num_buffers >= MaxBuffers) {
+            untracked = true;
+            return;
+        }
+        buffers[num_buffers++] = BufferSpan{buffer, offset, size, dev_addr, dev_size, is_write};
+    }
+
+    constexpr void PushImage(ImageHandle image, std::uint32_t image_id, bool is_write) noexcept {
+        has_image_writes |= is_write;
+        if (num_images >= MaxImages) {
+            untracked = true;
+            return;
+        }
+        images[num_images++] = ImageSpan{image, image_id, is_write};
+    }
+
+    [[nodiscard]] constexpr std::span<const BufferSpan> Buffers() const noexcept {
+        return {buffers.data(), num_buffers};
+    }
+
+    [[nodiscard]] constexpr std::span<const ImageSpan> Images() const noexcept {
+        return {images.data(), num_images};
+    }
+};
+
 /// Bounded, zero-heap tracker for pending compute dispatches on a single queue.
 /// Elides the barriers between independent dispatches of a burst, until the first RAW/WAR/WAW
 /// consumer, render pass, transfer, explicit barrier, or submission boundary.

@@ -22,6 +22,7 @@
 #include "yuzu_video_core/renderer_vulkan/descriptor_limits.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
+#include "yuzu_video_core/shader_resources.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/texture_cache/types.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
@@ -393,43 +394,7 @@ private:
     size_t offset{};
 };
 
-class RescalingPushConstant {
-public:
-    explicit RescalingPushConstant() noexcept {}
-
-    explicit RescalingPushConstant(
-        const std::array<uint32_t, NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>& data) noexcept
-        : words{data} {}
-
-    void PushTexture(bool is_rescaled) noexcept {
-        *texture_ptr |= is_rescaled ? texture_bit : 0u;
-        texture_bit <<= 1u;
-        if (texture_bit == 0u) {
-            texture_bit = 1u;
-            ++texture_ptr;
-        }
-    }
-
-    void PushImage(bool is_rescaled) noexcept {
-        *image_ptr |= is_rescaled ? image_bit : 0u;
-        image_bit <<= 1u;
-        if (image_bit == 0u) {
-            image_bit = 1u;
-            ++image_ptr;
-        }
-    }
-
-    const std::array<uint32_t, NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>& Data() const noexcept {
-        return words;
-    }
-
-private:
-    std::array<uint32_t, NUM_TEXTURE_AND_IMAGE_SCALING_WORDS> words{};
-    uint32_t* texture_ptr{words.data()};
-    uint32_t* image_ptr{words.data() + Shader::Backend::SPIRV::NUM_TEXTURE_SCALING_WORDS};
-    uint32_t texture_bit{1u};
-    uint32_t image_bit{1u};
-};
+using RescalingPushConstant = VideoCommon::Bindings::RescalingMasks;
 
 class RenderAreaPushConstant {
 public:

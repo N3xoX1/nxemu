@@ -8,7 +8,7 @@
 
 #include "common/cityhash.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/ir/depth_compare.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_metal/ir_to_mtl.h"

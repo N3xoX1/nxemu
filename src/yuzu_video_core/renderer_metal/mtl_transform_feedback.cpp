@@ -6,7 +6,7 @@
 #include <cstring>
 #include <limits>
 
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include <boost/container/small_vector.hpp>
 
 #include "common/div_ceil.h"

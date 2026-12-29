@@ -33,11 +33,9 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="address_space.h" />
-    <ClInclude Include="assert_format.h" />
     <ClInclude Include="android\java_bridge.h" />
     <ClInclude Include="common_funcs.h" />
     <ClInclude Include="fence.h" />
-    <ClInclude Include="format.h" />
     <ClInclude Include="fs\filesystem_interfaces.h" />
     <ClInclude Include="guest_memory.h" />
     <ClInclude Include="fs\file.h" />
@@ -47,18 +45,10 @@
     <ClInclude Include="fs\fs_util.h" />
     <ClInclude Include="fs\path_util.h" />
     <ClInclude Include="hardware_properties.h" />
-    <ClInclude Include="logging\backend.h" />
-    <ClInclude Include="logging\filter.h" />
-    <ClInclude Include="logging\formatter.h" />
-    <ClInclude Include="logging\log.h" />
-    <ClInclude Include="logging\log_entry.h" />
-    <ClInclude Include="logging\text_formatter.h" />
-    <ClInclude Include="module_setup.h" />
     <ClInclude Include="nvdata.h" />
     <ClInclude Include="page_table.h" />
     <ClInclude Include="param_package.h" />
     <ClInclude Include="socket_types.h" />
-    <ClInclude Include="crash_dump.h" />
     <ClInclude Include="string_util.h" />
     <ClInclude Include="thread_worker.h" />
     <ClInclude Include="typed_address.h" />
@@ -73,12 +63,8 @@
     <ClCompile Include="fs\fs_android.cpp" />
     <ClCompile Include="fs\fs_util.cpp" />
     <ClCompile Include="fs\path_util.cpp" />
-    <ClCompile Include="logging\backend.cpp" />
-    <ClCompile Include="logging\filter.cpp" />
-    <ClCompile Include="logging\text_formatter.cpp" />
     <ClCompile Include="page_table.cpp" />
     <ClCompile Include="param_package.cpp" />
-    <ClCompile Include="crash_dump.cpp" />
     <ClCompile Include="string_util.cpp" />
     <ClCompile Include="wall_clock.cpp" />
     <ClCompile Include="x64\native_clock.cpp" />

@@ -5,7 +5,7 @@
 #include <cstring>
 #include <type_traits>
 
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/engines/draw_manager.h"
@@ -18,6 +18,7 @@
 #include "yuzu_video_core/host1x/syncpoint_manager.h"
 #include "yuzu_video_core/macro/macro.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/maxwell_lowering.h"
 
 namespace VideoCapture {
 
@@ -96,11 +97,9 @@ void StateAccess::SaveChannel(Tegra::Control::ChannelState& channel, std::vector
     Writer w{out};
     w.Value(ChannelStateVersion);
 
-    // Maxwell 3D. Sync IR-only registers from decode into regs before saving so captures
-    // always hold complete register state even when StreamRegs elision is active.
+    // Maxwell 3D: the registers are the ones of the decode side, which is idle here
     Tegra::Engines::Maxwell3D& m3d = *channel.maxwell_3d;
-    m3d.SyncIrOnlyRegs();
-    w.Block(m3d.regs);
+    w.Block(m3d.front_regs);
     w.Block(m3d.shadow_state);
     w.Block(m3d.state);
     w.Block(m3d.macro_positions);
@@ -162,15 +161,15 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
             m3d.macro_engine->AddCode(method, word);
         }
     }
-    // Decode side: same registers, no stale register, constant buffers as bound
     m3d.front_regs = m3d.regs;
-    m3d.stale_regs = {};
-    m3d.stale_count = 0;
     // Both IR sides start again from the restored registers
     m3d.ir_dirty = VideoCommon::IR::AllUses;
-    m3d.ir_draw_queued = false;
     m3d.ir_decode->Reset();
-    m3d.draw_manager->IrFrontend().Reset();
+    m3d.IrFrontend().Reset();
+    m3d.front_feedback = {};
+    m3d.feedback = {};
+    m3d.predicate = VideoCommon::IR::LowerPredicate(m3d.front_regs);
+    m3d.upload_regs = m3d.front_regs.upload;
     for (size_t stage = 0; stage < m3d.front_uniforms.size(); ++stage) {
         for (size_t index = 0; index < m3d.front_uniforms[stage].size(); ++index) {
             const Tegra::Engines::ConstBufferInfo& buffer =
@@ -183,7 +182,7 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
     // Everything changed for the rasterizer
     m3d.dirty.flags.set();
     m3d.dirty.pipeline_key_changed = true;
-    m3d.dirty.InvalidateShaderProfile();
+    m3d.dirty.recipe_changes = ~VideoCommon::IR::GroupMask{};
     m3d.InvalidateBindingSignals();
 
     r.Block(channel.fermi_2d->regs);

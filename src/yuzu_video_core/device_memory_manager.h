@@ -22,6 +22,7 @@
 #include "common/scratch_buffer.h"
 #include "common/virtual_buffer.h"
 #include "yuzu_video_core/flush_region_cache_filter.h"
+#include "yuzu_video_core/lock_order.h"
 
 #include <nxemu-module-spec/cpu.h>
 #include <nxemu-module-spec/operating_system.h>
@@ -220,7 +221,7 @@ public:
     // Held by a mapping change: waits for a batch another thread is applying, even when the
     // queue looks empty, applies what is queued, and keeps other batches out until the new
     // backing is in place. Producers only take the queue mutex: they never wait on it.
-    [[nodiscard]] std::unique_lock<std::mutex> LockReleasesForMappingChange() {
+    [[nodiscard]] std::unique_lock<Common::NamedMutex> LockReleasesForMappingChange() {
         std::unique_lock apply_lk{release_apply_mutex};
         ApplyReleaseBatch();
         return apply_lk;
@@ -485,7 +486,7 @@ private:
     Common::VirtualBuffer<uint64_t> in_place_ticks;
     Common::VirtualBuffer<uint64_t> in_place_pages;
     std::atomic<bool> in_place_enabled{};
-    std::mutex in_place_mutex;
+    Common::NamedMutex in_place_mutex{"in-place pages"};
     std::atomic<bool> in_place_releasing{};
 
     // Process memory interfaces
@@ -547,10 +548,10 @@ private:
     // Physical pages opened by a completed native readback. Only actual GPU image
     // writes consume these observers; cache-management commands leave them alone.
     std::set<size_t> native_read_pages;
-    std::mutex native_read_pages_mutex;
+    Common::NamedMutex native_read_pages_mutex{"native read pages"};
     std::atomic<bool> has_native_read_pages{false};
     Common::RangeMutex counter_guard;
-    mutable std::mutex mapping_guard;
+    mutable Common::NamedMutex mapping_guard{"device mapping"};
     uint64_t dependency_mapping_revision = 1;
 
     struct QueuedRelease {
@@ -583,8 +584,8 @@ private:
         applying_releases.clear();
     }
     // Only guards the queue: it is taken under cache mutexes, never while applying
-    std::mutex release_queue_mutex;
-    std::mutex release_apply_mutex;
+    Common::NamedMutex release_queue_mutex{"page release queue"};
+    Common::NamedMutex release_apply_mutex{"page release"};
     std::vector<QueuedRelease> queued_releases;
     std::vector<QueuedRelease> applying_releases;
     std::atomic<bool> has_queued_releases{false};
@@ -600,7 +601,7 @@ private:
     // The OS counts a Cached watch per backed cached device page: it moves with the backing, except
     // on macOS, where it would clear another alias's flag. Caller holds counter_guard over the range.
     void MoveCachedWatches(DAddr address, size_t size, bool caching);
-    std::mutex detached_holds_mutex;
+    Common::NamedMutex detached_holds_mutex{"detached holds"};
     std::unordered_map<size_t, int32_t> detached_read_cached_holds;
     std::atomic<bool> has_detached_holds{false};
     std::atomic<VideoCommon::Coherence::Manager*> coherence_manager{nullptr};

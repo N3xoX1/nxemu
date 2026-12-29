@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <mutex>
 
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 
@@ -76,7 +77,7 @@ private:
         uint64_t serial{}; ///< 0 when unused
     };
 
-    mutable std::mutex mutex;
+    mutable Common::NamedMutex mutex{"guest readbacks"};
     std::array<Entry, Capacity> entries{};
     size_t newest{};
     uint64_t forgotten{};

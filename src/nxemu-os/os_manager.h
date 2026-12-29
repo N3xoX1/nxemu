@@ -11,6 +11,7 @@ public:
     OSManager(ISystemModules & modules);
     ~OSManager();
 
+    void SystemReady(IFunctionHooks & functionHooks);
     void EmulationStarting();
     void EmulationStopping(bool wait);
     void NotifyApplicationBackgroundedBeforeShutdown();

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
 #include "enet/enet.h"
+#include "module_common/log.h"
 #include "network/network.h"
 
 namespace Network {

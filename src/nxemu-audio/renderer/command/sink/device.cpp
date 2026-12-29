@@ -3,10 +3,10 @@
 
 #include <algorithm>
 
+#include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/sink/device.h"
 #include "nxemu-audio/sink/sink.h"
-#include "yuzu_common/logging/formatter.h"
 
 void DeviceSinkCommand::Dump([[maybe_unused]] const CommandListProcessor & processor, std::string & string)
 {

@@ -52,6 +52,11 @@ struct StaticOrderOptions
     std::set<uint64_t> skip_compute;
     std::set<uint64_t> preferred_shaders;
 };
+// A program larger than this is not made ready ahead of time: it waits until the game draws it. Games
+// may ship one with every option of their materials that they never draw, and a host compiler can
+// spend minutes and gigabytes on it. In Super Mario Odyssey one program has 372 KiB, and the next of
+// 27886 has 41 KiB.
+constexpr size_t MaxPreparedProgram = 128 * 1024;
 // The same pipelines ready to build, as an imported profile would give them, in priority order:
 // 0) player-preferred shaders, 1) compute & explicit container groups, 2) matched likely pairs,
 // 3) unlikely pairs with a player-preferred shader, 4) the other unlikely pairs; smallest work first

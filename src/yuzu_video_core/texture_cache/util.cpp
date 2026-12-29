@@ -20,6 +20,7 @@
 #include <span>
 #include <vector>
 
+#include "module_common/assert_format.h"
 #include "video_settings.h"
 #include "common/alignment.h"
 #include "common/bit_util.h"
@@ -27,7 +28,6 @@
 #include <cstdint>
 #include "common/div_ceil.h"
 #include "common/scratch_buffer.h"
-#include "yuzu_common/assert_format.h"
 #include "yuzu_video_core/compatible_formats.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/guest_memory.h"

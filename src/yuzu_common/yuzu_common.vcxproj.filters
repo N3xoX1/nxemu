@@ -13,12 +13,6 @@
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
     </Filter>
-    <Filter Include="Source Files\logging">
-      <UniqueIdentifier>{76c2dd39-0477-4330-9b25-cf7c2293e335}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Header Files\logging">
-      <UniqueIdentifier>{3a3c81e8-b596-455c-a165-18ecd2522e9c}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Source Files\fs">
       <UniqueIdentifier>{46491a59-c1f1-4a09-81ab-82f08448339b}</UniqueIdentifier>
     </Filter>
@@ -39,27 +33,6 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="logging\backend.h">
-      <Filter>Header Files\logging</Filter>
-    </ClInclude>
-    <ClInclude Include="logging\filter.h">
-      <Filter>Header Files\logging</Filter>
-    </ClInclude>
-    <ClInclude Include="logging\formatter.h">
-      <Filter>Header Files\logging</Filter>
-    </ClInclude>
-    <ClInclude Include="logging\log.h">
-      <Filter>Header Files\logging</Filter>
-    </ClInclude>
-    <ClInclude Include="logging\log_entry.h">
-      <Filter>Header Files\logging</Filter>
-    </ClInclude>
-    <ClInclude Include="logging\text_formatter.h">
-      <Filter>Header Files\logging</Filter>
-    </ClInclude>
-    <ClInclude Include="crash_dump.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="string_util.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -82,12 +55,6 @@
       <Filter>Header Files\fs</Filter>
     </ClInclude>
     <ClInclude Include="address_space.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="assert_format.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="module_setup.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="common_funcs.h">
@@ -120,9 +87,6 @@
     <ClInclude Include="nvdata.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="format.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="hardware_properties.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -137,18 +101,6 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="logging\backend.cpp">
-      <Filter>Source Files\logging</Filter>
-    </ClCompile>
-    <ClCompile Include="logging\filter.cpp">
-      <Filter>Source Files\logging</Filter>
-    </ClCompile>
-    <ClCompile Include="logging\text_formatter.cpp">
-      <Filter>Source Files\logging</Filter>
-    </ClCompile>
-    <ClCompile Include="crash_dump.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="string_util.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

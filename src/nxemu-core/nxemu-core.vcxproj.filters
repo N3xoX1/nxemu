@@ -34,6 +34,12 @@
     <Filter Include="Header Files\video">
       <UniqueIdentifier>{2974a413-adbd-4c0c-9bfb-3e3a1a321436}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Header Files\logging">
+      <UniqueIdentifier>{3a3c81e8-b596-455c-a165-18ecd2522e9c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\logging">
+      <UniqueIdentifier>{76c2dd39-0477-4330-9b25-cf7c2293e335}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Module Spec">
       <UniqueIdentifier>{6d196b5d-acca-4a87-8558-e71395ac5fb1}</UniqueIdentifier>
     </Filter>
@@ -52,6 +58,9 @@
       <Filter>Header Files\settings</Filter>
     </ClInclude>
     <ClInclude Include="app_init.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="crash_dump.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="i18n\plural_rule.h">
@@ -129,6 +138,18 @@
     <ClInclude Include="logging.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="logging\backend.h">
+      <Filter>Header Files\logging</Filter>
+    </ClInclude>
+    <ClInclude Include="logging\filter.h">
+      <Filter>Header Files\logging</Filter>
+    </ClInclude>
+    <ClInclude Include="logging\log_entry.h">
+      <Filter>Header Files\logging</Filter>
+    </ClInclude>
+    <ClInclude Include="logging\text_formatter.h">
+      <Filter>Header Files\logging</Filter>
+    </ClInclude>
     <ClInclude Include="modules\system_modules.h">
       <Filter>Header Files\modules</Filter>
     </ClInclude>
@@ -150,6 +171,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="asserts.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="crash_dump.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="play_time.cpp">
@@ -196,6 +220,15 @@
     </ClCompile>
     <ClCompile Include="logging.cpp">
       <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="logging\backend.cpp">
+      <Filter>Source Files\logging</Filter>
+    </ClCompile>
+    <ClCompile Include="logging\filter.cpp">
+      <Filter>Source Files\logging</Filter>
+    </ClCompile>
+    <ClCompile Include="logging\text_formatter.cpp">
+      <Filter>Source Files\logging</Filter>
     </ClCompile>
     <ClCompile Include="modules\system_modules.cpp">
       <Filter>Source Files\modules</Filter>

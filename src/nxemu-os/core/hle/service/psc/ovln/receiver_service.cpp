@@ -4,7 +4,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/psc/ovln/receiver.h"
 #include "core/hle/service/psc/ovln/receiver_service.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Service::PSC {
 

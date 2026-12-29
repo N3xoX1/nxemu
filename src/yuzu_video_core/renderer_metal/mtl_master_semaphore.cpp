@@ -11,9 +11,9 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include <cstdint>
+#include "module_common/log.h"
 #include "video_settings.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_master_semaphore.h"

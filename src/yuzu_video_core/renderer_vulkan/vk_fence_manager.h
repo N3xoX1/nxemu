@@ -3,69 +3,21 @@
 
 #pragma once
 
-#include <memory>
-
 #include "yuzu_video_core/fence_manager.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
+#include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
-
-namespace Core {
-class System;
-}
-
-namespace VideoCore {
-class RasterizerInterface;
-}
 
 namespace Vulkan {
 
-class Device;
-class Scheduler;
-
-class InnerFence : public VideoCommon::FenceBase {
-public:
-    explicit InnerFence(Scheduler& scheduler_, bool is_stubbed_);
-    ~InnerFence();
-
-    void Queue();
-
-    bool IsSignaled() const;
-
-    void Wait();
-
-private:
-    Scheduler& scheduler;
-    uint64_t wait_tick = 0;
-};
-using Fence = std::shared_ptr<InnerFence>;
-
 struct FenceManagerParams {
-    using FenceType = Fence;
+    using SchedulerType = Scheduler;
     using BufferCacheType = BufferCache;
     using TextureCacheType = TextureCache;
     using QueryCacheType = QueryCache;
-
-    static constexpr bool HAS_ASYNC_CHECK = true;
 };
 
-using GenericFenceManager = VideoCommon::FenceManager<FenceManagerParams>;
-
-class FenceManager final : public GenericFenceManager {
-public:
-    explicit FenceManager(VideoCore::RasterizerInterface& rasterizer, Tegra::GPU& gpu,
-                          TextureCache& texture_cache, BufferCache& buffer_cache,
-                          QueryCache& query_cache, const Device& device, Scheduler& scheduler);
-    ~FenceManager() override;
-
-protected:
-    Fence CreateFence(bool is_stubbed) override;
-    void QueueFence(Fence& fence) override;
-    bool IsFenceSignaled(Fence& fence) const override;
-    void WaitFence(Fence& fence) override;
-
-private:
-    Scheduler& scheduler;
-};
+using FenceManager = VideoCommon::FenceManager<FenceManagerParams>;
 
 } // namespace Vulkan

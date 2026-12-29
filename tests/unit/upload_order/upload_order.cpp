@@ -5,11 +5,11 @@
 #include <random>
 #include <vector>
 
-#include "yuzu_video_core/renderer_vulkan/upload_order_tracker.h"
+#include "yuzu_video_core/upload_order_tracker.h"
 
 namespace {
 
-using Tracker = Vulkan::UploadOrderTracker<std::uint64_t>;
+using Tracker = VideoCommon::UploadOrderTracker<std::uint64_t>;
 
 int failures = 0;
 
