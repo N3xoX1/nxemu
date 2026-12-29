@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <cstring>
 #include <memory>
 #include <stdint.h>
 
@@ -21,6 +22,7 @@
 
 #include <signal.h>
 #if !defined(__APPLE__)
+#include <asm/sigcontext.h>
 #include <sys/syscall.h>
 #endif
 #if defined(__ANDROID__)

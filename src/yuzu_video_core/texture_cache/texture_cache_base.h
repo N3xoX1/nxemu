@@ -1297,6 +1297,8 @@ private:
         AsyncBuffer map;
     };
     static constexpr size_t GC_READBACK_LIMIT = 64_MiB;
+    /// A larger image is written back alone
+    static constexpr size_t GC_WRITE_BACK_PER_FRAME = 8_MiB;
     std::deque<GCReadback> gc_readbacks;
     std::unordered_set<ImageId> gc_readback_ids;
     size_t gc_readback_bytes{};

@@ -23,7 +23,11 @@ if [ "$(uname -s)" = Darwin ]; then
     app="bin/arm64/$configuration/NxEmu.app/Contents"
     files=("$app/MacOS/NxEmu" "$app"/Frameworks/modules/*/libnxemu-*)
 else
-    output="bin/x64/$configuration"
+    case "$(uname -m)" in
+        x86_64) output="bin/x64/$configuration" ;;
+        aarch64|arm64) output="bin/arm64/$configuration" ;;
+        *) fail "Unsupported machine: $(uname -m)" ;;
+    esac
     files=("$output/nxemu" "$output"/modules/*/libnxemu-*.so)
 fi
 [ "${#files[@]}" -eq 7 ] || fail "Expected the executable and six modules, found: ${files[*]}"

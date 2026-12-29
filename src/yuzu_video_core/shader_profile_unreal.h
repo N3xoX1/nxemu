@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Where Unreal Engine games keep their shaders: IoStore containers (.utoc and .ucas) and version 11
-// .pak files, compressed with Oodle, zlib, LZ4 or zstd. Encrypted ones are left out.
+// .pak files, compressed with Oodle, zlib, LZ4 or zstd. Encrypted files are left out; a .pak that only
+// encrypts the list of its files still has its shaders in the clear, and tells where they are.
 // Layouts from BananaNative's and Peanuts Native's uepak.py (GPL-3.0).
 #pragma once
 #include "yuzu_video_core/shader_profile_archives.h"

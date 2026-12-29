@@ -733,6 +733,63 @@ void EvictedCoveredOverlap() {
     EvictOverlap(WIDTH, 3, true);
 }
 
+/// Dynamic resolution leaves several large targets behind at once. The staging pool can hand out
+/// buffers larger than what they need, which must not lift the limit of the readback queue.
+void EvictLargeOverlaps(size_t staging_scale, size_t expected_queue_mib, uint32_t max_in_a_frame) {
+    Fixture f;
+    videoSettings.resolution_info = {};
+    constexpr uint32_t wide = 2048;
+    constexpr uint32_t targets = 4;
+    constexpr uint64_t stride = 0x400000;
+    constexpr uint64_t block_row = uint64_t{wide} * 4 * NATIVE_HEIGHT;
+    constexpr size_t mib = size_t{1} << 20;
+    f.runtime.deferred_scale = staging_scale;
+    const auto draw = [&f](GPUVAddr address, uint32_t width, uint32_t height) {
+        f.targets.colors[0] =
+            Fixture::MakeSurface(address, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+        f.targets.colors[0].width = width;
+        f.targets.colors[0].height = height;
+        f.BindTargets();
+    };
+    for (uint32_t i = 0; i < targets; ++i) {
+        const GPUVAddr address = SHARED_ADDRESS + i * stride;
+        draw(address, wide, TARGET_HEIGHT);
+        draw(address + block_row * 2, wide / 2, NATIVE_HEIGHT);
+        draw(address + block_row, wide / 2, NATIVE_HEIGHT);
+        f.memory.physical.bytes[address] = 0;
+    }
+    f.UnbindTargets();
+    size_t most_queued = 0;
+    uint32_t written = 0;
+    uint32_t most_in_a_frame = 0;
+    for (uint32_t frame = 0; frame < 400; ++frame) {
+        f.cache->TickFrame();
+        most_queued = std::max(most_queued, f.runtime.deferred_bytes);
+        uint32_t now = 0;
+        for (uint32_t i = 0; i < targets; ++i) {
+            now += f.memory.physical.bytes[SHARED_ADDRESS + i * stride] ==
+                   TestBackend::Image::HOST_CONTENTS;
+        }
+        most_in_a_frame = std::max(most_in_a_frame, now - written);
+        written = now;
+    }
+    Check(most_queued == expected_queue_mib * mib, "a full queue takes no other readback");
+    Check(f.runtime.deferred_bytes == 0, "every staging buffer is given back");
+    Check(written == targets, "every target is written back");
+    Check(most_in_a_frame <= max_in_a_frame, "large targets are written back in different frames");
+    Check(f.runtime.finishes == 0, "the collector does not wait for the GPU");
+}
+
+void EvictedOverlapsStayUnderTheLimit() {
+    // 40 MiB for each target: the second one takes the queue from under 64 MiB to above it
+    EvictLargeOverlaps(10, 80, 2);
+}
+
+void EvictedOverlapsAreSpread() {
+    // All four targets are read back at once, and three of them hold less than 8 MiB
+    EvictLargeOverlaps(1, 16, 3);
+}
+
 /// Evicting a texture updates the shared memory account right away and counts a later re-upload.
 void EvictedReuploadAndAccount() {
     Fixture f;
@@ -771,7 +828,7 @@ struct Scenario {
     void (*run)();
 };
 
-constexpr std::array<Scenario, 22> SCENARIOS{{
+constexpr std::array<Scenario, 24> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -793,6 +850,8 @@ constexpr std::array<Scenario, 22> SCENARIOS{{
     {"read_back_target", ReadBackTarget},
     {"evicted_overlap", EvictedOverlap},
     {"evicted_covered_overlap", EvictedCoveredOverlap},
+    {"evicted_overlaps_stay_under_the_limit", EvictedOverlapsStayUnderTheLimit},
+    {"evicted_overlaps_are_spread", EvictedOverlapsAreSpread},
     {"evicted_reupload_and_account", EvictedReuploadAndAccount},
 }};
 

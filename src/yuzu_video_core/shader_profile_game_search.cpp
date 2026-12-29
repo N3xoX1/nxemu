@@ -51,12 +51,16 @@ class GameSearch
 {
 public:
     // contents: the NCAs a profile can name, in Discover's order; empty when none can.
-    GameSearch(const ExportOptions & options_, Leaf leaf_, std::vector<std::string> contents_ = {}) :
-        options(options_), leaf(std::move(leaf_)), contents(std::move(contents_))
+    // only: when set, the names of the files to search, for the bytes of their programs alone.
+    GameSearch(const ExportOptions & options_, Leaf leaf_, std::vector<std::string> contents_ = {}, const std::set<std::string> * only_ = nullptr) :
+        options(options_), leaf(std::move(leaf_)), contents(std::move(contents_)), only(only_)
     {
     }
-    void AddExecutables(Store storage, std::vector<File> files, std::string label) { executables.push_back({std::move(storage), std::move(files), std::move(label)}); }
-    void AddRomfs(Store storage, std::vector<File> files, std::string label, bool logical) { romfs.push_back({std::move(storage), std::move(files), std::move(label), logical}); }
+    void AddExecutables(Store storage, std::vector<File> files, std::string label)
+    {
+        executables.push_back({std::move(storage), Chosen(std::move(files)), std::move(label)});
+    }
+    void AddRomfs(Store storage, std::vector<File> files, std::string label, bool logical) { romfs.push_back({std::move(storage), Chosen(std::move(files)), std::move(label), logical}); }
     void Note(const std::string & error)
     {
         const std::scoped_lock lock{report_mutex};
@@ -76,8 +80,11 @@ public:
                 layer.dictionaries = LoadDictionaries(layer.storage, layer.files, layer.logical);
                 SearchRomfs();
             }
-            SetLocators();
-            PairStored();
+            if (!only)
+            {
+                SetLocators();
+                PairStored();
+            }
         }
         catch (const Cancelled &)
         {
@@ -88,6 +95,24 @@ public:
     }
 
 private:
+    // The files to search, with those that say how to read them.
+    std::vector<File> Chosen(std::vector<File> files) const
+    {
+        if (!only) return files;
+        const auto stem = [](const std::string & name) { return name.substr(0, name.rfind('.')); };
+        std::set<std::string> stems;
+        bool unreal{};
+        for (const std::string & name : *only)
+        {
+            const std::string lower = LowerCase(name);
+            stems.insert(stem(name));
+            unreal |= lower.ends_with(".utoc") || lower.ends_with(".ucas") || lower.ends_with(".pak");
+        }
+        std::erase_if(files, [&](const File & file) {
+            return !only->contains(file.name) && !stems.contains(stem(file.name)) && !file.name.ends_with("ZsDic.pack.zs") && !(unreal && LowerCase(file.name).ends_with(".utoc"));
+        });
+        return files;
+    }
     struct Layer
     {
         Store storage;
@@ -96,7 +121,15 @@ private:
         bool logical{};
         Dictionaries dictionaries;
 
-        std::string Origin(const File & file) const { return label + ":" + file.name; }
+        // A # starts what is in the file: those of its name are written %23, for OriginFile.
+        std::string Origin(const File & file) const
+        {
+            std::string name;
+            for (const char c : file.name)
+                if (c == '#' || c == '%') name += c == '#' ? "%23" : "%25";
+                else name += c;
+            return label + ":" + name;
+        }
         ReadBytes Reader(const File & file) const
         {
             return [this, &file](uint64_t offset, uint64_t size) {
@@ -226,7 +259,7 @@ private:
             places.push_back(CopyAt(place, data, program.code));
         }
         // In a file that names its programs, those in containers of one stage are stored one by one too.
-        const std::vector<DatMember> members = DatMembers(data);
+        const std::vector<NamedMember> members = NamedMembers(data);
         std::vector<uint32_t> indices = scan.alone;
         if (!members.empty())
             for (const std::vector<uint32_t> & group : scan.groups)
@@ -243,7 +276,7 @@ private:
             const Harvest::Program & program = scan.programs[index];
             std::optional<ProgramInterface> io = ReadInterface(program.platform, program.stage, program.code, program.names);
             if (!io) continue;
-            const std::vector<DatMember>::const_iterator member = std::ranges::find_if(members, [&](const DatMember & one) { return program.offset >= one.offset && program.offset - one.offset < one.size; });
+            const std::vector<NamedMember>::const_iterator member = std::ranges::find_if(members, [&](const NamedMember & one) { return program.offset >= one.offset && program.offset - one.offset < one.size; });
             alone.push_back({index, *std::move(io), member == members.end() ? std::string_view{} : member->name});
         }
         const std::scoped_lock lock{report_mutex};
@@ -418,7 +451,11 @@ private:
         }
         if (const std::vector<Harvest::ZipMember> members = Harvest::ZipMembers(data); !members.empty())
         {
-            for (size_t i = 0; i < members.size(); ++i) WalkZipMember(data, members[i], origin + "#" + std::to_string(i), place, depth + 1);
+            for (size_t i = 0; i < members.size(); ++i)
+            {
+                const bool technique = Sub(data, members[i].offset, members[i].stored).starts_with(CryPackMagic);
+                WalkZipMember(data, members[i], origin + "#" + (technique ? "/" + CryPackName(members[i].name) : std::to_string(i)), place, depth + 1);
+            }
             return;
         }
         if (IsPacx(data))
@@ -429,6 +466,21 @@ private:
                 PacxParts(data, [&](std::string_view bytes) {
                     CountDecoded(bytes.size());
                     Search(bytes, origin + "#" + std::to_string(part++));
+                });
+            }
+            catch (const std::exception & error)
+            {
+                Note(origin + ": " + error.what());
+            }
+            return;
+        }
+        if (data.starts_with(CryPackMagic))
+        {
+            try
+            {
+                CryPackShaders(data, [&](std::string_view shader) {
+                    CountDecoded(shader.size());
+                    Add(shader, origin);
                 });
             }
             catch (const std::exception & error)
@@ -519,6 +571,8 @@ private:
             {PkzMagic, named(ScanPkz)},
             {IgaMagic, named(ScanIga)},
             {IdclMagic, named(ScanIdcl)},
+            {VfsMagic, named(ScanVfs)},
+            {HeapsMagic, [&](const File & file) { return ScanHeaps(file.size, current->Reader(file), current->Origin(file), add); }},
             {CpkMagic, [&](const File & file) {
                 const bool found = ScanCpk(file.size, current->Reader(file), current->Origin(file), walk);
                 (found ? cpk_found : cpks).push_back(static_cast<size_t>(&file - current->files.data()));
@@ -536,6 +590,7 @@ private:
         {
             const File & file = current->files[i];
             if (handled.contains(i) || file.size < 64) continue;
+            Step(0); // a game can have hundreds of thousands of files
             const std::string start = current->storage->Read(file.offset, 8);
             const std::pair<std::string_view, Reader> * const format = std::ranges::find_if(formats, [&](const auto & one) { return start.starts_with(one.first); });
             if (format == std::end(formats)) continue;
@@ -779,6 +834,7 @@ private:
     const ExportOptions & options;
     const Leaf leaf;
     const std::vector<std::string> contents;
+    const std::set<std::string> * const only;
     std::vector<Layer> executables, romfs;
     const Layer * current{}; // the RomFS being searched
     std::set<size_t> handled; // its files that a reader took
@@ -814,7 +870,8 @@ bool IsExecutables(const Section & section)
 {
     return section.header[2] == 1 && !IsPatch(section);
 }
-HarvestReport SearchContents(const ExportOptions & options, const std::vector<std::pair<std::string, Store>> & base, const std::vector<std::pair<std::string, Store>> & update, bool locate, const Leaf & leaf)
+HarvestReport SearchContents(const ExportOptions & options, const std::vector<std::pair<std::string, Store>> & base, const std::vector<std::pair<std::string, Store>> & update, bool locate, const Leaf & leaf,
+                            const std::set<std::string> * only = nullptr)
 {
     std::vector<std::string> contents;
     std::vector<Section> base_sections, update_sections;
@@ -827,7 +884,7 @@ HarvestReport SearchContents(const ExportOptions & options, const std::vector<st
     };
     open(base, base_sections);
     open(update, update_sections);
-    GameSearch search(options, leaf, std::move(contents));
+    GameSearch search(options, leaf, std::move(contents), only);
     // The game as it runs: the update's executables when it has some, else the base's.
     for (const Section & section : std::ranges::any_of(update_sections, IsExecutables) ? update_sections : base_sections)
         if (IsExecutables(section))
@@ -894,14 +951,41 @@ struct LooseStorage final : Storage
 };
 } // namespace
 
-HarvestReport HarvestPrograms(const ExportOptions & options, const Leaf & leaf)
+namespace
+{
+struct Sides
+{
+    std::vector<std::pair<std::string, Store>> base, update;
+};
+Sides OpenSides(const ExportOptions & options)
 {
     const auto open = [&](const std::string & name) {
-        return name.empty() ? std::vector<std::pair<std::string, Store>>{} : OpenContents(options.game_root, name, options.title_id, options.nx_update_version);
+        std::vector<std::pair<std::string, Store>> contents = name.empty() ? std::vector<std::pair<std::string, Store>>{} : OpenContents(options.game_root, name, options.title_id, options.nx_update_version);
+        if (options.program_only)
+            std::erase_if(contents, [&](const std::pair<std::string, Store> & nca) {
+                const std::string header = nca.second->Read(0x200, 0x20);
+                return header[5] != 0 || (Get(header, 0x10, 8) & ~uint64_t{0x800}) != options.title_id;
+            });
+        return contents;
     };
-    return SearchContents(options, open(options.base), open(options.update), true, leaf);
+    Sides sides{open(options.base), open(options.update)};
+    if (options.base == options.update || (options.program_only && options.update.empty()))
+    {
+        // One file holds both, such as a full .xci: each content on its side.
+        const auto patches = [](const std::pair<std::string, Store> & nca) {
+            return std::ranges::any_of(Sections(nca.first, nca.second), [](const Section & section) { return IsPatch(section) || (section.title & 0x800) != 0; });
+        };
+        std::erase_if(sides.base, patches);
+        std::erase_if(sides.update, [&](const std::pair<std::string, Store> & nca) { return !patches(nca); });
+    }
+    return sides;
 }
-HarvestReport HarvestPrograms(const ActiveGameFiles & files, uint64_t title_id, const ResourceProgress & progress, const std::atomic<bool> * playing)
+HarvestReport SearchContainers(const ExportOptions & options, const Leaf & leaf, const std::set<std::string> * only)
+{
+    const Sides sides = OpenSides(options);
+    return SearchContents(options, sides.base, sides.update, !only, leaf, only);
+}
+HarvestReport SearchActive(const ActiveGameFiles & files, uint64_t title_id, const ResourceProgress & progress, const std::atomic<bool> * playing, const std::set<std::string> * only)
 {
     Check(bool(files.base), "The files of the running game are not identified");
     ExportOptions options;
@@ -912,7 +996,74 @@ HarvestReport HarvestPrograms(const ActiveGameFiles & files, uint64_t title_id, 
         if (nca) contents.emplace_back(name, OpenLoaded(InterfacePtr<IVirtualFile>(nca->GetBaseFile()), name, playing));
         return contents;
     };
-    return SearchContents(options, open(files.base, "base.nca"), open(files.update, "update.nca"), false, {});
+    return SearchContents(options, open(files.base, "base.nca"), open(files.update, "update.nca"), false, {}, only);
+}
+ProgramMap ByIdentity(HarvestReport report)
+{
+    ProgramMap programs;
+    for (auto & [key, program] : report.programs)
+    {
+        std::string identity = ProgramIdentity(program.code);
+        programs.emplace(std::move(identity), std::make_shared<const std::string>(std::move(program.code)));
+    }
+    return programs;
+}
+} // namespace
+
+std::string OriginFile(const std::string & origin)
+{
+    // GameSearch::Layer::Origin, then #part of the file. The name of a content has no colon.
+    const size_t start = origin.find(':');
+    if (start == std::string::npos) return origin;
+    std::string name;
+    for (size_t i = start + 1; i < origin.size() && origin[i] != '#'; ++i)
+        if (origin[i] == '%' && i + 2 < origin.size())
+        {
+            name += origin[i + 2] == '3' ? '#' : '%';
+            i += 2;
+        }
+        else
+            name += origin[i];
+    return name;
+}
+HarvestReport HarvestPrograms(const ExportOptions & options, const Leaf & leaf)
+{
+    return SearchContainers(options, leaf, nullptr);
+}
+HarvestReport HarvestPrograms(const ActiveGameFiles & files, uint64_t title_id, const ResourceProgress & progress, const std::atomic<bool> * playing)
+{
+    return SearchActive(files, title_id, progress, playing, nullptr);
+}
+namespace
+{
+GameContents::Open Opened(const Store & store)
+{
+    return {store->size, [store](uint64_t offset, std::span<char> bytes) {
+                const std::string read = store->Read(offset, bytes.size());
+                std::ranges::copy(read, bytes.begin());
+            }};
+}
+} // namespace
+GameContents OpenGameContents(const ExportOptions & options)
+{
+    GameContents game;
+    const Sides sides = OpenSides(options);
+    for (const std::vector<std::pair<std::string, Store>> * side : {&sides.base, &sides.update})
+        for (const auto & [name, store] : *side) game.open.push_back(Opened(store));
+    game.search = [options](const std::set<std::string> & files, const ResourceProgress &) { return ByIdentity(SearchContainers(options, {}, &files)); };
+    return game;
+}
+GameContents OpenGameContents(const ActiveGameFiles & files, uint64_t title_id, const std::atomic<bool> * playing)
+{
+    GameContents game;
+    for (const InterfacePtr<IFileSysNCA> * nca : {&files.base, &files.update})
+        if (*nca) game.open.push_back(Opened(OpenLoaded(InterfacePtr<IVirtualFile>((*nca)->GetBaseFile()), "content", playing)));
+    game.search = [&files, title_id, playing](const std::set<std::string> & names, const ResourceProgress & progress) {
+        // The loading screen counts in 32 bits.
+        const ResourceProgress show = [&progress](size_t bytes, size_t all) { return !progress || progress(bytes / 1024, all / 1024); };
+        return ByIdentity(SearchActive(files, title_id, show, playing, &names));
+    };
+    return game;
 }
 HarvestReport HarvestPrograms(const LooseFiles & files, const ResourceProgress & progress)
 {

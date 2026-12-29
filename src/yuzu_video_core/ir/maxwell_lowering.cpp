@@ -506,17 +506,48 @@ std::optional<MaxwellRegs::PrimitiveTopology> TopologyOverride(const MaxwellRegs
         MaxwellRegs::PrimitiveTopologyControl::UseSeparateState) {
         return std::nullopt;
     }
+    // The legacy values name the same shapes with other numbers, once per kind of draw
     switch (regs.topology_override) {
-    case Override::None:
-        return std::nullopt;
     case Override::Points:
+    case Override::LegacyPoints:
         return Topology::Points;
     case Override::Lines:
+    case Override::LegacyLines:
+    case Override::LegacyLinesImm:
+    case Override::LegacyIndexedLines:
+    case Override::LegacyIndexedLines2:
         return Topology::Lines;
     case Override::LineStrip:
+    case Override::LegacyLineStrip:
+    case Override::LegacyIndexedLineStrip:
         return Topology::LineStrip;
+    case Override::Triangles:
+    case Override::LegacyTriangles:
+    case Override::LegacyIndexedTriangles:
+    case Override::LegacyIndexedTriangles2:
+        return Topology::Triangles;
+    case Override::TriangleStrip:
+    case Override::LegacyTriangleStrip:
+    case Override::LegacyIndexedTriangleStrip:
+        return Topology::TriangleStrip;
+    case Override::LegacyTriangleFan:
+    case Override::LegacyIndexedTriangleFan:
+    case Override::LegacyTriangleFanImm:
+        return Topology::TriangleFan;
+    case Override::LinesAdjacency:
+        return Topology::LinesAdjacency;
+    case Override::LineStripAdjacency:
+        return Topology::LineStripAdjacency;
+    case Override::TrianglesAdjacency:
+        return Topology::TrianglesAdjacency;
+    case Override::TriangleStripAdjacency:
+        return Topology::TriangleStripAdjacency;
+    case Override::Patches:
+        return Topology::Patches;
+    case Override::None:
     default:
-        return static_cast<Topology>(regs.topology_override);
+        // Not a shape: the draw keeps its own
+        return std::nullopt;
     }
 }
 

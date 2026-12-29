@@ -582,7 +582,7 @@ std::map<std::string, uint64_t> ProgramHashes(const JsonValue & profile)
 }
 std::string RecipeContent(JsonValue r)
 {
-    for (const char * field : {"source_contexts", "synthetic", "played"})
+    for (const char * field : {"source_contexts", "synthetic", "played", "likelihood"})
         r.removeMember(field);
     return Canonical(r);
 }
@@ -602,6 +602,8 @@ void AppendRecipe(JsonValue & table, std::map<std::string, unsigned> & index, co
     }
     else if (std::as_const(kept)["synthetic"].asBool() && r["played"].asBool())
         kept["played"] = true;
+    if (r["likelihood"].isObject())
+        for (const std::string & version : r["likelihood"].GetMemberNames()) kept["likelihood"][version] = r["likelihood"][version];
     JsonValue & versions = kept["source_contexts"];
     std::set<std::string> known;
     for (const JsonValue & version : std::as_const(versions))
@@ -611,7 +613,7 @@ void AppendRecipe(JsonValue & table, std::map<std::string, unsigned> & index, co
 }
 std::string RecipePipeline(JsonValue r)
 {
-    for (const char * field : {"source_contexts", "synthetic", "played", "environments"})
+    for (const char * field : {"source_contexts", "synthetic", "played", "likelihood", "environments"})
         r.removeMember(field);
     return Canonical(r);
 }

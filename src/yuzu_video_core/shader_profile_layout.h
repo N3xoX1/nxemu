@@ -9,5 +9,7 @@ inline std::filesystem::path ImportIntegratedPath(const std::filesystem::path& c
 inline std::filesystem::path ImportAttemptedPath(const std::filesystem::path& cache) { return ImportedDirectory(cache) / "attempted.json"; }
 inline std::filesystem::path ImportStatusPath(const std::filesystem::path& cache) { return ImportedDirectory(cache) / "status.json"; }
 inline std::filesystem::path ImportPendingPath(const std::filesystem::path& cache) { return ImportedDirectory(cache) / "pending.nxshader"; }
+// The last imported profile that holds a search of the whole game: it spares the next start that search.
+inline std::filesystem::path ImportedSearchPath(const std::filesystem::path& cache) { return ImportedDirectory(cache) / "search.nxshader"; }
 inline std::filesystem::path WarmupPath(const std::filesystem::path& cache) { return cache / "warmup.json"; }
 } // namespace VideoCommon::ShaderProfile

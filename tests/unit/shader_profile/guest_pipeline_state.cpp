@@ -15,6 +15,7 @@
 #include "yuzu_video_core/guest_pipeline_registers.h"
 #include "yuzu_video_core/renderer_vulkan/vertex_input_mapping.h"
 #include "yuzu_video_core/shader_profile_guest_state.h"
+#include "yuzu_video_core/texture_cache/format_lookup_table.h"
 
 namespace Common::Log {
 LogLevel g_classLevel[static_cast<uint8_t>(LogClass::Count)]{};
@@ -639,6 +640,20 @@ int main() try {
         }
         Check(legacy.size() < registers->size(), "export wrote no target count or address");
         Check(GuestState::ToWords(legacy) == words, "older profile lost its color formats");
+    }
+    {
+        using VideoCommon::FindPixelFormat;
+        using VideoCore::Surface::PixelFormat;
+        using enum Tegra::Texture::ComponentType;
+        using Tegra::Texture::TextureFormat;
+        Check(FindPixelFormat(TextureFormat::R32G32, UINT, UINT, UINT, SINT, false) == PixelFormat::R32G32_UINT,
+              "a type in a component that the format does not have lost the format");
+        Check(FindPixelFormat(TextureFormat::R8, UNORM, FLOAT, SINT, UINT, false) == PixelFormat::R8_UNORM,
+              "unused types of a one component format lost the format");
+        Check(!FindPixelFormat(TextureFormat::R32G32, UINT, FLOAT, UINT, UINT, false),
+              "two used components of different types found a format");
+        Check(!FindPixelFormat(TextureFormat::R32G32B32A32, UINT, UINT, UINT, SINT, false),
+              "a used alpha type was ignored");
     }
     std::cout << "PASS: " << checks << " projections, full legacy-state equality, dirty-bit equality, hidden vertex/blend combinations preserved\n";
     return 0;

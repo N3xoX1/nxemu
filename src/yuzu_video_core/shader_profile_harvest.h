@@ -109,6 +109,7 @@ struct ZipMember
 {
     uint64_t offset, stored, size;
     bool deflated;
+    std::string name;
 };
 std::vector<ZipMember> ZipMembers(std::string_view data);
 std::string DecodeZipMember(std::string_view data, const ZipMember & member);

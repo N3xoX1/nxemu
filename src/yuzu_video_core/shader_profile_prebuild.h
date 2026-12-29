@@ -46,6 +46,9 @@ public:
         StaticOrderOptions priority;
         // Compiles a recipe and drops the result. Called from several threads.
         std::function<Built(const Recipe &)> compile;
+        // What the search would find, when an imported profile holds it for this very game; else empty.
+        // While `playing`, the reads leave the loader to the game.
+        std::function<std::vector<FoundRecipe>(const ActiveGameFiles &, const ResourceProgress &, const std::atomic<bool> * playing)> known;
         // Writes the driver's cache, before the receipt says what is ready: a phone may never close
         // the game properly. Returns whether it is kept.
         std::function<bool()> save;
@@ -75,6 +78,7 @@ private:
     };
     StaticPrebuild(VideoCore::ShaderNotify & notify, Options options, ActiveGameFiles files, Receipt receipt);
     void Run(std::stop_token stop);
+    std::vector<FoundRecipe> Search(const std::function<bool()> & proceed);
     // Returns how many the driver failed to build.
     size_t Compile(std::stop_token stop, std::vector<Recipe> recipes, size_t foreground_count);
     void CountInBackground(); // with the mutex held

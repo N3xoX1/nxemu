@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -42,7 +43,18 @@ struct EventType {
     /// A monotonic sequence number, incremented when this event is
     /// changed externally.
     size_t sequence_number;
+    /// Late by a fraction of a millisecond, this event would be seen on screen: the timing thread
+    /// stays awake just before it. Before the other events it sleeps, and leaves its core free.
+    std::atomic<bool> precise{false};
 };
+
+/// How long the timing thread can sleep before the next event, 0 or less to stay awake. The margins
+/// are how much earlier than the event it wakes up.
+constexpr int64_t TimerSleepNs(int64_t wait_ns, int64_t margin_ns, std::optional<int64_t> precise_wait_ns,
+                               int64_t precise_margin_ns) {
+    const int64_t sleep_ns = wait_ns - margin_ns;
+    return precise_wait_ns ? std::min(sleep_ns, *precise_wait_ns - precise_margin_ns) : sleep_ns;
+}
 
 enum class UnscheduleEventType {
     Wait,
@@ -208,6 +220,8 @@ private:
     std::unique_ptr<WindowsTimerWait> windows_timer_wait;
     std::atomic<int64_t> timer_resolution_ns{1'000'000};
     int64_t timer_wait_margin_ns{1'000'000};
+    /// When the next precise event is due, only used by the timing thread
+    std::optional<int64_t> next_precise_time;
 #endif
 
     using heap_t =

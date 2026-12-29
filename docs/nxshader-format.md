@@ -71,6 +71,7 @@ the section bodies, in directory order, back to back
 
 Each tag appears once. Every section body must be read to its last byte. Version 1.0 writes all
 of the sections below, all required, in this order: `META SRCF CTXT RSRC PROG ENVS STAT BIND RCPS`.
+An optional `SRCH` may follow them.
 Readers look sections up by tag, not by position.
 
 ### META: the file
@@ -100,8 +101,8 @@ count × { sha256 context, text base version, text update version }
 varint  the file's own context: 0 none, else index + 1
 ```
 
-A context is the identity of one game version (base and update). The version texts are only for
-people.
+A context is the identity of one game version (base and update). The version texts are
+for people, and for `SRCH` to know the same version in another dump.
 
 ### RSRC: resources
 
@@ -110,8 +111,10 @@ A resource is a run of bytes in the game files that holds programs, once decoded
 ```
 varint  count
 count × {
-  varint kind: 0 raw, 1 yaz0, 2 nso-lz4, 3 bktr-raw, 4 bktr-yaz0, 5 zstd, 6 bktr-zstd
+  varint kind: 0 raw, 1 yaz0, 2 nso-lz4, 3 bktr-raw, 4 bktr-yaz0, 5 zstd, 6 bktr-zstd,
+               7 game-file
   kinds 0, 1, 2, 5:  text file (a name from SRCF)
+  kind 7:            text file (its path in the game, such as /Data/resources.assets)
   kinds 1, 2, 5:     varint container offset, varint container size
   kind 2:            varint decoded size, sha256 container, sha256 segment
   kinds 3, 4, 6:     varint resource size, sha256 resource,
@@ -124,6 +127,10 @@ count × {
 
 Kinds 3, 4 and 6 are spread over an update's BKTR patch: their spans list the physical pieces.
 A dictionary's resource comes before the resources that use it.
+
+Kind 7 is for programs in archives the other kinds cannot describe (Unity, Unreal, CRI...): the reader
+searches that one file of the game for them, with the search it runs when it has no profile. The offset
+of such a locator is 0. A reader that does not know the kind refuses the file.
 
 ### PROG: programs
 
@@ -267,6 +274,30 @@ set by the file's maker would not. A file with origin 1 recipes holds guesses, s
 made from the game's files. An export from play leaves origin 1 recipes out by default, so a player
 who imported a base pack and then played shares only what the game drew (origin 3 for the guesses
 it confirmed).
+
+### SRCH: the search of the whole game (optional)
+
+A program that searches the game's files finds every pipeline the game stores before its first start,
+which takes from seconds to minutes. This section says that the origin 1 recipes of the file are the
+full result of such a search, so a reader takes them from here and does not search.
+
+```
+varint  search method, 1 or more: the maker raises it when it learns to find more
+varint  version count (at least 1)
+count × {
+  varint  context index (into CTXT, + 1)
+  for each recipe of origin 1, in the order of RCPS:
+  varint  0 the game stores this very set of programs, 1 matched by the programs' interfaces,
+          2 matched but unlikely to be drawn, 3 not found in this version
+}
+```
+
+A reader uses the section when it holds its game version with its own search method or a later one, and
+only if it loads every program these recipes name. Otherwise it searches the game as if the file had no
+such section. The base game and the updated game have one entry each, so one file serves both players.
+Two dumps of one version (cartridge and eShop, or two tools) have different contexts: when the context of
+the running game has no entry, a reader takes the one whose two version texts are those of the game.
+Without this section, or for a reader that skips it, origin 1 recipes are ordinary predictions.
 
 ## What the reader does
 

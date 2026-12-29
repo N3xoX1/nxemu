@@ -1308,6 +1308,12 @@ void TestCommandsAndHelpers() {
     Check(!TopologyOverride(*regs), "topology override none");
     regs->topology_override = Regs::PrimitiveTopologyOverride::LineStrip;
     Check(TopologyOverride(*regs) == Regs::PrimitiveTopology::LineStrip, "topology override");
+    regs->topology_override = Regs::PrimitiveTopologyOverride::LegacyIndexedTriangles;
+    Check(TopologyOverride(*regs) == Regs::PrimitiveTopology::Triangles, "legacy topology override");
+    regs->topology_override = Regs::PrimitiveTopologyOverride::LegacyTriangleFanImm;
+    Check(TopologyOverride(*regs) == Regs::PrimitiveTopology::TriangleFan, "legacy fan override");
+    regs->topology_override = static_cast<Regs::PrimitiveTopologyOverride>(0x1FFF);
+    Check(!TopologyOverride(*regs), "unknown topology override");
 }
 
 void TestBufferTransferBatch() {

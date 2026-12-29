@@ -172,4 +172,10 @@ std::string DecodeZstdStream(std::string_view frame, const ZstdDictionary* dicti
     }
     return out;
 }
+std::string DecodeOldZstd(std::string_view frame, size_t size) {
+    std::string out(size,'\0');
+    if(ZSTD_decompress(out.data(),size,frame.data(),frame.size())!=size)
+        throw std::runtime_error("zstd frame failed to decode");
+    return out;
+}
 } // namespace VideoCommon::ShaderProfile
