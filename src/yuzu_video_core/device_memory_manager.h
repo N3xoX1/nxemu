@@ -249,10 +249,6 @@ public:
         coherence_manager.store(manager, std::memory_order_release);
     }
 
-    [[nodiscard]] VideoCommon::Coherence::Manager* GetCoherenceManager() const noexcept {
-        return coherence_manager.load(std::memory_order_acquire);
-    }
-
     static constexpr size_t AS_BITS = Traits::device_virtual_bits;
 
     const uint8_t* PhysicalBase() const noexcept {
@@ -406,7 +402,6 @@ private:
     static constexpr size_t page_bits = 12;
     static constexpr size_t page_size = 1ULL << page_bits;
     static constexpr size_t page_mask = page_size - 1ULL;
-    static constexpr uint32_t physical_address_base = 1U << page_bits;
     static constexpr uint32_t MULTI_FLAG_BITS = 31;
     static constexpr uint32_t MULTI_FLAG = 1U << MULTI_FLAG_BITS;
     static constexpr uint32_t MULTI_MASK = ~MULTI_FLAG;

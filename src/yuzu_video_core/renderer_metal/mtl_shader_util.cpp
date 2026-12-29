@@ -1566,6 +1566,34 @@ ScopedQosBoost::~ScopedQosBoost() {
 #endif
 }
 
+namespace {
+/// A zero for every constant of @p declared that a function cannot be built without
+Owned<MTL::FunctionConstantValues> ZeroFunctionConstants(NS::Dictionary* declared,
+                                                         const std::string& entry_point) {
+    Owned<MTL::FunctionConstantValues> values =
+        Adopt(MTL::FunctionConstantValues::alloc()->init());
+
+    // Large enough for any scalar or vector a function constant can hold.
+    const std::array<uint8_t, 16> zero{};
+
+    NS::Enumerator<NS::String>* keys = declared->keyEnumerator<NS::String>();
+    for (NS::String* key = keys->nextObject(); key != nullptr; key = keys->nextObject()) {
+        MTL::FunctionConstant* constant = declared->object<MTL::FunctionConstant>(key);
+        if (constant == nullptr) {
+            continue;
+        }
+        LOG_DEBUG(Shader_MSL, "'{}' declares function constant '{}' (index {}, required {})",
+                  entry_point, FromNSString(constant->name()), constant->index(),
+                  constant->required());
+        if (!constant->required()) {
+            continue;
+        }
+        values->setConstantValue(zero.data(), constant->type(), constant->index());
+    }
+    return values;
+}
+} // Anonymous namespace
+
 Owned<MTL::Function> GetFunction(MTL::Library* library, const std::string& entry_point) {
     if (library == nullptr) {
         return {};
@@ -1587,26 +1615,7 @@ Owned<MTL::Function> GetFunction(MTL::Library* library, const std::string& entry
         return function;
     }
 
-    Owned<MTL::FunctionConstantValues> values =
-        Adopt(MTL::FunctionConstantValues::alloc()->init());
-
-    // Large enough for any scalar or vector a function constant can hold.
-    const std::array<uint8_t, 16> zero{};
-
-    NS::Enumerator<NS::String>* keys = declared->keyEnumerator<NS::String>();
-    for (NS::String* key = keys->nextObject(); key != nullptr; key = keys->nextObject()) {
-        MTL::FunctionConstant* constant = declared->object<MTL::FunctionConstant>(key);
-        if (constant == nullptr) {
-            continue;
-        }
-        LOG_DEBUG(Shader_MSL, "'{}' declares function constant '{}' (index {}, required {})",
-                  entry_point, FromNSString(constant->name()), constant->index(),
-                  constant->required());
-        if (!constant->required()) {
-            continue;
-        }
-        values->setConstantValue(zero.data(), constant->type(), constant->index());
-    }
+    const Owned<MTL::FunctionConstantValues> values = ZeroFunctionConstants(declared, entry_point);
 
     NS::Error* error = nullptr;
     Owned<MTL::Function> specialized =
@@ -1626,6 +1635,22 @@ void SetColorAttachment(MTL4::RenderPipelineDescriptor* descriptor, uint32_t ind
     target->setPixelFormat(format);
     descriptor->colorAttachments()->setObject(target, index);
     target->release();
+}
+
+Owned<MTL::SamplerState> MakeClampSampler(const Device& device, MTL::SamplerMinMagFilter filter) {
+    ScopedAutoreleasePool pool;
+
+    MTL::SamplerDescriptor* descriptor = MTL::SamplerDescriptor::alloc()->init();
+    descriptor->setMinFilter(filter);
+    descriptor->setMagFilter(filter);
+    descriptor->setMipFilter(MTL::SamplerMipFilterNotMipmapped);
+    // Clamp, sampling outside the crop rectangle must not wrap the image.
+    descriptor->setSAddressMode(MTL::SamplerAddressModeClampToEdge);
+    descriptor->setTAddressMode(MTL::SamplerAddressModeClampToEdge);
+
+    Owned<MTL::SamplerState> sampler = Adopt(device.GetDevice()->newSamplerState(descriptor));
+    descriptor->release();
+    return sampler;
 }
 
 MTL4::FunctionDescriptor* MakeFunctionDescriptor(MTL::Library* library,
@@ -1675,18 +1700,7 @@ MTL4::FunctionDescriptor* MakeFunctionDescriptor(MTL::Library* library,
         return base;
     }
 
-    Owned<MTL::FunctionConstantValues> values =
-        Adopt(MTL::FunctionConstantValues::alloc()->init());
-    const std::array<uint8_t, 16> zero{};
-
-    NS::Enumerator<NS::String>* keys = declared->keyEnumerator<NS::String>();
-    for (NS::String* key = keys->nextObject(); key != nullptr; key = keys->nextObject()) {
-        MTL::FunctionConstant* constant = declared->object<MTL::FunctionConstant>(key);
-        if (constant == nullptr || !constant->required()) {
-            continue;
-        }
-        values->setConstantValue(zero.data(), constant->type(), constant->index());
-    }
+    const Owned<MTL::FunctionConstantValues> values = ZeroFunctionConstants(declared, entry_point);
 
     MTL4::SpecializedFunctionDescriptor* specialized =
         MTL4::SpecializedFunctionDescriptor::alloc()->init();

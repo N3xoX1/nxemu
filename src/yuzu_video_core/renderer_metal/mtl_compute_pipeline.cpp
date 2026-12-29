@@ -22,9 +22,9 @@ ComputePipeline::ComputePipeline(const Device& device_, Scheduler& scheduler_,
     std::copy_n(info_.constant_buffer_used_sizes.begin(), num_cbufs, uniform_buffer_sizes.begin());
 
     {
-        boost::container::small_vector<Vulkan::NumericTypeBinding, 4> bindings;
+        boost::container::small_vector<VideoCommon::NumericTypeBinding, 4> bindings;
         uint32_t view_index{};
-        Vulkan::CollectNumericTypeBindings(info, true, view_index, bindings);
+        VideoCommon::CollectNumericTypeBindings(info, true, view_index, bindings);
         if (!bindings.empty()) {
             numeric_variants = std::make_unique<NumericVariants>();
             numeric_variants->bindings = std::move(bindings);

@@ -33,7 +33,7 @@
     <ClInclude Include="shader_profile_guest_state.h"><Filter>Header Files</Filter></ClInclude>
     <ClCompile Include="shader_profile_guest_state.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="shader_profile_journal.h"><Filter>Header Files</Filter></ClInclude>
-    <ClInclude Include="renderer_vulkan\guest_pipeline_recorder.h"><Filter>Header Files\renderer_vulkan</Filter></ClInclude>
+    <ClInclude Include="guest_pipeline_recorder.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="pipeline_cache_store.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="shader_profile_audit.h"><Filter>Header Files</Filter></ClInclude>
     <ClInclude Include="shader_profile_location.h"><Filter>Header Files</Filter></ClInclude>
@@ -486,9 +486,6 @@
     <ClInclude Include="compatible_formats.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="delayed_destruction_ring.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="dirty_flags.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -591,8 +588,8 @@
     <ClInclude Include="renderer_vulkan\blit_image.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
-    <ClInclude Include="renderer_vulkan\fixed_pipeline_state.h">
-      <Filter>Header Files\renderer_vulkan</Filter>
+    <ClInclude Include="guest_pipeline_state.h">
+      <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\ir_to_vk.h">
       <Filter>Header Files\renderer_vulkan</Filter>
@@ -636,8 +633,8 @@
     <ClInclude Include="descriptor_lookup.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="renderer_vulkan\numeric_type_variants.h">
-      <Filter>Header Files\renderer_vulkan</Filter>
+    <ClInclude Include="numeric_type_variants.h">
+      <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="cbuf_size_dependencies.h">
       <Filter>Header Files</Filter>
@@ -1145,8 +1142,8 @@
     <ClCompile Include="renderer_vulkan\blit_image.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
-    <ClCompile Include="renderer_vulkan\fixed_pipeline_state.cpp">
-      <Filter>Source Files\renderer_vulkan</Filter>
+    <ClCompile Include="guest_pipeline_state.cpp">
+      <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\maxwell_to_vk.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>

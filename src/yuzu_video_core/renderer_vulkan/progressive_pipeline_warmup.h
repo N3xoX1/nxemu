@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "yuzu_video_core/memory_budget.h"
 #include "yuzu_video_core/renderer_vulkan/native_pipeline_build_queue.h"
 
 namespace Vulkan {
@@ -20,9 +21,7 @@ namespace Vulkan {
 struct WarmupPressurePolicy {
     std::function<bool()> under_pressure;
     std::chrono::milliseconds backoff{250};
-    // A game can fill its memory budget for a whole session, and a pipeline takes little of it. So one job
-    // still goes in after this long: the warmup slows down, but always ends.
-    std::chrono::milliseconds max_wait{2000};
+    std::chrono::milliseconds max_wait{VideoCommon::MemoryBudget::SpeculationMaxWait};
 };
 
 // Owns admission/synchronization only. Compiler inputs and completed Vulkan

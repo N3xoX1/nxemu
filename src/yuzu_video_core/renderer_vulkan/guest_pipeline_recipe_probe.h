@@ -8,7 +8,14 @@
 #include <set>
 #include <string>
 
+#include "yuzu_video_core/guest_pipeline_recorder.h"
+
 namespace Vulkan {
+
+using VideoCommon::DynamicFeatures;
+using VideoCommon::FixedPipelineState;
+using VideoCommon::GuestPipelineRecorder;
+using VideoCommon::GuestPipelineState;
 
 // Diagnostic only. A full capture is deliberately not the production recorder.
 // This probe never substitutes a key, dispatches compilation, or reads shader instructions.
@@ -27,13 +34,7 @@ public:
         if (failed) return;
         const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
         try {
-            feature_bits = (features.has_extended_dynamic_state ? 1U : 0U) |
-                (features.has_extended_dynamic_state_2 ? 2U : 0U) |
-                (features.has_extended_dynamic_state_2_extra ? 4U : 0U) |
-                (features.has_extended_dynamic_state_3_blend ? 8U : 0U) |
-                (features.has_extended_dynamic_state_3_enables ? 16U : 0U) |
-                (features.has_dynamic_vertex_input ? 32U : 0U) |
-                (features.has_vertex_stride_workaround ? 64U : 0U);
+            feature_bits = GuestPipelineRecorder::FeatureBits(features);
             const GuestPipelineState guest = GuestPipelineState::Capture(blocks);
             FixedPipelineState projected = guest.Project(features);
             projected.MaskUnusedState(vertex_inputs);

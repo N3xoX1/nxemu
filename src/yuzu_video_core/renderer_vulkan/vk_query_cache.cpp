@@ -336,8 +336,8 @@ public:
         for (size_t q : pending_sync) {
             VideoCommon::HostQueryBase* query = GetQuery(q);
             size_t sync_value_slot = 0;
-            if (query->IsAsyncRewritten() ||
-                True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
+            const VideoCommon::QueryBase::ValueRange range = query->HostRange();
+            if (range.size == 0 || True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
                 continue;
             }
             if (query->IsAsyncInvalidated() ||
@@ -354,14 +354,15 @@ public:
             if (True(query->flags & VideoCommon::QueryFlagBits::IsOrphan)) {
                 continue;
             }
-            query->flags |= VideoCommon::QueryFlagBits::IsHostSynced;
+            query->MarkHostSynced();
             std::pair<size_t, size_t> loc_data = offsets[query->start_bank_id];
             sync_values_stash[sync_value_slot].emplace_back(HostSyncValues{
-                .address = query->guest_address,
-                .size = SamplesQueryBank::QUERY_SIZE,
+                .address = query->guest_address + range.offset,
+                .size = range.size,
                 .offset =
-                    loc_data.second + (query->start_slot - loc_data.first + query->size_slots - 1) *
-                                          SamplesQueryBank::QUERY_SIZE,
+                    loc_data.second + range.offset +
+                    (query->start_slot - loc_data.first + query->size_slots - 1) *
+                        SamplesQueryBank::QUERY_SIZE,
             });
         }
 
@@ -552,7 +553,7 @@ private:
 
     void Free(size_t query_id) override {
         std::scoped_lock lk(guard);
-        VideoCommon::HostQueryBase* query = GetQuery(query_id);
+        VideoCommon::HostQueryBase* query = FindQuery(query_id);
         ApplyBankOp(query, [](SamplesQueryBank* bank, size_t start, size_t amount) {
             bank->CloseReference(amount);
         });
@@ -798,15 +799,18 @@ public:
         std::unordered_map<size_t, std::vector<HostSyncValues>> sync_values_stash;
         for (size_t q : pending_sync) {
             VideoCommon::HostQueryBase* query = GetQuery(q);
-            if (query->IsAsyncRewritten() ||
-                True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
+            const VideoCommon::QueryBase::ValueRange range = query->HostRange();
+            if (range.size == 0 || True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
                 continue;
             }
             if (query->IsAsyncInvalidated() ||
                 True(query->flags & VideoCommon::QueryFlagBits::IsInvalidated)) {
                 continue;
             }
-            query->flags |= VideoCommon::QueryFlagBits::IsHostSynced;
+            if (range.offset != 0) {
+                continue; // The host counts 32 bits: a newer report replaced them all
+            }
+            query->MarkHostSynced();
             sync_values_stash.try_emplace(query->start_bank_id);
             sync_values_stash[query->start_bank_id].emplace_back(HostSyncValues{
                 .address = query->guest_address,

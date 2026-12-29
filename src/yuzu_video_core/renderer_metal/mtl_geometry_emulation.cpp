@@ -256,31 +256,23 @@ bool RasterizerMetal::RecordVtgDispatch(
 
     const float vtg_down_factor =
         m_texture_cache.IsRescaling() ? videoSettings.resolution_info.down_factor : 1.0f;
-    // The kernels read the rescaling masks at the start of the block and the pointer windows
-    // after the graphics push constants, as the stages they come from do
-    const auto vtg_push_size = [&](PipelineStage stage, bool rescaling) -> uint32_t {
-        const CompactStageInfo* const info = pipeline.StageInfo(stage);
-        if (info != nullptr && info->uses_pointer_windows) {
-            return static_cast<uint32_t>(
-                sizeof(Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows));
-        }
-        return rescaling ? static_cast<uint32_t>(sizeof(Shader::Backend::SPIRV::RescalingLayout)) : 0;
-    };
+    // VTG compute stages drop pointer windows and only take rescaling push constants.
     const auto vtg_push = [&](const StageResources& stage) {
-        return Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows{
-            .base = Shader::Backend::SPIRV::MakeGraphicsPushConstants(
-                stage.rescaling_masks, vtg_down_factor, Shader::Backend::SPIRV::NO_ATTACHMENT_READS,
-                {}),
-            .pointer_windows = m_pointer_windows.words,
-        };
+        return Shader::Backend::SPIRV::MakeGraphicsPushConstants(
+                   stage.rescaling_masks, vtg_down_factor,
+                   Shader::Backend::SPIRV::NO_ATTACHMENT_READS, {})
+            .scaling;
     };
-    const uint32_t vtg_vs_push_size = vtg_push_size(PipelineStage::Vertex, vertex_stage.uses_rescaling);
+    const uint32_t vtg_vs_push_size =
+        vertex_stage.uses_rescaling
+            ? static_cast<uint32_t>(sizeof(Shader::Backend::SPIRV::RescalingLayout))
+            : 0u;
     const uint32_t vtg_gs_push_size =
-        vtg_push_size(PipelineStage::Geometry, geometry_stage.uses_rescaling);
-    const Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows vtg_vs_push =
-        vtg_push(vertex_stage);
-    const Shader::Backend::SPIRV::GraphicsPushConstantsWithWindows vtg_gs_push =
-        vtg_push(geometry_stage);
+        geometry_stage.uses_rescaling
+            ? static_cast<uint32_t>(sizeof(Shader::Backend::SPIRV::RescalingLayout))
+            : 0u;
+    const Shader::Backend::SPIRV::RescalingLayout vtg_vs_push = vtg_push(vertex_stage);
+    const Shader::Backend::SPIRV::RescalingLayout vtg_gs_push = vtg_push(geometry_stage);
 
     m_scheduler.Record([pipeline_ptr, vertex_arg = vertex_stage.argument_buffer,
                         vertex_table = vertex_stage.table_argument_buffer, vertex_groups,

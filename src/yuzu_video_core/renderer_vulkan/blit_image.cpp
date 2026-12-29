@@ -360,6 +360,49 @@ constexpr std::array<VkPipelineShaderStageCreateInfo, 2> MakeStages(
     });
 }
 
+VkPipelineMultisampleStateCreateInfo MultisampleState(VkSampleCountFlagBits samples,
+                                                      bool sample_shading) {
+    VkPipelineMultisampleStateCreateInfo state = PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    state.rasterizationSamples = samples;
+    state.sampleShadingEnable = sample_shading ? VK_TRUE : VK_FALSE;
+    state.minSampleShading = sample_shading ? 1.0f : 0.0f;
+    return state;
+}
+
+// What changes between the pipelines that draw one triangle over the destination
+struct FullscreenPipelineInfo {
+    std::span<const VkPipelineShaderStageCreateInfo, 2> stages;
+    const VkPipelineMultisampleStateCreateInfo* multisample;
+    const VkPipelineDepthStencilStateCreateInfo* depth_stencil;
+    const VkPipelineColorBlendStateCreateInfo* color_blend;
+    VkPipelineLayout layout;
+    VkRenderPass render_pass;
+};
+
+vk::Pipeline CreateFullscreenPipeline(const Device& device, const FullscreenPipelineInfo& info) {
+    return device.GetLogical().CreateGraphicsPipeline({
+        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+        .pNext = nullptr,
+        .flags = 0,
+        .stageCount = static_cast<uint32_t>(info.stages.size()),
+        .pStages = info.stages.data(),
+        .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+        .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+        .pTessellationState = nullptr,
+        .pViewportState = &PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+        .pRasterizationState = &PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+        .pMultisampleState = info.multisample,
+        .pDepthStencilState = info.depth_stencil,
+        .pColorBlendState = info.color_blend,
+        .pDynamicState = &PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+        .layout = info.layout,
+        .renderPass = info.render_pass,
+        .subpass = 0,
+        .basePipelineHandle = VK_NULL_HANDLE,
+        .basePipelineIndex = 0,
+    });
+}
+
 void UpdateOneTextureDescriptorSet(const Device& device, VkDescriptorSet descriptor_set,
                                    VkSampler sampler, VkImageView image_view) {
     const VkDescriptorImageInfo image_info{
@@ -464,6 +507,48 @@ void BindBlitState(vk::CommandBuffer cmdbuf, VkPipelineLayout layout, const Regi
                            static_cast<float>(src_size.height)},
     };
     cmdbuf.PushConstants(layout, VK_SHADER_STAGE_VERTEX_BIT, push_constants);
+}
+
+void DrawBlit(vk::CommandBuffer cmdbuf, VkPipeline pipeline, VkPipelineLayout layout,
+              VkDescriptorSet descriptor_set, const Region2D& dst_region,
+              const Region2D& src_region) {
+    cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, descriptor_set,
+                              nullptr);
+    BindBlitState(cmdbuf, layout, dst_region, src_region);
+    cmdbuf.Draw(3, 1, 0, 0);
+}
+
+void DrawConversion(vk::CommandBuffer cmdbuf, VkPipeline pipeline, VkPipelineLayout layout,
+                    VkDescriptorSet descriptor_set, const VkExtent2D& extent) {
+    const VkOffset2D offset{
+        .x = 0,
+        .y = 0,
+    };
+    const VkViewport viewport{
+        .x = 0.0f,
+        .y = 0.0f,
+        .width = static_cast<float>(extent.width),
+        .height = static_cast<float>(extent.height),
+        .minDepth = 0.0f,
+        .maxDepth = 0.0f,
+    };
+    const VkRect2D scissor{
+        .offset = offset,
+        .extent = extent,
+    };
+    const PushConstants push_constants{
+        .tex_scale = {viewport.width, viewport.height},
+        .tex_offset = {0.0f, 0.0f},
+    };
+    // TODO: Barriers
+    cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, descriptor_set,
+                              nullptr);
+    cmdbuf.SetViewport(0, viewport);
+    cmdbuf.SetScissor(0, scissor);
+    cmdbuf.PushConstants(layout, VK_SHADER_STAGE_VERTEX_BIT, push_constants);
+    cmdbuf.Draw(3, 1, 0, 0);
 }
 
 // Makes earlier writes to an image visible to a fragment shader that samples it.
@@ -675,11 +760,7 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
         // TODO: Barriers
         const VkDescriptorSet descriptor_set = one_texture_descriptor_allocator.Commit();
         UpdateOneTextureDescriptorSet(device, descriptor_set, sampler, src_view);
-        cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, descriptor_set,
-                                  nullptr);
-        BindBlitState(cmdbuf, layout, dst_region, src_region);
-        cmdbuf.Draw(3, 1, 0, 0);
+        DrawBlit(cmdbuf, pipeline, layout, descriptor_set, dst_region, src_region);
     });
     scheduler.InvalidateState();
 }
@@ -746,6 +827,19 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
     scheduler.InvalidateState();
 }
 
+VkDescriptorSet BlitImageHelper::CommitDepthStencilSet(VkSampler sampler, VkImageView depth_view,
+                                                       VkImageView stencil_view,
+                                                       bool with_stencil) {
+    if (with_stencil) {
+        const VkDescriptorSet set = two_textures_descriptor_allocator.Commit();
+        UpdateTwoTexturesDescriptorSet(device, set, sampler, depth_view, stencil_view);
+        return set;
+    }
+    const VkDescriptorSet set = one_texture_descriptor_allocator.Commit();
+    UpdateOneTextureDescriptorSet(device, set, sampler, depth_view);
+    return set;
+}
+
 void BlitImageHelper::BlitDepthStencil(const Framebuffer* dst_framebuffer,
                                        VkImageView src_depth_view, VkImageView src_stencil_view,
                                        const Region2D& dst_region, const Region2D& src_region,
@@ -768,20 +862,9 @@ void BlitImageHelper::BlitDepthStencil(const Framebuffer* dst_framebuffer,
     scheduler.Record([dst_region, src_region, pipeline, layout, sampler, src_depth_view,
                       src_stencil_view, blit_stencil, this](vk::CommandBuffer cmdbuf) {
         // TODO: Barriers
-        VkDescriptorSet descriptor_set{};
-        if (blit_stencil) {
-            descriptor_set = two_textures_descriptor_allocator.Commit();
-            UpdateTwoTexturesDescriptorSet(device, descriptor_set, sampler, src_depth_view,
-                                           src_stencil_view);
-        } else {
-            descriptor_set = one_texture_descriptor_allocator.Commit();
-            UpdateOneTextureDescriptorSet(device, descriptor_set, sampler, src_depth_view);
-        }
-        cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, descriptor_set,
-                                  nullptr);
-        BindBlitState(cmdbuf, layout, dst_region, src_region);
-        cmdbuf.Draw(3, 1, 0, 0);
+        const VkDescriptorSet descriptor_set =
+            CommitDepthStencilSet(sampler, src_depth_view, src_stencil_view, blit_stencil);
+        DrawBlit(cmdbuf, pipeline, layout, descriptor_set, dst_region, src_region);
     });
     scheduler.InvalidateState();
 }
@@ -807,11 +890,7 @@ void BlitImageHelper::BlitColorMSAA(const Framebuffer* dst_framebuffer,
                       src_view](vk::CommandBuffer cmdbuf) {
         const VkDescriptorSet descriptor_set = one_texture_descriptor_allocator.Commit();
         UpdateOneTextureDescriptorSet(device, descriptor_set, sampler, src_view);
-        cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, descriptor_set,
-                                  nullptr);
-        BindBlitState(cmdbuf, layout, dst_region, src_region);
-        cmdbuf.Draw(3, 1, 0, 0);
+        DrawBlit(cmdbuf, pipeline, layout, descriptor_set, dst_region, src_region);
     });
     scheduler.InvalidateState();
 }
@@ -844,20 +923,9 @@ void BlitImageHelper::BlitDepthStencilMSAA(const Framebuffer* dst_framebuffer,
     scheduler.RequestRenderpass(dst_framebuffer);
     scheduler.Record([this, dst_region, src_region, pipeline, layout, sampler, src_depth_view,
                       src_stencil_view, blit_stencil](vk::CommandBuffer cmdbuf) {
-        VkDescriptorSet descriptor_set{};
-        if (blit_stencil) {
-            descriptor_set = two_textures_descriptor_allocator.Commit();
-            UpdateTwoTexturesDescriptorSet(device, descriptor_set, sampler, src_depth_view,
-                                           src_stencil_view);
-        } else {
-            descriptor_set = one_texture_descriptor_allocator.Commit();
-            UpdateOneTextureDescriptorSet(device, descriptor_set, sampler, src_depth_view);
-        }
-        cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, descriptor_set,
-                                  nullptr);
-        BindBlitState(cmdbuf, layout, dst_region, src_region);
-        cmdbuf.Draw(3, 1, 0, 0);
+        const VkDescriptorSet descriptor_set =
+            CommitDepthStencilSet(sampler, src_depth_view, src_stencil_view, blit_stencil);
+        DrawBlit(cmdbuf, pipeline, layout, descriptor_set, dst_region, src_region);
     });
     scheduler.InvalidateState();
 }
@@ -1577,37 +1645,9 @@ void BlitImageHelper::Convert(VkPipeline pipeline, const Framebuffer* dst_frameb
 
     scheduler.RequestRenderpass(dst_framebuffer);
     scheduler.Record([pipeline, layout, sampler, src_view, extent, this](vk::CommandBuffer cmdbuf) {
-        const VkOffset2D offset{
-            .x = 0,
-            .y = 0,
-        };
-        const VkViewport viewport{
-            .x = 0.0f,
-            .y = 0.0f,
-            .width = static_cast<float>(extent.width),
-            .height = static_cast<float>(extent.height),
-            .minDepth = 0.0f,
-            .maxDepth = 0.0f,
-        };
-        const VkRect2D scissor{
-            .offset = offset,
-            .extent = extent,
-        };
-        const PushConstants push_constants{
-            .tex_scale = {viewport.width, viewport.height},
-            .tex_offset = {0.0f, 0.0f},
-        };
         const VkDescriptorSet descriptor_set = one_texture_descriptor_allocator.Commit();
         UpdateOneTextureDescriptorSet(device, descriptor_set, sampler, src_view);
-
-        // TODO: Barriers
-        cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, descriptor_set,
-                                  nullptr);
-        cmdbuf.SetViewport(0, viewport);
-        cmdbuf.SetScissor(0, scissor);
-        cmdbuf.PushConstants(layout, VK_SHADER_STAGE_VERTEX_BIT, push_constants);
-        cmdbuf.Draw(3, 1, 0, 0);
+        DrawConversion(cmdbuf, pipeline, layout, descriptor_set, extent);
     });
     scheduler.InvalidateState();
 }
@@ -1623,37 +1663,10 @@ void BlitImageHelper::ConvertDepthStencil(VkPipeline pipeline, const Framebuffer
     scheduler.RequestRenderpass(dst_framebuffer);
     scheduler.Record([pipeline, layout, sampler, src_depth_view, src_stencil_view, extent,
                       this](vk::CommandBuffer cmdbuf) {
-        const VkOffset2D offset{
-            .x = 0,
-            .y = 0,
-        };
-        const VkViewport viewport{
-            .x = 0.0f,
-            .y = 0.0f,
-            .width = static_cast<float>(extent.width),
-            .height = static_cast<float>(extent.height),
-            .minDepth = 0.0f,
-            .maxDepth = 0.0f,
-        };
-        const VkRect2D scissor{
-            .offset = offset,
-            .extent = extent,
-        };
-        const PushConstants push_constants{
-            .tex_scale = {viewport.width, viewport.height},
-            .tex_offset = {0.0f, 0.0f},
-        };
         const VkDescriptorSet descriptor_set = two_textures_descriptor_allocator.Commit();
         UpdateTwoTexturesDescriptorSet(device, descriptor_set, sampler, src_depth_view,
                                        src_stencil_view);
-        // TODO: Barriers
-        cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, descriptor_set,
-                                  nullptr);
-        cmdbuf.SetViewport(0, viewport);
-        cmdbuf.SetScissor(0, scissor);
-        cmdbuf.PushConstants(layout, VK_SHADER_STAGE_VERTEX_BIT, push_constants);
-        cmdbuf.Draw(3, 1, 0, 0);
+        DrawConversion(cmdbuf, pipeline, layout, descriptor_set, extent);
     });
     scheduler.InvalidateState();
 }
@@ -1666,21 +1679,9 @@ VkPipeline BlitImageHelper::FindOrEmplaceColorPipeline(const BlitImagePipelineKe
     blit_color_keys.push_back(key);
 
     const std::array stages = MakeStages(*full_screen_vert, *blit_color_to_color_frag);
-    const VkPipelineColorBlendAttachmentState blend_attachment{
-        .blendEnable = VK_FALSE,
-        .srcColorBlendFactor = VK_BLEND_FACTOR_ZERO,
-        .dstColorBlendFactor = VK_BLEND_FACTOR_ZERO,
-        .colorBlendOp = VK_BLEND_OP_ADD,
-        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
-        .dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
-        .alphaBlendOp = VK_BLEND_OP_ADD,
-        .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                          VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
-    };
     std::array<VkPipelineColorBlendAttachmentState, NUM_RT> blend_attachments{};
-    blend_attachments[0] = blend_attachment;
-    VkPipelineMultisampleStateCreateInfo multisample = PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisample.rasterizationSamples = key.samples;
+    blend_attachments[0] = PIPELINE_COLOR_BLEND_ATTACHMENT_STATE;
+    const VkPipelineMultisampleStateCreateInfo multisample = MultisampleState(key.samples, false);
     VkPipelineDepthStencilStateCreateInfo depth_stencil = PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depth_stencil.depthTestEnable = VK_FALSE;
     depth_stencil.depthWriteEnable = VK_FALSE;
@@ -1696,27 +1697,13 @@ VkPipeline BlitImageHelper::FindOrEmplaceColorPipeline(const BlitImagePipelineKe
         .pAttachments = blend_attachments.data(),
         .blendConstants = {0.0f, 0.0f, 0.0f, 0.0f},
     };
-    blit_color_pipelines.push_back(device.GetLogical().CreateGraphicsPipeline({
-        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .stageCount = static_cast<uint32_t>(stages.size()),
-        .pStages = stages.data(),
-        .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-        .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .pTessellationState = nullptr,
-        .pViewportState = &PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-        .pRasterizationState = &PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .pMultisampleState = &multisample,
-        .pDepthStencilState =
-            device.GetDriverID() == VK_DRIVER_ID_MOLTENVK ? &depth_stencil : nullptr,
-        .pColorBlendState = &color_blend_create_info,
-        .pDynamicState = &PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+    blit_color_pipelines.push_back(CreateFullscreenPipeline(device, {
+        .stages = stages,
+        .multisample = &multisample,
+        .depth_stencil = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK ? &depth_stencil : nullptr,
+        .color_blend = &color_blend_create_info,
         .layout = *one_texture_pipeline_layout,
-        .renderPass = key.renderpass,
-        .subpass = 0,
-        .basePipelineHandle = VK_NULL_HANDLE,
-        .basePipelineIndex = 0,
+        .render_pass = key.renderpass,
     }));
     return *blit_color_pipelines.back();
 }
@@ -1732,29 +1719,15 @@ VkPipeline BlitImageHelper::FindOrEmplaceDepthStencilPipeline(const BlitImagePip
     keys.push_back(key);
     const std::array stages =
         MakeStages(*full_screen_vert, blit_stencil ? *blit_depth_stencil_frag : *blit_depth_frag);
-    VkPipelineMultisampleStateCreateInfo multisample = PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisample.rasterizationSamples = key.samples;
-    pipelines.push_back(device.GetLogical().CreateGraphicsPipeline({
-        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .stageCount = static_cast<uint32_t>(stages.size()),
-        .pStages = stages.data(),
-        .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-        .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .pTessellationState = nullptr,
-        .pViewportState = &PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-        .pRasterizationState = &PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .pMultisampleState = &multisample,
-        .pDepthStencilState = blit_stencil ? &PIPELINE_DEPTH_STENCIL_EXPORT_STATE_CREATE_INFO
+    const VkPipelineMultisampleStateCreateInfo multisample = MultisampleState(key.samples, false);
+    pipelines.push_back(CreateFullscreenPipeline(device, {
+        .stages = stages,
+        .multisample = &multisample,
+        .depth_stencil = blit_stencil ? &PIPELINE_DEPTH_STENCIL_EXPORT_STATE_CREATE_INFO
                                            : &PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-        .pColorBlendState = &PIPELINE_COLOR_BLEND_STATE_GENERIC_CREATE_INFO,
-        .pDynamicState = &PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+        .color_blend = &PIPELINE_COLOR_BLEND_STATE_GENERIC_CREATE_INFO,
         .layout = blit_stencil ? *two_textures_pipeline_layout : *one_texture_pipeline_layout,
-        .renderPass = key.renderpass,
-        .subpass = 0,
-        .basePipelineHandle = VK_NULL_HANDLE,
-        .basePipelineIndex = 0,
+        .render_pass = key.renderpass,
     }));
     return *pipelines.back();
 }
@@ -1778,8 +1751,7 @@ VkPipeline BlitImageHelper::FindOrEmplaceClearColorPipeline(const BlitImagePipel
         fragment = &clear_color_uint_frag;
     }
     const std::array stages = MakeStages(*clear_color_vert, **fragment);
-    VkPipelineMultisampleStateCreateInfo multisample = PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisample.rasterizationSamples = key.samples;
+    const VkPipelineMultisampleStateCreateInfo multisample = MultisampleState(key.samples, false);
     const VkPipelineColorBlendAttachmentState color_blend_attachment_state{
         .blendEnable = !key.masked_clear,
         .srcColorBlendFactor = VK_BLEND_FACTOR_CONSTANT_COLOR,
@@ -1800,26 +1772,13 @@ VkPipeline BlitImageHelper::FindOrEmplaceClearColorPipeline(const BlitImagePipel
         .pAttachments = &color_blend_attachment_state,
         .blendConstants = {0.0f, 0.0f, 0.0f, 0.0f},
     };
-    clear_color_pipelines.push_back(device.GetLogical().CreateGraphicsPipeline({
-        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .stageCount = static_cast<uint32_t>(stages.size()),
-        .pStages = stages.data(),
-        .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-        .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .pTessellationState = nullptr,
-        .pViewportState = &PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-        .pRasterizationState = &PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .pMultisampleState = &multisample,
-        .pDepthStencilState = &PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-        .pColorBlendState = &color_blend_state_generic_create_info,
-        .pDynamicState = &PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+    clear_color_pipelines.push_back(CreateFullscreenPipeline(device, {
+        .stages = stages,
+        .multisample = &multisample,
+        .depth_stencil = &PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+        .color_blend = &color_blend_state_generic_create_info,
         .layout = *clear_color_pipeline_layout,
-        .renderPass = key.renderpass,
-        .subpass = 0,
-        .basePipelineHandle = VK_NULL_HANDLE,
-        .basePipelineIndex = 0,
+        .render_pass = key.renderpass,
     }));
     return *clear_color_pipelines.back();
 }
@@ -1832,8 +1791,7 @@ VkPipeline BlitImageHelper::FindOrEmplaceClearStencilPipeline(
     }
     clear_stencil_keys.push_back(key);
     const std::array stages = MakeStages(*clear_color_vert, *clear_stencil_frag);
-    VkPipelineMultisampleStateCreateInfo multisample = PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
-    multisample.rasterizationSamples = key.samples;
+    const VkPipelineMultisampleStateCreateInfo multisample = MultisampleState(key.samples, false);
     const VkStencilOpState stencil = VkStencilOpState{
         .failOp = VK_STENCIL_OP_KEEP,
         .passOp = VK_STENCIL_OP_REPLACE,
@@ -1857,26 +1815,13 @@ VkPipeline BlitImageHelper::FindOrEmplaceClearStencilPipeline(
         .minDepthBounds = 0.0f,
         .maxDepthBounds = 0.0f,
     };
-    clear_stencil_pipelines.push_back(device.GetLogical().CreateGraphicsPipeline({
-        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .stageCount = static_cast<uint32_t>(stages.size()),
-        .pStages = stages.data(),
-        .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-        .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .pTessellationState = nullptr,
-        .pViewportState = &PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-        .pRasterizationState = &PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .pMultisampleState = &multisample,
-        .pDepthStencilState = &depth_stencil_ci,
-        .pColorBlendState = &PIPELINE_COLOR_BLEND_STATE_GENERIC_CREATE_INFO,
-        .pDynamicState = &PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+    clear_stencil_pipelines.push_back(CreateFullscreenPipeline(device, {
+        .stages = stages,
+        .multisample = &multisample,
+        .depth_stencil = &depth_stencil_ci,
+        .color_blend = &PIPELINE_COLOR_BLEND_STATE_GENERIC_CREATE_INFO,
         .layout = *clear_color_pipeline_layout,
-        .renderPass = key.renderpass,
-        .subpass = 0,
-        .basePipelineHandle = VK_NULL_HANDLE,
-        .basePipelineIndex = 0,
+        .render_pass = key.renderpass,
     }));
     return *clear_stencil_pipelines.back();
 }
@@ -1898,37 +1843,15 @@ VkPipeline BlitImageHelper::FindOrEmplaceMSAACopyPipeline(const MSAACopyPipeline
             key.broadcast ? *broadcast_to_msaa_uint_frag : *convert_non_msaa_to_msaa_uint_frag;
     }
     const std::array stages = MakeStages(*clear_color_vert, frag_module);
-    const VkPipelineMultisampleStateCreateInfo multisample_ci{
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .rasterizationSamples = key.samples,
-        .sampleShadingEnable = key.broadcast ? VK_FALSE : VK_TRUE,
-        .minSampleShading = key.broadcast ? 0.0f : 1.0f,
-        .pSampleMask = nullptr,
-        .alphaToCoverageEnable = VK_FALSE,
-        .alphaToOneEnable = VK_FALSE,
-    };
-    msaa_copy_pipelines.push_back(device.GetLogical().CreateGraphicsPipeline({
-        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .stageCount = static_cast<uint32_t>(stages.size()),
-        .pStages = stages.data(),
-        .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-        .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .pTessellationState = nullptr,
-        .pViewportState = &PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-        .pRasterizationState = &PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .pMultisampleState = &multisample_ci,
-        .pDepthStencilState = nullptr,
-        .pColorBlendState = &PIPELINE_COLOR_BLEND_STATE_GENERIC_CREATE_INFO,
-        .pDynamicState = &PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+    const VkPipelineMultisampleStateCreateInfo multisample =
+        MultisampleState(key.samples, !key.broadcast);
+    msaa_copy_pipelines.push_back(CreateFullscreenPipeline(device, {
+        .stages = stages,
+        .multisample = &multisample,
+        .depth_stencil = nullptr,
+        .color_blend = &PIPELINE_COLOR_BLEND_STATE_GENERIC_CREATE_INFO,
         .layout = *msaa_copy_pipeline_layout,
-        .renderPass = key.renderpass,
-        .subpass = 0,
-        .basePipelineHandle = VK_NULL_HANDLE,
-        .basePipelineIndex = 0,
+        .render_pass = key.renderpass,
     }));
     return *msaa_copy_pipelines.back();
 }
@@ -1952,17 +1875,8 @@ VkPipeline BlitImageHelper::FindOrEmplaceMSAACopyDepthPipeline(const MSAACopyPip
             : (copy_stencil ? *convert_non_msaa_to_msaa_depth_stencil_frag
                             : *convert_non_msaa_to_msaa_depth_frag);
     const std::array stages = MakeStages(*clear_color_vert, frag_module);
-    const VkPipelineMultisampleStateCreateInfo multisample_ci{
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .rasterizationSamples = key.samples,
-        .sampleShadingEnable = VK_TRUE,
-        .minSampleShading = 1.0f,
-        .pSampleMask = nullptr,
-        .alphaToCoverageEnable = VK_FALSE,
-        .alphaToOneEnable = VK_FALSE,
-    };
+    const VkPipelineMultisampleStateCreateInfo multisample =
+        MultisampleState(key.samples, true);
     static constexpr VkStencilOpState REPLACE_STENCIL_OP{
         .failOp = VK_STENCIL_OP_REPLACE,
         .passOp = VK_STENCIL_OP_REPLACE,
@@ -1986,28 +1900,15 @@ VkPipeline BlitImageHelper::FindOrEmplaceMSAACopyDepthPipeline(const MSAACopyPip
         .minDepthBounds = 0.0f,
         .maxDepthBounds = 0.0f,
     };
-    pipelines.push_back(device.GetLogical().CreateGraphicsPipeline({
-        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .stageCount = static_cast<uint32_t>(stages.size()),
-        .pStages = stages.data(),
-        .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-        .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .pTessellationState = nullptr,
-        .pViewportState = &PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-        .pRasterizationState = &PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .pMultisampleState = &multisample_ci,
-        .pDepthStencilState = &depth_stencil_ci,
-        .pColorBlendState = &PIPELINE_COLOR_BLEND_STATE_EMPTY_CREATE_INFO,
-        .pDynamicState = &PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+    pipelines.push_back(CreateFullscreenPipeline(device, {
+        .stages = stages,
+        .multisample = &multisample,
+        .depth_stencil = &depth_stencil_ci,
+        .color_blend = &PIPELINE_COLOR_BLEND_STATE_EMPTY_CREATE_INFO,
         .layout = copy_stencil && !key.packed_depth_stencil
                       ? *msaa_copy_depth_stencil_pipeline_layout
                       : *msaa_copy_pipeline_layout,
-        .renderPass = key.renderpass,
-        .subpass = 0,
-        .basePipelineHandle = VK_NULL_HANDLE,
-        .basePipelineIndex = 0,
+        .render_pass = key.renderpass,
     }));
     return *pipelines.back();
 }
@@ -2040,38 +1941,15 @@ VkPipeline BlitImageHelper::FindOrEmplaceBlitColorMSAAPipeline(const BlitMSAAPip
         .pData = specialization_values.data(),
     };
     stages[1].pSpecializationInfo = &sample_info;
-    const bool is_multisampled = key.samples != VK_SAMPLE_COUNT_1_BIT;
-    const VkPipelineMultisampleStateCreateInfo multisample_ci{
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .rasterizationSamples = key.samples,
-        .sampleShadingEnable = is_multisampled ? VK_TRUE : VK_FALSE,
-        .minSampleShading = is_multisampled ? 1.0f : 0.0f,
-        .pSampleMask = nullptr,
-        .alphaToCoverageEnable = VK_FALSE,
-        .alphaToOneEnable = VK_FALSE,
-    };
-    blit_msaa_color_pipelines.push_back(device.GetLogical().CreateGraphicsPipeline({
-        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .stageCount = static_cast<uint32_t>(stages.size()),
-        .pStages = stages.data(),
-        .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-        .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .pTessellationState = nullptr,
-        .pViewportState = &PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-        .pRasterizationState = &PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .pMultisampleState = &multisample_ci,
-        .pDepthStencilState = nullptr,
-        .pColorBlendState = &PIPELINE_COLOR_BLEND_STATE_GENERIC_CREATE_INFO,
-        .pDynamicState = &PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+    const VkPipelineMultisampleStateCreateInfo multisample =
+        MultisampleState(key.samples, key.samples != VK_SAMPLE_COUNT_1_BIT);
+    blit_msaa_color_pipelines.push_back(CreateFullscreenPipeline(device, {
+        .stages = stages,
+        .multisample = &multisample,
+        .depth_stencil = nullptr,
+        .color_blend = &PIPELINE_COLOR_BLEND_STATE_GENERIC_CREATE_INFO,
         .layout = *one_texture_pipeline_layout,
-        .renderPass = key.renderpass,
-        .subpass = 0,
-        .basePipelineHandle = VK_NULL_HANDLE,
-        .basePipelineIndex = 0,
+        .render_pass = key.renderpass,
     }));
     return *blit_msaa_color_pipelines.back();
 }
@@ -2101,39 +1979,16 @@ VkPipeline BlitImageHelper::FindOrEmplaceBlitDepthStencilMSAAPipeline(
         .pData = sample_values.data(),
     };
     stages[1].pSpecializationInfo = &sample_info;
-    const bool is_multisampled = key.samples != VK_SAMPLE_COUNT_1_BIT;
-    const VkPipelineMultisampleStateCreateInfo multisample_ci{
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .rasterizationSamples = key.samples,
-        .sampleShadingEnable = is_multisampled ? VK_TRUE : VK_FALSE,
-        .minSampleShading = is_multisampled ? 1.0f : 0.0f,
-        .pSampleMask = nullptr,
-        .alphaToCoverageEnable = VK_FALSE,
-        .alphaToOneEnable = VK_FALSE,
-    };
-    pipelines.push_back(device.GetLogical().CreateGraphicsPipeline({
-        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .stageCount = static_cast<uint32_t>(stages.size()),
-        .pStages = stages.data(),
-        .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-        .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .pTessellationState = nullptr,
-        .pViewportState = &PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-        .pRasterizationState = &PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .pMultisampleState = &multisample_ci,
-        .pDepthStencilState = blit_stencil ? &PIPELINE_DEPTH_STENCIL_EXPORT_STATE_CREATE_INFO
+    const VkPipelineMultisampleStateCreateInfo multisample =
+        MultisampleState(key.samples, key.samples != VK_SAMPLE_COUNT_1_BIT);
+    pipelines.push_back(CreateFullscreenPipeline(device, {
+        .stages = stages,
+        .multisample = &multisample,
+        .depth_stencil = blit_stencil ? &PIPELINE_DEPTH_STENCIL_EXPORT_STATE_CREATE_INFO
                                            : &PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-        .pColorBlendState = &PIPELINE_COLOR_BLEND_STATE_EMPTY_CREATE_INFO,
-        .pDynamicState = &PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+        .color_blend = &PIPELINE_COLOR_BLEND_STATE_EMPTY_CREATE_INFO,
         .layout = blit_stencil ? *two_textures_pipeline_layout : *one_texture_pipeline_layout,
-        .renderPass = key.renderpass,
-        .subpass = 0,
-        .basePipelineHandle = VK_NULL_HANDLE,
-        .basePipelineIndex = 0,
+        .render_pass = key.renderpass,
     }));
     return *pipelines.back();
 }
@@ -2146,27 +2001,14 @@ void BlitImageHelper::ConvertPipeline(vk::Pipeline& pipeline, VkRenderPass rende
     VkShaderModule frag_shader =
         is_target_depth ? *convert_float_to_depth_frag : *convert_depth_to_float_frag;
     const std::array stages = MakeStages(*full_screen_vert, frag_shader);
-    pipeline = device.GetLogical().CreateGraphicsPipeline({
-        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .stageCount = static_cast<uint32_t>(stages.size()),
-        .pStages = stages.data(),
-        .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-        .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .pTessellationState = nullptr,
-        .pViewportState = &PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-        .pRasterizationState = &PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .pMultisampleState = &PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-        .pDepthStencilState = is_target_depth ? &PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO : nullptr,
-        .pColorBlendState = is_target_depth ? &PIPELINE_COLOR_BLEND_STATE_EMPTY_CREATE_INFO
+    pipeline = CreateFullscreenPipeline(device, {
+        .stages = stages,
+        .multisample = &PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        .depth_stencil = is_target_depth ? &PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO : nullptr,
+        .color_blend = is_target_depth ? &PIPELINE_COLOR_BLEND_STATE_EMPTY_CREATE_INFO
                                             : &PIPELINE_COLOR_BLEND_STATE_GENERIC_CREATE_INFO,
-        .pDynamicState = &PIPELINE_DYNAMIC_STATE_CREATE_INFO,
         .layout = *one_texture_pipeline_layout,
-        .renderPass = renderpass,
-        .subpass = 0,
-        .basePipelineHandle = VK_NULL_HANDLE,
-        .basePipelineIndex = 0,
+        .render_pass = renderpass,
     });
 }
 
@@ -2185,30 +2027,17 @@ void BlitImageHelper::ConvertPipelineEx(vk::Pipeline& pipeline, VkRenderPass ren
         return;
     }
     const std::array stages = MakeStages(*full_screen_vert, *module);
-    pipeline = device.GetLogical().CreateGraphicsPipeline({
-        .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .stageCount = static_cast<uint32_t>(stages.size()),
-        .pStages = stages.data(),
-        .pVertexInputState = &PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
-        .pInputAssemblyState = &PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-        .pTessellationState = nullptr,
-        .pViewportState = &PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-        .pRasterizationState = &PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-        .pMultisampleState = &PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-        .pDepthStencilState = write_stencil
+    pipeline = CreateFullscreenPipeline(device, {
+        .stages = stages,
+        .multisample = &PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        .depth_stencil = write_stencil
                                   ? &PIPELINE_DEPTH_STENCIL_EXPORT_STATE_CREATE_INFO
                                   : (is_target_depth ? &PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO
                                                      : nullptr),
-        .pColorBlendState = is_target_depth ? &PIPELINE_COLOR_BLEND_STATE_EMPTY_CREATE_INFO
+        .color_blend = is_target_depth ? &PIPELINE_COLOR_BLEND_STATE_EMPTY_CREATE_INFO
                                             : &PIPELINE_COLOR_BLEND_STATE_GENERIC_CREATE_INFO,
-        .pDynamicState = &PIPELINE_DYNAMIC_STATE_CREATE_INFO,
         .layout = single_texture ? *one_texture_pipeline_layout : *two_textures_pipeline_layout,
-        .renderPass = renderpass,
-        .subpass = 0,
-        .basePipelineHandle = VK_NULL_HANDLE,
-        .basePipelineIndex = 0,
+        .render_pass = renderpass,
     });
 }
 

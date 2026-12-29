@@ -74,14 +74,6 @@ public:
         return true;
     }
 
-    /// Installed by the renderer, called from Wait once a tick has been stuck long
-    /// enough to count as a hang. Runs on whichever thread is blocked, which is the
-    /// point, a queue stuck on an unpresented drawable never lets the worker reach
-    /// the code that would repair it. Must be safe to call repeatedly, any thread.
-    void SetStallHandler(std::function<void()> handler) {
-        on_stall = std::move(handler);
-    }
-
     /// True once per page fault, for the submitter to react to. A fault is not
     /// always fatal, the same three faults give zero `SubmissionsIgnored` and no
     /// hang when the queue is shallow, but take 32 neighbours down and kill the
@@ -123,7 +115,6 @@ private:
 
     Owned<MTL::SharedEvent> event;
 
-    std::function<void()> on_stall;   ///< See SetStallHandler.
     std::atomic<uint32_t> timeouts{0};     ///< Submissions the GPU watchdog killed.
     std::atomic<uint32_t> faults{0};       ///< Submissions killed by a GPU page fault.
     /// Faults the submitter has already reacted to; see ConsumeNewFault.

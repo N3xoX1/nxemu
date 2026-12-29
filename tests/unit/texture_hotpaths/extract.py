@@ -12,7 +12,7 @@ def method(s, signature):
         end += 1
     return s[start:end]
 s = (root / 'src/yuzu_video_core/texture_cache/texture_cache.h').read_text()
-names = ['ForEachImageInRegion', 'ForEachImageInRegionGPU']
+names = ['ForEachImageInRegion', 'ForEachImageInRegionGPU', 'ForEachImageInPageTable']
 (output / 'regions.inc').write_text('\n\n'.join('template<typename Func>\n' + method(s, 'void TextureCache<P>::' + n + '(').replace('TextureCache<P>::', 'Region::') for n in names))
 names = ['void TextureCache<P>::TrackGraphicsDescriptorTables(', 'void TextureCache<P>::UntrackGraphicsDescriptorTables(',
          'bool TextureCache<P>::OverlapsDescriptorTablesGPU(', 'void TextureCache<P>::NotifyUnsafeWrite(',

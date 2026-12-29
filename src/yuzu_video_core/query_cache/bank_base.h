@@ -102,11 +102,6 @@ public:
         return bank_pool[index];
     }
 
-    // Get the total number of banks in the pool
-    size_t BankCount() const {
-        return bank_pool.size();
-    }
-
 private:
     size_t Recycle(std::deque<size_t>::iterator dead) {
         const size_t index = *dead;

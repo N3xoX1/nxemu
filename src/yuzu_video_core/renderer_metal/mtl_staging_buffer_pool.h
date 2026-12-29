@@ -66,10 +66,6 @@ public:
                                Scheduler& scheduler);
     ~StagingBufferPool();
 
-    [[nodiscard]] MTL::Buffer* StreamBuffer() const noexcept {
-        return GetStream().buffer.get();
-    }
-
 private:
     [[nodiscard]] StagingBuffer Allocate(size_t bytes, MemoryUsage usage, std::span<uint8_t>& mapped);
     void OnFree(StagingBuffer& buffer);

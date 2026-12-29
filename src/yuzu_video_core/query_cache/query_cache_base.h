@@ -69,14 +69,6 @@ public:
 
     bool TryWriteResults(DAddr addr, std::size_t size);
 
-    static uint64_t BuildMask(std::span<const QueryType> types) {
-        uint64_t mask = 0;
-        for (QueryType query_type : types) {
-            mask |= 1ULL << (static_cast<uint64_t>(query_type));
-        }
-        return mask;
-    }
-
     void SetCoherenceManager(Coherence::Manager* manager) noexcept {
         coherence_manager = manager;
     }
@@ -157,6 +149,10 @@ protected:
     bool ReplaceOlderResults(QueryLocation newest, const Entries& entries, DAddr addr, size_t size);
     void RequestGuestHostSync();
     void UnregisterPending();
+    /// Waits for the submitted GPU work of the pending results in a region and writes every result
+    /// it completed, without a new fence. Returns false when some of the region must wait for
+    /// their fence.
+    bool TryWritePendingResults(DAddr addr, size_t size);
     void UpdateProtectedResult(DAddr addr, uint64_t size, int32_t delta);
     /// Closes a held page again where a CPU read could have opened it
     void RearmHeldResultPage(DAddr page);
@@ -165,6 +161,8 @@ protected:
     Common::NamedMutex cache_mutex{"query cache"};
 
     PendingResults pending_results;
+    /// Last submission whose results a CPU read wrote. Requires cache_mutex.
+    uint64_t written_result_tick{};
 
     Coherence::Manager* coherence_manager = nullptr;
 

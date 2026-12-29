@@ -141,26 +141,6 @@ struct RenderPassState {
         return num_color > 0 || depth_stencil.texture != nullptr;
     }
 
-    /// Whether this pass renders into the very same images as @p other, ignoring
-    /// load and store actions. Compares texture identity, since two shadow
-    /// cascades match on dimensions and format but are different textures, and
-    /// only a real reopen makes the tile store and reload between them wasted.
-    [[nodiscard]] bool SameAttachments(const RenderPassState& other) const noexcept {
-        if (num_color != other.num_color ||
-            depth_stencil.texture != other.depth_stencil.texture ||
-            depth_stencil.level != other.depth_stencil.level ||
-            depth_stencil.slice != other.depth_stencil.slice) {
-            return false;
-        }
-        for (uint32_t i = 0; i < num_color; ++i) {
-            if (color[i].texture != other.color[i].texture ||
-                color[i].level != other.color[i].level || color[i].slice != other.color[i].slice) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     /// Whether an encoder already open with @p other can absorb this pass without
     /// being restarted. Store actions are compared, a pass wanting to resolve or
     /// discard where the open one stores needs its own encoder or the resolve
@@ -215,13 +195,8 @@ struct RenderPassState {
     }
 };
 
-/// Builds a transient MTLRenderPassDescriptor from @p state. The descriptor is
-/// autoreleased, so the caller needs an autorelease pool. Unused right now, the
-/// Metal 4 path calls BuildMTL4RenderPassDescriptor.
-[[nodiscard]] MTL::RenderPassDescriptor* BuildRenderPassDescriptor(const RenderPassState& state);
-
-/// Metal 4 counterpart, same contents. MTL4::RenderPassDescriptor is a separate
-/// class that takes depth and stencil through setters. Also autoreleased.
+/// Builds a transient descriptor from @p state. It is autoreleased, so the caller needs an
+/// autorelease pool.
 [[nodiscard]] MTL4::RenderPassDescriptor* BuildMTL4RenderPassDescriptor(
     const RenderPassState& state);
 

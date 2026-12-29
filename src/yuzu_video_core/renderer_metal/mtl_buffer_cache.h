@@ -84,10 +84,6 @@ public:
     /// committed ahead of that submission, so earlier ones do not count.
     [[nodiscard]] bool IsRegionUsed(uint64_t offset, uint64_t size) const noexcept;
 
-    /// Whether a submission the GPU may still be executing reads this buffer, which a
-    /// reordered upload then has to wait for.
-    [[nodiscard]] bool IsUsedInFlight() const noexcept;
-
     void MarkUsage(uint64_t offset, uint64_t size) noexcept;
 
     /// Stamps last_usage_tick for the current submission without marking a byte range
@@ -385,14 +381,6 @@ public:
 
     void BindTextureBuffer(Buffer& buffer, uint32_t offset, uint32_t size,
                            VideoCore::Surface::PixelFormat format);
-
-    [[nodiscard]] bool ShouldLimitDynamicStorageBuffers() const {
-        return false;
-    }
-
-    [[nodiscard]] uint32_t GetMaxDynamicStorageBuffers() const {
-        return (std::numeric_limits<uint32_t>::max)();
-    }
 
     /// True when guest data can go straight into a destination buffer with no staging
     /// copy. See MemoryAllocator::PrefersDirectUpload.

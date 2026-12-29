@@ -175,8 +175,6 @@ private:
     static constexpr size_t MAX_IMAGES = 48;
     static constexpr size_t MAX_IMAGE_VIEWS = MAX_TEXTURES + MAX_IMAGES;
 
-    static constexpr VkDeviceSize DEFAULT_BUFFER_SIZE = 4 * sizeof(float);
-
     /// Where the arguments of a draw are: in its blocks or in a buffer the GPU reads
     enum class DrawArguments { Direct, Indirect };
 

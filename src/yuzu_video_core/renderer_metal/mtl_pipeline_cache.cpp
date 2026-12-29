@@ -25,6 +25,7 @@
 #include <cstdint>
 #include "video_settings.h"
 #include "yuzu_video_core/dirty_flags.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "yuzu_video_core/program_match.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
@@ -46,10 +47,9 @@
 #include "yuzu_video_core/ir/maxwell_lowering.h"
 #include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
 #include "yuzu_video_core/renderer_metal/maxwell_to_mtl.h"
-#include "yuzu_video_core/renderer_vulkan/guest_pipeline_recorder.h"
+#include "yuzu_video_core/guest_pipeline_recorder.h"
 #include "yuzu_video_core/shader_profile.h"
 #include "yuzu_video_core/shader_profile_codec.h"
-#include "yuzu_video_core/shader_profile_compact.h"
 #include "yuzu_video_core/shader_profile_context.h"
 #include "yuzu_video_core/shader_profile_discovery.h"
 #include "yuzu_video_core/shader_profile_guest_state.h"
@@ -454,6 +454,7 @@ uint64_t HashFragmentStageRuntime(const FixedPipelineState& state, const Binding
     HashBytes(h, state.sample_count);
     HashBytes(h, state.force_early_z);
     HashBytes(h, state.depth_equal_readonly);
+    HashBytes(h, state.y_direction_negate);
     HashBytes(h, state.dual_source_blend);
     HashBytes(h, state.guest_depth_d24);
     HashBytes(h, state.d24_frag_depth_equal);
@@ -516,10 +517,11 @@ Shader::Profile MakeProfile(const Device& device) {
     // 64. The recompiler masks ballot results down only when told to.
     profile.warp_size_potentially_larger_than_guest = device.GetSubgroupSize() > 32;
 
-    // [[render_target_array_index]] is writable from a vertex shader on Apple
-    // GPUs, so layered rendering doesn't need a geometry stage.
-    profile.support_viewport_index_layer_non_geometry = true;
-    profile.support_multi_viewport = true;
+    // [[render_target_array_index]] and [[viewport_array_index]] are writable from
+    // a vertex shader on Apple5+ and Mac2 GPUs, so layered rendering doesn't need
+    // a geometry stage.
+    profile.support_viewport_index_layer_non_geometry = device.SupportsViewportIndexLayer();
+    profile.support_multi_viewport = device.SupportsViewportIndexLayer();
 
     // Apple Silicon (Read-Write Texture Tier 2) supports reading storage textures
     // without an explicit format qualifier in MSL (matching Vulkan's
@@ -591,7 +593,7 @@ Shader::HostTranslateInfo MakeHostTranslateInfo(const Device& device) {
         .support_int64 = device.SupportsMetal3(),
         .needs_demote_reorder = false,
         .support_snorm_render_buffer = true,
-        .support_viewport_index_layer = true,
+        .support_viewport_index_layer = device.SupportsViewportIndexLayer(),
         .min_ssbo_alignment = 16,
         .support_geometry_shader_passthrough = false,
         // Apple Silicon / Metal supports threadgroup_barrier inside loops and uniform
@@ -615,13 +617,6 @@ Shader::HostTranslateInfo MakeHostTranslateInfo(const Device& device) {
     };
 }
 
-// The recompiler's spelling of a Maxwell comparison, for the alpha test it bakes
-// into the fragment shader.
-// Everything the recompiler needs that isn't in the guest bytecode. Taken from
-// the pipeline key and never from live Maxwell registers, so a pipeline can be
-// rebuilt outside the draw that first wanted it, which is what the disk shader
-// cache is for. Every value here has to be in the key too, they all change the
-// compiled shader.
 /// Declares the float color attachments a fragment shader reads at its own pixel as
 /// input attachments, which SPIRV-Cross turns into framebuffer fetch.
 void FindColorAttachmentReads(Shader::IR::Program& program, const FixedPipelineState& state,
@@ -668,6 +663,11 @@ Shader::VtgVertexInputs MakeVtgVertexInputs(const FixedPipelineState& state) {
         case MTL::VertexFormatUChar2Normalized: set(Shader::VtgComponentType::UNorm, 2, 8); break;
         case MTL::VertexFormatUChar3Normalized: set(Shader::VtgComponentType::UNorm, 3, 8); break;
         case MTL::VertexFormatUChar4Normalized: set(Shader::VtgComponentType::UNorm, 4, 8); break;
+        case MTL::VertexFormatUChar4Normalized_BGRA:
+            set(Shader::VtgComponentType::UNorm, 4, 0);
+            input.packed_offsets = {16, 8, 0, 24};
+            input.packed_bits = {8, 8, 8, 8};
+            break;
         case MTL::VertexFormatCharNormalized: set(Shader::VtgComponentType::SNorm, 1, 8); break;
         case MTL::VertexFormatChar2Normalized: set(Shader::VtgComponentType::SNorm, 2, 8); break;
         case MTL::VertexFormatChar3Normalized: set(Shader::VtgComponentType::SNorm, 3, 8); break;
@@ -737,6 +737,9 @@ Shader::VtgVertexInputs MakeVtgVertexInputs(const FixedPipelineState& state) {
     return inputs;
 }
 
+// What the recompiler needs that is not in the guest bytecode. Taken from the pipeline key, never
+// from the live registers, so a pipeline can be rebuilt outside the draw that first wanted it: the
+// disk cache does. Every value here changes the shader, so it has to be in the key.
 Shader::RuntimeInfo MakeRuntimeInfo(
     const FixedPipelineState& state, const Shader::IR::Program& program,
     const Shader::IR::Program* previous_program, bool has_geometry,
@@ -759,8 +762,6 @@ Shader::RuntimeInfo MakeRuntimeInfo(
             // Metal clip space is 0..1 only, so a guest using OpenGL-style -1..1
             // NDC needs the depth conversion emitted into the shader.
             info.convert_depth_mode = state.ndc_minus_one_to_one;
-            // The constant the guest's shaders read as YDirection.
-            info.y_negate = state.y_direction_negate;
             info.forwarded_layer_attribute = forwarded_layer;
         }
         // Every vertex input has to be declared with the type the vertex
@@ -792,8 +793,6 @@ Shader::RuntimeInfo MakeRuntimeInfo(
         // clip space conversion belongs here and not in the vertex shader.
         // EmitEmitVertex applies it per emitted vertex.
         info.convert_depth_mode = state.ndc_minus_one_to_one;
-        // The constant the guest's shaders read as YDirection.
-        info.y_negate = state.y_direction_negate;
         break;
     case Shader::Stage::Fragment: {
         // Early-Z is an execution mode baked into the shader so it's part of the
@@ -870,6 +869,8 @@ Shader::RuntimeInfo MakeRuntimeInfo(
     // How many vertices one geometry shader invocation reads.
     info.input_topology =
         VideoCommon::ToInputTopology(static_cast<Maxwell::PrimitiveTopology>(state.topology));
+    // The constant the guest's shaders read as YDirection, set for every stage as on Vulkan.
+    info.y_negate = state.y_direction_negate;
 
     // No caller passes these right now, see the note in the stage loop on why the
     // capture path translates without xfb decorations on purpose.
@@ -1025,7 +1026,7 @@ namespace Profile = VideoCommon::ShaderProfile;
 // Dynamic-state projection matching Metal's baked vs dynamic pipeline state.
 // Recipes in recipes.nxr still keep all 278 full guest words; these bits only
 // select which dynamic fields are masked when pairing recipes with vulkan.nxc.
-constexpr Vulkan::DynamicFeatures METAL_RECORDING_FEATURES{
+constexpr VideoCommon::DynamicFeatures METAL_RECORDING_FEATURES{
     .has_extended_dynamic_state = true,
     .has_extended_dynamic_state_2 = true,
     .has_extended_dynamic_state_2_extra = true,
@@ -1046,7 +1047,7 @@ struct PortableGraphicsKey {
     std::array<uint64_t, 6> unique_hashes{};
     std::array<std::array<uint32_t, 18>, 5> cbuf_sizes{};
     std::array<uint32_t, 2> texture_pool{};
-    Vulkan::FixedPipelineState state{};
+    VideoCommon::FixedPipelineState state{};
 };
 static_assert(sizeof(PortableGraphicsKey) == 1400);
 static_assert(std::has_unique_object_representations_v<PortableGraphicsKey>);
@@ -1063,23 +1064,6 @@ static_assert(sizeof(PortableComputeKey) == Profile::Journal::ComputeWords * siz
 static_assert(std::has_unique_object_representations_v<PortableComputeKey>);
 
 constexpr size_t PORTABLE_RECORD_ID_BYTES = 32;
-
-std::string ReadSmallFile(const std::filesystem::path& path, size_t max_bytes) {
-    std::ifstream in(path, std::ios::binary | std::ios::ate);
-    if (!in) {
-        throw std::runtime_error("Cannot open NXShader file");
-    }
-    const size_t size = static_cast<size_t>(in.tellg());
-    if (size > max_bytes) {
-        throw std::runtime_error("NXShader file exceeds size limit");
-    }
-    in.seekg(0, std::ios::beg);
-    std::string out(size, '\0');
-    if (size > 0 && !in.read(out.data(), static_cast<std::streamsize>(size))) {
-        throw std::runtime_error("Cannot read NXShader file");
-    }
-    return out;
-}
 
 GraphicsPipelineCacheKey ProjectImportedGraphics(const Device& device, const Profile::Recipe& recipe) {
     using Maxwell = Tegra::Engines::Maxwell3D::Regs;
@@ -1251,6 +1235,10 @@ struct PipelineCache::BackgroundWarmup {
     std::deque<StoredBuild> builds;
     std::vector<Publish> ready;
     std::atomic<bool> has_ready{false};
+    std::atomic<bool> has_paused{false};
+    size_t paused_slots{0};
+    /// When the pause began, or when it last let a build through
+    std::chrono::steady_clock::time_point paused_since;
     bool stopping{false};
 };
 
@@ -1354,13 +1342,34 @@ void PipelineCache::StartBackgroundWarmup(std::deque<StoredBuild> builds) {
     }
 }
 
-void PipelineCache::QueueBackgroundBuild() {
-    workers->QueueWork([this] {
+bool PipelineCache::IsUnderMemoryPressure() const noexcept {
+    if (memory_usage != nullptr) {
+        if (device.CanReportMemoryUsage()) {
+            return memory_usage->HoldsBackSpeculation(device.GetDeviceMemoryUsage());
+        }
+        return memory_usage->HoldsBackSpeculation();
+    }
+    if (device.CanReportMemoryUsage()) {
+        return VideoCommon::MemoryBudget::HoldsBackSpeculation(device.GetDeviceMemoryUsage(),
+                                                               device.GetDeviceLocalMemory());
+    }
+    return false;
+}
+
+void PipelineCache::QueueBackgroundBuild(bool despite_pressure) {
+    workers->QueueWork([this, despite_pressure] {
         BackgroundWarmup& warmup = *background_warmup;
         StoredBuild build;
         {
             std::scoped_lock lock{warmup.mutex};
             if (warmup.stopping || warmup.builds.empty()) {
+                return;
+            }
+            if (!despite_pressure && IsUnderMemoryPressure()) {
+                if (warmup.paused_slots++ == 0) {
+                    warmup.paused_since = std::chrono::steady_clock::now();
+                }
+                warmup.has_paused.store(true, std::memory_order_release);
                 return;
             }
             build = std::move(warmup.builds.front());
@@ -1374,6 +1383,36 @@ void PipelineCache::QueueBackgroundBuild() {
         shader_notify.MarkBackgroundWarmupDone();
         QueueBackgroundBuild();
     });
+}
+
+void PipelineCache::ResumeBackgroundWarmup() noexcept {
+    if (!background_warmup || !background_warmup->has_paused.load(std::memory_order_acquire)) {
+        return;
+    }
+    const bool pressured = IsUnderMemoryPressure();
+    size_t to_resume = 0;
+    {
+        std::scoped_lock lock{background_warmup->mutex};
+        if (background_warmup->stopping) {
+            return;
+        }
+        to_resume = background_warmup->paused_slots;
+        if (pressured) {
+            const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+            if (now - background_warmup->paused_since <
+                VideoCommon::MemoryBudget::SpeculationMaxWait) {
+                return;
+            }
+            background_warmup->paused_since = now;
+            to_resume = std::min<size_t>(to_resume, 1);
+        }
+        background_warmup->paused_slots -= to_resume;
+        background_warmup->has_paused.store(background_warmup->paused_slots != 0,
+                                            std::memory_order_release);
+    }
+    for (size_t index = 0; index < to_resume; ++index) {
+        QueueBackgroundBuild(pressured);
+    }
 }
 
 void PipelineCache::PublishBackgroundBuilds() {
@@ -1392,6 +1431,7 @@ void PipelineCache::PublishBackgroundBuilds() {
 }
 
 void PipelineCache::EndFrame() noexcept {
+    ResumeBackgroundWarmup();
     if (guest_recipe_recorder) {
         guest_recipe_recorder->EndFrame();
     }
@@ -1401,7 +1441,7 @@ std::string PipelineCache::CapturePortableGraphicsKey(const GraphicsPipelineCach
     if (!recording_enabled || ir_draw == nullptr) {
         return {};
     }
-    const Vulkan::GuestPipelineState guest = Vulkan::GuestPipelineState::Capture(*ir_draw);
+    const VideoCommon::GuestPipelineState guest = VideoCommon::GuestPipelineState::Capture(*ir_draw);
     PortableGraphicsKey portable{
         .unique_hashes = key.unique_hashes,
         .cbuf_sizes = key.cbuf_sizes,
@@ -1494,7 +1534,7 @@ void PipelineCache::ImportProfile(const std::filesystem::path& store,
                                  }, &report, context, nullptr, nullptr, true, find_missing, true);
 
     using JournalEntry = Profile::Journal::Entry;
-    const uint32_t feature_bits = Vulkan::GuestPipelineRecorder::FeatureBits(METAL_RECORDING_FEATURES);
+    const uint32_t feature_bits = VideoCommon::GuestPipelineRecorder::FeatureBits(METAL_RECORDING_FEATURES);
     std::map<std::string, std::vector<JournalEntry>> imported_entries;
 
     struct PendingImport {
@@ -1557,7 +1597,7 @@ void PipelineCache::ImportProfile(const std::filesystem::path& store,
             }
             if ((!item.metal_record.key.empty() || key.state.xfb_enabled) &&
                 !recipe.guest_words.empty()) {
-                if (const std::optional<Vulkan::GuestPipelineState> guest = Vulkan::GuestPipelineState::FromWords(recipe.guest_words)) {
+                if (const std::optional<VideoCommon::GuestPipelineState> guest = VideoCommon::GuestPipelineState::FromWords(recipe.guest_words)) {
                     const PortableGraphicsKey portable_key{
                         .unique_hashes = recipe.shader_hashes,
                         .cbuf_sizes = recipe.cbuf_sizes,
@@ -1568,9 +1608,9 @@ void PipelineCache::ImportProfile(const std::filesystem::path& store,
                                                     sizeof(portable_key));
                     const std::vector<uint32_t> words = guest->Words();
                     journal_entry[0] = feature_bits;
-                    std::copy_n(words.begin(), Vulkan::GuestPipelineState::WordCount,
+                    std::copy_n(words.begin(), VideoCommon::GuestPipelineState::WordCount,
                                 journal_entry.begin() + 1);
-                    std::memcpy(journal_entry.data() + 1 + Vulkan::GuestPipelineState::WordCount,
+                    std::memcpy(journal_entry.data() + 1 + VideoCommon::GuestPipelineState::WordCount,
                                 &portable_key, sizeof(PortableGraphicsPrefix));
                     have_journal_entry = true;
                 }
@@ -1646,63 +1686,8 @@ void PipelineCache::ImportProfile(const std::filesystem::path& store,
     if (saved == 0) {
         throw std::runtime_error("No recipes can be used by the Metal renderer");
     }
-    for (const auto& [entry_context, entries] : imported_entries) {
-        try {
-            const std::filesystem::path path = Profile::ImportedRecordingPath(
-                Profile::VersionDirectory(base_dir, entry_context));
-            VideoCommon::ShaderProfile::Journal::Contents saved_journal = Profile::Journal::Read(path);
-            if (saved_journal.incomplete_tail) {
-                std::filesystem::resize_file(path, saved_journal.valid_bytes);
-            }
-            std::unordered_set<JournalEntry, Profile::Journal::EntryHash> known(
-                saved_journal.entries.begin(), saved_journal.entries.end());
-            std::vector<JournalEntry> added;
-            for (const VideoCommon::ShaderProfile::Journal::Entry& entry : entries) {
-                if (known.size() < Profile::Journal::MaxEntries && known.insert(entry).second) {
-                    added.push_back(entry);
-                }
-            }
-            Profile::Journal::AppendBatch(path, added);
-        } catch (const std::exception& error) {
-            LOG_WARNING(Render_Metal, "Imported recipes cannot be exported again: {}", error.what());
-        }
-    }
-    if (!imported_entries.empty()) {
-        try {
-            const JsonValue decoded = Profile::DecodeCompact(
-                Profile::Unpack(ReadSmallFile(std::filesystem::u8path(request.file),
-                                              Profile::MaxProfileFileBytes)),
-                title_id);
-            Profile::SaveImportedVersions(base_dir, title_id, decoded, imported_entries,
-                                          game_context);
-            const JsonValue& shaders = decoded["shaders"];
-            std::map<std::string, JsonValue> references;
-            std::unordered_set<const void*> seen_programs;
-            for (const VideoCommon::ShaderProfile::Recipe& recipe : recipes) {
-                for (const VideoCommon::SharedShaderBytes& env : recipe.environments) {
-                    if (!env.ProgramIdentity() ||
-                        !seen_programs.insert(env.ProgramIdentity()).second) {
-                        continue;
-                    }
-                    const std::string& code = env.ProgramBytes();
-                    const std::string prog_key = Profile::ProgramKey(code);
-                    if (shaders.isMember(prog_key) && !shaders[prog_key]["references"].empty()) {
-                        references.emplace(Profile::ResourceSha256(code),
-                                           shaders[prog_key]["references"][int32_t{0}]);
-                    }
-                }
-            }
-            for (const auto& [entry_context, entries] : imported_entries) {
-                Profile::SeedDiscoveryIndex(
-                    Profile::VersionDirectory(base_dir, entry_context) / "export-index.json",
-                    references);
-            }
-        } catch (const std::exception& error) {
-            LOG_WARNING(Render_Metal,
-                        "Shader locations of the import not kept; export will search the game: {}",
-                        error.what());
-        }
-    }
+    Profile::SaveImportedRecipes(base_dir, title_id, std::filesystem::u8path(request.file),
+                                 game_context, recipes, imported_entries);
     request.imported = !stop_loading.stop_requested();
     LOG_INFO(Render_Metal, "NXShader imported {} recipes ({} graphics, {} compute); skipped={} missing_resources={} incompatible_resources={}",
              saved, saved - saved_compute, saved_compute, recipes.size() - saved + report.skipped, report.missing_resources,
@@ -1749,10 +1734,10 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
     }
     if (recording_enabled) {
         try {
-            guest_recipe_recorder = std::make_unique<Vulkan::GuestPipelineRecorder>(
+            guest_recipe_recorder = std::make_unique<VideoCommon::GuestPipelineRecorder>(
                 Profile::RecordingPath(base_dir, capture_context), serialization_thread);
         } catch (const std::exception& error) {
-            Vulkan::GuestPipelineRecorder::MarkFailed(
+            VideoCommon::GuestPipelineRecorder::MarkFailed(
                 Profile::RecordingPath(base_dir, capture_context));
             LOG_WARNING(Render_Metal, "Automatic guest recipe recorder disabled: {}", error.what());
             recording_enabled = false;
@@ -2477,7 +2462,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipeline(CanSkipDrawFn can_skip_
         if (!guest_recipe_recorder) {
             return;
         }
-        Vulkan::FixedPipelineState recorded_state{};
+        VideoCommon::FixedPipelineState recorded_state{};
         const bool recorded = guest_recipe_recorder->ObservePrefix(
             maxwell3d, *ir_draw, maxwell3d->dirty.recipe_changes,
             [&](std::array<uint32_t, 104>& out) {
@@ -3113,22 +3098,17 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         }
     }
 
-    // The xfb capture kernel binds no push constants, so its stages do without the pointer
-    // windows, as on Vulkan
-    if (key.state.xfb_enabled) {
-        for (Shader::IR::Program& program : programs) {
-            Shader::DropPointerWindows(program.info);
-        }
-    }
-
     // --- IR -> SPIR-V -> MSL ---------------------------------------------
 
     // Maxwell program index of the geometry stage. Not the index the buffer cache
     // or our own per-stage arrays use for it.
     constexpr size_t GEOMETRY_PROGRAM = 4;
 
-    const std::optional<Shader::IR::Attribute> forwarded_layer = VideoCommon::FoldLayerGeometry(
-        programs, key.unique_hashes, static_cast<Maxwell::PrimitiveTopology>(key.state.topology));
+    std::optional<Shader::IR::Attribute> forwarded_layer;
+    if (device.SupportsViewportIndexLayer()) {
+        forwarded_layer = VideoCommon::FoldLayerGeometry(
+            programs, key.unique_hashes, static_cast<Maxwell::PrimitiveTopology>(key.state.topology));
+    }
 
     // Metal has no stream-out stage so transform feedback rides the capture
     // kernel. The guest vertex program runs as compute and a gather kernel moves
@@ -3173,6 +3153,9 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         key.unique_hashes[3] == 0 && uses_vertex_b) {
         Shader::IR::Program& vertex = programs[1];
         Shader::IR::Program& geometry = programs[GEOMETRY_PROGRAM];
+        // The stages run as compute shaders, whose layouts have no pointer windows
+        Shader::DropPointerWindows(vertex.info);
+        Shader::DropPointerWindows(geometry.info);
         const Shader::RuntimeInfo vertex_runtime =
             MakeRuntimeInfo(key.state, vertex, nullptr, /*has_geometry=*/true);
         Shader::Maxwell::ConvertLegacyToGeneric(vertex, vertex_runtime);
@@ -3184,7 +3167,11 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         geometry_runtime.y_negate = false;
         Shader::Maxwell::ConvertLegacyToGeneric(geometry, geometry_runtime);
 
-        const Shader::VaryingState geometry_stores = geometry.info.stores;
+        Shader::VaryingState geometry_stores = geometry.info.stores;
+        if (!device.SupportsViewportIndexLayer()) {
+            geometry_stores.Set(Shader::IR::Attribute::Layer, false);
+            geometry_stores.Set(Shader::IR::Attribute::ViewportIndex, false);
+        }
         const Shader::VtgVaryingLayout vertex_layout{vertex.info.stores};
         const Shader::VtgVaryingLayout geometry_layout{geometry_stores};
         const uint32_t input_vertices =
@@ -3195,81 +3182,81 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
         if (Shader::Optimization::VtgVertexToCompute(
                 pools.inst, pools.block, vertex, MakeVtgVertexInputs(key.state), vertex_layout,
                 vtg->vertex_bindings)) {
-            if (Shader::Optimization::VtgGeometryToCompute(
+            if (!Shader::Optimization::VtgGeometryToCompute(
                     pools.inst, pools.block, geometry, *vtg_topology, input_vertices, vertex_layout,
                     geometry_layout, vtg->geometry_bindings)) {
-                Shader::Backend::Bindings vertex_compute_binding{};
-                const std::vector<uint32_t> vertex_spv = Shader::Backend::SPIRV::EmitSPIRV(
-                    graphics_profile, vertex_runtime, vertex, vertex_compute_binding);
-                vtg->vertex_kernel = RunOnLargeStack([&]() {
-                    return TranslateSpirvToMsl(device, vertex_spv, Shader::Stage::Compute,
-                                               vertex.info, binding_map, false);
-                });
+                LOG_ERROR(Render_Metal, "Geometry shader {:016x} cannot run as compute",
+                          key.unique_hashes[GEOMETRY_PROGRAM]);
+                return nullptr;
+            }
+            Shader::Backend::Bindings vertex_compute_binding{};
+            const std::vector<uint32_t> vertex_spv = Shader::Backend::SPIRV::EmitSPIRV(
+                graphics_profile, vertex_runtime, vertex, vertex_compute_binding);
+            vtg->vertex_kernel = RunOnLargeStack([&]() {
+                return TranslateSpirvToMsl(device, vertex_spv, Shader::Stage::Compute,
+                                           vertex.info, binding_map, false);
+            });
 
-                Shader::Backend::Bindings geometry_compute_binding{};
-                const std::vector<uint32_t> geometry_spv = Shader::Backend::SPIRV::EmitSPIRV(
-                    graphics_profile, geometry_runtime, geometry, geometry_compute_binding);
-                vtg->geometry_kernel = RunOnLargeStack([&]() {
-                    return TranslateSpirvToMsl(device, geometry_spv, Shader::Stage::Compute,
-                                               geometry.info, binding_map, false);
-                });
+            Shader::Backend::Bindings geometry_compute_binding{};
+            const std::vector<uint32_t> geometry_spv = Shader::Backend::SPIRV::EmitSPIRV(
+                graphics_profile, geometry_runtime, geometry, geometry_compute_binding);
+            vtg->geometry_kernel = RunOnLargeStack([&]() {
+                return TranslateSpirvToMsl(device, geometry_spv, Shader::Stage::Compute,
+                                           geometry.info, binding_map, false);
+            });
 
-                vtg_vertex_guest_info = vertex.info;
-                vtg_vertex_guest_info.storage_buffers_descriptors.resize(
-                    vtg->vertex_bindings.base);
-                vtg_geometry_guest_info = geometry.info;
-                vtg_geometry_guest_info.storage_buffers_descriptors.resize(
-                    vtg->geometry_bindings.base);
+            vtg_vertex_guest_info = vertex.info;
+            vtg_vertex_guest_info.storage_buffers_descriptors.resize(
+                vtg->vertex_bindings.base);
+            vtg_geometry_guest_info = geometry.info;
+            vtg_geometry_guest_info.storage_buffers_descriptors.resize(
+                vtg->geometry_bindings.base);
 
-                vtg->topology = *vtg_topology;
-                vtg->vertex_stride = vertex_layout.stride;
-                vtg->geometry_stride = geometry_layout.stride;
-                vtg->uses_constant_attributes = key.state.uses_constant_attributes;
-                vtg->constant_binding = key.state.constant_binding;
-                if (want_xfb_capture) {
-                    vtg->xfb_enabled = true;
-                    vtg->geometry_layout = geometry_layout;
-                }
+            vtg->topology = *vtg_topology;
+            vtg->vertex_stride = vertex_layout.stride;
+            vtg->geometry_stride = geometry_layout.stride;
+            vtg->uses_constant_attributes = key.state.uses_constant_attributes;
+            vtg->constant_binding = key.state.constant_binding;
+            if (want_xfb_capture) {
+                vtg->xfb_enabled = true;
+                vtg->geometry_layout = geometry_layout;
+            }
 
-                vtg_passthrough = Shader::Maxwell::GenerateVtgPassthroughVertex(
-                    pools.inst, pools.block, geometry, geometry_stores, geometry_layout);
-                Shader::RuntimeInfo passthrough_runtime =
-                    MakeRuntimeInfo(key.state, vtg_passthrough, nullptr, /*has_geometry=*/false);
-                passthrough_runtime.convert_depth_mode = key.state.ndc_minus_one_to_one;
-                passthrough_runtime.y_negate = key.state.y_direction_negate;
-                if (geometry_topology == Shader::OutputTopology::PointList) {
-                    passthrough_runtime.fixed_state_point_size =
-                        std::bit_cast<float>(key.state.point_size);
-                }
-                const std::vector<uint32_t> passthrough_spv = Shader::Backend::SPIRV::EmitSPIRV(
-                    graphics_profile, passthrough_runtime, vtg_passthrough, binding);
-                const bool rasterizes_points =
-                    geometry_topology == Shader::OutputTopology::PointList;
-                constexpr size_t VERTEX_SLOT = static_cast<size_t>(PipelineStage::Vertex);
-                constexpr size_t GEOMETRY_SLOT = static_cast<size_t>(PipelineStage::Geometry);
-                shaders[VERTEX_SLOT] = RunOnLargeStack([&]() {
-                    return TranslateSpirvToMsl(device, passthrough_spv, Shader::Stage::VertexB,
-                                               vtg_passthrough.info, binding_map,
-                                               rasterizes_points);
-                });
-                shader_ptrs[VERTEX_SLOT] = &shaders[VERTEX_SLOT];
-                infos[VERTEX_SLOT] = &vtg_vertex_guest_info;
-                infos[GEOMETRY_SLOT] = &vtg_geometry_guest_info;
-                previous_stage = &vtg_passthrough;
-                vtg_emulation = std::move(vtg);
-                if (vtg_emulation->xfb_enabled) {
-                    LOG_INFO(Render_Metal,
-                             "Running vertex shader {:016x} and geometry shader {:016x} as "
-                             "compute (with XFB)",
-                             key.unique_hashes[1], key.unique_hashes[GEOMETRY_PROGRAM]);
-                } else {
-                    LOG_INFO(Render_Metal,
-                             "Running vertex shader {:016x} and geometry shader {:016x} as compute",
-                             key.unique_hashes[1], key.unique_hashes[GEOMETRY_PROGRAM]);
-                }
+            vtg_passthrough = Shader::Maxwell::GenerateVtgPassthroughVertex(
+                pools.inst, pools.block, geometry, geometry_stores, geometry_layout);
+            Shader::RuntimeInfo passthrough_runtime =
+                MakeRuntimeInfo(key.state, vtg_passthrough, nullptr, /*has_geometry=*/false);
+            passthrough_runtime.convert_depth_mode = key.state.ndc_minus_one_to_one;
+            passthrough_runtime.y_negate = key.state.y_direction_negate;
+            if (geometry_topology == Shader::OutputTopology::PointList) {
+                passthrough_runtime.fixed_state_point_size =
+                    std::bit_cast<float>(key.state.point_size);
+            }
+            const std::vector<uint32_t> passthrough_spv = Shader::Backend::SPIRV::EmitSPIRV(
+                graphics_profile, passthrough_runtime, vtg_passthrough, binding);
+            const bool rasterizes_points =
+                geometry_topology == Shader::OutputTopology::PointList;
+            constexpr size_t VERTEX_SLOT = static_cast<size_t>(PipelineStage::Vertex);
+            constexpr size_t GEOMETRY_SLOT = static_cast<size_t>(PipelineStage::Geometry);
+            shaders[VERTEX_SLOT] = RunOnLargeStack([&]() {
+                return TranslateSpirvToMsl(device, passthrough_spv, Shader::Stage::VertexB,
+                                           vtg_passthrough.info, binding_map,
+                                           rasterizes_points);
+            });
+            shader_ptrs[VERTEX_SLOT] = &shaders[VERTEX_SLOT];
+            infos[VERTEX_SLOT] = &vtg_vertex_guest_info;
+            infos[GEOMETRY_SLOT] = &vtg_geometry_guest_info;
+            previous_stage = &vtg_passthrough;
+            vtg_emulation = std::move(vtg);
+            if (vtg_emulation->xfb_enabled) {
+                LOG_INFO(Render_Metal,
+                         "Running vertex shader {:016x} and geometry shader {:016x} as "
+                         "compute (with XFB)",
+                         key.unique_hashes[1], key.unique_hashes[GEOMETRY_PROGRAM]);
             } else {
-                LOG_WARNING(Render_Metal, "Geometry shader {:016x} cannot run as compute",
-                            key.unique_hashes[GEOMETRY_PROGRAM]);
+                LOG_INFO(Render_Metal,
+                         "Running vertex shader {:016x} and geometry shader {:016x} as compute",
+                         key.unique_hashes[1], key.unique_hashes[GEOMETRY_PROGRAM]);
             }
         }
     }
@@ -3280,9 +3267,16 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     // When VTG compute emulation handles both VS+GS and XFB, no separate VS capture kernel is
     // needed.
     const bool want_vs_xfb_capture = want_xfb_capture && !vtg_emulation;
+    if (want_vs_xfb_capture) {
+        // The compute capture kernel reuses the vertex stage's argument buffer and binds no
+        // push constants, so the vertex stage drops pointer windows while fragment keeps them.
+        const size_t vertex_program = uses_vertex_b ? 1 : 0;
+        if (key.unique_hashes[vertex_program] != 0) {
+            Shader::DropPointerWindows(programs[vertex_program].info);
+        }
+    }
     std::unique_ptr<GeometryEmulation> geometry_emulation = want_vs_xfb_capture ? std::make_unique<GeometryEmulation>()
                                                   : std::unique_ptr<GeometryEmulation>{};
-    bool dropped_geometry = false;
 
     // Pixel local reads of a color attachment come from tile memory through framebuffer
     // fetch, so the draw needs no pass break. Not under geometry emulation or xfb capture:
@@ -3325,7 +3319,6 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
                         "invocations={}",
                         program.is_geometry_passthrough,
                         static_cast<uint32_t>(program.output_topology), program.invocations);
-            dropped_geometry = true;
             continue;
         } else if (program.stage == Shader::Stage::TessellationControl ||
                    program.stage == Shader::Stage::TessellationEval) {
@@ -3511,9 +3504,6 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     std::unique_ptr<GraphicsPipeline> pipeline = std::make_unique<GraphicsPipeline>(
         device, scheduler, build_in_parallel ? workers.get() : nullptr, key.state, infos,
         shader_ptrs, &shader_notify, std::move(geometry_emulation), std::move(vtg_emulation));
-    if (dropped_geometry) {
-        pipeline->SetDroppedGeometry();
-    }
     if (pipeline) {
         attach_numeric_variants(*pipeline);
     }

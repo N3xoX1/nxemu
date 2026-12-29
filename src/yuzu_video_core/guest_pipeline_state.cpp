@@ -11,12 +11,11 @@
 #include "common/polyfill_ranges.h"
 #include "module_common/assert_format.h"
 #include "yuzu_video_core/engines/draw_manager.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
-#include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 
-namespace Vulkan {
+namespace VideoCommon {
 namespace {
-namespace IR = VideoCommon::IR;
+using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 using VideoCore::Surface::PixelFormat;
 
 constexpr size_t POINT = 0;
@@ -337,21 +336,6 @@ void FixedPipelineState::RefreshFromRegisters(const Maxwell& regs,
     if (xfb_enabled) {
         RefreshXfbState(xfb_state, regs);
     }
-}
-
-void FixedPipelineState::Refresh(Tegra::Engines::Maxwell3D& maxwell3d,
-                                 const IR::DrawBlocks& blocks, const DynamicFeatures& features) {
-    RefreshFlags dirty{
-        maxwell3d.dirty.flags[Dirty::VertexInput],
-        maxwell3d.dirty.flags[Dirty::ViewportSwizzles],
-        maxwell3d.dirty.flags[Dirty::Blending],
-        maxwell3d.dirty.flags[Dirty::BlendEnable],
-    };
-    RefreshFromBlocks(blocks, features, dirty);
-    maxwell3d.dirty.flags[Dirty::VertexInput] = dirty.vertex_input;
-    maxwell3d.dirty.flags[Dirty::ViewportSwizzles] = dirty.viewport_swizzles;
-    maxwell3d.dirty.flags[Dirty::Blending] = dirty.blending;
-    maxwell3d.dirty.flags[Dirty::BlendEnable] = dirty.blend_enable;
 }
 
 void FixedPipelineState::RefreshFromBlocks(const IR::DrawBlocks& blocks,
@@ -769,7 +753,6 @@ void FixedPipelineState::BlendingAttachment::Refresh(const Maxwell& regs, size_t
     mask_b.Assign(mask.B);
     mask_a.Assign(mask.A);
 
-    // TODO: C++20 Use templated lambda to deduplicate code
     if (!regs.blend.enable[index]) {
         return;
     }
@@ -1071,4 +1054,4 @@ Maxwell::Blend::Factor FixedPipelineState::UnpackBlendFactor(uint32_t packed) no
     return LUT[packed];
 }
 
-} // namespace Vulkan
+} // namespace VideoCommon

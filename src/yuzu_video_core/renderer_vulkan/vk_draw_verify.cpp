@@ -11,11 +11,15 @@
 #include <cstdint>
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/surface_clip_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_draw_state.h"
 
 namespace Vulkan {
+
+using Maxwell = Tegra::Engines::Maxwell3D::Regs;
+using VideoCommon::DynamicFeatures;
+using VideoCommon::FixedPipelineState;
 
 namespace IR = VideoCommon::IR;
 

@@ -186,6 +186,10 @@ void ClearLibraryCache(uint64_t device_registry_id = 0);
 void SetColorAttachment(MTL4::RenderPipelineDescriptor* descriptor, uint32_t index,
                         MTL::PixelFormat format);
 
+/// Sampler for the first level of an image, clamped to its edges
+[[nodiscard]] Owned<MTL::SamplerState> MakeClampSampler(const Device& device,
+                                                        MTL::SamplerMinMagFilter filter);
+
 /// Names entry_point in library for a Metal 4 pipeline descriptor. Returns an
 /// autoreleased descriptor, wrapped in a specialization whenever the function
 /// declares ANY function constants. Metal 4 never sees the MTL::Function GetFunction

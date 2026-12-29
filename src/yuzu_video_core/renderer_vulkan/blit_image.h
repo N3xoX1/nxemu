@@ -187,6 +187,9 @@ private:
                         const MSAACopyAspectInfo& aspect_info, bool copy_stencil,
                         int32_t packed_format = 0);
 
+    VkDescriptorSet CommitDepthStencilSet(VkSampler sampler, VkImageView depth_view,
+                                          VkImageView stencil_view, bool with_stencil);
+
     void Convert(VkPipeline pipeline, const Framebuffer* dst_framebuffer,
                  const ImageView& src_image_view);
 

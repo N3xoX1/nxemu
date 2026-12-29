@@ -9,9 +9,12 @@
 #include <boost/container/static_vector.hpp>
 #include <vulkan/vulkan.h>
 
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 
 namespace Vulkan {
+
+using VideoCommon::DynamicFeatures;
+using VideoCommon::FixedPipelineState;
 
 inline boost::container::static_vector<VkDynamicState, 31> BuildGraphicsDynamicStates(
     const FixedPipelineState& state, bool depth_bounds_supported, bool dynamic_topology,

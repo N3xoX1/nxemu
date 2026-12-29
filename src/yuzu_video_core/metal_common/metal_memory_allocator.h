@@ -51,12 +51,6 @@ public:
         return unified_memory;
     }
 
-    /// Whether MemoryUsage::Transient actually elides the allocation. False on
-    /// immediate-mode GPUs, where it silently degrades to a private texture.
-    [[nodiscard]] bool SupportsMemorylessAttachments() const noexcept {
-        return memoryless_attachments;
-    }
-
     /// Maps a host-visible buffer. Returns an empty span for Private storage.
     [[nodiscard]] static std::span<uint8_t> Map(MTL::Buffer* buffer);
 

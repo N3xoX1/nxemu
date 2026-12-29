@@ -43,7 +43,7 @@
 #include "yuzu_video_core/native_compile.h"
 #include "yuzu_video_core/program_match.h"
 #include "yuzu_video_core/shader_profile_limits.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/driver_pipeline_cache_io.h"
 #include "yuzu_video_core/renderer_vulkan/driver_pipeline_cache_probe.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
@@ -54,7 +54,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "yuzu_video_core/renderer_vulkan/progressive_pipeline_warmup.h"
 #include "yuzu_video_core/renderer_vulkan/guest_pipeline_recipe_probe.h"
-#include "yuzu_video_core/renderer_vulkan/guest_pipeline_recorder.h"
+#include "yuzu_video_core/guest_pipeline_recorder.h"
 #include "yuzu_shader_recompiler/scale_trace.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_shader_util.h"
@@ -444,6 +444,22 @@ std::string WarmupId(char kind, const Key& key, std::string_view inputs) {
     return VideoCommon::ShaderProfile::ResourceSha256(bytes);
 }
 
+/// Follows the dirty flags of the Vulkan state tracker
+void RefreshState(FixedPipelineState& state, Tegra::Engines::Maxwell3D& maxwell3d,
+                  const VideoCommon::IR::DrawBlocks& blocks, const DynamicFeatures& features) {
+    FixedPipelineState::RefreshFlags dirty{
+        maxwell3d.dirty.flags[Dirty::VertexInput],
+        maxwell3d.dirty.flags[Dirty::ViewportSwizzles],
+        maxwell3d.dirty.flags[Dirty::Blending],
+        maxwell3d.dirty.flags[Dirty::BlendEnable],
+    };
+    state.RefreshFromBlocks(blocks, features, dirty);
+    maxwell3d.dirty.flags[Dirty::VertexInput] = dirty.vertex_input;
+    maxwell3d.dirty.flags[Dirty::ViewportSwizzles] = dirty.viewport_swizzles;
+    maxwell3d.dirty.flags[Dirty::Blending] = dirty.blending;
+    maxwell3d.dirty.flags[Dirty::BlendEnable] = dirty.blend_enable;
+}
+
 std::string ReadLimitedFile(const std::filesystem::path& file,size_t limit) {
     if(std::filesystem::file_size(file)>limit)throw std::runtime_error("Profile metadata size limit");
     std::ifstream input(file,std::ios::binary);if(!input)throw std::runtime_error("Cannot read profile metadata");
@@ -551,7 +567,7 @@ struct PipelineCache::ProgressiveWarmup {
         scheduler = std::make_unique<ProgressivePipelineWarmup>(
             cache.runtime_builds, jobs.size(), [this](size_t index) { return Build(index); },
             [this] { cache.shader_notify.MarkBackgroundWarmupDone(); },
-            MemoryPressurePolicy(cache.device));
+            MemoryPressurePolicy(cache.device, cache.memory_usage));
     }
 
     void Stop() {
@@ -642,12 +658,26 @@ struct PipelineCache::ProgressiveWarmup {
     }
 
 private:
-    static WarmupPressurePolicy MemoryPressurePolicy(const Device& device) {
+    static WarmupPressurePolicy MemoryPressurePolicy(
+        const Device& device, VideoCommon::MemoryUsageAccount* memory_usage) {
         WarmupPressurePolicy policy;
+        if (memory_usage != nullptr) {
+            if (device.CanReportMemoryUsage()) {
+                policy.under_pressure = [&device, memory_usage] {
+                    return memory_usage->HoldsBackSpeculation(device.GetDeviceMemoryUsage());
+                };
+            } else if (memory_usage->DeviceLimit() != 0) {
+                policy.under_pressure = [memory_usage] {
+                    return memory_usage->HoldsBackSpeculation();
+                };
+            }
+            return policy;
+        }
         // Without VK_EXT_memory_budget the usage is unknown: never wait.
         if (device.CanReportMemoryUsage()) {
             policy.under_pressure = [&device] {
-                return VideoCommon::MemoryBudget::HoldsBackSpeculation(device.GetDeviceMemoryUsage(), device.GetDeviceLocalMemory());
+                return VideoCommon::MemoryBudget::HoldsBackSpeculation(
+                    device.GetDeviceMemoryUsage(), device.GetDeviceLocalMemory());
             };
         }
         return policy;
@@ -1094,7 +1124,7 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
     }
     graphics_key.state.RestoreMaskedFields(unmasked_fields);
     if (fixed_state_engine == nullptr) {
-        graphics_key.state.Refresh(*maxwell3d, *ir_draw, dynamic_features);
+        RefreshState(graphics_key.state, *maxwell3d, *ir_draw, dynamic_features);
         graphics_key.state.SaveMaskedFields(unmasked_fields);
         const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
         fixed_state_engine = maxwell3d;
@@ -1225,7 +1255,7 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
         const char* disable_recording = std::getenv("NXEMU_RECIPE_RECORD_DISABLE");
         if (!capture_context.empty() && !modded && videoSettings.record_shader_recipes &&
             (!disable_recording || std::string_view(disable_recording) != "1"))
-            guest_recipe_recorder = std::make_unique<GuestPipelineRecorder>(VideoCommon::ShaderProfile::RecordingPath(base_dir,capture_context), serialization_thread);
+            guest_recipe_recorder = std::make_unique<VideoCommon::GuestPipelineRecorder>(VideoCommon::ShaderProfile::RecordingPath(base_dir,capture_context), serialization_thread);
     } catch (const std::exception& e) {
         LOG_ERROR(Render_Vulkan, "Cannot initialize automatic guest recipes: {}", e.what());
     }
@@ -1775,7 +1805,7 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
             // this GPU, and export rebuilds recipes from guest state. Only identified versions export.
             using JournalEntry = VideoCommon::ShaderProfile::Journal::Entry;
             std::map<std::string,std::vector<JournalEntry>> imported_entries;
-            const uint32_t feature_bits=GuestPipelineRecorder::FeatureBits(dynamic_features);
+            const uint32_t feature_bits=VideoCommon::GuestPipelineRecorder::FeatureBits(dynamic_features);
             // Imports describe the game's own files: with ExeFS patches or cheats, recipes trusted by
             // their key belong to the game's version, so they export and load without the mods too.
             const std::string import_context=!capture_context.empty() && VideoCommon::ShaderProfile::ValidContext(game_context)
@@ -1879,45 +1909,8 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
                     last_receipt=std::chrono::steady_clock::now();
                 }
             }
-            for (const auto& [context, entries] : imported_entries) {
-                try {
-                    // Each entry once, within the recipe limit of a version.
-                    const std::filesystem::path path = VideoCommon::ShaderProfile::ImportedRecordingPath(
-                        VideoCommon::ShaderProfile::VersionDirectory(base_dir, context));
-                    VideoCommon::ShaderProfile::Journal::Contents saved = VideoCommon::ShaderProfile::Journal::Read(path);
-                    if (saved.incomplete_tail) std::filesystem::resize_file(path, saved.valid_bytes);
-                    std::unordered_set<JournalEntry, VideoCommon::ShaderProfile::Journal::EntryHash> known(saved.entries.begin(), saved.entries.end());
-                    std::vector<JournalEntry> added;
-                    for (const VideoCommon::ShaderProfile::Journal::Entry& entry : entries)
-                        if (known.size() < VideoCommon::ShaderProfile::Journal::MaxEntries && known.insert(entry).second) added.push_back(entry);
-                    VideoCommon::ShaderProfile::Journal::AppendBatch(path, added);
-                } catch (const std::exception& error) {
-                    LOG_WARNING(Render_Vulkan, "Imported recipes cannot be exported again: {}", error.what());
-                }
-            }
-            if (!imported_entries.empty()) {
-                // Where the file found each program, so exporting does not search the game again.
-                try {
-                    const JsonValue decoded = VideoCommon::ShaderProfile::DecodeCompact(VideoCommon::ShaderProfile::Unpack(
-                        ReadLimitedFile(std::filesystem::u8path(import_path), VideoCommon::ShaderProfile::MaxProfileFileBytes)), title_id);
-                    VideoCommon::ShaderProfile::SaveImportedVersions(base_dir, title_id, decoded, imported_entries, game_context);
-                    const JsonValue& shaders = decoded["shaders"];
-                    std::map<std::string, JsonValue> references;
-                    std::unordered_set<const void*> seen_programs;
-                    for (const VideoCommon::ShaderProfile::Recipe& recipe : recipes) for (const VideoCommon::SharedShaderBytes& env : recipe.environments) {
-                        if (!env.ProgramIdentity() || !seen_programs.insert(env.ProgramIdentity()).second) continue;
-                        const std::string& code = env.ProgramBytes();
-                        const std::string key = VideoCommon::ShaderProfile::ProgramKey(code);
-                        if (shaders.isMember(key) && !shaders[key]["references"].empty())
-                            references.emplace(VideoCommon::ShaderProfile::ResourceSha256(code), shaders[key]["references"][int32_t{0}]);
-                    }
-                    for (const auto& [context, entries] : imported_entries)
-                        VideoCommon::ShaderProfile::SeedDiscoveryIndex(
-                            VideoCommon::ShaderProfile::VersionDirectory(base_dir, context) / "export-index.json", references);
-                } catch (const std::exception& error) {
-                    LOG_WARNING(Render_Vulkan, "Shader locations of the import not kept; export will search the game: {}", error.what());
-                }
-            }
+            VideoCommon::ShaderProfile::SaveImportedRecipes(base_dir, title_id, std::filesystem::u8path(import_path),
+                                                            game_context, recipes, imported_entries);
             if (imported==recipes.size() && !stop_loading.stop_requested()) {
                 publish_integration(true);
                 import_records_ready=true;
@@ -2801,28 +2794,39 @@ bool PipelineCache::CheckSyntheticCompute(const VideoCommon::IR::ComputeCommand&
     return false;
 }
 
+PipelineCache::PendingGraphicsState PipelineCache::CheckPendingGraphics(
+    const std::shared_ptr<PendingGraphicsPipeline>& job) {
+    if (!job->build.IsComplete() && ShouldWaitForAsyncPipeline()) {
+        if (WithdrawGraphicsPipeline(job)) {
+            return PendingGraphicsState::Withdrawn;
+        }
+        VideoCommon::ShaderProfile::Runtime::Span wait_timer(
+            runtime_report ? runtime_report->Begin(job->key.Hash(), false,
+                                                   quarantined_graphics.Contains(job->key))
+                           : nullptr,
+            VideoCommon::ShaderProfile::Runtime::Work::Wait);
+        job->build.Wait();
+    }
+    if (job->build.IsComplete()) {
+        return PendingGraphicsState::Built;
+    }
+    // Pipelines still drawn go before the ones queued for a draw the game no longer makes
+    runtime_builds.Promote(job->request);
+    skipped_unfinished = true;
+    return PendingGraphicsState::Building;
+}
+
 GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
     if (const PendingGraphicsMap::iterator it = pending_graphics.find(graphics_key); it != pending_graphics.end()) {
         std::shared_ptr<PendingGraphicsPipeline> job = it->second;
-        bool withdrawn{};
-        if (!job->build.IsComplete() && ShouldWaitForAsyncPipeline()) {
-            withdrawn = WithdrawGraphicsPipeline(job);
-            if (!withdrawn) {
-                VideoCommon::ShaderProfile::Runtime::Span wait_timer(
-                    runtime_report ? runtime_report->Begin(job->key.Hash(),false,quarantined_graphics.Contains(job->key)) : nullptr,
-                    VideoCommon::ShaderProfile::Runtime::Work::Wait);
-                job->build.Wait();
-            }
-        }
-        if (!withdrawn) {
-            if (!job->build.IsComplete()) {
-                // Pipelines still drawn go before the ones queued for a draw the game no longer
-                // makes.
-                runtime_builds.Promote(job->request);
-                skipped_unfinished = true;
-                return nullptr;
-            }
+        switch (CheckPendingGraphics(job)) {
+        case PendingGraphicsState::Building:
+            return nullptr;
+        case PendingGraphicsState::Built:
             FinishGraphicsPipeline(graphics_key);
+            break;
+        case PendingGraphicsState::Withdrawn:
+            break;
         }
     }
     if (use_asynchronous_shaders && !pending_unknown_sizes.empty() &&
@@ -2835,24 +2839,13 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
             it != pending_unknown_sizes.end() &&
             (cbuf_size_dependencies.HasUnknown(graphics_key) || Normalized(it->second->key) == graphics_key)) {
             const std::shared_ptr<PendingGraphicsPipeline> job = it->second;
-            bool withdrawn{};
-            if (!job->build.IsComplete() && ShouldWaitForAsyncPipeline()) {
-                // This draw builds its own pipeline below, in parallel with the other draws that
-                // cannot be skipped, unless a compiler is already building the first one.
-                withdrawn = WithdrawGraphicsPipeline(job);
-                if (!withdrawn) {
-                    VideoCommon::ShaderProfile::Runtime::Span wait_timer(
-                    runtime_report ? runtime_report->Begin(job->key.Hash(),false,quarantined_graphics.Contains(job->key)) : nullptr,
-                    VideoCommon::ShaderProfile::Runtime::Work::Wait);
-                job->build.Wait();
-                }
+            // When withdrawn, this draw builds its own pipeline below, in parallel with the other
+            // draws that cannot be skipped.
+            const PendingGraphicsState state = CheckPendingGraphics(job);
+            if (state == PendingGraphicsState::Building) {
+                return nullptr;
             }
-            if (!withdrawn) {
-                if (!job->build.IsComplete()) {
-                    runtime_builds.Promote(job->request);
-                    skipped_unfinished = true;
-                    return nullptr;
-                }
+            if (state == PendingGraphicsState::Built) {
                 FinishGraphicsPipeline(job->key);
                 NormalizeCbufSizes(graphics_key);
                 if (const GraphicsCache::iterator ready = graphics_cache.find(graphics_key);

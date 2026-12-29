@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "nxemu-video/video_settings.h"
-#include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
+#include "yuzu_video_core/numeric_type_variants.h"
 
 VideoSettings videoSettings{};
 
@@ -34,7 +34,7 @@ void TestPixelFormatNumericType() {
                 : (VideoCore::Surface::IsPixelFormatSignedInteger(format)
                        ? TextureNumericType::SignedInt
                        : TextureNumericType::UnsignedInt);
-        if (Vulkan::PixelFormatNumericType(format) != expected) {
+        if (VideoCommon::PixelFormatNumericType(format) != expected) {
             ++failures;
             std::fprintf(stderr, "FAIL: PixelFormatNumericType mismatch for format %u\n", i);
         }
@@ -70,9 +70,9 @@ void TestCollectNumericTypeBindings() {
     });
 
     {
-        boost::container::small_vector<Vulkan::NumericTypeBinding, 4> bindings;
+        boost::container::small_vector<VideoCommon::NumericTypeBinding, 4> bindings;
         uint32_t view_index{};
-        Vulkan::CollectNumericTypeBindings(info, true, view_index, bindings);
+        VideoCommon::CollectNumericTypeBindings(info, true, view_index, bindings);
         Check(view_index == 6, "skip_direct advances view_index to 6");
         Check(bindings.size() == 2, "skip_direct collects 2 bindings");
         Check(bindings[0].view_index == 1 &&
@@ -83,9 +83,9 @@ void TestCollectNumericTypeBindings() {
               "skip_direct texture binding at view 4");
     }
     {
-        boost::container::small_vector<Vulkan::NumericTypeBinding, 4> bindings;
+        boost::container::small_vector<VideoCommon::NumericTypeBinding, 4> bindings;
         uint32_t view_index{};
-        Vulkan::CollectNumericTypeBindings(info, false, view_index, bindings);
+        VideoCommon::CollectNumericTypeBindings(info, false, view_index, bindings);
         Check(view_index == 10, "keep_direct advances view_index to 10");
         Check(bindings.size() == 2, "keep_direct collects 2 bindings");
         Check(bindings[0].view_index == 1 &&
@@ -103,7 +103,7 @@ struct FakePipeline {
 };
 
 void TestVariantCacheSwitching() {
-    Vulkan::NumericTypeVariantCache<FakePipeline> cache;
+    VideoCommon::NumericTypeVariantCache<FakePipeline> cache;
     cache.bindings.push_back({.view_index = 0, .expected = TextureNumericType::UnsignedInt});
     cache.bindings.push_back({.view_index = 2, .expected = TextureNumericType::Float});
 
@@ -111,7 +111,7 @@ void TestVariantCacheSwitching() {
                                    PixelFormat::R32_FLOAT};
     std::vector<bool> is_null{false, false, false};
     const auto type_at = [&](uint32_t idx, TextureNumericType expected) noexcept {
-        return is_null[idx] ? expected : Vulkan::PixelFormatNumericType(bound[idx]);
+        return is_null[idx] ? expected : VideoCommon::PixelFormatNumericType(bound[idx]);
     };
 
     int build_count{};

@@ -73,10 +73,6 @@ public:
         return image_index;
     }
 
-    std::size_t GetFrameIndex() const {
-        return frame_index;
-    }
-
     VkImage GetImageIndex(std::size_t index) const {
         return images[index];
     }
@@ -118,7 +114,6 @@ public:
 private:
     void CreateSwapchain(const VkSurfaceCapabilitiesKHR& capabilities);
     void CreateSemaphores();
-    void CreateImageViews();
 
     void Destroy();
 

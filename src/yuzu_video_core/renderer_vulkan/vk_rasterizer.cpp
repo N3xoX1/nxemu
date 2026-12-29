@@ -30,7 +30,7 @@
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pipeline.h"
@@ -87,6 +87,14 @@ struct IndexedDrawBatch {
         }
     }
 };
+
+Region2D ToRegion(const VkRect2D& rect) {
+    return {
+        Offset2D{.x = rect.offset.x, .y = rect.offset.y},
+        Offset2D{.x = rect.offset.x + static_cast<int32_t>(rect.extent.width),
+                 .y = rect.offset.y + static_cast<int32_t>(rect.extent.height)},
+    };
+}
 
 } // Anonymous namespace
 
@@ -671,12 +679,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
             }
         } else {
             const uint8_t color_mask = static_cast<uint8_t>(command.color_mask);
-            Region2D dst_region = {
-                Offset2D{.x = clear_rect.rect.offset.x, .y = clear_rect.rect.offset.y},
-                Offset2D{.x = clear_rect.rect.offset.x +
-                              static_cast<int32_t>(clear_rect.rect.extent.width),
-                         .y = clear_rect.rect.offset.y +
-                              static_cast<int32_t>(clear_rect.rect.extent.height)}};
+            const Region2D dst_region = ToRegion(clear_rect.rect);
             if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
                 for (uint32_t layer = 0; layer < clear_rect.layerCount; ++layer) {
                     const Framebuffer* clear_framebuffer = texture_cache.GetClearFramebuffer(
@@ -709,11 +712,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
     const VideoCommon::IR::DepthStencilBlock::Face& stencil = ir_draw->depth_stencil->front;
     if (use_stencil && framebuffer->HasAspectStencilBit() && stencil.write_mask != 0xFF &&
         stencil.write_mask != 0) {
-        Region2D dst_region = {
-            Offset2D{.x = clear_rect.rect.offset.x, .y = clear_rect.rect.offset.y},
-            Offset2D{.x = clear_rect.rect.offset.x + static_cast<int32_t>(clear_rect.rect.extent.width),
-                     .y = clear_rect.rect.offset.y +
-                          static_cast<int32_t>(clear_rect.rect.extent.height)}};
+        const Region2D dst_region = ToRegion(clear_rect.rect);
         if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
             for (uint32_t layer = 0; layer < clear_rect.layerCount; ++layer) {
                 const Framebuffer* clear_framebuffer = texture_cache.GetClearFramebuffer(
