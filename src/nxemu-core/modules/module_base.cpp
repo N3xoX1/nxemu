@@ -6,6 +6,7 @@
 
 ModuleBase::ModuleBase() :
     m_moduleInfo({0}),
+    SystemReady(nullptr),
     EmulationStarting(nullptr),
     EmulationStopping(nullptr),
     ModuleCleanup(nullptr),
@@ -45,6 +46,7 @@ bool ModuleBase::Load(const char * fileName, IModuleNotification * notification,
     ModuleBase::tyModuleInitialize ModuleInitialize = nullptr;
     if (!m_lib.GetSymbol("ModuleInitialize", &ModuleInitialize) ||
         !m_lib.GetSymbol("ModuleCleanup", &ModuleCleanup) ||
+        !m_lib.GetSymbol("SystemReady", &SystemReady) ||
         !m_lib.GetSymbol("EmulationStarting", &EmulationStarting) ||
         !m_lib.GetSymbol("EmulationStopping", &EmulationStopping) ||
         !m_lib.GetSymbol("FlushSettings", &FlushSettings))
@@ -120,6 +122,7 @@ void ModuleBase::ModuleDone(bool callUnloadModule)
     }
     m_lib.Close();
     ModuleCleanup = nullptr;
+    SystemReady = nullptr;
     EmulationStarting = nullptr;
     EmulationStopping = nullptr;
     FlushSettings = nullptr;

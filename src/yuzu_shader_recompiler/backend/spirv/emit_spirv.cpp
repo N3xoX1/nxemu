@@ -5,6 +5,7 @@
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -688,6 +689,51 @@ void SetupCapabilities(const Profile& profile, const Info& info, EmitContext& ct
     ctx.AddCapability(spv::Capability::SampledBuffer);
 }
 
+/// When an if starts where another one on the same condition ended, and both leave registers the
+/// guest never set undefined, gives zero to those of the second one.
+void ReplaceChainedUndefs(IR::Program& program, EmitContext& ctx) {
+    const auto undefined_type = [](const IR::Value& value) {
+        const IR::Inst* const inst{value.TryInstRecursive()};
+        const IR::Opcode op{inst ? inst->GetOpcode() : IR::Opcode::Void};
+        return op == IR::Opcode::UndefU1    ? IR::Type::U1
+               : op == IR::Opcode::UndefU32 ? IR::Type::U32
+                                            : IR::Type::Void;
+    };
+    // Where the ifs that leave an undefined value end, with their condition
+    std::unordered_map<const IR::Block*, uint32_t> ends;
+    const IR::Block* header{};
+    for (const IR::AbstractSyntaxNode& node : program.syntax_list) {
+        if (node.type == IR::AbstractSyntaxNode::Type::Block) {
+            header = node.data.block;
+        }
+        if (node.type != IR::AbstractSyntaxNode::Type::If) {
+            continue;
+        }
+        const uint32_t condition{ctx.Def(node.data.if_node.cond).value};
+        const std::unordered_map<const IR::Block*, uint32_t>::const_iterator end{ends.find(header)};
+        const bool is_chained{end != ends.end() && end->second == condition};
+        bool leaves_undefined{};
+        for (IR::Inst& phi : *node.data.if_node.merge) {
+            if (phi.GetOpcode() != IR::Opcode::Phi) {
+                break;
+            }
+            for (size_t arg = 0; arg < phi.NumArgs(); ++arg) {
+                const IR::Type type{undefined_type(phi.Arg(arg))};
+                if (type == IR::Type::Void || phi.PhiBlock(arg) != header) {
+                    continue;
+                }
+                leaves_undefined = true;
+                if (is_chained) {
+                    phi.SetArg(arg, type == IR::Type::U1 ? IR::Value{false} : IR::Value{0U});
+                }
+            }
+        }
+        if (leaves_undefined) {
+            ends[node.data.if_node.merge] = condition;
+        }
+    }
+}
+
 void PatchPhiNodes(IR::Program& program, EmitContext& ctx) {
     IR::Block::iterator inst{program.blocks.front()->begin()};
     size_t block_index{0};
@@ -726,6 +772,9 @@ std::vector<uint32_t> EmitSPIRV(const Profile& profile, const RuntimeInfo& runti
     }
     SetupCapabilities(profile, program.info, ctx);
     SetupTransformFeedbackCapabilities(ctx, main);
+    if (profile.has_broken_chained_undef) {
+        ReplaceChainedUndefs(program, ctx);
+    }
     PatchPhiNodes(program, ctx);
     return ctx.Assemble();
 }

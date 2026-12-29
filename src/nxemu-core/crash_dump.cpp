@@ -495,6 +495,10 @@ void PrepareCrashDumps(const std::filesystem::path& directory, const char*) {
         return;
     }
     CloseHandle(thread);
+    // For a stack overflow of this thread: by default only about 10 KB are left to handle it, not
+    // always enough for the crash to be reported. The others keep the stack that they have.
+    ULONG reserved_stack = 32 * 1024;
+    SetThreadStackGuarantee(&reserved_stack);
     prepared.store(true);
 }
 

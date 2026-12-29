@@ -115,11 +115,22 @@ public:
 
     void ReleaseMsaaScratchImage(VkImage image);
 
-    /// Multisampled stand-in for a 1x color target drawn with a TIR depth buffer. It is kept
-    /// per target so pixels a pass does not draw keep their earlier contents.
-    [[nodiscard]] VkImageView GetOrCreateTirColorScratch(VkImage color_image, VkFormat format,
-                                                         VkExtent2D extent, uint32_t layers,
-                                                         VkSampleCountFlagBits samples);
+    struct TirColorScratch {
+        vk::Image image;
+        vk::ImageView view;
+        VkFormat format{};
+        VkExtent2D extent{};
+        uint32_t layers{};
+        VkSampleCountFlagBits samples{};
+    };
+
+    /// Multisampled stand-in for a 1x color target drawn with a TIR depth buffer. Framebuffers
+    /// load the target into it before they draw. It lives as long as the target.
+    [[nodiscard]] const TirColorScratch& GetOrCreateTirColorScratch(VkImage color_image,
+                                                                    VkFormat format,
+                                                                    VkExtent2D extent,
+                                                                    uint32_t layers,
+                                                                    VkSampleCountFlagBits samples);
 
     void ReleaseTirColorScratch(VkImage color_image);
 
@@ -203,15 +214,7 @@ public:
         return bytes;
     }
 
-    struct TirColorScratch {
-        vk::Image image;
-        vk::ImageView view;
-        VkFormat format{};
-        VkExtent2D extent{};
-        uint32_t layers{};
-        VkSampleCountFlagBits samples{};
-    };
-    std::unordered_map<VkImage, TirColorScratch> tir_color_scratch;
+    std::unordered_map<VkImage, std::vector<TirColorScratch>> tir_color_scratch;
     size_t msaa_scratch_last = static_cast<size_t>(-1);
 
     VideoCommon::TemporaryBuffers<vk::Buffer> temporary_buffers;
@@ -558,7 +561,18 @@ public:
         return is_rescaled;
     }
 
+    /// Loads the 1x color targets into the multisampled images that a pass of this framebuffer
+    /// draws instead. Called outside of a render pass, each time one is about to begin.
+    void LoadMixedSamplesColor() const;
+
 private:
+    struct MixedSamplesColor {
+        VkImage target;
+        VkImage scratch;
+        PixelFormat format;
+        VideoCommon::ImageCopy copy;
+    };
+
     struct ScratchColorAttachment {
         vk::Image image;
         vk::ImageView view;
@@ -572,6 +586,7 @@ private:
     mutable std::vector<std::pair<uint32_t, VkRenderPass>> scratch_renderpasses;
     mutable std::vector<std::pair<uint32_t, VkRenderPass>> clear_renderpasses;
     TextureCacheRuntime* runtime_ptr{};
+    boost::container::small_vector<MixedSamplesColor, 1> mixed_samples_color;
     std::array<VkImageView, NUM_RT * 2 + 1> framebuffer_attachments{};
     uint32_t framebuffer_layers{1};
     uint32_t duplicate_color_attachment_mask{};

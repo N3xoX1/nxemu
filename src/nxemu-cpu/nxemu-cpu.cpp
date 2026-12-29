@@ -62,6 +62,10 @@ void CALL ModuleCleanup()
     g_notify = nullptr;
 }
 
+void CALL SystemReady(IFunctionHooks & /*functionHooks*/)
+{
+}
+
 /*
 Function: EmulationStarting
 Purpose: Called when emulation is starting

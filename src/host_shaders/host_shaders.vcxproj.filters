@@ -7,6 +7,15 @@
     <CustomBuild Include="..\yuzu_video_core\host_shaders\blit_color_float.frag">
       <Filter>frag</Filter>
     </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\broadcast_to_msaa.frag">
+      <Filter>frag</Filter>
+    </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\broadcast_to_msaa_sint.frag">
+      <Filter>frag</Filter>
+    </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\broadcast_to_msaa_uint.frag">
+      <Filter>frag</Filter>
+    </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\convert_abgr8_to_d24s8.frag">
       <Filter>frag</Filter>
     </CustomBuild>

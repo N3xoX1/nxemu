@@ -1811,20 +1811,21 @@ void BufferCache<P>::BindHostIndexBuffer() {
     TouchBuffer(buffer, channel_state->index_buffer.buffer_id);
     if constexpr (requires {
                       runtime.BindHostQuadIndexBuffer(std::span<const uint8_t>{}, Maxwell::IndexFormat{},
-                                                      uint32_t{}, uint32_t{}, bool{});
+                                                      uint32_t{}, bool{});
                   }) {
         // Quads need their indices rewritten into triangles. The conversion pass ends the
         // render pass, a full attachment store and reload on tilers, and quad-heavy titles
         // (Fast RMX) issue ~150 such draws a frame. Expand indices only the CPU wrote on the
-        // host instead. The pass reads `count` indices from the start of the binding.
+        // host instead.
         constexpr uint64_t HOST_QUAD_LIMIT = static_cast<uint64_t>(256_KiB);
         const bool is_quads = indices.topology == Maxwell::PrimitiveTopology::Quads;
         const bool is_strip = indices.topology == Maxwell::PrimitiveTopology::QuadStrip;
         const uint32_t count = indices.count;
         const uint64_t quad_bytes_64 = uint64_t{count} * uint64_t{indices.index_bytes};
-        const DAddr address = channel_state->index_buffer.device_addr;
+        const uint64_t quad_skip = uint64_t{indices.first} * uint64_t{indices.index_bytes};
+        const DAddr address = channel_state->index_buffer.device_addr + quad_skip;
         if ((is_quads || is_strip) && count >= 4 && !current_draw_indirect &&
-            indices.inline_indices.empty() && quad_bytes_64 <= uint64_t{size} &&
+            indices.inline_indices.empty() && quad_skip + quad_bytes_64 <= uint64_t{size} &&
             quad_bytes_64 <= HOST_QUAD_LIMIT) {
             const uint32_t quad_bytes = static_cast<uint32_t>(quad_bytes_64);
             if (!IsRegionGpuModified(address, quad_bytes)) {
@@ -1832,7 +1833,7 @@ void BufferCache<P>::BindHostIndexBuffer() {
                 device_memory.ReadBlockUnsafe(address, host_quad_indices.data(), quad_bytes);
                 runtime.BindHostQuadIndexBuffer(
                     std::span<const uint8_t>(host_quad_indices.data(), quad_bytes),
-                    indices.format, indices.first, count, is_strip);
+                    indices.format, count, is_strip);
                 return;
             }
         }

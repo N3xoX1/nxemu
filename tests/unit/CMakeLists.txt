@@ -313,6 +313,24 @@ if(NOT MSVC)
     nxemu_unit_test(test_fast_copy_sanitized)
 endif()
 
+# Host1x method bounds, VP9 carries, software blitter formats and quad tables.
+add_executable(test_engine_inputs engine_inputs/engines.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/cdma_pusher.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/engines/sw_blitter/converter.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video/video_settings.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video/video_enum_strings.cpp")
+target_include_directories(test_engine_inputs PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/src/nxemu-video"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost"
+    $<TARGET_PROPERTY:video_core,INCLUDE_DIRECTORIES>)
+target_link_libraries(test_engine_inputs PRIVATE nxemu_test_support video_core)
+if(NOT MSVC)
+    target_compile_options(test_engine_inputs PRIVATE
+        -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    target_link_options(test_engine_inputs PRIVATE -fsanitize=address,undefined)
+endif()
+nxemu_unit_test(test_engine_inputs)
+
 # Compile the production integer folding pass and IR with sanitizers as well as the test.
 add_library(shader_test_ir STATIC)
 foreach(source attribute basic_block condition flow_test ir_emitter microinstruction opcodes patch program type value)
@@ -352,6 +370,27 @@ if(NOT MSVC)
     target_link_options(test_session_lifecycle PRIVATE -fsanitize=address,undefined)
 endif()
 nxemu_unit_test(test_session_lifecycle)
+
+# An avatar that is not an image, a time buffer without room and cache storages with an index.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(_avatar_generated "${CMAKE_CURRENT_BINARY_DIR}/guest_service_inputs")
+add_custom_command(OUTPUT "${_avatar_generated}/avatar.inc"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${_avatar_generated}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guest_service_inputs/extract.py"
+        "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/service/acc/acc.cpp" "${_avatar_generated}/avatar.inc"
+    DEPENDS guest_service_inputs/extract.py "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/service/acc/acc.cpp"
+    VERBATIM)
+set(_loader_files "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys")
+add_executable(test_guest_service_inputs guest_service_inputs/inputs.cpp "${_avatar_generated}/avatar.inc"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/service/psc/time/time_zone.cpp"
+    "${CMAKE_SOURCE_DIR}/src/3rd_party/tz/tz.cpp" "${_loader_files}/savedata_factory.cpp"
+    "${_loader_files}/save_journal.cpp" "${_loader_files}/save_transaction.cpp"
+    "${_loader_files}/vfs/vfs.cpp" "${_loader_files}/vfs/vfs_real.cpp"
+    "${_loader_files}/vfs/vfs_types.cpp")
+target_include_directories(test_guest_service_inputs PRIVATE "${_avatar_generated}"
+    $<TARGET_PROPERTY:nxemu-os,INCLUDE_DIRECTORIES> "${CMAKE_SOURCE_DIR}/src/nxemu-loader")
+target_link_libraries(test_guest_service_inputs PRIVATE nxemu_test_support yuzu_common common fmt::fmt Threads::Threads)
+nxemu_unit_test(test_guest_service_inputs)
 
 add_executable(test_parallel_unswizzle parallel_unswizzle/unswizzle.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/textures/decoders.cpp")
@@ -733,6 +772,12 @@ add_executable(test_spirv_barrier_outputs spirv_barrier_outputs/barrier_outputs.
 target_include_directories(test_spirv_barrier_outputs PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_spirv_barrier_outputs PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_spirv_barrier_outputs)
+
+# Undefined values that two ifs in a row on one condition leave: a crash in NVIDIA's compiler.
+add_executable(test_spirv_chained_undef spirv_chained_undef/chained_undef.cpp)
+target_include_directories(test_spirv_chained_undef PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_spirv_chained_undef PRIVATE nxemu_test_support shader_recompiler yuzu_common)
+nxemu_unit_test(test_spirv_chained_undef)
 
 # Compute write tracking: merge placement and decorations of interned array types.
 # Shader analysis stops on its own: branch table walks, programs with no end, exponential inlining.

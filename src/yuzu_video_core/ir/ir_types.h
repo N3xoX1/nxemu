@@ -446,6 +446,14 @@ struct ProgramsBlock {
     std::array<ProgramHandle, Count> programs;
 };
 
+/// What the covered share of a pixel multiplies, when the color has fewer samples than the raster
+enum class CoverageModulation : std::uint8_t {
+    None,
+    Color,
+    Alpha,
+    ColorAndAlpha,
+};
+
 /// Primitive assembly and rasterization. Fields named as a question are 0 or 1.
 struct RasterBlock {
     float line_width;
@@ -479,7 +487,11 @@ struct RasterBlock {
     TessSpacing tess_spacing;
     std::uint8_t tess_clockwise;
     std::uint8_t patch_vertices;
-    std::uint8_t pad[3];
+    /// For hosts that set them apart, instead of depth_clamp: what is outside the depth range of
+    /// the viewport is not drawn, and what is drawn is clamped to it
+    std::uint8_t clip_depth;
+    std::uint8_t clamp_pixel_depth;
+    CoverageModulation coverage_modulation; ///< none unless resolve_color
 };
 
 struct DepthStencilBlock {

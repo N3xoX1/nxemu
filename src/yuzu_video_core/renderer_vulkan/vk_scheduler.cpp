@@ -164,6 +164,7 @@ void Scheduler::RequestRenderpass(const Framebuffer* framebuffer,
         return;
     }
     RequestOutsideRenderPassOperationContext(0, nullptr PASS_CALLER);
+    framebuffer->LoadMixedSamplesColor();
 #ifdef NXEMU_VK_PASS_PROFILE
     pass_counters.Begin(framebuffer_handle, uint64_t{render_area.width} * render_area.height,
                         framebuffer->NumImages());

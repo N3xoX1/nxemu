@@ -12,12 +12,20 @@
 #include <cstdint>
 #include "common/swap.h"
 #include "core/file_sys/patch_manager.h"
-#include "core/loader/hle_zstd_patcher.h"
+#include "core/loader/function_hook_patcher.h"
+#include "core/loader/function_hooks.h"
 #include "core/loader/loader.h"
 #include "core/loader/nvn_function_scanner.h"
 #include <nxemu-module-spec/cpu.h>
 
 namespace Loader {
+
+struct ModuleHooks {
+    const FunctionHooks * wanted{};
+    bool list_nvn_functions{};
+    std::optional<NvnFunctionScanner::Result> nvn_functions;
+    std::optional<FunctionHookPatcher::Plan> plan;
+};
 
 struct NSOSegmentHeader {
     u32_le offset;
@@ -87,7 +95,7 @@ public:
         return IdentifyType(file);
     }
 
-    static std::optional<uint64_t> LoadModule(Systemloader & loader, ISystemModules& systemModules, const FileSys::VfsFile& nso_file, uint64_t load_base, bool should_pass_arguments, bool load_into_process, std::optional<FileSys::PatchManager> pm = {}, IPatchCollection * patch_collection = nullptr, int32_t patch_index = -1, bool is_application = false, bool is_64bit = true, std::optional<HleZstdPatcher::Plan> * cached_zstd_plan = nullptr, std::optional<NvnFunctionScanner::Result> * cached_nvn_functions = nullptr);
+    static std::optional<uint64_t> LoadModule(Systemloader & loader, ISystemModules& systemModules, const FileSys::VfsFile& nso_file, uint64_t load_base, bool should_pass_arguments, bool load_into_process, std::optional<FileSys::PatchManager> pm = {}, IPatchCollection * patch_collection = nullptr, int32_t patch_index = -1, bool is_application = false, bool is_64bit = true, ModuleHooks * hooks = nullptr);
     LoadResult Load(Systemloader & loader, ISystemModules & systemModules) override;
     LoaderResultStatus ReadNSOModules(Modules& out_modules) override;
 

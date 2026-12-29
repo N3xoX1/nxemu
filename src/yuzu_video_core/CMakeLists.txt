@@ -327,6 +327,7 @@ add_library(video_core STATIC
     renderer_vulkan/descriptor_limits.h
     renderer_vulkan/descriptor_copy_cache.h
     renderer_vulkan/descriptor_payload.h
+    renderer_vulkan/draw_params.h
     renderer_vulkan/fixed_pipeline_state.cpp
     renderer_vulkan/fixed_pipeline_state.h
     renderer_vulkan/ir_to_vk.h
@@ -392,6 +393,7 @@ add_library(video_core STATIC
     renderer_vulkan/vk_swapchain.h
     renderer_vulkan/swapchain_formats.h
     renderer_vulkan/present_recovery.h
+    renderer_vulkan/quad_index_table.h
     renderer_vulkan/vk_texture_cache.cpp
     renderer_vulkan/vk_texture_cache.h
     renderer_vulkan/vk_texture_cache_base.cpp

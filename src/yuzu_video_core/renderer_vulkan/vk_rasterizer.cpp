@@ -12,6 +12,7 @@
 #include "yuzu_video_core/renderer_vulkan/present/scale_capture.h"
 #include <optional>
 
+#include "yuzu_video_core/renderer_vulkan/draw_params.h"
 #include "yuzu_video_core/renderer_vulkan/renderer_vulkan.h"
 
 #include "common/asserts.h"
@@ -86,38 +87,6 @@ struct IndexedDrawBatch {
         }
     }
 };
-
-struct DrawParams {
-    uint32_t base_instance;
-    uint32_t num_instances;
-    uint32_t base_vertex;
-    uint32_t num_vertices;
-    uint32_t first_index;
-    bool is_indexed;
-};
-
-DrawParams MakeDrawParams(const VideoCommon::IR::DrawArgs& args) {
-    DrawParams params{
-        .base_instance = args.base_instance,
-        .num_instances = args.instance_count,
-        .base_vertex = args.indexed != 0 ? static_cast<uint32_t>(args.base_vertex) : args.first,
-        .num_vertices = args.count,
-        .first_index = args.indexed != 0 ? args.first : 0,
-        .is_indexed = args.indexed != 0,
-    };
-    // 6 triangle vertices per quad, base vertex is part of the index
-    // See BindQuadIndexBuffer for more details
-    if (args.topology == VideoCommon::IR::Topology::Quads) {
-        params.num_vertices = (params.num_vertices / 4) * 6;
-        params.base_vertex = 0;
-        params.is_indexed = true;
-    } else if (args.topology == VideoCommon::IR::Topology::QuadStrip) {
-        params.num_vertices = (params.num_vertices - 2) / 2 * 6;
-        params.base_vertex = 0;
-        params.is_indexed = true;
-    }
-    return params;
-}
 
 } // Anonymous namespace
 
