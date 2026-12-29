@@ -410,13 +410,12 @@ struct ActiveProgramContent
     char code_mods[65]{}; // hash of the enabled ExeFS patches and cheats, empty without any
 };
 
-namespace ApplicationControlData {
-
-inline constexpr uint32_t NacpSize = 0x4000;
-inline constexpr uint32_t MaxIconSize = 0x20000;
-inline constexpr uint32_t MaxSize = NacpSize + MaxIconSize;
-
-} // namespace ApplicationControlData
+enum : uint32_t
+{
+    APPLICATION_CONTROL_DATA_NACP_SIZE = 0x4000,
+    APPLICATION_CONTROL_DATA_MAX_ICON_SIZE = 0x20000,
+    APPLICATION_CONTROL_DATA_MAX_SIZE = APPLICATION_CONTROL_DATA_NACP_SIZE + APPLICATION_CONTROL_DATA_MAX_ICON_SIZE,
+};
 
 nxinterface ISystemloader
 {
