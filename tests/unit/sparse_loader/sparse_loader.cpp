@@ -146,6 +146,10 @@ std::vector<uint8_t> Xci(std::vector<uint8_t> secure)
 }
 struct Modules : ISystemModules
 {
+    void SystemReady(IFunctionHooks & functionHooks) override
+    {
+        std::abort();
+    }
     void StartEmulation() override
     {
         std::abort();

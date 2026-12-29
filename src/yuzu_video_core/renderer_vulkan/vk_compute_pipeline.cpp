@@ -86,23 +86,8 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
             if (builder.HasTextureTable()) {
                 const std::span<const VkDescriptorSetLayoutBinding> table_bindings{builder.TextureTableBindings()};
                 texture_table_bindings.assign(table_bindings.begin(), table_bindings.end());
-                DescriptorBankInfo bank{};
-                for (const VkDescriptorSetLayoutBinding& binding : table_bindings) {
-                    switch (binding.descriptorType) {
-                    case VK_DESCRIPTOR_TYPE_SAMPLER:
-                        bank.samplers += binding.descriptorCount;
-                        break;
-                    case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-                        bank.textures += binding.descriptorCount;
-                        break;
-                    default:
-                        bank.sampled_images += binding.descriptorCount;
-                        break;
-                    }
-                }
-                bank.score = static_cast<int32_t>(bank.textures + bank.sampled_images + bank.samplers);
-                texture_table_allocator =
-                    descriptor_pool.Allocator(*layouts.texture_table_set, bank);
+                texture_table_allocator = descriptor_pool.Allocator(
+                    *layouts.texture_table_set, TextureTableBankInfo(table_bindings));
             }
             descriptor_update_template =
                 builder.CreateTemplate(descriptor_set_layout, pipeline_layout, false);
@@ -477,24 +462,7 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
         if (table_data) {
             if (texture_table_set_version != table_version) {
                 texture_table_set = texture_table_allocator.Commit(texture_table_set_index);
-                boost::container::small_vector<VkWriteDescriptorSet, 4> writes;
-                const VkDescriptorImageInfo* entries{table_data->data()};
-                for (const VkDescriptorSetLayoutBinding& binding : texture_table_bindings) {
-                    writes.push_back({
-                        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                        .pNext = nullptr,
-                        .dstSet = texture_table_set,
-                        .dstBinding = binding.binding,
-                        .dstArrayElement = 0,
-                        .descriptorCount = binding.descriptorCount,
-                        .descriptorType = binding.descriptorType,
-                        .pImageInfo = entries,
-                        .pBufferInfo = nullptr,
-                        .pTexelBufferView = nullptr,
-                    });
-                    entries += binding.descriptorCount;
-                }
-                dev.UpdateDescriptorSets(writes, {});
+                WriteTextureTableSet(dev, texture_table_set, texture_table_bindings, *table_data);
                 texture_table_set_version = table_version;
             }
             // The set is reused while its entries stay the same
@@ -514,44 +482,7 @@ void ComputePipeline::UpdateRuntimeTextureTable(TextureCache& texture_cache,
     std::shared_ptr<std::vector<VkDescriptorImageInfo>> entries = std::make_shared<std::vector<VkDescriptorImageInfo>>();
     entries->reserve(num_direct_textures + static_cast<size_t>(info.runtime_sampler_count));
     runtime_table_scales.clear();
-    ImageView& null_view = texture_cache.GetImageView(VideoCommon::NULL_IMAGE_VIEW_ID);
-    // Same layout as the shader: direct textures in order, then the runtime samplers
-    for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
-        if (!desc.is_direct) {
-            continue;
-        }
-        const size_t start = entries->size();
-        entries->resize(start + desc.count, VkDescriptorImageInfo{
-                                                .imageView = null_view.Handle(desc.type),
-                                                .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
-                                            });
-        bool is_rescaled = false;
-        for (const auto& [index, id] : table.images) {
-            if (index >= desc.count) {
-                break;
-            }
-            const ImageView& view = texture_cache.GetImageView(id);
-            const VkImageView handle = view.Handle(desc.type);
-            // Entries that the image type of the shader cannot view keep the null view
-            if (handle != VK_NULL_HANDLE &&
-                !VideoCore::Surface::IsPixelFormatInteger(view.format)) {
-                (*entries)[start + index].imageView = handle;
-                is_rescaled |= texture_cache.IsRescaling(view);
-            }
-        }
-        runtime_table_scales.push_back(is_rescaled);
-    }
-    for (uint32_t index = 0; index < info.runtime_sampler_count; ++index) {
-        const VideoCommon::SamplerId id = index < table.samplers.size() ? table.samplers[index]
-                                                      : VideoCommon::NULL_SAMPLER_ID;
-        const Sampler& sampler = texture_cache.GetSampler(id);
-        // The sampled image is unknown here, so the guest anisotropy is kept as is
-        entries->push_back({
-            .sampler = sampler.HasAddedAnisotropy() ? sampler.HandleWithDefaultAnisotropy()
-                                                    : sampler.Handle(),
-            .imageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-        });
-    }
+    AppendRuntimeTextureTable(texture_cache, info, table, *entries, runtime_table_scales);
     texture_table_data = std::move(entries);
     runtime_table_version = table.version;
     ++texture_table_version;

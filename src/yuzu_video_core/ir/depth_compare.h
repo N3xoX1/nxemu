@@ -16,7 +16,7 @@ constexpr bool IsD24(VideoCore::Surface::PixelFormat format) {
 
 /// The depth offset that lets ordered, read-only depth tests pass on values a 24-bit buffer would
 /// store as equal
-// TODO: confirm on AMD for safety
+// Not yet confirmed on AMD.
 constexpr float D24CompareOffset(const TargetsBlock& targets, const DepthStencilBlock& state) {
     if (state.depth_test == 0 || state.depth_write != 0 || !IsD24(targets.depth_format)) {
         return 0.0f;
@@ -30,18 +30,6 @@ constexpr float D24CompareOffset(const TargetsBlock& targets, const DepthStencil
     default:
         return 0.0f;
     }
-}
-
-/// Depth bias units of a draw on a 24-bit guest buffer
-// TODO: find what the hardware does. Super Smash Bros. Ultimate looks wrong unless its bias all but
-// disappears, and no other game is known to need it. Factor from the yuzu project.
-constexpr float D24DepthBiasUnits(float units, uint64_t program_id) {
-    constexpr uint64_t SmashUltimate = 0x1006A800016E000ULL;
-    if (program_id != SmashUltimate) {
-        return units;
-    }
-    constexpr double factor = 256.0 / static_cast<double>(0x1.ep+127);
-    return static_cast<float>(static_cast<double>(units) * factor);
 }
 
 } // namespace VideoCommon::IR

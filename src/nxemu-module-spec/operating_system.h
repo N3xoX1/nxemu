@@ -431,19 +431,12 @@ typedef struct HostProfileInfo
     char username[HOST_PROFILE_USERNAME_SIZE + 1];
 } HostProfileInfo;
 
-namespace HleZstd
+// A process can only be given the SVCs 0x00..0xBF, on Switch 1 and Switch 2.
+enum : uint32_t
 {
-// SVCs the loader patches in under JIT (non-NCE) for host Zstd decompression.
-// Horizon OS only uses SVC IDs 0x00..0x7F.
-constexpr uint32_t kSvcDecompressUsingDDict = 0x4E5A; // (dctx, dst, dstCap, src, srcSize, ddict)
-constexpr uint32_t kSvcDecompressMultiFrame = 0x4E5B; // (dctx, dst, dstCap, src, srcSize, dict, dictSize, ddict)
-constexpr uint32_t kSvcDecompressDCtx = 0x4E5C;       // (dctx, dst, dstCap, src, srcSize)
-constexpr uint32_t kSvcDecompressUsingDict = 0x4E5D;  // (dctx, dst, dstCap, src, srcSize, dict, dictSize)
-constexpr uint32_t kSvcDecompress = 0x4E5E;           // (dst, dstCap, src, srcSize)
-
-// Returned in x0 when the host declines the call; the guest trampoline then runs the original function.
-constexpr uint64_t kFallbackReturn = ~uint64_t{0};
-} // namespace HleZstd
+    FUNCTION_HOOK_SVC_FIRST = 0x4E80,
+    FUNCTION_HOOK_SVC_LAST = 0x4EBF,
+};
 
 // source is the cheat file's owner (its mod folder); master codes are not listed.
 using CheatEntryVisitor = void (*)(uint32_t id, const char * source, const char * name, bool enabled, void * context);

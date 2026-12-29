@@ -23,6 +23,7 @@
 #include <iostream>
 #include <module_common/log.h>
 #include <nxemu-core/app_init.h>
+#include <nxemu-core/crash_dump.h>
 #include <nxemu-core/logging/backend.h>
 #include <nxemu-core/modules/system_modules.h>
 #include <nxemu-core/settings/settings.h>
@@ -30,7 +31,6 @@
 #include <nxemu-os/os_settings_identifiers.h>
 #include <string>
 #include <thread>
-#include <yuzu_common/crash_dump.h>
 #include <yuzu_common/fs/fs_paths.h>
 #include <yuzu_common/fs/path_util.h>
 

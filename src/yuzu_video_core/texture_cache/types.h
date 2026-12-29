@@ -51,7 +51,6 @@ enum class ImageViewType : uint32_t {
     Rect,
     Buffer,
 };
-constexpr size_t NUM_IMAGE_VIEW_TYPES = 9;
 
 enum class RelaxedOptions : uint32_t {
     Size = 1 << 0,

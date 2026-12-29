@@ -29,7 +29,7 @@
 #include "yuzu_video_core/shader_profile_export.h"
 #include "yuzu_video_core/shader_profile_harvest.h"
 #include "yuzu_video_core/shader_profile_program.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 
 using namespace VideoCommon;
 namespace fs = std::filesystem;
@@ -206,7 +206,7 @@ int BasePack(int argc, char** argv) {
                 std::vector<uint32_t> words;
                 for (const auto& n : std::as_const(recipe)["guest_words"]) words.push_back(static_cast<uint32_t>(Num(n)));
                 words = BfresLayouts::Apply(std::move(words), *layout);
-                if (!Vulkan::GuestPipelineState::FromWords(words)) { ++outcome["model layout the guest state refuses"]; continue; }
+                if (!VideoCommon::GuestPipelineState::FromWords(words)) { ++outcome["model layout the guest state refuses"]; continue; }
                 recipe["guest_words"] = JsonValue(JsonValueType::Array);
                 for (const auto w : words) recipe["guest_words"].Append(JsonValue(w));
             }

@@ -181,9 +181,67 @@ bool TextureCache<P>::QueueGCReadback(ImageId id)
     }
 }
 
-template <class P>
-void TextureCache<P>::PollGCReadbacks()
+// Sorts the ranges
+inline bool RangesCover(std::span<std::pair<DAddr, DAddr>> ranges, DAddr begin, DAddr end)
 {
+    std::ranges::sort(ranges);
+    for (const std::pair<DAddr, DAddr> & range : ranges)
+    {
+        if (range.first > begin)
+        {
+            break;
+        }
+        begin = std::max(begin, range.second);
+    }
+    return !ranges.empty() && begin >= end;
+}
+
+template <class P>
+bool TextureCache<P>::IsCoveredByNewerWrites(ImageId id, const ImageBase & image)
+{
+    if (True(image.flags & ImageFlagBits::Sparse))
+    {
+        return false;
+    }
+    boost::container::small_vector<std::pair<DAddr, DAddr>, 8> ranges;
+    ForEachImageInRegion(image.cpu_addr, image.guest_size_bytes, [&](ImageId other_id, ImageBase & other) {
+        // The CPU can have replaced the newer image since. A write to an image with several levels
+        // or layers does not tell which one it covers.
+        const bool writes_whole_image =
+            other.info.resources.levels == 1 && other.info.resources.layers == 1;
+        if (other_id != id && writes_whole_image && True(other.flags & ImageFlagBits::GpuModified) &&
+            False(other.flags & (ImageFlagBits::Sparse | ImageFlagBits::CpuModified)) &&
+            other.gpu_write_tick > image.gpu_write_tick)
+        {
+            ranges.emplace_back(other.cpu_addr, other.cpu_addr_end);
+        }
+    });
+    return RangesCover(ranges, image.cpu_addr, image.cpu_addr_end);
+}
+
+template <class P>
+uint64_t TextureCache<P>::ImageBaseBytes(const ImageBase & image) noexcept
+{
+    uint64_t tentative_size = std::max(image.guest_size_bytes, image.unswizzled_size_bytes);
+    if ((IsPixelFormatASTC(image.info.format) &&
+         True(image.flags & ImageFlagBits::AcceleratedUpload)) ||
+        True(image.flags & ImageFlagBits::Converted))
+    {
+        tentative_size = TranscodedAstcSize(tentative_size, image.info.format);
+    }
+    return Common::AlignUp(tentative_size, 1024);
+}
+
+template <class P>
+uint64_t TextureCache<P>::ImageTrackedBytes(const ImageBase & image) noexcept
+{
+    return ImageBaseBytes(image) + (image.HasScaled() ? GetScaledImageSizeBytes(image) : 0);
+}
+
+template <class P>
+uint64_t TextureCache<P>::PollGCReadbacks()
+{
+    uint64_t evicted_bytes = 0;
     if constexpr (SUPPORTS_ASYNC_GC)
     {
         while (!gc_readbacks.empty())
@@ -205,7 +263,6 @@ void TextureCache<P>::PollGCReadbacks()
             // newer: every GC pass would cancel and requeue it without retiring it.
             const bool unchanged =
                 image.IsSafeDownload() &&
-                False(image.flags & ImageFlagBits::BadOverlap) &&
                 image.modification_tick == readback.modification_tick &&
                 lru_cache.GetTick(image.lru_index) == readback.last_use_tick &&
                 owner != address_spaces.end() &&
@@ -219,6 +276,11 @@ void TextureCache<P>::PollGCReadbacks()
                 {
                     WriteBackImage(*owner->second.gpu_memory, image, copies, readback.map.mapped_span);
                 }
+                evicted_bytes += ImageTrackedBytes(image);
+                if (IsMemoryProfileEnabled())
+                {
+                    eviction_reuploads.RecordEviction(image.cpu_addr, image.guest_size_bytes);
+                }
                 if (True(image.flags & ImageFlagBits::Tracked))
                 {
                     UntrackImage(image, id);
@@ -231,6 +293,7 @@ void TextureCache<P>::PollGCReadbacks()
             gc_readbacks.pop_front();
         }
     }
+    return evicted_bytes;
 }
 
 template <class P>
@@ -342,10 +405,38 @@ void TextureCache<P>::CancelGCReadback(ImageId id)
 }
 
 template <class P>
-void TextureCache<P>::RunGarbageCollector()
+uint64_t TextureCache<P>::FinishGCReadbacks()
 {
     gc_removed_views.clear();
-    PollGCReadbacks();
+    const uint64_t evicted_bytes = PollGCReadbacks();
+    if (evicted_bytes != 0)
+    {
+        InvalidateCollectedImages();
+    }
+    return evicted_bytes;
+}
+
+template <class P>
+void TextureCache<P>::InvalidateCollectedImages()
+{
+    // GC never reads the descriptor tables. Invalidate each channel's tables once,
+    // even if multiple images were deleted, before rendering can resume.
+    if (gc_descriptor_tables_dirty)
+    {
+        InvalidateImageTables();
+        gc_descriptor_tables_dirty = false;
+    }
+    // GC never creates image views. Their retired IDs can be invalidated as one
+    // batch before any draw or view allocation can reuse them.
+    RemoveImageViewReferences(gc_removed_views);
+    RemoveFramebuffers(gc_removed_views);
+}
+
+template <class P>
+uint64_t TextureCache<P>::RunGarbageCollector()
+{
+    gc_removed_views.clear();
+    uint64_t evicted_bytes = PollGCReadbacks();
     const size_t queued_before = gc_readbacks.size();
     bool high_priority_mode = false;
     bool aggressive_mode = false;
@@ -372,7 +463,8 @@ void TextureCache<P>::RunGarbageCollector()
     const bool retain_costly = runtime.CanReportMemoryUsage() &&
                                total_used_memory < memory_levels.emergency;
     const auto Cleanup = [this, &num_iterations, &max_visits, &cheap_overlap_budget,
-                          &high_priority_mode, &aggressive_mode, retain_costly](ImageId image_id) {
+                          &high_priority_mode, &aggressive_mode, &evicted_bytes,
+                          retain_costly](ImageId image_id) {
         if ((num_iterations == 0 && cheap_overlap_budget == 0) || max_visits == 0)
         {
             return true;
@@ -435,15 +527,15 @@ void TextureCache<P>::RunGarbageCollector()
                 }
             }
         }
-        const bool is_cheap_evict = is_bad_overlap || is_superseded_alias;
-        if (!high_priority_mode && !is_cheap_evict &&
-            True(image.flags & ImageFlagBits::GpuModified) &&
-            False(image.flags & ImageFlagBits::CpuModified))
-        {
-            return false;
-        }
+        const bool holds_gpu_writes = True(image.flags & ImageFlagBits::GpuModified) &&
+                                      False(image.flags & ImageFlagBits::CpuModified);
+        const bool is_cheap_evict =
+            is_superseded_alias ||
+            (is_bad_overlap && (!holds_gpu_writes || IsCoveredByNewerWrites(image_id, image)));
         const bool must_download = image.IsSafeDownload() && !is_cheap_evict;
-        if (!high_priority_mode && must_download)
+        // Without memory pressure, only the overlapping images dynamic resolution leaves behind
+        // are worth a readback
+        if (!high_priority_mode && !is_cheap_evict && holds_gpu_writes && !(is_bad_overlap && must_download))
         {
             return false;
         }
@@ -473,6 +565,10 @@ void TextureCache<P>::RunGarbageCollector()
             must_download ? ImageGpuMemory(image) : nullptr;
         if (image_gpu_memory)
         {
+            if (!high_priority_mode)
+            {
+                return false;
+            }
             if constexpr (SUPPORTS_ASYNC_GC)
             {
                 if (!aggressive_mode && image.unswizzled_size_bytes > 0 &&
@@ -492,6 +588,11 @@ void TextureCache<P>::RunGarbageCollector()
             {
                 WriteBackImage(*image_gpu_memory, image, copies, map.mapped_span);
             }
+        }
+        evicted_bytes += ImageTrackedBytes(image);
+        if (IsMemoryProfileEnabled())
+        {
+            eviction_reuploads.RecordEviction(image.cpu_addr, image.guest_size_bytes);
         }
         if (True(image.flags & ImageFlagBits::Tracked))
         {
@@ -541,17 +642,8 @@ void TextureCache<P>::RunGarbageCollector()
             runtime.Flush();
         }
     }
-    // GC never reads the descriptor tables. Invalidate each channel's tables once,
-    // even if multiple images were deleted, before rendering can resume.
-    if (gc_descriptor_tables_dirty)
-    {
-        InvalidateImageTables();
-        gc_descriptor_tables_dirty = false;
-    }
-    // GC never creates image views. Their retired IDs can be invalidated as one
-    // batch before any draw or view allocation can reuse them.
-    RemoveImageViewReferences(gc_removed_views);
-    RemoveFramebuffers(gc_removed_views);
+    InvalidateCollectedImages();
+    return evicted_bytes;
 }
 
 template <class P>
@@ -564,21 +656,44 @@ void TextureCache<P>::TickFrame()
     sentenced_framebuffers.Tick(near_memory_limit);
     sentenced_image_view.Tick(false);
     sentenced_images.Tick(false);
-    // If we can obtain the memory info, use it instead of the estimate.
-    if (runtime.CanReportMemoryUsage())
+    const bool reports_usage = runtime.CanReportMemoryUsage();
+    if (reports_usage)
     {
-        total_used_memory = runtime.GetDeviceMemoryUsage();
+        const uint64_t driver_usage = runtime.GetDeviceMemoryUsage();
+        total_used_memory =
+            memory_usage ? memory_usage->BeginFrameDriverUsage(driver_usage) : driver_usage;
     }
-    else if constexpr (requires { runtime.DimensionsMemoryUsage(); })
+    else
     {
-        // Device totals already include these images. Only adjust the fallback estimate.
-        total_used_memory -= dimensions_memory;
-        dimensions_memory = runtime.DimensionsMemoryUsage();
-        total_used_memory += dimensions_memory;
+        if constexpr (requires { runtime.DimensionsMemoryUsage(); })
+        {
+            // Device totals already include these images. Only adjust the fallback estimate.
+            dimensions_memory = runtime.DimensionsMemoryUsage();
+        }
+        const uint64_t estimated = tracked_texture_bytes + dimensions_memory;
+        total_used_memory = memory_usage ? memory_usage->SetTextureBytes(estimated) : estimated;
     }
-    if (total_used_memory > memory_levels.minimum)
+    const bool collects = total_used_memory > memory_levels.minimum;
+    if (collects || !gc_readbacks.empty())
     {
-        RunGarbageCollector();
+        // Readbacks already queued end even when memory is no longer short
+        const uint64_t evicted_bytes = collects ? RunGarbageCollector() : FinishGCReadbacks();
+        if (memory_usage)
+        {
+            if (reports_usage)
+            {
+                if (evicted_bytes != 0)
+                {
+                    total_used_memory = memory_usage->FinishEvictionPass(
+                        runtime.GetDeviceMemoryUsage(), evicted_bytes);
+                }
+            }
+            else
+            {
+                total_used_memory =
+                    memory_usage->SetTextureBytes(tracked_texture_bytes + dimensions_memory);
+            }
+        }
     }
     TickAsyncDecode();
 
@@ -592,15 +707,15 @@ void TextureCache<P>::TickFrame()
 
     // Optional, coarse diagnostics. The normal render path performs no formatting
     // or clock reads. The peaks describe retained scratch, not total process RAM.
-    static const bool profile_memory = [] {
-        const char* value = std::getenv("NXEMU_MEMORY_PROFILE");
-        return value != nullptr && value[0] == '1';
-    }();
-    if (profile_memory && frame_tick % 300 == 0) {
+    if (IsMemoryProfileEnabled() && frame_tick % 300 == 0) {
+        const EvictionReuploadCounter::Stats gc_stats = eviction_reuploads.GetStats();
         LOG_INFO(HW_GPU,
-                 "Texture memory: device_used_mib={} swizzle_mib={} unswizzle_mib={} "
-                 "peak_swizzle_mib={} peak_unswizzle_mib={}",
-                 total_used_memory / 1_MiB, swizzle_data_buffer.capacity() / 1_MiB,
+                 "Texture memory: device_used_mib={} tracked_mib={} evictions={} reuploads={} "
+                 "reupload_mib={} swizzle_mib={} unswizzle_mib={} peak_swizzle_mib={} "
+                 "peak_unswizzle_mib={}",
+                 total_used_memory / 1_MiB, tracked_texture_bytes / 1_MiB, gc_stats.evictions,
+                 gc_stats.reuploads, gc_stats.reuploaded_bytes / 1_MiB,
+                 swizzle_data_buffer.capacity() / 1_MiB,
                  unswizzle_data_buffer.capacity() / 1_MiB,
                  peak_swizzle_scratch_bytes / 1_MiB,
                  peak_unswizzle_scratch_bytes / 1_MiB);
@@ -1231,19 +1346,16 @@ void TextureCache<P>::RecordImageTransferAccesses(uint64_t tick, ImageId image_i
 }
 
 template <class P>
-void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut> views,
-                                                  uint32_t color_write_mask, bool depth_read,
-                                                  bool depth_write, bool has_runtime_table)
+void TextureCache<P>::RecordImageViewAccesses(std::span<const ImageViewInOut> views,
+                                              Coherence::AccessStage sampled_stage,
+                                              Coherence::AccessStage storage_stage,
+                                              bool has_runtime_table)
 {
-    if (!coherence_manager || !coherence_manager->DependenciesEnabled()) [[likely]]
-    {
-        return;
-    }
     Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
     const uint64_t map_gen = coherence_manager->MappingGeneration();
     if (has_runtime_table)
     {
-        deps.AddUnknownAccess(Coherence::AccessIntent::Read, Coherence::AccessStage::Texture);
+        deps.AddUnknownAccess(Coherence::AccessIntent::Read, sampled_stage);
     }
     for (const ImageViewInOut & v : views)
     {
@@ -1255,7 +1367,7 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
         {
             deps.AddUnknownAccess(v.blacklist ? Coherence::AccessIntent::ReadWrite
                                               : Coherence::AccessIntent::Read,
-                                  Coherence::AccessStage::Texture);
+                                  sampled_stage);
             continue;
         }
         if (!v.id || v.id == NULL_IMAGE_VIEW_ID)
@@ -1274,13 +1386,28 @@ void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut
         RecordImageAccess(
             deps, gpu_memory, device_memory, image,
             v.blacklist ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
-            v.blacklist ? Coherence::AccessStage::Storage : Coherence::AccessStage::Texture,
+            v.blacklist ? storage_stage : sampled_stage,
             Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
                                    .id = image.resource_uid.Get(),
                                    .version = image.modification_tick,
                                    .mapping_gen = map_gen},
             sub, Coherence::WriteCertainty::PossiblePartial);
     }
+}
+
+template <class P>
+void TextureCache<P>::RecordGraphicsImageAccesses(std::span<const ImageViewInOut> views,
+                                                  uint32_t color_write_mask, bool depth_read,
+                                                  bool depth_write, bool has_runtime_table)
+{
+    if (!coherence_manager || !coherence_manager->DependenciesEnabled()) [[likely]]
+    {
+        return;
+    }
+    Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
+    const uint64_t map_gen = coherence_manager->MappingGeneration();
+    RecordImageViewAccesses(views, Coherence::AccessStage::Texture, Coherence::AccessStage::Storage,
+                            has_runtime_table);
     for (size_t i = 0; i < render_targets.color_buffer_ids.size(); ++i)
     {
         const ImageViewId target_id = render_targets.color_buffer_ids[i];
@@ -1342,48 +1469,8 @@ void TextureCache<P>::RecordComputeImageAccesses(std::span<const ImageViewInOut>
     {
         return;
     }
-    Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
-    const uint64_t map_gen = coherence_manager->MappingGeneration();
-    if (has_runtime_table)
-    {
-        deps.AddUnknownAccess(Coherence::AccessIntent::Read, Coherence::AccessStage::Compute);
-    }
-    for (const ImageViewInOut & v : views)
-    {
-        if (v.dimensions_only)
-        {
-            continue;
-        }
-        if (v.is_table)
-        {
-            deps.AddUnknownAccess(v.blacklist ? Coherence::AccessIntent::ReadWrite
-                                              : Coherence::AccessIntent::Read,
-                                  Coherence::AccessStage::Compute);
-            continue;
-        }
-        if (!v.id || v.id == NULL_IMAGE_VIEW_ID)
-        {
-            continue;
-        }
-        const ImageViewBase & view = slot_image_views[v.id];
-        if (view.IsBuffer() || !view.image_id)
-        {
-            continue;
-        }
-        const ImageBase & image = slot_images[view.image_id];
-        const Coherence::ImageSubresource sub = MakeDependencySubresource(
-            image, view.range.base.level, view.range.extent.levels, view.range.base.layer,
-            view.range.extent.layers);
-        RecordImageAccess(
-            deps, gpu_memory, device_memory, image,
-            v.blacklist ? Coherence::AccessIntent::ReadWrite : Coherence::AccessIntent::Read,
-            Coherence::AccessStage::Compute,
-            Coherence::ResourceRef{.domain = Coherence::ResourceDomain::Image,
-                                   .id = image.resource_uid.Get(),
-                                   .version = image.modification_tick,
-                                   .mapping_gen = map_gen},
-            sub, Coherence::WriteCertainty::PossiblePartial);
-    }
+    RecordImageViewAccesses(views, Coherence::AccessStage::Compute, Coherence::AccessStage::Compute,
+                            has_runtime_table);
 }
 
 template <class P>
@@ -1523,12 +1610,6 @@ template <class P>
 typename P::Sampler * TextureCache<P>::GetGraphicsSampler(uint32_t index)
 {
     return &slot_samplers[GetGraphicsSamplerId(index)];
-}
-
-template <class P>
-typename P::Sampler * TextureCache<P>::GetComputeSampler(uint32_t index)
-{
-    return &slot_samplers[GetComputeSamplerId(index)];
 }
 
 template <class P>
@@ -3085,7 +3166,6 @@ bool TextureCache<P>::BlitImage(const VideoCommon::IR::BlitSurface & dst,
         region.end.y = resolution.ScaleUp(region.end.y);
     };
 
-    // TODO: Deduplicate
     const SubresourceRange src_range{.base = src_base.value(), .extent = {1, 1}};
     const ImageViewInfo src_view_info(ImageViewType::e2D, images.src_format, src_range);
     const ImageViewId src_view_id = FindOrEmplaceImageView(src_id, src_view_info);
@@ -3127,7 +3207,6 @@ template <class P>
 std::pair<typename P::ImageView *, bool> TextureCache<P>::TryFindFramebufferImageView(
     const Tegra::FramebufferConfig & config, DAddr cpu_addr)
 {
-    // TODO: Properly implement this
     const TextureCacheCPUMap::iterator it = page_table.find(cpu_addr >> YUZU_PAGEBITS);
     if (it == page_table.end())
     {
@@ -3314,37 +3393,6 @@ void TextureCache<P>::ReleaseDownloadProtection() {
     pending_read_cached_ranges.pop_front();
 #endif
     pending_protected_ranges.pop_front();
-}
-
-template <class P>
-void TextureCache<P>::DeduplicateDownloads()
-{
-    if constexpr (!IMPLEMENTS_ASYNC_DOWNLOADS)
-    {
-        return;
-    }
-    if (uncommitted_downloads.size() < 2)
-    {
-        return;
-    }
-    // Full images share final GPU contents; retain the first for reverse publication.
-    typename std::vector<PendingDownload>::iterator output = uncommitted_downloads.begin();
-    for (typename std::vector<PendingDownload>::iterator input = uncommitted_downloads.begin();
-         input != uncommitted_downloads.end(); ++input)
-    {
-        Image & image = slot_images[input->object_id];
-        if (True(image.flags & ImageFlagBits::DownloadQueued))
-        {
-            continue;
-        }
-        image.flags |= ImageFlagBits::DownloadQueued;
-        *output++ = *input;
-    }
-    uncommitted_downloads.erase(output, uncommitted_downloads.end());
-    for (const PendingDownload & download : uncommitted_downloads)
-    {
-        slot_images[download.object_id].flags &= ~ImageFlagBits::DownloadQueued;
-    }
 }
 
 template <class P>
@@ -3635,19 +3683,9 @@ TextureCache<P>::NewerOverlapGuard::NewerOverlapGuard(TextureCache & cache_, Ima
                                    }
                                });
     // Saving and restoring ranges that span the whole image only copies bytes for nothing
-    std::sort(ranges.begin(), ranges.end());
-    DAddr covered_end = image.cpu_addr;
-    for (const auto & [lo, hi] : ranges)
+    covered = RangesCover(ranges, image.cpu_addr, image.cpu_addr_end);
+    if (covered)
     {
-        if (lo > covered_end)
-        {
-            break;
-        }
-        covered_end = std::max(covered_end, hi);
-    }
-    if (!ranges.empty() && covered_end >= image.cpu_addr_end)
-    {
-        covered = true;
         return;
     }
     for (const auto & [lo, hi] : ranges)
@@ -4283,6 +4321,10 @@ template <class P>
 template <typename StagingBuffer>
 void TextureCache<P>::UploadImageContents(Image & image, StagingBuffer & staging)
 {
+    if (eviction_reuploads.HasEvictions()) [[unlikely]]
+    {
+        eviction_reuploads.NoteExactUpload(image.cpu_addr, image.guest_size_bytes);
+    }
     const std::span<uint8_t> mapped_span = staging.mapped_span;
     const GPUVAddr gpu_addr = image.gpu_addr;
 
@@ -4459,12 +4501,15 @@ ImageId TextureCache<P>::FindImage(const ImageInfo & info, GPUVAddr gpu_addr,
     {
         return image_id;
     }
-    auto image_ids_compare = [this](ImageId a, ImageId b) {
-        Image & image_a = slot_images[a];
-        Image & image_b = slot_images[b];
-        return image_a.modification_tick < image_b.modification_tick;
-    };
-    return *std::ranges::max_element(image_ids, image_ids_compare);
+    return NewestImage(image_ids);
+}
+
+template <class P>
+ImageId TextureCache<P>::NewestImage(std::span<const ImageId> image_ids) const
+{
+    return *std::ranges::max_element(image_ids, {}, [this](ImageId id) {
+        return slot_images[id].modification_tick;
+    });
 }
 
 template <class P>
@@ -4669,7 +4714,9 @@ bool TextureCache<P>::ScaleUp(Image & image)
     }
     if (!has_copy)
     {
-        total_used_memory += GetScaledImageSizeBytes(image);
+        const uint64_t scaled_bytes = GetScaledImageSizeBytes(image);
+        tracked_texture_bytes += scaled_bytes;
+        total_used_memory += scaled_bytes;
     }
     InvalidateScale(image);
     return true;
@@ -5257,12 +5304,7 @@ ImageId TextureCache<P>::FindDMAImage(const ImageInfo & info, GPUVAddr gpu_addr)
     {
         return image_id;
     }
-    auto image_ids_compare = [this](ImageId a, ImageId b) {
-        Image & image_a = slot_images[a];
-        Image & image_b = slot_images[b];
-        return image_a.modification_tick < image_b.modification_tick;
-    };
-    return *std::ranges::max_element(image_ids, image_ids_compare);
+    return NewestImage(image_ids);
 }
 
 template <class P>
@@ -5682,62 +5724,9 @@ void TextureCache<P>::ForEachImageInRegionGPU(size_t as_id, GPUVAddr gpu_addr, s
     {
         return;
     }
-    using FuncReturn = typename std::invoke_result<Func, ImageId, Image &>::type;
-    static constexpr bool BOOL_BREAK = std::is_same_v<FuncReturn, bool>;
-    boost::container::small_vector<ImageId, 8> images;
-    std::optional<size_t> storage_id = getStorageID(as_id);
-    if (!storage_id)
+    if (const std::optional<size_t> storage_id = getStorageID(as_id))
     {
-        return;
-    }
-    TextureCacheGPUMap & gpu_page_table = gpu_page_table_storage[*storage_id * 2];
-    ForEachGPUPage(gpu_addr, size,
-                   [this, &gpu_page_table, &images, gpu_addr, size, func](uint64_t page) {
-                       const TextureCacheGPUMap::iterator it = gpu_page_table.find(page);
-                       if (it == gpu_page_table.end())
-                       {
-                           if constexpr (BOOL_BREAK)
-                           {
-                               return false;
-                           }
-                           else
-                           {
-                               return;
-                           }
-                       }
-                       for (const ImageId image_id : it->second)
-                       {
-                           Image & image = slot_images[image_id];
-                           if (True(image.flags & ImageFlagBits::Picked))
-                           {
-                               continue;
-                           }
-                           if (!image.OverlapsGPU(gpu_addr, size))
-                           {
-                               continue;
-                           }
-                           image.flags |= ImageFlagBits::Picked;
-                           images.push_back(image_id);
-                           if constexpr (BOOL_BREAK)
-                           {
-                               if (func(image_id, image))
-                               {
-                                   return true;
-                               }
-                           }
-                           else
-                           {
-                               func(image_id, image);
-                           }
-                       }
-                       if constexpr (BOOL_BREAK)
-                       {
-                           return false;
-                       }
-                   });
-    for (const ImageId image_id : images)
-    {
-        slot_images[image_id].flags &= ~ImageFlagBits::Picked;
+        ForEachImageInPageTable(gpu_page_table_storage[*storage_id * 2], gpu_addr, size, func);
     }
 }
 
@@ -5746,19 +5735,24 @@ template <typename Func>
 void TextureCache<P>::ForEachSparseImageInRegion(size_t as_id, GPUVAddr gpu_addr, size_t size,
                                                  Func && func)
 {
-    using FuncReturn = typename std::invoke_result<Func, ImageId, Image &>::type;
+    if (const std::optional<size_t> storage_id = getStorageID(as_id))
+    {
+        ForEachImageInPageTable(gpu_page_table_storage[*storage_id * 2 + 1], gpu_addr, size, func);
+    }
+}
+
+template <class P>
+template <typename Func>
+void TextureCache<P>::ForEachImageInPageTable(TextureCacheGPUMap & page_table, GPUVAddr gpu_addr,
+                                              size_t size, Func & func)
+{
+    using FuncReturn = typename std::invoke_result<Func &, ImageId, Image &>::type;
     static constexpr bool BOOL_BREAK = std::is_same_v<FuncReturn, bool>;
     boost::container::small_vector<ImageId, 8> images;
-    std::optional<size_t> storage_id = getStorageID(as_id);
-    if (!storage_id)
-    {
-        return;
-    }
-    TextureCacheGPUMap & sparse_page_table = gpu_page_table_storage[*storage_id * 2 + 1];
     ForEachGPUPage(gpu_addr, size,
-                   [this, &sparse_page_table, &images, gpu_addr, size, func](uint64_t page) {
-                       const TextureCacheGPUMap::iterator it = sparse_page_table.find(page);
-                       if (it == sparse_page_table.end())
+                   [this, &page_table, &images, gpu_addr, size, &func](uint64_t page) {
+                       const TextureCacheGPUMap::iterator it = page_table.find(page);
+                       if (it == page_table.end())
                        {
                            if constexpr (BOOL_BREAK)
                            {
@@ -5855,14 +5849,10 @@ void TextureCache<P>::RegisterImage(ImageId image_id)
                "Trying to register an already registered image");
     image.flags |= ImageFlagBits::Registered;
     MarkUnpublishedRead(image);
-    uint64_t tentative_size = std::max(image.guest_size_bytes, image.unswizzled_size_bytes);
-    if ((IsPixelFormatASTC(image.info.format) &&
-         True(image.flags & ImageFlagBits::AcceleratedUpload)) ||
-        True(image.flags & ImageFlagBits::Converted))
-    {
-        tentative_size = TranscodedAstcSize(tentative_size, image.info.format);
-    }
-    total_used_memory += Common::AlignUp(tentative_size, 1024);
+    // ScaleUp counts the scaled copy itself, also before the image is registered
+    const uint64_t tracked_bytes = ImageBaseBytes(image);
+    tracked_texture_bytes += tracked_bytes;
+    total_used_memory += tracked_bytes;
     image.lru_index = lru_cache.Insert(image_id, frame_tick);
     image.gpu_page_table_index = channel_state->gpu_page_table_index;
 
@@ -6138,18 +6128,10 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
     CancelAsyncDecode(image_id);
     CancelGCReadback(image_id);
     CancelPendingDownloads(image_id);
-    if (image.HasScaled())
-    {
-        total_used_memory -= GetScaledImageSizeBytes(image);
-    }
-    uint64_t tentative_size = std::max(image.guest_size_bytes, image.unswizzled_size_bytes);
-    if ((IsPixelFormatASTC(image.info.format) &&
-         True(image.flags & ImageFlagBits::AcceleratedUpload)) ||
-        True(image.flags & ImageFlagBits::Converted))
-    {
-        tentative_size = TranscodedAstcSize(tentative_size, image.info.format);
-    }
-    total_used_memory -= Common::AlignUp(tentative_size, 1024);
+    const uint64_t tracked_bytes = ImageTrackedBytes(image);
+    tracked_texture_bytes =
+        tracked_texture_bytes > tracked_bytes ? tracked_texture_bytes - tracked_bytes : 0;
+    total_used_memory = total_used_memory > tracked_bytes ? total_used_memory - tracked_bytes : 0;
     const GPUVAddr gpu_addr = image.gpu_addr;
     const std::unordered_map<GPUVAddr, ImageAllocId>::iterator alloc_it = image_allocs_table.find(gpu_addr);
     if (alloc_it == image_allocs_table.end())

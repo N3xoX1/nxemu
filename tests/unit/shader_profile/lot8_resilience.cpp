@@ -318,6 +318,165 @@ void TestPressureThreshold() {
     }
 }
 
+void TestUnifiedDeviceLimit() {
+    using VideoCommon::MemoryBudget;
+    constexpr uint64_t GiB = uint64_t{1} << 30;
+    constexpr uint64_t MiB = uint64_t{1} << 20;
+    for (uint64_t working_set = 2 * GiB; working_set <= 96 * GiB; working_set += 2 * GiB) {
+        for (uint64_t scale : {uint64_t{1}, uint64_t{2}, uint64_t{4}}) {
+            const uint64_t normal_u =
+                MemoryBudget::UnifiedDeviceLimit(working_set, scale, false, true);
+            const uint64_t aggr_u =
+                MemoryBudget::UnifiedDeviceLimit(working_set, scale, true, true);
+            const uint64_t normal_d =
+                MemoryBudget::UnifiedDeviceLimit(working_set, scale, false, false);
+            Require(normal_u >= 2 * GiB && normal_u <= working_set);
+            Require(aggr_u >= normal_u && aggr_u <= working_set);
+            Require(normal_d >= normal_u && normal_d <= working_set);
+            // Unified memory keeps half the working set for the system unless clamped at 2 GiB.
+            if (working_set >= 4 * GiB) {
+                Require(normal_u <= working_set / 2);
+                Require(aggr_u <= working_set / 2);
+            }
+        }
+    }
+    // At 16 GiB unified 1x normal, cap matches 3.5 GiB + 1 GiB = 4.5 GiB.
+    Require(MemoryBudget::UnifiedDeviceLimit(16 * GiB, 1, false, true) == 4 * GiB + 512 * MiB);
+    // Aggressive on 32 GiB unified 1x caps at 9 GiB.
+    Require(MemoryBudget::UnifiedDeviceLimit(32 * GiB, 1, true, true) == 9 * GiB);
+}
+
+void TestMemoryUsageAccount() {
+    using VideoCommon::MemoryBudget;
+    using VideoCommon::MemoryUsageAccount;
+    constexpr uint64_t MiB = uint64_t{1} << 20;
+    constexpr uint64_t GiB = uint64_t{1} << 30;
+
+    // Driver-reported mode across all budget sizes: single count + post-eviction visibility.
+    for (uint64_t budget = 1 * GiB; budget <= 48 * GiB; budget += 1 * GiB) {
+        MemoryUsageAccount account;
+        account.Configure(budget, true);
+        Require(account.DeviceLimit() == budget);
+        Require(account.DriverReportsUsage());
+        const MemoryBudget tex_levels =
+            MemoryBudget::From(budget, {.expected = 1149 * MiB, .critical = 1649 * MiB});
+
+        // Setting software estimates does not double-count on top of driver usage.
+        account.SetTextureBytes(500 * MiB);
+        account.SetBufferBytes(300 * MiB);
+        Require(account.BeginFrameDriverUsage(tex_levels.critical) == tex_levels.critical);
+        Require(account.CurrentUsage() == tex_levels.critical);
+        if (tex_levels.critical <= budget) {
+            Require(account.HoldsBackSpeculation());
+        }
+
+        // Deferred eviction (driver sample did not drop yet): BufferCache immediately sees drop.
+        const uint64_t deferred_after =
+            account.FinishEvictionPass(tex_levels.critical, 400 * MiB);
+        Require(deferred_after == tex_levels.critical - 400 * MiB);
+        Require(account.CurrentUsage() == tex_levels.critical - 400 * MiB);
+
+        // 100 MiB of them are free later in the frame: they are not subtracted a second time.
+        Require(account.RecordDriverUsage(tex_levels.critical - 100 * MiB) ==
+                tex_levels.critical - 400 * MiB);
+
+        // Immediate eviction: driver already dropped by full evicted amount, never subtracted twice.
+        MemoryUsageAccount immediate;
+        immediate.Configure(budget, true);
+        immediate.BeginFrameDriverUsage(tex_levels.critical);
+        Require(immediate.FinishEvictionPass(tex_levels.critical - 400 * MiB, 400 * MiB) ==
+                tex_levels.critical - 400 * MiB);
+
+        // Partial immediate + partial deferred eviction.
+        MemoryUsageAccount partial;
+        partial.Configure(budget, true);
+        partial.BeginFrameDriverUsage(tex_levels.critical);
+        Require(partial.FinishEvictionPass(tex_levels.critical - 150 * MiB, 400 * MiB) ==
+                tex_levels.critical - 400 * MiB);
+        Require(partial.BeginFrameDriverUsage(tex_levels.critical - 400 * MiB) ==
+                tex_levels.critical - 400 * MiB);
+    }
+
+    // The GPU frees what was evicted a few frames later: the same excess is not evicted again.
+    {
+        MemoryUsageAccount account;
+        account.Configure(8 * GiB, true);
+        account.BeginFrameDriverUsage(5 * GiB);
+        Require(account.FinishEvictionPass(5 * GiB, 1 * GiB) == 4 * GiB);
+        Require(account.BeginFrameDriverUsage(5 * GiB) == 4 * GiB);
+        Require(account.FinishEvictionPass(5 * GiB, 512 * MiB) == 3 * GiB + 512 * MiB);
+        Require(account.BeginFrameDriverUsage(4 * GiB) == 3 * GiB + 512 * MiB);
+        Require(account.BeginFrameDriverUsage(3 * GiB + 512 * MiB) == 3 * GiB + 512 * MiB);
+        Require(account.BeginFrameDriverUsage(4 * GiB) == 4 * GiB);
+        // What the driver reports is what it holds, whatever was evicted
+        account.FinishEvictionPass(4 * GiB, 1 * GiB);
+        Require(!account.HoldsBackSpeculation(1 * GiB));
+        Require(account.HoldsBackSpeculation(8 * GiB));
+        Require(account.CurrentUsage() == 3 * GiB);
+    }
+
+    // New allocations hide the drop: an eviction does not count longer than its resources live.
+    {
+        MemoryUsageAccount account;
+        account.Configure(8 * GiB, true);
+        account.BeginFrameDriverUsage(5 * GiB);
+        account.FinishEvictionPass(5 * GiB, 1 * GiB);
+        for (uint32_t frame = 0; frame < 7; ++frame) {
+            Require(account.BeginFrameDriverUsage(5 * GiB) == 4 * GiB);
+        }
+        Require(account.BeginFrameDriverUsage(5 * GiB) == 5 * GiB);
+    }
+
+    // Fallback mode (no driver usage): textures + buffers counted once and shared.
+    MemoryUsageAccount fallback;
+    fallback.Configure(4 * GiB, false);
+    Require(!fallback.DriverReportsUsage());
+    fallback.SetTextureBytes(2 * GiB);
+    fallback.SetBufferBytes(1 * GiB);
+    Require(fallback.CurrentUsage() == 3 * GiB);
+    Require(fallback.HoldsBackSpeculation());
+    // Texture GC evicts 1 GiB -> buffer cache and warmup immediately see 2 GiB.
+    fallback.SetTextureBytes(1 * GiB);
+    Require(fallback.CurrentUsage() == 2 * GiB);
+    Require(!fallback.HoldsBackSpeculation());
+}
+
+void TestEvictionReuploadCounter() {
+    using VideoCommon::EvictionReuploadCounter;
+    EvictionReuploadCounter counter;
+    Require(!counter.HasEvictions());
+    Require(!counter.NoteExactUpload(0x1000, 4096));
+    Require(!counter.NoteRangeUpload(0x1000, 4096));
+
+    // Exact match for textures: adjacent overlap does not match, exact match counts once.
+    counter.RecordEviction(0x10000, 65536);
+    Require(counter.HasEvictions());
+    Require(!counter.NoteExactUpload(0x10000, 32768));
+    Require(!counter.NoteExactUpload(0x14000, 65536));
+    Require(counter.NoteExactUpload(0x10000, 65536));
+    Require(!counter.NoteExactUpload(0x10000, 65536));
+    Require(!counter.HasEvictions());
+
+    // Range match for buffers: coalesced upload catches evicted range once.
+    counter.RecordEviction(0x50000, 16384);
+    Require(counter.NoteRangeUpload(0x48000, 65536));
+    Require(!counter.NoteRangeUpload(0x50000, 16384));
+    const EvictionReuploadCounter::Stats stats = counter.GetStats();
+    Require(stats.evictions == 2 && stats.evicted_bytes == 65536 + 16384);
+    Require(stats.reuploads == 2 && stats.reuploaded_bytes == 65536 + 65536);
+
+    // Ring wrap-around stays bounded and tracks the newest entries.
+    counter.Reset();
+    for (uint64_t i = 0; i < EvictionReuploadCounter::RingCapacity + 32; ++i) {
+        counter.RecordEviction(0x100000 + i * 4096, 4096);
+    }
+    Require(counter.GetStats().evictions == EvictionReuploadCounter::RingCapacity + 32);
+    // Oldest entry was overwritten; newest entry still matches.
+    Require(!counter.NoteExactUpload(0x100000, 4096));
+    Require(counter.NoteExactUpload(
+        0x100000 + (EvictionReuploadCounter::RingCapacity + 31) * 4096, 4096));
+}
+
 template <class Predicate>
 void WaitUntil(Predicate predicate, std::source_location where = std::source_location::current()) {
     const std::chrono::steady_clock::time_point deadline{std::chrono::steady_clock::now() +
@@ -507,6 +666,9 @@ int main(int argc, char** argv) try {
     TestStaleStaging(store);
     TestRotation(store);
     TestPressureThreshold();
+    TestUnifiedDeviceLimit();
+    TestMemoryUsageAccount();
+    TestEvictionReuploadCounter();
     TestWarmupUnderPressure();
     TestWarmupEndsUnderLastingPressure();
     TestWarmupStopUnderPressure();

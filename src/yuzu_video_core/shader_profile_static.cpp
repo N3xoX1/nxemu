@@ -5,7 +5,7 @@
 #include "yuzu_shader_recompiler/frontend/maxwell/control_flow.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate_program.h"
 #include "yuzu_shader_recompiler/object_pool.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/shader_profile_compact.h"
 #include "yuzu_video_core/shader_profile_harvest.h"
 #include "yuzu_video_core/shader_profile_program.h"
@@ -80,12 +80,12 @@ Facts Study(const std::string& key, const HarvestedProgram& program, const Shade
 
 // The made-up state of a set.
 std::vector<uint32_t> GuestWords(const Facts& vertex, const Facts* fragment) {
-    Vulkan::GuestPipelineState guest;
-    Vulkan::FixedPipelineState& state = guest.complete;
+    VideoCommon::GuestPipelineState guest;
+    VideoCommon::FixedPipelineState& state = guest.complete;
     state.topology.Assign(Maxwell::PrimitiveTopology::Triangles);
     state.ndc_minus_one_to_one.Assign(1);
-    state.polygon_mode.Assign(Vulkan::FixedPipelineState::PackPolygonMode(Maxwell::PolygonMode::Fill));
-    state.alpha_test_func.Assign(Vulkan::FixedPipelineState::PackComparisonOp(Maxwell::ComparisonOp::Always_GL));
+    state.polygon_mode.Assign(VideoCommon::FixedPipelineState::PackPolygonMode(Maxwell::PolygonMode::Fill));
+    state.alpha_test_func.Assign(VideoCommon::FixedPipelineState::PackComparisonOp(Maxwell::ComparisonOp::Always_GL));
     state.depth_enabled.Assign(1);
     state.depth_format.Assign(static_cast<uint32_t>(Tegra::DepthFormat::Z32_FLOAT));
     state.provoking_vertex_last.Assign(1);
@@ -109,7 +109,7 @@ std::vector<uint32_t> GuestWords(const Facts& vertex, const Facts* fragment) {
     uint32_t offset = 0;
     for (uint32_t i = 0; i < 32; ++i) {
         if (((vertex.read_inputs >> i) & 1) == 0) continue;
-        Vulkan::FixedPipelineState::VertexAttribute& attribute = state.attributes[i];
+        VideoCommon::FixedPipelineState::VertexAttribute& attribute = state.attributes[i];
         attribute.enabled.Assign(1);
         attribute.buffer.Assign(0);
         attribute.offset.Assign(offset);

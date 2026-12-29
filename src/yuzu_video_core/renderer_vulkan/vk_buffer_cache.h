@@ -29,7 +29,6 @@ namespace Vulkan {
 class Device;
 class DescriptorPool;
 class Scheduler;
-struct HostVertexBinding;
 
 class BufferCacheRuntime;
 using ReadbackShadow = VideoCommon::ReadbackShadow<vk::Buffer>;
@@ -117,8 +116,7 @@ private:
     bool is_null{};
 };
 
-class QuadArrayIndexBuffer;
-class QuadStripIndexBuffer;
+class QuadIndexBuffer;
 
 class BufferCacheRuntime : public VideoCommon::HostRuntimeCore<HostRuntimeTraits> {
     friend Buffer;
@@ -246,8 +244,15 @@ public:
         return first_index_bias;
     }
 
-    void BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format, uint32_t num_indices,
-                         uint32_t base_vertex, VkBuffer buffer, uint32_t offset, uint32_t size);
+    void BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format, uint32_t first_index,
+                         uint32_t num_indices, VkBuffer buffer, uint32_t offset, uint32_t size);
+
+    /// Quads of the next draws take their flat values from their last vertex, or from their first.
+    /// Only for draws that read flat values: it splits quad lists along the other diagonal.
+    void SetQuadProvokingVertex(bool last) noexcept {
+        // Without the extension the first vertex of a triangle is always the provoking one
+        quads_provoke_last = last && device.IsExtProvokingVertexSupported();
+    }
 
     void BindQuadIndexBuffer(PrimitiveTopology topology, uint32_t first, uint32_t count);
 
@@ -260,10 +265,9 @@ public:
     void BindHostUint8IndexBuffer(std::span<const uint8_t> indices, uint32_t skip, bool primitive_restart);
 
     /// Binds quad or quad-strip indices expanded into triangles on the host, the same
-    /// buffer QuadIndexedPass writes: @p indices are the guest's from the start of the
-    /// binding, and @p base_vertex (the draw's first index) is added to every index.
+    /// buffer QuadIndexedPass writes: @p indices are the guest's from the draw's first one.
     void BindHostQuadIndexBuffer(std::span<const uint8_t> indices, IndexFormat index_format,
-                                 uint32_t base_vertex, uint32_t num_indices, bool is_strip);
+                                 uint32_t num_indices, bool is_strip);
 
     void BindVertexBuffer(uint32_t index, VkBuffer buffer, uint32_t offset, uint32_t size, uint32_t stride);
 
@@ -382,8 +386,9 @@ private:
     VideoCommon::UniformPrefetchRing<uint64_t{32} << 20> prefetch_ring;
     vk::Buffer prefetch_buffer;
 
-    std::shared_ptr<QuadArrayIndexBuffer> quad_array_index_buffer;
-    std::shared_ptr<QuadStripIndexBuffer> quad_strip_index_buffer;
+    /// By topology, list or strip, then by provoking vertex, first or last
+    std::array<std::array<std::shared_ptr<QuadIndexBuffer>, 2>, 2> quad_index_buffers;
+    bool quads_provoke_last{};
 
     vk::Buffer null_buffer;
 

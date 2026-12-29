@@ -1,8 +1,6 @@
 add_library(yuzu_common STATIC
     address_space.cpp
     common_funcs.h
-    crash_dump.cpp
-    crash_dump.h
     fs/file.cpp
     fs/file.h
     fs/filesystem_interfaces.cpp
@@ -24,8 +22,6 @@ add_library(yuzu_common STATIC
     string_util.h
     thread_worker.h
     typed_address.h
-    wall_clock.cpp
-    wall_clock.h
 )
 
 if(ANDROID)
@@ -34,21 +30,6 @@ if(ANDROID)
         android/java_bridge.h
         fs/fs_android.cpp
         fs/fs_android.h
-    )
-endif()
-
-if(ARCHITECTURE_x86_64)
-    target_sources(yuzu_common
-        PRIVATE
-            x64/native_clock.cpp
-            x64/native_clock.h
-    )
-endif()
-
-if(ARCHITECTURE_arm64)
-    target_sources(yuzu_common PRIVATE
-        arm64/native_clock.cpp
-        arm64/native_clock.h
     )
 endif()
 

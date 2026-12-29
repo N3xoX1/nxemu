@@ -58,11 +58,6 @@ public:
     /// requested size cannot be allocated.
     [[nodiscard]] MTL::Buffer* CaptureBuffer(uint32_t bytes);
 
-    /// A standalone capture buffer the caller owns, for captures whose data has
-    /// to survive until a deferred drain, where a shared growing buffer would
-    /// lose earlier segments on reallocation.
-    [[nodiscard]] Owned<MTL::Buffer> CreateCaptureSegment(uint32_t bytes);
-
     /// Borrows a capture buffer of at least @p bytes from the pool. Pooled
     /// because every buffer the memory allocator hands out joins the device's
     /// residency set, which retains it, and nothing on this path removes it
@@ -87,11 +82,6 @@ public:
     /// first moment we know an upper bound, nothing further gets recorded
     /// against it.
     void StampReleasedSegments();
-
-    /// Bytes one captured vertex occupies, for @p num_outputs vec4 outputs.
-    [[nodiscard]] static constexpr uint32_t CaptureStride(uint32_t num_outputs) noexcept {
-        return num_outputs * 16;
-    }
 
     /// Records the gather: capture buffer in, guest buffers out.
     /// @param varyings        Indexed by attribute word, as

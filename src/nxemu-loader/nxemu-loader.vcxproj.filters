@@ -243,7 +243,13 @@
     <ClCompile Include="core\file_sys\submission_package.cpp">
       <Filter>Source Files\core\file_sys</Filter>
     </ClCompile>
-    <ClCompile Include="core\loader\hle_zstd_patcher.cpp">
+    <ClCompile Include="core\loader\function_hook_patcher.cpp">
+      <Filter>Source Files\core\loader</Filter>
+    </ClCompile>
+    <ClCompile Include="core\loader\function_hooks.cpp">
+      <Filter>Source Files\core\loader</Filter>
+    </ClCompile>
+    <ClCompile Include="core\loader\zstd_call_scanner.cpp">
       <Filter>Source Files\core\loader</Filter>
     </ClCompile>
     <ClCompile Include="core\loader\nvn_function_scanner.cpp">
@@ -491,7 +497,13 @@
     <ClInclude Include="core\loader\loader.h">
       <Filter>Header Files\core\loader</Filter>
     </ClInclude>
-    <ClInclude Include="core\loader\hle_zstd_patcher.h">
+    <ClInclude Include="core\loader\function_hook_patcher.h">
+      <Filter>Header Files\core\loader</Filter>
+    </ClInclude>
+    <ClInclude Include="core\loader\function_hooks.h">
+      <Filter>Header Files\core\loader</Filter>
+    </ClInclude>
+    <ClInclude Include="core\loader\zstd_call_scanner.h">
       <Filter>Header Files\core\loader</Filter>
     </ClInclude>
     <ClInclude Include="core\loader\nvn_function_scanner.h">

@@ -46,6 +46,7 @@
   <ItemGroup>
     <ClCompile Include="core\windows\timer_resolution.cpp" />
     <ClCompile Include="core\x64\cpu_wait.cpp" />
+    <ClCompile Include="core\x64\native_clock.cpp" />
     <ClCompile Include="hid_core\frontend\emulated_controller.cpp" />
     <ClCompile Include="hid_core\frontend\input_interpreter.cpp" />
     <ClCompile Include="hid_core\hid_core.cpp" />
@@ -401,6 +402,7 @@
     <ClCompile Include="host_time_zone.cpp" />
     <ClCompile Include="nxemu-os.cpp" />
     <ClCompile Include="core\core_timing.cpp" />
+    <ClCompile Include="core\wall_clock.cpp" />
     <ClCompile Include="core\hle_execution_time.cpp" />
     <ClCompile Include="core\device_memory.cpp" />
     <ClCompile Include="core\cpu_manager.cpp" />
@@ -654,6 +656,7 @@
   <ItemGroup>
     <ClInclude Include="core\windows\timer_resolution.h" />
     <ClInclude Include="core\x64\cpu_wait.h" />
+    <ClInclude Include="core\x64\native_clock.h" />
     <ClInclude Include="hid_core\frontend\emulated_controller.h" />
     <ClInclude Include="hid_core\frontend\input_interpreter.h" />
     <ClInclude Include="hid_core\hid_core.h" />
@@ -807,6 +810,7 @@
     <ClInclude Include="core\audio\renderer\voice\voice_info.h" />
     <ClInclude Include="core\core.h" />
     <ClInclude Include="core\core_timing.h" />
+    <ClInclude Include="core\wall_clock.h" />
     <ClInclude Include="core\fiber.h" />
     <ClInclude Include="core\free_region_manager.h" />
     <ClInclude Include="core\heap_tracker.h" />
@@ -1030,6 +1034,7 @@
     <ClInclude Include="core\hle\service\nvdrv\core\heap_mapper.h" />
     <ClInclude Include="core\hle\service\nvdrv\core\nvmap.h" />
     <ClInclude Include="core\hle\service\nvdrv\core\syncpoint_manager.h" />
+    <ClInclude Include="core\hle\service\nvdrv\core\syncpoint_stoppable_wait.h" />
     <ClInclude Include="core\hle\service\nvdrv\devices\frame_interval.h" />
     <ClInclude Include="core\hle\service\nvdrv\devices\ioctl_serialization.h" />
     <ClInclude Include="core\hle\service\nvdrv\devices\nvdevice.h" />

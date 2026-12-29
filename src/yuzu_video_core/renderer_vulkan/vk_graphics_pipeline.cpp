@@ -198,7 +198,8 @@ RenderPassKey MakeRenderPassKey(const Device& device, const FixedPipelineState& 
         key.depth_format = PixelFormat::Invalid;
     }
     key.samples = device.SupportedSampleCount(MaxwellToVK::MsaaMode(state.msaa_mode));
-    key.resolve_color = state.tir_resolve_color != 0;
+    key.resolve_color = state.tir_resolve_color != 0 && !device.SupportsMixedSamples();
+    key.mixed_samples = state.tir_resolve_color != 0 && device.SupportsMixedSamples();
     return key;
 }
 
@@ -609,6 +610,10 @@ GraphicsPipeline::GraphicsPipeline(
         }
         reads_draw_id |= info->loads[Shader::IR::Attribute::DrawID] ||
                          info->passthrough[Shader::IR::Attribute::DrawID];
+        for (size_t index = 0; stage == NUM_STAGES - 1 && index < info->interpolation.size(); ++index) {
+            reads_flat_inputs |= info->loads.Generic(index) &&
+                                 info->interpolation[index] == Shader::Interpolation::Flat;
+        }
         (*build_stage_infos)[stage] = *info;
         stage_slots[stage] = static_cast<uint8_t>(stage_infos.size());
         stage_infos.emplace_back(*info);
@@ -836,23 +841,8 @@ GraphicsPipeline::GraphicsPipeline(
             if (builder.HasTextureTable()) {
                 const std::span<const VkDescriptorSetLayoutBinding> table_bindings{builder.TextureTableBindings()};
                 texture_table_bindings.assign(table_bindings.begin(), table_bindings.end());
-                DescriptorBankInfo bank{};
-                for (const VkDescriptorSetLayoutBinding& binding : table_bindings) {
-                    switch (binding.descriptorType) {
-                    case VK_DESCRIPTOR_TYPE_SAMPLER:
-                        bank.samplers += binding.descriptorCount;
-                        break;
-                    case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-                        bank.textures += binding.descriptorCount;
-                        break;
-                    default:
-                        bank.sampled_images += binding.descriptorCount;
-                        break;
-                    }
-                }
-                bank.score = static_cast<int32_t>(bank.textures + bank.sampled_images + bank.samplers);
-                texture_table_allocator =
-                    descriptor_pool.Allocator(*layouts.texture_table_set, bank);
+                texture_table_allocator = descriptor_pool.Allocator(
+                    *layouts.texture_table_set, TextureTableBankInfo(table_bindings));
             }
             descriptor_update_template =
                 builder.CreateTemplate(set_layout, pipeline_layout, uses_push_descriptor);
@@ -1022,6 +1012,8 @@ GraphicsPipeline* GraphicsPipeline::Configure(bool is_indexed, bool is_indirect)
 
 GraphicsPipeline* GraphicsPipeline::ConfigureSelf(bool is_indexed, bool is_indirect,
                                                   bool reject_on_mismatch) {
+    buffer_cache.runtime.SetQuadProvokingVertex(reads_flat_inputs &&
+                                                ir_draw->raster->provoking_vertex_last != 0);
     if ((device.GetMaxVertexInputAttributes() < Maxwell::NumVertexAttributes ||
          device.GetMaxVertexInputBindings() < Maxwell::NumVertexArrays) &&
         buffer_cache.runtime.SetVertexBindingMap(vertex_input_mapping.bindings)) {
@@ -1726,26 +1718,8 @@ GraphicsPipeline* GraphicsPipeline::ConfigureImpl(bool is_indexed, bool is_indir
             victim->valid = false;
         }
     }
-    if (ScaleTrace::Active())
-    {
-        std::ofstream & log = ScaleTrace::output;
-        const Framebuffer * fb = texture_cache.GetFramebuffer();
-        const VkExtent2D extent = fb->RenderArea();
-        log << "DRAW " << std::dec << ++ScaleTrace::draw << " frame=" << (2 - ScaleTrace::remaining)
-            << " frag=" << std::hex << key.unique_hashes[5] << " pipeline=" << key.Hash()
-            << std::dec << " extent=" << extent.width << 'x' << extent.height
-            << " scaled=" << fb->IsRescaled() << " depth=" << (ir_draw->depth_stencil->depth_test != 0)
-            << '\n';
-        const std::array<VkImage, 9> images = fb->Images();
-        for (uint32_t i = 0; i < fb->NumImages(); ++i)
-            log << " RT " << i << ' ' << images[i] << '\n';
-        for (size_t i = 0; i < views.size(); ++i)
-        {
-            ImageView & view = texture_cache.GetImageView(views[i].id);
-            log << " TEX " << i << ' ' << view.ImageHandle() << " guest=" << std::hex << view.GpuAddr()
-                << std::dec << " size=" << view.size.width << 'x' << view.size.height
-                << " scaled=" << view.IsRescaled() << '\n';
-        }
+    if (ScaleTrace::Active()) {
+        TraceDraw(views);
     }
     if (!large_cache_hit) {
         texture_cache.CheckFeedbackLoop(views);
@@ -2923,26 +2897,8 @@ GraphicsPipeline* GraphicsPipeline::ConfigureVtg(bool is_indexed, bool is_indire
         render_area.words = {static_cast<float>(extent.width), static_cast<float>(extent.height)};
     }
     texture_cache.UpdateRenderTargets(false);
-    if (ScaleTrace::Active())
-    {
-        std::ofstream & log = ScaleTrace::output;
-        const Framebuffer * fb = texture_cache.GetFramebuffer();
-        const VkExtent2D extent = fb->RenderArea();
-        log << "DRAW " << std::dec << ++ScaleTrace::draw << " frame=" << (2 - ScaleTrace::remaining)
-            << " frag=" << std::hex << key.unique_hashes[5] << " pipeline=" << key.Hash()
-            << std::dec << " extent=" << extent.width << 'x' << extent.height
-            << " scaled=" << fb->IsRescaled() << " depth=" << (ir_draw->depth_stencil->depth_test != 0)
-            << '\n';
-        const std::array<VkImage, 9> images = fb->Images();
-        for (uint32_t i = 0; i < fb->NumImages(); ++i)
-            log << " RT " << i << ' ' << images[i] << '\n';
-        for (size_t i = 0; i < views.size(); ++i)
-        {
-            ImageView & view = texture_cache.GetImageView(views[i].id);
-            log << " TEX " << i << ' ' << view.ImageHandle() << " guest=" << std::hex << view.GpuAddr()
-                << std::dec << " size=" << view.size.width << 'x' << view.size.height
-                << " scaled=" << view.IsRescaled() << '\n';
-        }
+    if (ScaleTrace::Active()) {
+        TraceDraw(views);
     }
     texture_cache.CheckFeedbackLoop(views);
     ConfigureDraw(rescaling, render_area);
@@ -3227,6 +3183,27 @@ uint32_t GraphicsPipeline::ColorWriteMask() const {
     return ir_draw->blend->written_outputs & fragment_color_write_mask;
 }
 
+void GraphicsPipeline::TraceDraw(std::span<const VideoCommon::ImageViewInOut> views) {
+    std::ofstream & log = ScaleTrace::output;
+    const Framebuffer * fb = texture_cache.GetFramebuffer();
+    const VkExtent2D extent = fb->RenderArea();
+    log << "DRAW " << std::dec << ++ScaleTrace::draw << " frame=" << (2 - ScaleTrace::remaining)
+        << " frag=" << std::hex << key.unique_hashes[5] << " pipeline=" << key.Hash()
+        << std::dec << " extent=" << extent.width << 'x' << extent.height
+        << " scaled=" << fb->IsRescaled() << " depth=" << (ir_draw->depth_stencil->depth_test != 0)
+        << '\n';
+    const std::array<VkImage, 9> images = fb->Images();
+    for (uint32_t i = 0; i < fb->NumImages(); ++i)
+        log << " RT " << i << ' ' << images[i] << '\n';
+    for (size_t i = 0; i < views.size(); ++i)
+    {
+        ImageView & view = texture_cache.GetImageView(views[i].id);
+        log << " TEX " << i << ' ' << view.ImageHandle() << " guest=" << std::hex << view.GpuAddr()
+            << std::dec << " size=" << view.size.width << 'x' << view.size.height
+            << " scaled=" << view.IsRescaled() << '\n';
+    }
+}
+
 void GraphicsPipeline::RequestRenderPass() {
     const Framebuffer* const framebuffer = texture_cache.GetFramebuffer();
     uint32_t color_scratch_mask{};
@@ -3249,42 +3226,8 @@ void GraphicsPipeline::UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextu
     std::shared_ptr<std::vector<VkDescriptorImageInfo>> entries = std::make_shared<std::vector<VkDescriptorImageInfo>>();
     entries->reserve(num_runtime_image_elements + static_cast<size_t>(runtime_sampler_count));
     runtime_table_scales.clear();
-    ImageView& null_view = texture_cache.GetImageView(VideoCommon::NULL_IMAGE_VIEW_ID);
     for (const CompactStageInfo& info : stage_infos) {
-        for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
-            if (!desc.is_direct) {
-                continue;
-            }
-            const size_t start = entries->size();
-            entries->resize(start + desc.count, VkDescriptorImageInfo{
-                .imageView = null_view.Handle(desc.type),
-                .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
-            });
-            bool is_rescaled = false;
-            for (const auto& [index, id] : table.images) {
-                if (index >= desc.count) {
-                    break;
-                }
-                const ImageView& view = texture_cache.GetImageView(id);
-                const VkImageView handle = view.Handle(desc.type);
-                if (handle != VK_NULL_HANDLE &&
-                    !VideoCore::Surface::IsPixelFormatInteger(view.format)) {
-                    (*entries)[start + index].imageView = handle;
-                    is_rescaled |= texture_cache.IsRescaling(view);
-                }
-            }
-            runtime_table_scales.push_back(is_rescaled);
-        }
-        for (uint32_t index = 0; index < info.runtime_sampler_count; ++index) {
-            const VideoCommon::SamplerId id = index < table.samplers.size() ? table.samplers[index]
-                                                          : VideoCommon::NULL_SAMPLER_ID;
-            const Sampler& sampler = texture_cache.GetSampler(id);
-            entries->push_back({
-                .sampler = sampler.HasAddedAnisotropy() ? sampler.HandleWithDefaultAnisotropy()
-                                                        : sampler.Handle(),
-                .imageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-            });
-        }
+        AppendRuntimeTextureTable(texture_cache, info, table, *entries, runtime_table_scales);
     }
     texture_table_data = std::move(entries);
     runtime_table_version = table.version;
@@ -3499,24 +3442,8 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
             if (table_data) {
                 if (texture_table_set_version != table_version) {
                     texture_table_set = texture_table_allocator.Commit(texture_table_set_index);
-                    boost::container::small_vector<VkWriteDescriptorSet, 4> writes;
-                    const VkDescriptorImageInfo* entries{table_data->data()};
-                    for (const VkDescriptorSetLayoutBinding& binding : texture_table_bindings) {
-                        writes.push_back({
-                            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                            .pNext = nullptr,
-                            .dstSet = texture_table_set,
-                            .dstBinding = binding.binding,
-                            .dstArrayElement = 0,
-                            .descriptorCount = binding.descriptorCount,
-                            .descriptorType = binding.descriptorType,
-                            .pImageInfo = entries,
-                            .pBufferInfo = nullptr,
-                            .pTexelBufferView = nullptr,
-                        });
-                        entries += binding.descriptorCount;
-                    }
-                    device.GetLogical().UpdateDescriptorSets(writes, {});
+                    WriteTextureTableSet(device.GetLogical(), texture_table_set,
+                                         texture_table_bindings, *table_data);
                     texture_table_set_version = table_version;
                 }
                 if (runtime_image_count != 0) {
@@ -3879,8 +3806,9 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         .pAttachments = cb_attachments.data(),
         .blendConstants = {},
     };
-    const boost::container::static_vector<VkDynamicState, 29> dynamic_states = BuildGraphicsDynamicStates(
-        key.state, device.CanUseDepthBoundsDynamicState(), dynamic_topology);
+    const boost::container::static_vector<VkDynamicState, 31> dynamic_states = BuildGraphicsDynamicStates(
+        key.state, device.CanUseDepthBoundsDynamicState(), dynamic_topology,
+        device.SupportsDynamicDepthClip(), device.SupportsMixedSamples());
     const VkPipelineDynamicStateCreateInfo dynamic_state_ci{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
         .pNext = nullptr,

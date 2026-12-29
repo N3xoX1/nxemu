@@ -232,6 +232,45 @@ struct QueryCacheRuntime {
 #include "upload_reorder.inc"
 } // namespace Vulkan
 
+namespace Metal {
+using Vulkan::Scheduler;
+
+struct Buffer {
+    explicit Buffer(Scheduler& scheduler_) : scheduler{&scheduler_}, tracker{SIZE} {}
+    static constexpr uint64_t SIZE = 1 << 20;
+    Scheduler* scheduler;
+    VideoCommon::UsageTracker tracker;
+    uint64_t last_usage_tick{};
+    uint64_t previous_usage_tick{};
+    VkBuffer Handle() const { return VK_NULL_HANDLE; }
+    uint64_t SizeBytes() const { return SIZE; }
+    bool IsRegionUsed(uint64_t offset, uint64_t size) const noexcept;
+    void MarkUsage(uint64_t offset, uint64_t size) noexcept;
+    void TouchUsageTick() noexcept;
+};
+
+#include "metal_usage.inc"
+
+struct BufferCache {
+    Buffer& buffer;
+    std::mutex mutex;
+    bool CanObtainContinuousBuffer(DAddr, uint32_t, uint32_t) const { return true; }
+    std::pair<Buffer*, uint32_t> ObtainBuffer(DAddr address, uint32_t,
+                                              VideoCommon::ObtainBufferSynchronize,
+                                              VideoCommon::ObtainBufferOperation) {
+        return {&buffer, static_cast<uint32_t>(address)};
+    }
+    bool DependenciesEnabled() const { return false; }
+};
+
+struct Host : Vulkan::Host {
+    static void MarkCopied(Buffer&) {}
+};
+
+using AccelerateDMA =
+    VideoCommon::AccelerateDMACore<Host, BufferCache, Vulkan::TextureCache, Scheduler>;
+} // namespace Metal
+
 namespace {
 int failures = 0;
 
@@ -304,6 +343,17 @@ int main() {
         f.queries.SyncValues<Vulkan::StoredQueryValue>(values, VK_NULL_HANDLE);
         Check(!f.CanReorder(ADDRESS, 256), "stored query values", false,
               "an upload to the copied bytes must not pass the copy");
+    }
+    for (const bool out_of_memory : {false, true}) {
+        Vulkan::Scheduler scheduler;
+        Metal::Buffer buffer{scheduler};
+        Metal::BufferCache buffer_cache{buffer};
+        Vulkan::TextureCache texture_cache{{scheduler}, out_of_memory};
+        Metal::AccelerateDMA dma{buffer_cache, texture_cache, scheduler};
+        dma.DmaBufferImageCopy<true>(image_copy, buffer_operand, image_operand);
+        const std::array copies{VideoCommon::BufferCopy{0, ADDRESS, 256}};
+        Check(!VideoCommon::CanMoveUploadAhead(buffer, copies), "buffer to image on Metal",
+              out_of_memory, "an upload to the copied bytes must not pass the copy");
     }
     if (failures == 0) {
         std::puts("upload_reorder: all checks passed");

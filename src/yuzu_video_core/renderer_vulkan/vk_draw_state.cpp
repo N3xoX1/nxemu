@@ -52,6 +52,8 @@ struct DynamicScalars {
         LogicOpEnable = 1U << 10,
         DepthClampEnable = 1U << 11,
         DepthBiasEnable = 1U << 12,
+        DepthClipEnable = 1U << 13,
+        CoverageModulation = 1U << 14,
     };
     uint32_t present{};
     uint32_t enables{};
@@ -59,6 +61,7 @@ struct DynamicScalars {
     uint8_t depth_compare{};
     uint8_t front_face{};
     uint8_t logic_op{};
+    uint8_t coverage_modulation{};
 
     void SetEnable(uint32_t bit, bool enable) {
         present |= bit;
@@ -104,6 +107,13 @@ void RecordDynamicScalars(Scheduler& scheduler, const DynamicScalars& scalars) {
         }
         if ((present & DynamicScalars::DepthClampEnable) != 0) {
             cmdbuf.SetDepthClampEnableEXT((enables & DynamicScalars::DepthClampEnable) != 0);
+        }
+        if ((present & DynamicScalars::DepthClipEnable) != 0) {
+            cmdbuf.SetDepthClipEnableEXT((enables & DynamicScalars::DepthClipEnable) != 0);
+        }
+        if ((present & DynamicScalars::CoverageModulation) != 0) {
+            cmdbuf.SetCoverageModulationModeNV(
+                static_cast<VkCoverageModulationModeNV>(scalars.coverage_modulation));
         }
         if ((present & DynamicScalars::DepthBiasEnable) != 0) {
             cmdbuf.SetDepthBiasEnableEXT((enables & DynamicScalars::DepthBiasEnable) != 0);
@@ -320,8 +330,9 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
     UpdateScissorsState(*blocks.viewports);
     if (state_tracker.TouchDepthBias()) {
         float units = raster.depth_bias_constant;
-        if (!device.SupportsD24DepthBuffer() && IR::IsD24(blocks.targets->depth_format)) {
-            units = IR::D24DepthBiasUnits(units, program_id);
+        if (videoSettings.ignore_d24_depth_bias && !device.SupportsD24DepthBuffer() &&
+            IR::IsD24(blocks.targets->depth_format)) {
+            units = 0.0f;
         }
         scheduler.Record([units, clamp = raster.depth_bias_clamp,
                           slope = raster.depth_bias_slope](vk::CommandBuffer cmdbuf) {
@@ -411,7 +422,19 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
                     scalars.SetEnable(DynamicScalars::LogicOpEnable, blend.logic_op_enable != 0);
                 }
                 if (state_tracker.TouchDepthClampEnable()) {
-                    scalars.SetEnable(DynamicScalars::DepthClampEnable, raster.depth_clamp != 0);
+                    // Otherwise Vulkan clips exactly when it does not clamp
+                    const bool separate_clip = device.SupportsDynamicDepthClip();
+                    scalars.SetEnable(DynamicScalars::DepthClampEnable,
+                                      separate_clip ? raster.clamp_pixel_depth != 0
+                                                    : raster.depth_clamp != 0);
+                    if (separate_clip) {
+                        scalars.SetEnable(DynamicScalars::DepthClipEnable, raster.clip_depth != 0);
+                    }
+                }
+                if (state_tracker.TouchCoverageModulation() && device.SupportsMixedSamples()) {
+                    // Same values in both enumerations
+                    scalars.present |= DynamicScalars::CoverageModulation;
+                    scalars.coverage_modulation = static_cast<uint8_t>(raster.coverage_modulation);
                 }
             }
         }

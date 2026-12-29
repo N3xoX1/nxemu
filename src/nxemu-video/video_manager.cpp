@@ -7,7 +7,6 @@
 #include "yuzu_video_core/shader_profile.h"
 #include "yuzu_video_core/shader_profile_identity.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
 #include "video_settings.h"
 #include "yuzu_video_core/capture.h"
 #include "yuzu_video_core/capture/gpu_capture.h"
@@ -957,11 +956,6 @@ void VideoManager::SyncpointRegisterGuestAction(uint32_t fence_id, uint32_t targ
     impl->m_host1x->GetSyncpointManager().RegisterGuestAction(fence_id, target_value, [operation, userData, slot]() {
         operation(slot, userData);
     });
-}
-
-bool VideoManager::WaitHost(uint32_t syncpoint_id, uint32_t expected_value, std::stop_token stop)
-{
-    return impl->m_host1x->GetSyncpointManager().WaitHost(syncpoint_id, expected_value, stop);
 }
 
 

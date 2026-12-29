@@ -313,6 +313,24 @@ if(NOT MSVC)
     nxemu_unit_test(test_fast_copy_sanitized)
 endif()
 
+# Host1x method bounds, VP9 carries, software blitter formats and quad tables.
+add_executable(test_engine_inputs engine_inputs/engines.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/cdma_pusher.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/engines/sw_blitter/converter.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video/video_settings.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video/video_enum_strings.cpp")
+target_include_directories(test_engine_inputs PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/src/nxemu-video"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost"
+    $<TARGET_PROPERTY:video_core,INCLUDE_DIRECTORIES>)
+target_link_libraries(test_engine_inputs PRIVATE nxemu_test_support video_core)
+if(NOT MSVC)
+    target_compile_options(test_engine_inputs PRIVATE
+        -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    target_link_options(test_engine_inputs PRIVATE -fsanitize=address,undefined)
+endif()
+nxemu_unit_test(test_engine_inputs)
+
 # Compile the production integer folding pass and IR with sanitizers as well as the test.
 add_library(shader_test_ir STATIC)
 foreach(source attribute basic_block condition flow_test ir_emitter microinstruction opcodes patch program type value)
@@ -347,11 +365,34 @@ add_executable(test_session_lifecycle
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/host1x/syncpoint_manager.cpp")
 target_include_directories(test_session_lifecycle PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_session_lifecycle PRIVATE Threads::Threads)
+target_compile_options(test_session_lifecycle PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
 if(NOT MSVC)
     target_compile_options(test_session_lifecycle PRIVATE -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(test_session_lifecycle PRIVATE -fsanitize=address,undefined)
 endif()
 nxemu_unit_test(test_session_lifecycle)
+
+# An avatar that is not an image, a time buffer without room and cache storages with an index.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(_avatar_generated "${CMAKE_CURRENT_BINARY_DIR}/guest_service_inputs")
+add_custom_command(OUTPUT "${_avatar_generated}/avatar.inc"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${_avatar_generated}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/guest_service_inputs/extract.py"
+        "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/service/acc/acc.cpp" "${_avatar_generated}/avatar.inc"
+    DEPENDS guest_service_inputs/extract.py "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/service/acc/acc.cpp"
+    VERBATIM)
+set(_loader_files "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys")
+add_executable(test_guest_service_inputs guest_service_inputs/inputs.cpp "${_avatar_generated}/avatar.inc"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/service/psc/time/time_zone.cpp"
+    "${CMAKE_SOURCE_DIR}/src/3rd_party/tz/tz.cpp" "${_loader_files}/savedata_factory.cpp"
+    "${_loader_files}/save_journal.cpp" "${_loader_files}/save_transaction.cpp"
+    "${_loader_files}/vfs/vfs.cpp" "${_loader_files}/vfs/vfs_real.cpp"
+    "${_loader_files}/vfs/vfs_types.cpp")
+target_include_directories(test_guest_service_inputs PRIVATE "${_avatar_generated}"
+    $<TARGET_PROPERTY:nxemu-os,INCLUDE_DIRECTORIES> "${CMAKE_SOURCE_DIR}/src/nxemu-loader")
+target_link_libraries(test_guest_service_inputs PRIVATE nxemu_test_support yuzu_common common fmt::fmt Threads::Threads)
+nxemu_unit_test(test_guest_service_inputs)
 
 add_executable(test_parallel_unswizzle parallel_unswizzle/unswizzle.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/textures/decoders.cpp")
@@ -412,6 +453,17 @@ add_executable(test_query_pending_results query_fences/pending_results.cpp)
 target_include_directories(test_query_pending_results PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_compile_features(test_query_pending_results PRIVATE cxx_std_20)
 nxemu_unit_test(test_query_pending_results LINUX)
+
+# The production query cache: a CPU read next to a report the GPU thread is still protecting
+add_executable(test_query_result_protection query_fences/result_protection.cpp
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video/video_settings.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video/video_enum_strings.cpp")
+target_include_directories(test_query_result_protection PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/src/nxemu-video"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
+target_link_libraries(test_query_result_protection PRIVATE nxemu_test_support video_core
+    Threads::Threads)
+nxemu_unit_test(test_query_result_protection)
 
 add_executable(test_startup_wait session_lifecycle/startup_wait.cpp)
 target_include_directories(test_startup_wait PRIVATE "${CMAKE_SOURCE_DIR}/src")
@@ -623,7 +675,7 @@ add_executable(test_nce_svc_range nce_svc_range/svc_range.cpp
     "${CMAKE_SOURCE_DIR}/src/nxemu-cpu/nce/patcher.cpp"
     "${CMAKE_SOURCE_DIR}/src/nxemu-cpu/nce/decode.cpp")
 target_include_directories(test_nce_svc_range BEFORE PRIVATE
-    "${CMAKE_CURRENT_SOURCE_DIR}/nce_svc_range/stubs" "${CMAKE_SOURCE_DIR}/src/nxemu-cpu"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-cpu"
     "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/oaknut/include"
     "${CMAKE_SOURCE_DIR}/external/dynarmic/src" "${CMAKE_SOURCE_DIR}/external/mcl/include"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
@@ -733,6 +785,12 @@ add_executable(test_spirv_barrier_outputs spirv_barrier_outputs/barrier_outputs.
 target_include_directories(test_spirv_barrier_outputs PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_spirv_barrier_outputs PRIVATE nxemu_test_support shader_recompiler yuzu_common)
 nxemu_unit_test(test_spirv_barrier_outputs)
+
+# Undefined values that two ifs in a row on one condition leave: a crash in NVIDIA's compiler.
+add_executable(test_spirv_chained_undef spirv_chained_undef/chained_undef.cpp)
+target_include_directories(test_spirv_chained_undef PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_spirv_chained_undef PRIVATE nxemu_test_support shader_recompiler yuzu_common)
+nxemu_unit_test(test_spirv_chained_undef)
 
 # Compute write tracking: merge placement and decorations of interned array types.
 # Shader analysis stops on its own: branch table walks, programs with no end, exponential inlining.
@@ -858,13 +916,16 @@ set(_upload_reorder_dir "${CMAKE_CURRENT_BINARY_DIR}/upload_reorder")
 set(_upload_reorder_vulkan "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan")
 file(MAKE_DIRECTORY "${_upload_reorder_dir}")
 add_custom_command(OUTPUT "${_upload_reorder_dir}/upload_reorder.inc" "${_upload_reorder_dir}/image_copy.inc"
+        "${_upload_reorder_dir}/metal_usage.inc"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/upload_reorder/extract.py"
         "${CMAKE_SOURCE_DIR}" "${_upload_reorder_dir}/upload_reorder.inc"
     DEPENDS upload_reorder/extract.py "${_upload_reorder_vulkan}/vk_buffer_cache.cpp"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/accelerate_dma.h" "${_upload_reorder_vulkan}/vk_query_cache.cpp"
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_metal/mtl_buffer_cache.cpp"
     VERBATIM)
 add_executable(test_upload_reorder upload_reorder/upload_reorder.cpp
-    "${_upload_reorder_dir}/upload_reorder.inc" "${_upload_reorder_dir}/image_copy.inc")
+    "${_upload_reorder_dir}/upload_reorder.inc" "${_upload_reorder_dir}/image_copy.inc"
+    "${_upload_reorder_dir}/metal_usage.inc")
 target_include_directories(test_upload_reorder PRIVATE "${_upload_reorder_dir}"
     "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_upload_reorder PRIVATE nxemu_test_support Vulkan::Headers)

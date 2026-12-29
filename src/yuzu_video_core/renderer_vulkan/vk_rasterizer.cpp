@@ -12,6 +12,7 @@
 #include "yuzu_video_core/renderer_vulkan/present/scale_capture.h"
 #include <optional>
 
+#include "yuzu_video_core/renderer_vulkan/draw_params.h"
 #include "yuzu_video_core/renderer_vulkan/renderer_vulkan.h"
 
 #include "common/asserts.h"
@@ -29,7 +30,7 @@
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pipeline.h"
@@ -87,36 +88,12 @@ struct IndexedDrawBatch {
     }
 };
 
-struct DrawParams {
-    uint32_t base_instance;
-    uint32_t num_instances;
-    uint32_t base_vertex;
-    uint32_t num_vertices;
-    uint32_t first_index;
-    bool is_indexed;
-};
-
-DrawParams MakeDrawParams(const VideoCommon::IR::DrawArgs& args) {
-    DrawParams params{
-        .base_instance = args.base_instance,
-        .num_instances = args.instance_count,
-        .base_vertex = args.indexed != 0 ? static_cast<uint32_t>(args.base_vertex) : args.first,
-        .num_vertices = args.count,
-        .first_index = args.indexed != 0 ? args.first : 0,
-        .is_indexed = args.indexed != 0,
+Region2D ToRegion(const VkRect2D& rect) {
+    return {
+        Offset2D{.x = rect.offset.x, .y = rect.offset.y},
+        Offset2D{.x = rect.offset.x + static_cast<int32_t>(rect.extent.width),
+                 .y = rect.offset.y + static_cast<int32_t>(rect.extent.height)},
     };
-    // 6 triangle vertices per quad, base vertex is part of the index
-    // See BindQuadIndexBuffer for more details
-    if (args.topology == VideoCommon::IR::Topology::Quads) {
-        params.num_vertices = (params.num_vertices / 4) * 6;
-        params.base_vertex = 0;
-        params.is_indexed = true;
-    } else if (args.topology == VideoCommon::IR::Topology::QuadStrip) {
-        params.num_vertices = (params.num_vertices - 2) / 2 * 6;
-        params.base_vertex = 0;
-        params.is_indexed = true;
-    }
-    return params;
 }
 
 } // Anonymous namespace
@@ -702,12 +679,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
             }
         } else {
             const uint8_t color_mask = static_cast<uint8_t>(command.color_mask);
-            Region2D dst_region = {
-                Offset2D{.x = clear_rect.rect.offset.x, .y = clear_rect.rect.offset.y},
-                Offset2D{.x = clear_rect.rect.offset.x +
-                              static_cast<int32_t>(clear_rect.rect.extent.width),
-                         .y = clear_rect.rect.offset.y +
-                              static_cast<int32_t>(clear_rect.rect.extent.height)}};
+            const Region2D dst_region = ToRegion(clear_rect.rect);
             if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
                 for (uint32_t layer = 0; layer < clear_rect.layerCount; ++layer) {
                     const Framebuffer* clear_framebuffer = texture_cache.GetClearFramebuffer(
@@ -740,11 +712,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
     const VideoCommon::IR::DepthStencilBlock::Face& stencil = ir_draw->depth_stencil->front;
     if (use_stencil && framebuffer->HasAspectStencilBit() && stencil.write_mask != 0xFF &&
         stencil.write_mask != 0) {
-        Region2D dst_region = {
-            Offset2D{.x = clear_rect.rect.offset.x, .y = clear_rect.rect.offset.y},
-            Offset2D{.x = clear_rect.rect.offset.x + static_cast<int32_t>(clear_rect.rect.extent.width),
-                     .y = clear_rect.rect.offset.y +
-                          static_cast<int32_t>(clear_rect.rect.extent.height)}};
+        const Region2D dst_region = ToRegion(clear_rect.rect);
         if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
             for (uint32_t layer = 0; layer < clear_rect.layerCount; ++layer) {
                 const Framebuffer* clear_framebuffer = texture_cache.GetClearFramebuffer(

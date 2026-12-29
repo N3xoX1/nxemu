@@ -89,7 +89,7 @@
     <ClInclude Include="shader_profile_compact.h" />
     <ClInclude Include="shader_profile_guest_state.h" />
     <ClInclude Include="shader_profile_journal.h" />
-    <ClInclude Include="renderer_vulkan\guest_pipeline_recorder.h" />
+    <ClInclude Include="guest_pipeline_recorder.h" />
     <ClInclude Include="pipeline_cache_store.h" />
     <ClInclude Include="shader_profile_audit.h" />
     <ClInclude Include="shader_profile_location.h" />
@@ -160,7 +160,6 @@
     <ClInclude Include="control\channel_state.h" />
     <ClInclude Include="control\channel_state_cache.h" />
     <ClInclude Include="control\scheduler.h" />
-    <ClInclude Include="delayed_destruction_ring.h" />
     <ClInclude Include="dirty_flags.h" />
     <ClInclude Include="dma_pusher.h" />
     <ClInclude Include="engines\algorithm.h" />
@@ -235,7 +234,7 @@
     <ClInclude Include="renderer_null\null_rasterizer.h" />
     <ClInclude Include="renderer_null\renderer_null.h" />
     <ClInclude Include="renderer_vulkan\blit_image.h" />
-    <ClInclude Include="renderer_vulkan\fixed_pipeline_state.h" />
+    <ClInclude Include="guest_pipeline_state.h" />
     <ClInclude Include="renderer_vulkan\ir_to_vk.h" />
     <ClInclude Include="renderer_vulkan\maxwell_to_vk.h" />
     <ClInclude Include="renderer_vulkan\pipeline_helper.h" />
@@ -261,9 +260,11 @@
     <ClInclude Include="renderer_vulkan\vk_compute_pass.h" />
     <ClInclude Include="renderer_vulkan\vk_depth_stencil_download.h" />
     <ClInclude Include="descriptor_lookup.h" />
-    <ClInclude Include="renderer_vulkan\numeric_type_variants.h" />
+    <ClInclude Include="numeric_type_variants.h" />
     <ClInclude Include="renderer_vulkan\descriptor_limits.h" />
     <ClInclude Include="renderer_vulkan\descriptor_payload.h" />
+    <ClInclude Include="renderer_vulkan\draw_params.h" />
+    <ClInclude Include="renderer_vulkan\quad_index_table.h" />
     <ClInclude Include="cbuf_size_dependencies.h" />
     <ClInclude Include="renderer_vulkan\vk_compute_pipeline.h" />
     <ClInclude Include="renderer_vulkan\vk_descriptor_pool.h" />
@@ -409,7 +410,7 @@
     <ClCompile Include="renderer_vulkan\blit_image.cpp">
       <ObjectFileName>$(IntDir)/renderer_vulkan/blit_image.cpp.obj</ObjectFileName>
     </ClCompile>
-    <ClCompile Include="renderer_vulkan\fixed_pipeline_state.cpp" />
+    <ClCompile Include="guest_pipeline_state.cpp" />
     <ClCompile Include="renderer_vulkan\maxwell_to_vk.cpp" />
     <ClCompile Include="renderer_vulkan\pipeline_statistics.cpp" />
     <ClCompile Include="renderer_vulkan\present\filters.cpp" />

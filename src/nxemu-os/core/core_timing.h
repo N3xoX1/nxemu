@@ -17,7 +17,7 @@
 
 #include <cstdint>
 #include "common/thread.h"
-#include "yuzu_common/wall_clock.h"
+#include "core/wall_clock.h"
 
 #include <nxemu-module-spec/cpu.h>
 #include "core/shared_cpu_clock.h"

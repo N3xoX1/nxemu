@@ -29,7 +29,6 @@
 #include "common/div_ceil.h"
 #include "common/scratch_buffer.h"
 #include "yuzu_video_core/compatible_formats.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/surface.h"

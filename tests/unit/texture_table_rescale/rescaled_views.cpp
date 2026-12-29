@@ -686,12 +686,92 @@ void OversizedTarget() {
           "a target of the largest size is bound");
 }
 
+/// The collector drops a target that smaller images drawn later overlap. What they do not cover is
+/// only in the target.
+void EvictOverlap(uint32_t piece_width, uint32_t pieces, bool covered) {
+    Fixture f;
+    videoSettings.resolution_info = {};
+    const auto draw = [&f](GPUVAddr address, uint32_t width, uint32_t height) {
+        f.targets.colors[0] =
+            Fixture::MakeSurface(address, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+        f.targets.colors[0].width = width;
+        f.targets.colors[0].height = height;
+        f.BindTargets();
+    };
+    constexpr uint64_t block_row = uint64_t{WIDTH} * 4 * NATIVE_HEIGHT;
+    draw(SHARED_ADDRESS, WIDTH, TARGET_HEIGHT);
+    // The last block rows first: the target begins with the bytes nothing else covers
+    for (uint32_t piece = 0; piece < pieces; ++piece) {
+        draw(SHARED_ADDRESS + block_row * (2 - piece), piece_width, NATIVE_HEIGHT);
+    }
+    f.UnbindTargets();
+    Check(f.cache->IsRegionGpuModified(SHARED_ADDRESS, 0x1000), "the target is only in the GPU");
+    f.memory.physical.bytes[SHARED_ADDRESS] = 0;
+    TestBackend::Image::downloads = 0;
+    f.runtime.finishes = 0;
+    for (uint32_t frame = 0; frame < 400; ++frame) {
+        f.cache->TickFrame();
+    }
+    const bool written_back =
+        f.memory.physical.bytes[SHARED_ADDRESS] == TestBackend::Image::HOST_CONTENTS;
+    if (covered) {
+        Check(TestBackend::Image::downloads == 0 && !written_back,
+              "a target newer images cover is dropped without a readback");
+    } else {
+        Check(written_back, "the only copy of a target survives the collector");
+        Check(!f.cache->IsRegionGpuModified(SHARED_ADDRESS, 0x1000), "the target is dropped after that");
+        Check(TestBackend::Image::downloads == 1, "it is read back once");
+    }
+    Check(f.runtime.finishes == 0, "the collector does not wait for the GPU");
+}
+
+void EvictedOverlap() {
+    EvictOverlap(WIDTH / 2, 2, false);
+}
+
+void EvictedCoveredOverlap() {
+    EvictOverlap(WIDTH, 3, true);
+}
+
+/// Evicting a texture updates the shared memory account right away and counts a later re-upload.
+void EvictedReuploadAndAccount() {
+    Fixture f;
+    videoSettings.resolution_info = {};
+    VideoCommon::MemoryUsageAccount account;
+    account.Configure(4ULL << 30, false);
+    account.SetBufferBytes(100ULL << 20);
+    f.cache->SetMemoryUsageAccount(&account);
+
+    TICEntry texture = MakeLinearTexture(64, 64, 256);
+    f.WriteTexture(0, texture);
+    f.LookUpTexture(0);
+    f.cache->TickFrame();
+    const uint64_t usage_before = account.CurrentUsage();
+    Check(usage_before > (100ULL << 20), "texture and buffer bytes are both counted once");
+
+    // Advance past the 300-frame normal eviction window so the collector evicts the idle texture.
+    for (uint32_t frame = 0; frame < 350; ++frame) {
+        f.cache->TickFrame();
+    }
+    const VideoCommon::EvictionReuploadCounter::Stats after_evict = f.cache->EvictionStats();
+    Check(after_evict.evictions >= 1 && after_evict.reuploads == 0,
+          "the collector records the texture eviction");
+    Check(account.CurrentUsage() < usage_before && account.CurrentUsage() == (100ULL << 20),
+          "the shared account reflects the texture eviction for the buffer cache");
+
+    // Sampling the same guest texture again forces a re-upload and increments the counter.
+    f.LookUpTexture(0);
+    const VideoCommon::EvictionReuploadCounter::Stats after_reupload = f.cache->EvictionStats();
+    Check(after_reupload.reuploads == 1 && after_reupload.reuploaded_bytes > 0,
+          "re-uploading an evicted texture increments the re-upload counter");
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 19> SCENARIOS{{
+constexpr std::array<Scenario, 22> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -711,11 +791,20 @@ constexpr std::array<Scenario, 19> SCENARIOS{{
     {"wrapped_size", WrappedSize},
     {"oversized_target", OversizedTarget},
     {"read_back_target", ReadBackTarget},
+    {"evicted_overlap", EvictedOverlap},
+    {"evicted_covered_overlap", EvictedCoveredOverlap},
+    {"evicted_reupload_and_account", EvictedReuploadAndAccount},
 }};
 
 } // namespace
 
 int main(int argc, char** argv) {
+    // The caches only count evictions for the memory profile
+#ifdef _WIN32
+    _putenv_s("NXEMU_MEMORY_PROFILE", "1");
+#else
+    setenv("NXEMU_MEMORY_PROFILE", "1", 1);
+#endif
     for (const Scenario& scenario : SCENARIOS) {
         if (argc > 1 && std::string_view{argv[1]} != scenario.name) {
             continue;

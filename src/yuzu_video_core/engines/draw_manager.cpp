@@ -125,8 +125,9 @@ void DrawManager::DrawEnd(uint32_t instances, bool force_draw) {
         draw_indexed = false;
         break;
     case DrawMode::InlineIndex: {
+        // The first index of the registers is one of the buffer in memory, not of the inline indices
         DrawArgs args = VideoCommon::IR::LowerIndexedDraw(
-            Topology(topology), regs.index_buffer, regs.index_buffer.first,
+            Topology(topology), regs.index_buffer, 0,
             static_cast<uint32_t>(inline_indices.size()), regs.global_base_vertex_index,
             regs.global_base_instance_index, instances);
         args.index_format = VideoCommon::IR::IndexFormat::U32;
@@ -136,6 +137,9 @@ void DrawManager::DrawEnd(uint32_t instances, bool force_draw) {
         }
         maxwell3d.FrontDraw(args, inline_indices);
         inline_indices.clear();
+        // The next draw may keep the instance id, which leaves the mode as it is
+        draw_mode = DrawMode::General;
+        draw_indexed = false;
         break;
     }
     }

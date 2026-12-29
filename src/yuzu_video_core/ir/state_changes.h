@@ -42,6 +42,7 @@ enum class StateGroup : std::uint8_t {
     PrimitiveRestart,
     RestartIndex,
     SampleCounter,
+    CoverageModulation,
     RasterPipeline, ///< the rest of the block, part of the pipeline everywhere
     // Depth stencil
     StencilValues, ///< references and masks
@@ -138,11 +139,6 @@ struct StateChanges {
         AddIf(buffer, StateGroup::VertexBuffers);
         // Pipelines can also depend on which buffers are there
         AddIf(stride || (from.address != 0) != (to.address != 0), StateGroup::VertexStrides);
-    }
-    /// The part about the blocks of a kind
-    StateChanges Only(BlockKind kind) const {
-        return {groups & GroupsOf(kind),
-                kind == BlockKind::VertexBuffers ? vertex_buffers : 0U, 0};
     }
     bool Covers(const StateChanges& other) const {
         return (other.groups & ~groups) == 0 && (other.vertex_buffers & ~vertex_buffers) == 0;

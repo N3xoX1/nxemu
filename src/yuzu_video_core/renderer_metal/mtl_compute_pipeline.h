@@ -19,7 +19,7 @@
 #include "yuzu_video_core/texture_cache/texture_cache_base.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
-#include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
+#include "yuzu_video_core/numeric_type_variants.h"
 
 namespace VideoCommon::IR {
 struct ComputeCommand;
@@ -127,7 +127,7 @@ public:
             if (id == VideoCommon::NULL_IMAGE_VIEW_ID) {
                 return expected;
             }
-            return Vulkan::PixelFormatNumericType(format_at(id));
+            return VideoCommon::PixelFormatNumericType(format_at(id));
         };
         if (numeric_variants->Matches(type_at)) {
             return this;
@@ -166,7 +166,7 @@ private:
     std::atomic<bool> is_built{false};
     std::atomic<bool> build_failed{false};
 
-    struct NumericVariants : Vulkan::NumericTypeVariantCache<ComputePipeline> {
+    struct NumericVariants : VideoCommon::NumericTypeVariantCache<ComputePipeline> {
         NumericVariantBuilder builder;
     };
     std::unique_ptr<NumericVariants> numeric_variants;

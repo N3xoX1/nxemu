@@ -194,6 +194,29 @@ void TestDraws() {
     Check(calls.size() == 2 && calls[1].args.indexed == 0 && calls[1].indices.empty(),
           "inline indices outlived their draw");
 
+    // They start at 0, whatever the last indexed draw used, and a draw that keeps the instance id
+    // after them is not theirs
+    e.Begin(Topo::Triangles);
+    e.Indices(100, 6);
+    e.End();
+    e.Begin(Topo::Triangles);
+    for (const uint32_t index : {0u, 1u, 2u}) {
+        e.Write(MAXWELL3D_REG_INDEX(draw_inline_index), index);
+    }
+    e.End();
+    e.Begin(Topo::Triangles, InstanceId::Unchanged);
+    e.Vertices(7, 9);
+    e.End();
+    calls = e.Run();
+    Check(calls.size() == 3 && calls[0].args.first == 100 && calls[0].args.count == 6,
+          "an indexed draw starts at the first index of the registers");
+    Check(calls.size() == 3 && calls[1].args.first == 0 && calls[1].args.count == 3 &&
+              calls[1].indices.size() == 3 * sizeof(uint32_t),
+          "inline indices start at the first index of the registers");
+    Check(calls.size() == 3 && calls[2].args.indexed == 0 && calls[2].args.first == 7 &&
+              calls[2].args.count == 9,
+          "a vertex draw after inline indices is one of them");
+
     // A register replaces the topology
     e.Write(MAXWELL3D_REG_INDEX(primitive_topology_control),
             static_cast<uint32_t>(Regs::PrimitiveTopologyControl::UseSeparateState));

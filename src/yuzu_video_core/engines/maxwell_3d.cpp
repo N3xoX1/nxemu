@@ -148,12 +148,10 @@ void Maxwell3D::InitializeRegisterDefaults()
     regs.gl_front_face = Regs::FrontFace::CounterClockWise;
     regs.gl_cull_face = Regs::CullFace::Back;
 
-    // TODO(Rodrigo): Most games do not set a point size. I think this is a case of a
-    // register carrying a default value. Assume it's OpenGL's default (1).
+    // Most games do not write point_size and expect OpenGL's default (1.0).
     regs.point_size = 1.0f;
 
-    // TODO(bunnei): Some games do not initialize the color masks (e.g. Sonic Mania). Assuming a
-    // default of enabled fixes rendering here.
+    // Some games (e.g. Sonic Mania) do not initialize color masks and expect them enabled.
     for (Regs::ColorMask & color_mask : regs.color_mask)
     {
         color_mask.R.Assign(1);

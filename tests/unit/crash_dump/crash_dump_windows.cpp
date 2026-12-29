@@ -17,8 +17,8 @@
 #include <dbghelp.h>
 
 #include "module_common/log.h"
+#include "nxemu-core/crash_dump.h"
 #include "nxemu-core/logging/backend.h"
-#include "yuzu_common/crash_dump.h"
 
 // A heap that a crash left damaged: this thread cannot allocate any more, or not for a while.
 static thread_local bool damaged_heap = false;

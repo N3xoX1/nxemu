@@ -10,7 +10,7 @@
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
 
 namespace Vulkan {
@@ -65,6 +65,7 @@ Flags MakeInvalidationFlags(const DynamicFeatures& features) {
         if (features.has_extended_dynamic_state_3_enables) {
             flags[LogicOpEnable] = true;
             flags[DepthClampEnable] = true;
+            flags[CoverageModulation] = true;
         }
     }
     if (features.has_dynamic_vertex_input) {
@@ -93,6 +94,7 @@ GroupFlags MakeGroupFlags() {
     set(IR::StateGroup::CullMode, {CullMode});
     set(IR::StateGroup::FrontFace, {FrontFace});
     set(IR::StateGroup::DepthClamp, {DepthClampEnable, StateEnable});
+    set(IR::StateGroup::CoverageModulation, {CoverageModulation, StateEnable});
     set(IR::StateGroup::Discard, {RasterizerDiscardEnable, StateEnable});
     set(IR::StateGroup::PrimitiveRestart, {PrimitiveRestartEnable, StateEnable});
     set(IR::StateGroup::StencilValues,
@@ -176,7 +178,8 @@ IR::GroupMask StateTracker::DynamicGroups(const DynamicFeatures& features) {
     }
     if (features.has_extended_dynamic_state_3_enables) {
         groups |= IR::GroupBit(IR::StateGroup::LogicOpEnable) |
-                  IR::GroupBit(IR::StateGroup::DepthClamp);
+                  IR::GroupBit(IR::StateGroup::DepthClamp) |
+                  IR::GroupBit(IR::StateGroup::CoverageModulation);
     }
     if (features.has_dynamic_vertex_input) {
         groups |= IR::GroupBit(IR::StateGroup::VertexInput);

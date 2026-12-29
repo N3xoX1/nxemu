@@ -94,14 +94,6 @@ void SyncpointManager::IncrementCompleted(uint32_t syncpoint_id) {
     Increment(syncpoints_completed[syncpoint_id], wait_completed_cv, completion_action_storage[syncpoint_id]);
 }
 
-bool SyncpointManager::WaitHost(uint32_t id, uint32_t value, std::stop_token stop)
-{
-    if (id >= NUM_MAX_SYNCPOINTS) {
-        return true;
-    }
-    return WaitOrStop(syncpoints_host[id], host_action_storage[id], value, stop);
-}
-
 bool SyncpointManager::WaitCompleted(uint32_t id, uint32_t value, std::stop_token stop)
 {
     if (id >= NUM_MAX_SYNCPOINTS) {

@@ -15,6 +15,7 @@
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/nvdrv/core/container.h"
 #include "core/hle/service/nvdrv/core/syncpoint_manager.h"
+#include "core/hle/service/nvdrv/core/syncpoint_stoppable_wait.h"
 #include "core/hle/service/nvdrv/devices/ioctl_serialization.h"
 #include "core/hle/service/nvdrv/devices/nvhost_ctrl.h"
 #include "module_common/assert_format.h"
@@ -239,8 +240,8 @@ NvResult nvhost_ctrl::IocCtrlEventWait(IocCtrlEventWaitParams& params, bool is_a
         if (events[slot].fails > 2) {
             {
                 auto lk = system.StallApplication();
-                if (!system.GetVideo().WaitHost(fence_id, target_value,
-                                               system.GetShutdownToken())) {
+                if (!NvCore::WaitForSyncpointUnlessStopped(system.GetVideo(), fence_id, target_value,
+                                                           system.GetShutdownToken())) {
                     return NvResult::Timeout;
                 }
                 system.UnstallApplication();

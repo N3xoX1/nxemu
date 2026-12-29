@@ -28,7 +28,7 @@
 #include "nxemu-core/logging/log_entry.h"
 #include "nxemu-core/logging/text_formatter.h"
 #ifdef _WIN32
-#include "yuzu_common/crash_dump.h"
+#include "nxemu-core/crash_dump.h"
 #include "yuzu_common/string_util.h"
 #endif
 #include "common/bounded_threadsafe_queue.h"

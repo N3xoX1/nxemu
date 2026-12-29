@@ -190,20 +190,26 @@ void PipelineStates() {
     for (bool extended : {false, true}) {
         for (bool dynamic : {false, true}) {
             for (bool depth : {false, true}) {
-                Vulkan::FixedPipelineState state{};
+                VideoCommon::FixedPipelineState state{};
                 state.extended_dynamic_state.Assign(extended);
                 state.extended_dynamic_state_2.Assign(extended);
                 state.extended_dynamic_state_2_extra.Assign(extended);
                 state.extended_dynamic_state_3_blend.Assign(extended);
                 state.extended_dynamic_state_3_enables.Assign(extended);
                 state.dynamic_vertex_input.Assign(dynamic);
-                const auto dynamic_states = Vulkan::BuildGraphicsDynamicStates(state, depth, extended);
+                const auto dynamic_states = Vulkan::BuildGraphicsDynamicStates(state, depth, extended, depth, depth);
                 Require(std::count(dynamic_states.begin(), dynamic_states.end(),
                                    VK_DYNAMIC_STATE_VERTEX_INPUT_EXT) == (dynamic ? 1 : 0),
                         "vertex input declaration independent of extended state");
                 Require(std::count(dynamic_states.begin(), dynamic_states.end(),
                                    VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE_EXT) ==
                         (extended ? 1 : 0), "dynamic stride declaration");
+                Require(std::count(dynamic_states.begin(), dynamic_states.end(),
+                                   VK_DYNAMIC_STATE_DEPTH_CLIP_ENABLE_EXT) ==
+                        (extended && depth ? 1 : 0), "dynamic depth clip declaration");
+                Require(std::count(dynamic_states.begin(), dynamic_states.end(),
+                                   VK_DYNAMIC_STATE_COVERAGE_MODULATION_MODE_NV) ==
+                        (extended && depth ? 1 : 0), "dynamic coverage modulation declaration");
             }
         }
     }

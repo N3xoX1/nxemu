@@ -4,7 +4,7 @@
 #include "yuzu_video_core/shader_profile_limits.h"
 #include "yuzu_video_core/shader_profile_provenance.h"
 #include "yuzu_video_core/pipeline_cache_store.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/shader_profile_codec.h"
 #include "yuzu_video_core/shader_profile_compact.h"
 #include "yuzu_video_core/shader_profile_discovery.h"
@@ -22,6 +22,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <unordered_set>
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -231,7 +232,7 @@ std::string Normalize(std::string key, const Masks & dependencies, const VertexI
     for (size_t i = 0; i < 6; ++i)
         pool |= (DependencyMask(dependencies, At(key, i * 8, 8)) & (1U << 31)) != 0;
     if (!pool) Put(key, 408, 0, 8);
-    Vulkan::FixedPipelineState state;
+    VideoCommon::FixedPipelineState state;
     std::memcpy(&state, key.data() + 416, sizeof(state));
     // Match old cache records and journals using the same inactive-field rules
     // as live keys, before looking up their shader environments.
@@ -431,7 +432,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
         }
         const uint64_t source_bits = observation.isMember("source_feature_bits") ? Number(observation["source_feature_bits"]) : bits;
         Require(source_bits <= 127, "Unsupported source feature bits");
-        const Vulkan::DynamicFeatures observation_features{bool(source_bits & 1), bool(source_bits & 2), bool(source_bits & 4), bool(source_bits & 8), bool(source_bits & 16), bool(source_bits & 32), bool(source_bits & 64)};
+        const VideoCommon::DynamicFeatures observation_features{bool(source_bits & 1), bool(source_bits & 2), bool(source_bits & 4), bool(source_bits & 8), bool(source_bits & 16), bool(source_bits & 32), bool(source_bits & 64)};
         const JsonValue & w = observation["words"];
         Require(w.isArray() && w.size() == 382, "Guest observation width");
         std::vector<uint32_t> words;
@@ -442,9 +443,9 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
             Require(n.asUInt64() <= UINT32_MAX, "Guest word overflow");
             words.push_back(static_cast<uint32_t>(n.asUInt64()));
         }
-        std::optional<Vulkan::GuestPipelineState> guest = Vulkan::GuestPipelineState::FromWords(std::span(words.data(), 278));
+        std::optional<VideoCommon::GuestPipelineState> guest = VideoCommon::GuestPipelineState::FromWords(std::span(words.data(), 278));
         Require(guest.has_value(), "Invalid guest state");
-        const Vulkan::FixedPipelineState projected = guest->Project(observation_features);
+        const VideoCommon::FixedPipelineState projected = guest->Project(observation_features);
         std::string key(1400, '\0');
         for (size_t i = 0; i < 104; ++i)
             Put(key, i * 4, words[278 + i], 4);
@@ -476,7 +477,7 @@ JsonValue Assemble(Model & model, const ExportOptions & options, ExportReport & 
             // Runtime already permits a plain draw to share a replacement-free
             // HLE pipeline. Recover the same directed alias at export, keeping
             // every other normalized byte (programs, sizes, pool and state).
-            Vulkan::FixedPipelineState state{};
+            VideoCommon::FixedPipelineState state{};
             state.raw2 = static_cast<uint32_t>(At(key, 420, 4));
             using Hint = Tegra::Engines::Maxwell3D::EngineHint;
             if (state.app_stage == Hint::None)
@@ -1038,6 +1039,58 @@ void Publish(const std::filesystem::path & output, std::string_view bytes)
         throw;
     }
 }
+void SaveImportedRecipes(const std::filesystem::path & cache, uint64_t title, const std::filesystem::path & file,
+                         std::string_view current_context, const std::vector<Recipe> & recipes,
+                         const std::map<std::string, std::vector<Journal::Entry>> & entries)
+{
+    for (const auto & [context, imported] : entries)
+    {
+        try
+        {
+            // Each entry once, within the recipe limit of a version.
+            const std::filesystem::path path = ImportedRecordingPath(VersionDirectory(cache, context));
+            const Journal::Contents saved = Journal::Read(path);
+            if (saved.incomplete_tail) std::filesystem::resize_file(path, saved.valid_bytes);
+            std::unordered_set<Journal::Entry, Journal::EntryHash> known(saved.entries.begin(), saved.entries.end());
+            std::vector<Journal::Entry> added;
+            for (const Journal::Entry & entry : imported)
+                if (known.size() < Journal::MaxEntries && known.insert(entry).second) added.push_back(entry);
+            Journal::AppendBatch(path, added);
+        }
+        catch (const std::exception & error)
+        {
+            LOG_WARNING(HW_GPU, "Imported recipes cannot be exported again: {}", error.what());
+        }
+    }
+    if (entries.empty()) return;
+    try
+    {
+        // Where the file found each program, so exporting does not search the game again.
+        const JsonValue decoded = DecodeCompact(Unpack(ReadSmallFile(file, MaxProfileFileBytes)), title);
+        SaveImportedVersions(cache, title, decoded, entries, current_context);
+        const JsonValue & shaders = decoded["shaders"];
+        std::map<std::string, JsonValue> references;
+        std::unordered_set<const void *> seen_programs;
+        for (const Recipe & recipe : recipes)
+        {
+            for (const SharedShaderBytes & env : recipe.environments)
+            {
+                if (!env.ProgramIdentity() || !seen_programs.insert(env.ProgramIdentity()).second) continue;
+                const std::string & code = env.ProgramBytes();
+                const std::string key = ProgramKey(code);
+                if (shaders.isMember(key) && !shaders[key]["references"].empty())
+                    references.emplace(ResourceSha256(code), shaders[key]["references"][int32_t{0}]);
+            }
+        }
+        for (const auto & [context, imported] : entries)
+            SeedDiscoveryIndex(VersionDirectory(cache, context) / "export-index.json", references);
+    }
+    catch (const std::exception & error)
+    {
+        LOG_WARNING(HW_GPU, "Shader locations of the import not kept; export will search the game: {}", error.what());
+    }
+}
+
 ExportReport Export(const ExportOptions & requested)
 {
     const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();

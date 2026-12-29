@@ -692,6 +692,42 @@ bool IsCombinedDepthStencil(MTL::PixelFormat format) {
     }
 }
 
+MTL::BlitOption DepthBlitOption(const MTL::Texture* texture) {
+    return IsCombinedDepthStencil(texture->pixelFormat()) ? MTL::BlitOptionDepthFromDepthStencil
+                                                          : MTL::BlitOptionNone;
+}
+
+/// Where the depth and stencil of one layer of a copy are, as separate planes of a scratch buffer
+struct PlaneSpan {
+    uint64_t depth_offset;
+    uint64_t stencil_offset;
+    uint32_t row_texels;
+    uint32_t image_texels;
+};
+
+/// Returns the size of the scratch buffer. @p spans gets one entry per layer of each copy.
+uint64_t LayoutDepthStencilPlanes(std::span<const VideoCommon::BufferImageCopy> copies,
+                                  bool has_stencil_plane,
+                                  boost::container::small_vector<PlaneSpan, 8>& spans) {
+    uint64_t scratch_bytes = 0;
+    for (const VideoCommon::BufferImageCopy& copy : copies) {
+        const uint32_t row_texels =
+            copy.buffer_row_length != 0 ? copy.buffer_row_length : copy.image_extent.width;
+        const uint32_t image_texels =
+            copy.buffer_image_height != 0 ? copy.buffer_image_height : copy.image_extent.height;
+        const uint64_t texels = uint64_t{row_texels} * image_texels;
+        for (int32_t layer = 0; layer < copy.image_subresource.num_layers; ++layer) {
+            const uint64_t depth_offset = Common::AlignUp(scratch_bytes, 16);
+            const uint64_t stencil_offset =
+                has_stencil_plane ? Common::AlignUp(depth_offset + texels * 4, 16) : depth_offset;
+            scratch_bytes = has_stencil_plane ? (stencil_offset + texels)
+                                              : (depth_offset + texels * 4);
+            spans.push_back(PlaneSpan{depth_offset, stencil_offset, row_texels, image_texels});
+        }
+    }
+    return scratch_bytes;
+}
+
 MTL::Origin ToOrigin(const VideoCommon::Offset3D& offset) {
     return MTL::Origin::Make(static_cast<NS::UInteger>(offset.x),
                              static_cast<NS::UInteger>(offset.y),
@@ -768,6 +804,7 @@ uint64_t TextureCacheRuntime::SampledSamplerId(VideoCommon::SamplerId id, const 
 }
 
 void TextureCacheRuntime::TickFrame() {
+    std::erase_if(dimensions_by_extent, [](const auto& item) { return item.second.expired(); });
     image_slots.Reclaim(scheduler.GetMasterSemaphore().KnownGpuTick());
     ++frame_index;
     // Retired buffers are GPU allocations: no host heap trim on the GPU thread for them
@@ -777,37 +814,15 @@ void TextureCacheRuntime::TickFrame() {
 }
 
 uint64_t TextureCacheRuntime::GetDeviceLocalMemory() const {
-    constexpr uint64_t GiB = uint64_t{1} << 30;
-    const uint64_t working_set = device.GetRecommendedWorkingSetSize();
-    const uint64_t scale = (std::max<uint64_t>)(1, videoSettings.resolution_info.ScaleUp(1));
-    // On unified memory, Metal reports ~75% of system RAM (16-96 GiB) as the
-    // working set. Handing that directly to TextureCache pushes its GC thresholds
-    // above 7-15+ GiB, disabling eviction while dynamic-resolution titles (e.g.
-    // Fast RMX) accumulate thousands of dead render targets. Conversely, capping
-    // at 4 GiB collapses minimum_memory to 0 and expected_memory to 1.6 GiB,
-    // forcing high-priority GC every frame on ~2 GiB titles (evicting/re-uploading
-    // depth targets and hammering CommitResidency).
-    const uint64_t mode_cap = videoSettings.vram_usage_mode == VramUsageMode::Aggressive
-                             ? (8 * GiB + scale * GiB)
-                             : ((7 * GiB) / 2 + scale * GiB);
-    const uint64_t cap = device.HasUnifiedMemory() ? (std::min)(working_set / 2, mode_cap) : mode_cap;
-    return (std::min)(working_set, (std::max)(cap, 2 * GiB));
+    return device.GetDeviceLocalMemory();
 }
 
 uint64_t TextureCacheRuntime::GetDeviceMemoryUsage() const {
-    return device.GetDevice()->currentAllocatedSize();
+    return device.GetDeviceMemoryUsage();
 }
 
 bool TextureCacheRuntime::CanReportMemoryUsage() const {
-    // False on purpose. Say true and the shared cache swaps its own image
-    // accounting for the device-wide currentAllocatedSize(), which its collector
-    // can't bring down by evicting images, so it evicts every frame.
-    return false;
-}
-
-std::optional<size_t> TextureCacheRuntime::GetSamplerHeapBudget() const {
-    // Metal imposes no global sampler-object limit worth surfacing here.
-    return std::nullopt;
+    return device.CanReportMemoryUsage();
 }
 
 MTL::Buffer* TextureCacheRuntime::GetTemporaryBuffer(size_t needed_size) {
@@ -822,18 +837,6 @@ MTL::Buffer* TextureCacheRuntime::GetTemporaryBuffer(size_t needed_size) {
             return created;
         });
     return buffer != nullptr ? buffer->get() : nullptr;
-}
-
-bool TextureCacheRuntime::IsFormatDitherable(PixelFormat format) {
-    switch (format) {
-    case PixelFormat::A8B8G8R8_UNORM:
-    case PixelFormat::B8G8R8A8_UNORM:
-    case PixelFormat::A8B8G8R8_SRGB:
-    case PixelFormat::B8G8R8A8_SRGB:
-        return true;
-    default:
-        return false;
-    }
 }
 
 bool TextureCacheRuntime::IsFormatScalable(PixelFormat format) {
@@ -1085,12 +1088,8 @@ void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
         }
         MTL::Buffer* const buffer = ref.buffer;
         const uint64_t base = ref.offset;
-        const MTL::BlitOption src_options = IsCombinedDepthStencil(src_texture->pixelFormat())
-                                                ? MTL::BlitOptionDepthFromDepthStencil
-                                                : MTL::BlitOptionNone;
-        const MTL::BlitOption dst_options = IsCombinedDepthStencil(dst_texture->pixelFormat())
-                                                ? MTL::BlitOptionDepthFromDepthStencil
-                                                : MTL::BlitOptionNone;
+        const MTL::BlitOption src_options = DepthBlitOption(src_texture);
+        const MTL::BlitOption dst_options = DepthBlitOption(dst_texture);
         scheduler.RequestOutsideRenderPassOperationContext();
         scheduler.Record([src_texture, dst_texture, buffer, base, src_options, dst_options,
                           steps = std::move(steps)](CommandContext& context) {
@@ -1513,12 +1512,8 @@ void TextureCacheRuntime::ReinterpretImage(Image& dst, Image& src,
     const uint64_t base = ref.offset;
     // See Image::UploadMemory, a copy touching a combined depth/stencil texture
     // has to name the aspect it means, in both directions.
-    const MTL::BlitOption src_options = IsCombinedDepthStencil(src_texture->pixelFormat())
-                                            ? MTL::BlitOptionDepthFromDepthStencil
-                                            : MTL::BlitOptionNone;
-    const MTL::BlitOption dst_options = IsCombinedDepthStencil(dst_texture->pixelFormat())
-                                            ? MTL::BlitOptionDepthFromDepthStencil
-                                            : MTL::BlitOptionNone;
+    const MTL::BlitOption src_options = DepthBlitOption(src_texture);
+    const MTL::BlitOption dst_options = DepthBlitOption(dst_texture);
     // Ends the pass on the recording side too. RequestBlit closes the render
     // encoder on the worker, but without this the recording thread's mirror
     // still thinks a pass is open and every later check of that is wrong.
@@ -2136,9 +2131,7 @@ void Image::UploadMemoryImpl(MTL::Buffer* buffer, uint64_t offset,
     // refuses a copy that doesn't name one. The guest hands over the depth
     // aspect, and the two options are mutually exclusive so one copy can't carry
     // both.
-    const MTL::BlitOption blit_options =
-        IsCombinedDepthStencil(dst->pixelFormat()) ? MTL::BlitOptionDepthFromDepthStencil
-                                                   : MTL::BlitOptionNone;
+    const MTL::BlitOption blit_options = DepthBlitOption(dst);
 
     // Depth/stencil guest layouts that cannot be blitted raw into Metal's
     // Depth32Float / Depth32Float_Stencil8 textures:
@@ -2171,29 +2164,8 @@ void Image::UploadMemoryImpl(MTL::Buffer* buffer, uint64_t offset,
     if (depth_upload_kind != DepthUploadKind::None) {
         const bool has_stencil_plane = depth_upload_kind != DepthUploadKind::X8D24;
         const uint32_t src_texel_bytes = depth_upload_kind == DepthUploadKind::D32S8 ? 8u : 4u;
-        struct PlaneSpan {
-            uint64_t depth_offset;
-            uint64_t stencil_offset;
-            uint32_t row_texels;
-            uint32_t image_texels;
-        };
         boost::container::small_vector<PlaneSpan, 8> spans;
-        uint64_t scratch_bytes = 0;
-        for (const VideoCommon::BufferImageCopy& copy : owned) {
-            const uint32_t row_texels =
-                copy.buffer_row_length != 0 ? copy.buffer_row_length : copy.image_extent.width;
-            const uint32_t image_texels =
-                copy.buffer_image_height != 0 ? copy.buffer_image_height : copy.image_extent.height;
-            const uint64_t texels = uint64_t{row_texels} * image_texels;
-            for (int32_t layer = 0; layer < copy.image_subresource.num_layers; ++layer) {
-                const uint64_t depth_offset = Common::AlignUp(scratch_bytes, 16);
-                const uint64_t stencil_offset =
-                    has_stencil_plane ? Common::AlignUp(depth_offset + texels * 4, 16) : 0;
-                scratch_bytes = has_stencil_plane ? (stencil_offset + texels)
-                                                  : (depth_offset + texels * 4);
-                spans.push_back(PlaneSpan{depth_offset, stencil_offset, row_texels, image_texels});
-            }
-        }
+        const uint64_t scratch_bytes = LayoutDepthStencilPlanes(owned, has_stencil_plane, spans);
 
         const StagingBufferRef scratch =
             runtime->staging_pool.Request(static_cast<size_t>(scratch_bytes),
@@ -2475,9 +2447,7 @@ void Image::DownloadMemory(MTL::Buffer* buffer, size_t offset,
 
     // See Image::UploadMemory, reading out of a combined depth/stencil texture
     // has to name the aspect too.
-    const MTL::BlitOption blit_options =
-        IsCombinedDepthStencil(src->pixelFormat()) ? MTL::BlitOptionDepthFromDepthStencil
-                                                   : MTL::BlitOptionNone;
+    const MTL::BlitOption blit_options = DepthBlitOption(src);
 
     // Re-interleave separate depth & stencil planes into the guest's depth/stencil layout.
     std::optional<BlitImageHelper::DepthPackLayout> pack_layout;
@@ -2498,29 +2468,8 @@ void Image::DownloadMemory(MTL::Buffer* buffer, size_t offset,
         const bool has_stencil_plane = *pack_layout != BlitImageHelper::DepthPackLayout::X8D24;
         const uint32_t dst_texel_bytes =
             *pack_layout == BlitImageHelper::DepthPackLayout::D32S8 ? 8u : 4u;
-        struct PlaneSpan {
-            uint64_t depth_offset;
-            uint64_t stencil_offset;
-            uint32_t row_texels;
-            uint32_t image_texels;
-        };
         boost::container::small_vector<PlaneSpan, 8> spans;
-        uint64_t scratch_bytes = 0;
-        for (const VideoCommon::BufferImageCopy& copy : owned) {
-            const uint32_t row_texels =
-                copy.buffer_row_length != 0 ? copy.buffer_row_length : copy.image_extent.width;
-            const uint32_t image_texels =
-                copy.buffer_image_height != 0 ? copy.buffer_image_height : copy.image_extent.height;
-            const uint64_t texels = uint64_t{row_texels} * image_texels;
-            for (int32_t layer = 0; layer < copy.image_subresource.num_layers; ++layer) {
-                const uint64_t depth_offset = Common::AlignUp(scratch_bytes, 16);
-                const uint64_t stencil_offset =
-                    has_stencil_plane ? Common::AlignUp(depth_offset + texels * 4, 16) : depth_offset;
-                scratch_bytes = has_stencil_plane ? (stencil_offset + texels)
-                                                  : (depth_offset + texels * 4);
-                spans.push_back(PlaneSpan{depth_offset, stencil_offset, row_texels, image_texels});
-            }
-        }
+        const uint64_t scratch_bytes = LayoutDepthStencilPlanes(owned, has_stencil_plane, spans);
 
         // DeviceLocal, the GPU writes these planes and reads them back in the
         // kernel. Nothing on the CPU ever looks at them.
@@ -3188,47 +3137,7 @@ MTL::Texture* ImageView::MakeArrayFromVolume(MTL::PixelFormat format,
                                ? (*slot_images)[image_id].modification_tick
                                : runtime->FrameIndex();
 
-    MTL::Texture* const source = image_handle;
-    // Ends the pass on the recording side too. RequestBlit closes the render
-    // encoder on the worker, but without this the recording thread's mirror
-    // still thinks a pass is open and every later check of that is wrong.
-    runtime->scheduler.RequestOutsideRenderPassOperationContext();
-    runtime->scheduler.Record([source, copy, width, height, depth, first_level, num_levels,
-                               clamped_first_layer, array_length,
-                               is_single_2d](CommandContext& context) {
-        BlitEncoder encoder = context.RequestBlit();
-        if (encoder == nullptr) {
-            return;
-        }
-        for (uint32_t level = 0; level < num_levels; ++level) {
-            const uint32_t shift = first_level + level;
-            const uint32_t level_width = (std::max)(width >> shift, 1u);
-            const uint32_t level_height = (std::max)(height >> shift, 1u);
-            const uint32_t level_depth = (std::max)(depth >> shift, 1u);
-            if (is_single_2d) {
-                const uint32_t slice = (std::min)(clamped_first_layer, level_depth - 1);
-                const MTL::Origin src_origin = MTL::Origin::Make(0, 0, slice);
-                encoder->copyFromTexture(
-                    source, 0, shift, src_origin,
-                    AlignCopySizeToBlock(MTL::Size::Make(level_width, level_height, 1), source,
-                                         shift, src_origin),
-                    copy, 0, level, MTL::Origin::Make(0, 0, 0));
-            } else {
-                const uint32_t start_slice = (std::min)(clamped_first_layer, level_depth - 1);
-                const uint32_t slices = (std::min)(array_length, level_depth - start_slice);
-                for (uint32_t slice = 0; slice < slices; ++slice) {
-                    // A 3D texture has one slice and addresses depth through the
-                    // origin, the destination does it through the slice index.
-                    const MTL::Origin src_origin = MTL::Origin::Make(0, 0, start_slice + slice);
-                    encoder->copyFromTexture(
-                        source, 0, shift, src_origin,
-                        AlignCopySizeToBlock(MTL::Size::Make(level_width, level_height, 1), source,
-                                             shift, src_origin),
-                        copy, slice, level, MTL::Origin::Make(0, 0, 0));
-                }
-            }
-        }
-    });
+    RefreshVolumeCopy(copy);
 
     static std::atomic<uint32_t> made{0};
     if (made++ == 0) {
@@ -3278,6 +3187,8 @@ void ImageView::RefreshVolumeCopy(MTL::Texture* destination) const {
                 const uint32_t start_slice = (std::min)(first_layer, level_depth - 1);
                 const uint32_t slices = (std::min)(dst_layers, level_depth - start_slice);
                 for (uint32_t slice = 0; slice < slices; ++slice) {
+                    // A 3D texture has one slice and addresses depth through the
+                    // origin, the destination does it through the slice index.
                     const MTL::Origin src_origin = MTL::Origin::Make(0, 0, start_slice + slice);
                     encoder->copyFromTexture(
                         source, 0, shift, src_origin,
@@ -3517,8 +3428,62 @@ MTL::Texture* ImageView::StorageView(Shader::TextureType texture_type,
     return raw;
 }
 
+TextureCacheRuntime::DimensionsStorage::~DimensionsStorage() {
+    if (texture && scheduler != nullptr) {
+        scheduler->KeepAlive(texture.get(), texture.get());
+    }
+}
+
 MTL::Texture* ImageView::ColorView() {
     return render_target.get();
+}
+
+uint64_t ImageView::DimensionsResourceId(TextureCacheRuntime& runtime_) {
+    if (!image_id || type != VideoCommon::ImageViewType::e2D || range.base.level != 0 ||
+        range.extent.levels != 1 || samples != 1 ||
+        True(flags & VideoCommon::ImageViewFlagBits::Slice)) {
+        return ResourceId(Shader::TextureType::Color2D);
+    }
+    if (dimensions_storage != nullptr) {
+        return dimensions_storage->resource_id;
+    }
+    const bool scaled = IsRescaled();
+    const uint32_t width = scaled ? runtime_.resolution.ScaleUp(size.width) : size.width;
+    const uint32_t height = scaled ? runtime_.resolution.ScaleUp(size.height) : size.height;
+    const uint64_t key = (uint64_t{width} << 32) | height;
+    std::weak_ptr<TextureCacheRuntime::DimensionsStorage>& cached =
+        runtime_.dimensions_by_extent[key];
+    if (std::shared_ptr<TextureCacheRuntime::DimensionsStorage> existing = cached.lock()) {
+        dimensions_storage = std::move(existing);
+        return dimensions_storage->resource_id;
+    }
+
+    // Not texture2DDescriptor: it returns an autoreleased object, which cannot be adopted
+    Owned<MTL::TextureDescriptor> desc = Adopt(MTL::TextureDescriptor::alloc()->init());
+    if (!desc) {
+        return ResourceId(Shader::TextureType::Color2D);
+    }
+    desc->setTextureType(MTL::TextureType2D);
+    desc->setPixelFormat(MTL::PixelFormatR8Unorm);
+    desc->setWidth(width);
+    desc->setHeight(height);
+    desc->setUsage(MTL::TextureUsageShaderRead);
+    desc->setStorageMode(MTL::StorageModePrivate);
+    Owned<MTL::Texture> tex = Adopt(runtime_.device.GetDevice()->newTexture(desc.get()));
+    if (!tex) {
+        return ResourceId(Shader::TextureType::Color2D);
+    }
+    runtime_.device.AddResidentAllocation(tex.get());
+    runtime_.device.CommitResidency();
+
+    std::shared_ptr<TextureCacheRuntime::DimensionsStorage> storage =
+        std::make_shared<TextureCacheRuntime::DimensionsStorage>();
+    storage->resource_id = tex->gpuResourceID()._impl;
+    storage->scheduler = &runtime_.scheduler;
+    storage->texture = std::move(tex);
+    cached = storage;
+    dimensions_storage = std::move(storage);
+    return dimensions_storage->resource_id;
 }
 
 MTL::Texture* ImageView::DepthView() {
@@ -3785,8 +3750,6 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
     is_rescaled = is_rescaled_;
     pass_state = RenderPassState{};
     color_formats.fill(MTL::PixelFormatInvalid);
-    attachment_images = {};
-    num_attachment_images = 0;
     attachment_width = std::numeric_limits<uint32_t>::max();
     attachment_height = std::numeric_limits<uint32_t>::max();
     // Attachment extents, and how many array layers the pass renders into. The
@@ -3923,11 +3886,6 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
         }
         attachment_parent[index] = parent_image;
         attachment_slot_ranges[index] = view->range;
-        if (parent_image != nullptr) {
-            attachment_ranges[num_attachment_images] = view->range;
-            attachment_bits[num_attachment_images] = 1u << index;
-            attachment_images[num_attachment_images++] = parent_image;
-        }
         // Zero except when the target is a whole 3D texture, see
         // ImageView::RenderTargetLevel.
         pass_state.color[index].level = view->RenderTargetLevel();
@@ -3950,11 +3908,6 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
             // Same contract as the colour slots above: a declared depth target
             // whose view failed makes the pass narrower than its pipelines.
             pass_state.incomplete = true;
-        }
-        if (depth_buffer->ImageHandle() != nullptr) {
-            attachment_ranges[num_attachment_images] = depth_buffer->range;
-            attachment_bits[num_attachment_images] = Scheduler::DEPTH_ATTACHMENT_BIT;
-            attachment_images[num_attachment_images++] = depth_buffer->ImageHandle();
         }
         pass_state.depth_stencil.has_stencil =
             depth_buffer->Format() == MTL::PixelFormatDepth32Float_Stencil8 ||
