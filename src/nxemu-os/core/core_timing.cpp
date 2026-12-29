@@ -242,7 +242,8 @@ void CoreTiming::RescheduleEvent(std::chrono::nanoseconds ns_into_future,
         }
         // The timing thread waits for the earliest deadline it saw, which is never later than
         // the current top: an event at or after the top needs no wake up.
-        wake = event_queue.empty() || next_time < event_queue.top().time;
+        wake = event_queue.empty() || next_time < event_queue.top().time ||
+               event_type->precise.load(std::memory_order_relaxed);
         event_type->sequence_number++;
         if (found.empty()) {
             heap_t::handle_type h{event_queue.emplace(Event{next_time, event_fifo_id++, event_type, 0, target})};
@@ -391,6 +392,17 @@ std::optional<int64_t> CoreTiming::Advance() {
         global_timer = GetGlobalTimeNs().count();
     }
 
+#ifdef _WIN32
+    next_precise_time.reset();
+    for (const Event& evt : event_queue) {
+        const std::shared_ptr<EventType> event_type{evt.type.lock()};
+        if (event_type && event_type->precise.load(std::memory_order_relaxed) &&
+            (!next_precise_time || evt.time < *next_precise_time)) {
+            next_precise_time = evt.time;
+        }
+    }
+#endif
+
     if (!event_queue.empty()) {
         return event_queue.top().time;
     } else {
@@ -441,12 +453,18 @@ void CoreTiming::ThreadLoop() {
                             if (timer_wait_margin_ns > max_margin) {
                                 timer_wait_margin_ns = max_margin;
                             }
-                            if (wait_time > timer_wait_margin_ns) {
-                                // Stop as early as the timer has recently fired late, and finish
-                                // below that here. On CPUs without WAITPKG/MONITORX, cap the spin
-                                // margin tightly so HostTiming sleeps instead of busy-spinning a core.
+                            // Before a precise event, stop as early as the timer has recently fired
+                            // late, and finish below that here. Before the others, and on CPUs
+                            // without WAITPKG/MONITORX, the margin is small so that HostTiming
+                            // sleeps instead of keeping a core busy.
+                            const std::optional<int64_t> precise_wait =
+                                next_precise_time ? std::optional{WaitTimeNs(*next_precise_time)} : std::nullopt;
+                            const int64_t sleep_time =
+                                TimerSleepNs(wait_time, std::min(max_margin, max_busy_spin_margin_ns),
+                                             precise_wait, timer_wait_margin_ns);
+                            if (sleep_time > 0) {
                                 int64_t late_ns;
-                                const bool ok = windows_timer_wait->Wait(wait_time - timer_wait_margin_ns, late_ns);
+                                const bool ok = windows_timer_wait->Wait(sleep_time, late_ns);
                                 if (!ok) {
                                     if (use_shared_clock) {
                                         DisableCpuHleSynchronization("high-resolution timer wait failed");
