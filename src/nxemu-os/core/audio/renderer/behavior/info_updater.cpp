@@ -201,7 +201,8 @@ Result InfoUpdater::UpdateVoices(VoiceContext& voice_context,
         }
 
         // The game gives these, and each one indexes an array.
-        if (in_param.id >= voice_count || in_param.channel_count > MaxChannels) {
+        if (in_param.id >= voice_count || in_param.channel_count == 0 ||
+            in_param.channel_count > MaxChannels) {
             LOG_ERROR(Service_Audio, "Invalid voice update, id={}, channel count={}", in_param.id,
                       in_param.channel_count);
             return Service::Audio::ResultInvalidUpdateInfo;
@@ -426,8 +427,8 @@ Result InfoUpdater::UpdateMixes(MixContext& mix_context, const uint32_t mix_buff
     std::span<const MixInfo::InParameter> in_params{
         reinterpret_cast<const MixInfo::InParameter*>(input), static_cast<size_t>(mix_count)};
 
-    const auto mix_count_max{mix_context.GetCount()};
-    const auto splitter_count{static_cast<int32_t>(splitter_context.GetInfoCount())};
+    const int32_t mix_count_max{mix_context.GetCount()};
+    const int32_t splitter_count{static_cast<int32_t>(splitter_context.GetInfoCount())};
     const auto is_valid_destination{[&](int32_t mix_id) {
         return mix_id == UnusedMixId || (mix_id >= 0 && mix_id < mix_count_max);
     }};
@@ -476,7 +477,7 @@ Result InfoUpdater::UpdateMixes(MixContext& mix_context, const uint32_t mix_buff
 
         if (params.in_use) {
             // The final mix goes nowhere: what the game leaves there is not an error.
-            auto mix_params{params};
+            MixInfo::InParameter mix_params{params};
             if (!is_valid_destination(mix_params.dest_mix_id)) {
                 mix_params.dest_mix_id = UnusedMixId;
             }

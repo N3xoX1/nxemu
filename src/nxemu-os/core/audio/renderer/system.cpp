@@ -425,10 +425,6 @@ void System::Finalize() {
         // dsp::ProcessCleanup
         // close handle
     }
-
-    for (uint32_t i = 0; i < effect_context.GetCount(); i++) {
-        effect_context.GetInfo(i).ReleaseState();
-    }
     initialized = false;
 }
 
@@ -445,6 +441,10 @@ void System::Start() {
 void System::Stop() {
     {
         std::scoped_lock l{lock};
+        // Nothing ever signals terminate_event for a system that is not initialized.
+        if (!initialized) {
+            return;
+        }
         state = State::Stopped;
         active = false;
     }

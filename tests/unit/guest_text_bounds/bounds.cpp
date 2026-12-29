@@ -7,6 +7,7 @@
 // Build with AddressSanitizer to see the old reads. An optional argument runs only the section of
 // that name.
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -61,6 +62,13 @@ void Parcel() {
         InputParcel parcel{bytes};
         Check(parcel.Read<uint32_t>() == 0, "parcel cut at " + std::to_string(size));
     }
+    // Too short for a header, with a zero where the offset of the data would be.
+    for (size_t size = 13; size < 16; ++size) {
+        std::vector<uint8_t> bytes(size, 0x7F);
+        std::fill_n(bytes.begin() + 4, 4, uint8_t{0});
+        InputParcel parcel{bytes};
+        Check(parcel.Read<uint8_t>() == 0, "header cut at " + std::to_string(size));
+    }
     for (const uint32_t length : {0x100U, 0x7FFFFFFFU, 0xFFFFFFFFU}) {
         const std::vector<uint8_t> bytes{Bytes({24, 16, 0, 0, 0x100, length, 0x610061})};
         InputParcel parcel{bytes};
@@ -74,12 +82,12 @@ void Parcel() {
 }
 
 void Hex() {
-    const auto full{Common::HexStringToArray<4>("0123abCD")};
+    const std::array<uint8_t, 4> full{Common::HexStringToArray<4>("0123abCD")};
     Check(full == std::array<uint8_t, 4>{0x01, 0x23, 0xAB, 0xCD}, "a complete text");
     for (size_t size = 0; size < 8; ++size) {
-        const auto text{std::make_unique<char[]>(size + 1)};
+        const std::unique_ptr<char[]> text{std::make_unique<char[]>(size + 1)};
         std::memcpy(text.get(), "0123abCD", size);
-        const auto out{Common::HexStringToArray<4>(std::string_view{text.get(), size})};
+        const std::array<uint8_t, 4> out{Common::HexStringToArray<4>(std::string_view{text.get(), size})};
         Check(out == std::array<uint8_t, 4>{}, "text of " + std::to_string(size) + " characters");
     }
 }

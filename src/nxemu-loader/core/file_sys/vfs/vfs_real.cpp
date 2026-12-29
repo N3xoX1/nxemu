@@ -511,6 +511,10 @@ VirtualDir RealVfsDirectory::CreateDirectoryRelative(std::string_view relative_p
 
 bool RealVfsDirectory::DeleteSubdirectoryRecursive(std::string_view name) {
     const std::string full_path = JoinInside(path, name);
+    // "..", "." and an empty name lead to this directory: it is not one of its own subdirectories.
+    if (full_path == JoinInside(path, {})) {
+        return false;
+    }
     return base.DeleteDirectory(full_path);
 }
 
@@ -573,7 +577,11 @@ VirtualFile RealVfsDirectory::CreateFile(std::string_view name) {
 }
 
 bool RealVfsDirectory::DeleteSubdirectory(std::string_view name) {
-    return FS::RemoveDir(JoinInside(path, name));
+    const std::string full_path = JoinInside(path, name);
+    if (full_path == JoinInside(path, {})) {
+        return false;
+    }
+    return FS::RemoveDir(full_path);
 }
 
 bool RealVfsDirectory::DeleteFile(std::string_view name) {

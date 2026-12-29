@@ -113,7 +113,11 @@ public:
     }
 
     void DeserializeHeader() {
-        read_index = ReadUnaligned<ParcelHeader>().data_offset;
+        const ParcelHeader header = ReadUnaligned<ParcelHeader>();
+        // Without a whole header there is no data: the read index stays at the end.
+        if (read_buffer.size() >= sizeof(ParcelHeader)) {
+            read_index = header.data_offset;
+        }
     }
 
 private:

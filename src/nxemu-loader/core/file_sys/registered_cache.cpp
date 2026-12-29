@@ -176,7 +176,7 @@ bool PlaceholderFits(const VirtualDir & dir, uint64_t current_size, uint64_t new
         return false;
     }
     std::error_code error;
-    const auto space = std::filesystem::space(Common::FS::ToU8String(dir->GetFullPath()), error);
+    const std::filesystem::space_info space = std::filesystem::space(Common::FS::ToU8String(dir->GetFullPath()), error);
     return error || new_size <= current_size || new_size - current_size <= space.available;
 }
 

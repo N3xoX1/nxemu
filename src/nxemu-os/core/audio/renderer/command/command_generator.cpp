@@ -41,10 +41,19 @@ CommandGenerator::CommandGenerator(CommandBuffer& command_buffer_,
     command_buffer.GenerateClearMixCommand(InvalidNodeId);
 }
 
+bool CommandGenerator::HasMix(const VoiceInfo& voice_info) const {
+    return voice_info.mix_id < static_cast<uint32_t>(mix_context.GetCount());
+}
+
+bool CommandGenerator::HasSplitter(const VoiceInfo& voice_info) const {
+    return voice_info.splitter_id >= 0 &&
+           static_cast<uint32_t>(voice_info.splitter_id) < splitter_context.GetInfoCount();
+}
+
 void CommandGenerator::GenerateDataSourceCommand(VoiceInfo& voice_info,
                                                  const VoiceState& voice_state, const int8_t channel) {
     if (voice_info.mix_id == UnusedMixId) {
-        if (voice_info.splitter_id != UnusedSplitterId) {
+        if (HasSplitter(voice_info)) {
             auto destination{splitter_context.GetDestinationData(voice_info.splitter_id, 0)};
             uint32_t dest_id{0};
             while (destination != nullptr) {
@@ -62,7 +71,7 @@ void CommandGenerator::GenerateDataSourceCommand(VoiceInfo& voice_info,
                 destination = splitter_context.GetDestinationData(voice_info.splitter_id, dest_id);
             }
         }
-    } else {
+    } else if (HasMix(voice_info)) {
         auto mix_info{mix_context.GetInfo(voice_info.mix_id)};
         command_buffer.GenerateDepopPrepareCommand(
             voice_info.node_id, voice_state, render_context.depop_buffer, mix_info->buffer_count,
@@ -236,7 +245,7 @@ void CommandGenerator::GenerateVoiceCommand(VoiceInfo& voice_info) {
         voice_info.prev_volume = voice_info.volume;
 
         if (voice_info.mix_id == UnusedMixId) {
-            if (voice_info.splitter_id != UnusedSplitterId) {
+            if (HasSplitter(voice_info)) {
                 auto i{channel};
                 auto destination{splitter_context.GetDestinationData(voice_info.splitter_id, i)};
                 while (destination != nullptr) {
@@ -255,7 +264,7 @@ void CommandGenerator::GenerateVoiceCommand(VoiceInfo& voice_info) {
                     destination = splitter_context.GetDestinationData(voice_info.splitter_id, i);
                 }
             }
-        } else {
+        } else if (HasMix(voice_info)) {
             DetailAspect volume_mix_detail_aspect(*this, PerformanceEntryType::Voice,
                                                   voice_info.node_id, PerformanceDetailType::Unk3);
             auto mix_info{mix_context.GetInfo(voice_info.mix_id)};

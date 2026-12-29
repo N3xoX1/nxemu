@@ -22,7 +22,6 @@ namespace AudioCore::Renderer {
  * @param type   - Type of the new effect to create.
  */
 static void ResetEffect(EffectInfoBase* effect, const EffectInfoBase::Type type) {
-    effect->ReleaseState();
     *effect = {};
 
     switch (type) {
