@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <memory>
@@ -142,8 +143,15 @@ private:
     PresentWaitTimer present_timer{swapchain};
     uint64_t last_present_id{};
 
-    /// Guards everything below, and the swapchain.
+    /// Guards everything below, and the swapchain. With VSync the present
+    /// thread holds it nearly all the time, waiting for the screen, so the UI
+    /// thread must not queue for it while a game presents.
     std::mutex present_mutex;
+    /// Guards what the UI thread and the presents tell each other. Only held
+    /// for short work; taken after present_mutex.
+    std::mutex interface_mutex;
+    /// The UI thread needs present_mutex: the next frame of the game lets it pass.
+    std::atomic<bool> interface_resizing{};
     WindowSystemInfo window_info;
     const void* presented_window{};
     bool blit_supported{};
@@ -154,7 +162,8 @@ private:
     std::size_t next_slot{};
     AcquireTimeoutRecovery acquire_timeouts;
 
-    /// The latest frame of the game, kept to present it again.
+    /// The latest frame of the game, kept to present it again. Written under
+    /// both mutexes.
     Frame* game_frame{};
     std::chrono::steady_clock::time_point last_game_present{};
 
@@ -181,6 +190,7 @@ private:
     /// The interface is drawn into one target while the other is on screen.
     std::array<InterfaceTarget, 2> interface_targets;
     VkExtent2D interface_extent{};
+    /// From here on, guarded by interface_mutex.
     std::size_t interface_back{};
     bool interface_ready{};
     DisplayArea game_area{};

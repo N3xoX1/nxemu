@@ -23,6 +23,11 @@
   </ImportGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>ZSTD_LEGACY_SUPPORT=4;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="zstd\lib\common\debug.c" />
     <ClCompile Include="zstd\lib\common\entropy_common.c" />
@@ -50,6 +55,10 @@
     <ClCompile Include="zstd\lib\decompress\zstd_ddict.c" />
     <ClCompile Include="zstd\lib\decompress\zstd_decompress.c" />
     <ClCompile Include="zstd\lib\decompress\zstd_decompress_block.c" />
+    <ClCompile Include="zstd\lib\legacy\zstd_v04.c" />
+    <ClCompile Include="zstd\lib\legacy\zstd_v05.c" />
+    <ClCompile Include="zstd\lib\legacy\zstd_v06.c" />
+    <ClCompile Include="zstd\lib\legacy\zstd_v07.c" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="zstd\lib\common\allocations.h" />

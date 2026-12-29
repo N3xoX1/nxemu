@@ -56,13 +56,14 @@ jobs:
           master_ref = 'refs/heads/master'
           compiler_key = re.compile(
               r'^(macos-arm64-release-v2|windows-x64-release-v1|windows-x64-ccache-v1|windows-tests-ccache-v1|windows-vs-ccache-v1|'
-              r'linux-x64-release-v1|android-arm64-release-v1-Linux)-'
+              r'linux-x64-release-v1|linux-arm64-release-v1|android-arm64-release-v1-Linux)-'
               r'([0-9a-f]{64})-(?:[0-9a-f]{40}|daily-\d{4}-\d{2}-\d{2})$'
           )
           singleton_keys = (
               ('windows-cpu-ltcg', re.compile(r'^windows-cpu-ltcg-v\d+-')),
               ('android-gradle', re.compile(r'^(?:gradle-v\d+-Linux-|setup-java-Linux-x64-gradle-)')),
               ('linux-apt', re.compile(r'^apt-ubuntu-24\.04-v\d+-')),
+              ('linux-arm64-apt', re.compile(r'^apt-ubuntu-24\.04-arm64-v\d+-')),
               ('windows-tools', re.compile(r'^windows-tools-v\d+-')),
               ('macos-moltenvk', re.compile(r'^macos-moltenvk-v\d+-')),
           )

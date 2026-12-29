@@ -36,6 +36,12 @@ struct Recipe {
     uint32_t texture_table_size{};
     std::vector<SharedShaderBytes> environments;
 };
+// A recipe found in the game's files (shader_profile_static.h), and how likely the game draws with it.
+enum class Likelihood : uint8_t { Stored, Matched, Unlikely }; // Stored: the files tell the whole set
+struct FoundRecipe {
+    Recipe recipe;
+    Likelihood likelihood{};
+};
 // Local program bytes keyed by ProgramIdentity (the first 8 bytes of their SHA-256).
 using ProgramMap = std::map<std::string,std::shared_ptr<const std::string>>;
 // Optional search of the active game for programs whose stored locations no longer work.
@@ -43,6 +49,7 @@ using MissingProgramResolver = std::function<ProgramMap(const std::set<std::stri
                                                         const ResourceProgress&)>;
 struct ImportReport {
     size_t candidates{}, accepted{}, reused{}, skipped{}, missing_resources{}, incompatible_resources{}, incompatible_contexts{};
+    size_t searched{}; // left out, for ReadSearched
     std::vector<std::string> reused_ids;
 };
 // A game version a profile was recorded with: base and update version numbers
@@ -73,9 +80,12 @@ ProfileInspection Inspect(const std::filesystem::path& profile,uint64_t title_id
 std::filesystem::path FindProfileForContext(const std::vector<std::filesystem::path>& directories,
                                           uint64_t title_id,std::string_view context);
 // Only metadata is accepted from the profile; all instruction bytes come from game_root.
+// leave_searched: the caller prepares what a search of the game finds itself (shader_profile_prebuild.h).
+// The recipes of the search a profile holds are then only counted; ReadSearched gives them.
 std::vector<Recipe> Read(const std::filesystem::path& path,
                          const std::filesystem::path& game_root, uint64_t title_id,
                          size_t* unresolved_count = nullptr, Timing::Metrics* timings = nullptr,
                          const ResourceProgress& progress = {}, ImportReport* report = nullptr, std::string_view target_context = {}, const std::set<std::string>* existing_recipes = nullptr,
-                         const ProgramMap* existing_programs = nullptr, bool allow_cross_version = false, const MissingProgramResolver& find_missing = {}, bool retain_guest_registers = false);
+                         const ProgramMap* existing_programs = nullptr, bool allow_cross_version = false, const MissingProgramResolver& find_missing = {}, bool retain_guest_registers = false,
+                         bool leave_searched = false);
 } // namespace VideoCommon::ShaderProfile

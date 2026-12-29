@@ -36,6 +36,24 @@ void TestLowPowerMicroSleepFlag() {
 #endif
 }
 
+void TestTimerSleep() {
+    using Core::Timing::TimerSleepNs;
+    constexpr int64_t margin = 50'000;
+    constexpr int64_t precise_margin = 500'000;
+    Require(TimerSleepNs(140'000, margin, std::nullopt, precise_margin) == 90'000,
+            "The thread must sleep before a close event that is not precise");
+    Require(TimerSleepNs(40'000, margin, std::nullopt, precise_margin) <= 0,
+            "The thread must not sleep past an event");
+    Require(TimerSleepNs(3'000'000, margin, 3'000'000, precise_margin) == 2'500'000,
+            "The thread must wake up early for a precise event");
+    Require(TimerSleepNs(300'000, margin, 700'000, precise_margin) == 200'000,
+            "A precise event behind the next one must shorten the sleep");
+    Require(TimerSleepNs(300'000, margin, 400'000, precise_margin) <= 0,
+            "The thread must stay awake when a precise event is close");
+    Require(TimerSleepNs(300'000, margin, 9'000'000, precise_margin) == 250'000,
+            "A far precise event must not change the sleep");
+}
+
 void RunCoreTimingScenario(bool allow_cpu_hle) {
     osSettings.cpu_hle_synchronization = allow_cpu_hle;
 
@@ -243,6 +261,7 @@ void TestYieldScheduleCountProtocol() {
 
 int main() {
     TestLowPowerMicroSleepFlag();
+    TestTimerSleep();
     RunCoreTimingScenario(true);
     RunCoreTimingScenario(false);
     TestYieldScheduleCountProtocol();

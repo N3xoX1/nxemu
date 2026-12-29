@@ -6,6 +6,10 @@
 
 #include <optional>
 #include <signal.h>
+#if !defined(__APPLE__)
+// fpsimd_context: bionic's signal.h includes it, glibc's does not.
+#include <asm/sigcontext.h>
+#endif
 #include <span>
 #include <unistd.h>
 
