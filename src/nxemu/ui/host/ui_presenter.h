@@ -69,6 +69,7 @@ private:
     VkSwapchainKHR m_swapchain = VK_NULL_HANDLE;
     VkFormat m_swapchainFormat = VK_FORMAT_UNDEFINED;
     VkExtent2D m_swapchainExtent{};
+    VkExtent2D m_swapchainRequest{};
     bool m_swapchainBlit = false;
     bool m_swapchainStale = false;
     std::vector<VkImage> m_swapchainImages;
