@@ -45,6 +45,13 @@ bool HotFunctionProfiler::Shard::EvictCold() {
     return last && map.erase(*last) != 0;
 }
 
+bool HotFunctionProfiler::Shard::Fail(uint64_t pc, size_t capacity) {
+    if (failed.contains(pc)) return false;
+    if (failed.size() >= capacity) failed.erase(failed.begin());
+    failed.insert(pc);
+    return true;
+}
+
 void HotFunctionProfiler::RegisterModule(uint64_t base_addr, uint64_t size, const AotModuleKey& key, CallTargets targets) {
     if (size == 0) return;
     const uint64_t end = (base_addr > (std::numeric_limits<uint64_t>::max)() - size)
@@ -124,7 +131,7 @@ std::optional<HotFunctionJob> HotFunctionProfiler::RecordCall(uint64_t guest_pc,
     if (!job) {
         // Not inside a registered executable module; mark failed so we don't keep retrying.
         std::lock_guard lock(sh.mutex);
-        if (sh.map.erase(guest_pc) != 0) sh.failed.insert(guest_pc);
+        if (sh.map.erase(guest_pc) != 0) sh.Fail(guest_pc, m_shard_capacity);
         return std::nullopt;
     }
     m_promoted.fetch_add(1, std::memory_order_relaxed);
@@ -156,7 +163,7 @@ void HotFunctionProfiler::MarkFailed(uint64_t guest_pc) {
     Shard& sh = m_shards[ShardIndex(guest_pc)];
     std::lock_guard lock(sh.mutex);
     sh.map.erase(guest_pc);
-    if (sh.failed.insert(guest_pc).second) m_failed.fetch_add(1, std::memory_order_relaxed);
+    if (sh.Fail(guest_pc, m_shard_capacity)) m_failed.fetch_add(1, std::memory_order_relaxed);
 }
 
 size_t HotFunctionProfiler::InvalidateRange(uint64_t guest_addr, uint64_t size) {

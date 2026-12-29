@@ -552,7 +552,10 @@ void TestCallerOfOtherModuleIsCached() {
             out.summary = leaf;
             ++leaves;
         } else {
-            out.summary_deps.push_back({kLeaf, job.summary_of(kLeaf)});
+            if (const AotCalleeSummary callee = job.summary_of(kLeaf); callee.Valid()) out.summary_deps.push_back({kLeaf, callee});
+            out.code = {0x48, 0x8B, 0x05, 0, 0, 0, 0, 0xC3};  // mov rax, [slot of the call]; ret
+            out.slots.push_back(AotSlot{0, SlotKind::DirectCall, 0, kLeaf});
+            out.relocations.push_back(AotRelocation{3, RelocKind::RipSlot, 0, 0, 0});
             ++callers;
         }
         return true;
@@ -562,30 +565,49 @@ void TestCallerOfOtherModuleIsCached() {
     opts.cache_config = MakeDefaultHostConfig(CodegenId::OwnSsaV1, 1, AbiId::OwnRecompAapcs, 0);
     opts.hot_threshold = 1;
     opts.worker_threads = 1;
-    const auto start = [&](bool changed) {
+    const auto start = [&](bool changed, bool with_game = true, bool library_first = false) {
         callers = leaves = 0;
         if (changed) {
-            leaf.gpr_written |= 2;
             for (const std::filesystem::directory_entry& file : std::filesystem::directory_iterator(dir)) {
                 if (file.path().filename().string().starts_with("61")) std::filesystem::remove(file.path());
             }
         }
         AotBackgroundTier tier(opts, compile);
-        tier.RegisterModule(kGame, kSize, MakeKey(0x62), {}, true);
-        tier.RegisterModule(kLibrary, kSize, MakeKey(0x61));
+        if (with_game && !library_first) tier.RegisterModule(kGame, kSize, MakeKey(0x62), {}, true);
+        tier.RegisterModule(kLibrary, kSize, MakeKey(0x61), {}, library_first);
+        if (with_game && library_first) tier.RegisterModule(kGame, kSize, MakeKey(0x62));
         for (const uint64_t pc : {kLeaf, kCaller}) {
             (void)tier.LookupOrProfile(pc);
             tier.WaitIdle();
         }
-        assert(tier.Lookup(kLeaf) && tier.Lookup(kCaller) && tier.LookupSummary(kLeaf) == leaf);
+        assert(tier.Lookup(kLeaf) && tier.LookupSummary(kLeaf).Valid() == leaf.Valid());
+        assert(!leaf.Valid() || tier.LookupSummary(kLeaf) == leaf);
+        if (!with_game) return;
+        // The call of the caller goes to the callee, not back to the interpreter
+        const uint8_t* const caller = tier.Lookup(kCaller);
+        assert(caller);
+        int32_t slot = 0;
+        uint64_t target = 0;
+        std::memcpy(&slot, caller + 3, sizeof(slot));
+        std::memcpy(&target, caller + 7 + slot, sizeof(target));
+        assert(target == reinterpret_cast<uint64_t>(tier.Lookup(kLeaf)));
     };
     start(false);
     assert(leaves == 1 && callers == 1);
     start(false);
     assert(leaves == 0 && callers == 0);
+    leaf.gpr_written |= 2;
     start(true);  // the library now writes one more register: its caller is compiled again
     assert(leaves == 1 && callers == 1);
     start(false);
+    assert(leaves == 0 && callers == 0);
+    // Another game that uses the library compiles the callee again, now without a summary
+    leaf = {};
+    start(true, false);
+    assert(leaves == 1 && callers == 0);
+    start(false, true, true);  // the callee is there before the caller, which is compiled again
+    assert(leaves == 0 && callers == 1);
+    start(false, true, true);
     assert(leaves == 0 && callers == 0);
     std::filesystem::remove_all(dir, ec);
     std::puts("PASS TestCallerOfOtherModuleIsCached");
@@ -618,6 +640,26 @@ void TestProfilerScales() {
     std::printf("PASS TestProfilerScales (%u calls, %.0f ms)\n", calls, seconds * 1000);
 }
 
+// Past the limit, the profiler forgets a failed function for each new one
+void TestFailedFunctionsAreBounded() {
+    constexpr uint64_t kBase = 0x80000000;
+    constexpr uint32_t kFailed = 20'000, kLimit = 256;
+    HotFunctionProfiler profiler(1, kLimit, 1);
+    profiler.RegisterModule(kBase, 0x1000000, MakeKey(0x53));
+    for (uint32_t i = 0; i < kFailed; ++i) {
+        profiler.MarkFailed(kBase + i * 16ull);
+        assert(!profiler.RecordCall(kBase + i * 16ull));
+    }
+    uint32_t remembered = 0;
+    for (uint32_t i = 0; i < kFailed; ++i) {
+        const uint64_t pc = kBase + i * 16ull;
+        if (!profiler.RecordCall(pc)) ++remembered;
+        else profiler.Forget(pc);
+    }
+    assert(remembered == kLimit);
+    std::puts("PASS TestFailedFunctionsAreBounded");
+}
+
 int main() {
 #ifdef _WIN32
     TestWaiterRaisesWorker();
@@ -628,6 +670,7 @@ int main() {
     TestBigCacheKeepsPromoting();
     TestCallerOfOtherModuleIsCached();
     TestProfilerScales();
+    TestFailedFunctionsAreBounded();
     {
         HotFunctionProfiler profiler(4, 64, 3);
         profiler.RegisterModule(0x80000000, 0x20000, MakeKey(0x79));

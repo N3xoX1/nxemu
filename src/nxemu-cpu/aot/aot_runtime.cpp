@@ -767,8 +767,9 @@ bool AotBackgroundTier::SummariesHoldLocked(const AotEntry& entry) const {
     std::lock_guard slock(m_summary_mutex);
     return std::all_of(entry.summary_deps.begin(), entry.summary_deps.end(), [&](const auto& dep) {
         const std::unordered_map<uint64_t, AotCalleeSummary>::const_iterator it = m_summaries.find(dep.first);
-        // Nothing published there: the slot waits for code that keeps to it
-        return it == m_summaries.end() || it->second.Preserves(dep.second);
+        if (it != m_summaries.end()) return it->second.Preserves(dep.second);
+        // Nothing published there: the slot waits for code that keeps to it. Code without a summary never does
+        return !dep.second.Valid() || !m_dispatch.Lookup(dep.first);
     });
 }
 

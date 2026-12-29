@@ -96,6 +96,7 @@ struct ProfilerStats {
 
 // Counts the calls of the functions that are not compiled yet. Compiled and failed ones take no place: the
 // limit holds whatever the size of the game or of its cache. When it is reached, a new function replaces a cold one.
+// As many failed ones are remembered. Past that, one is forgotten: it is tried again if it is still hot.
 class HotFunctionProfiler {
 public:
     explicit HotFunctionProfiler(uint32_t hot_threshold = 512, size_t max_tracked = 65536, uint32_t chain_threshold = 2);
@@ -142,6 +143,7 @@ private:
         static constexpr size_t kMaxProbes = 64;
         bool EvictCold();  // false when it met no cold PC
         size_t Forget(uint64_t pc) { return map.erase(pc) + failed.erase(pc); }
+        bool Fail(uint64_t pc, size_t capacity);  // false when it was known
     };
 
     static size_t ShardIndex(uint64_t pc) {
