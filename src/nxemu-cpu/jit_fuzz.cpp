@@ -20,7 +20,7 @@
 
 #ifdef _WIN32
 #include <windows.h>
-#elif defined(__APPLE__) && defined(__x86_64__)
+#else
 #include <sys/mman.h>
 #endif
 
@@ -278,7 +278,7 @@ struct Runner {
             } else {
                 arena = static_cast<u8*>(VirtualAlloc(nullptr, arena_size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
             }
-#elif defined(__APPLE__) && defined(__x86_64__)
+#else
             // Keep a guard region after the arena for the faulting JIT path.
             void* mapping = mmap(nullptr, unchecked_reservation, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0);
             if (mapping == MAP_FAILED) {
@@ -323,7 +323,7 @@ struct Runner {
             VirtualFree(write_track, 0, MEM_RELEASE);
             write_track = nullptr;
         }
-#elif defined(__APPLE__) && defined(__x86_64__)
+#else
         if (arena) {
             munmap(arena, unchecked_reservation);
         }

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -238,6 +239,35 @@ void TestUnsignedToSingleUnderPressure() {
         Require(jit.GetRegisters() == expected, "live GPR corrupted across UCVTF");
     }
 }
+
+// FCMEQ V0.8H, V1.8H, V2.8H runs on the host's half conversions, except in the FZ16 and AHP
+// modes, which call a function instead. Both must read each argument once.
+void TestHalfCompareModes() {
+#if defined(__x86_64__) || defined(_M_X64)
+    Environment env;
+    env.program = {0x4e422420};
+    UserConfig config{};
+    config.callbacks = &env;
+    config.optimizations = Dynarmic::all_safe_optimizations;
+    Jit jit(config);
+    env.jit = &jit;
+    constexpr std::uint32_t flush_halves = 1U << 19, alternative_halves = 1U << 26;
+    // Lanes: 1.0 == 1.0, 1.0 == 2.0, smallest denormal == 0, NaN == NaN. Comparisons
+    // ignore the AHP mode, so NaN stays a NaN there.
+    const Vector left{0x7e00'0001'3c00'3c00, 0}, right{0x7e00'0000'4000'3c00, 0};
+    for (const auto& [fpcr, lanes] : {std::pair<std::uint32_t, std::uint64_t>{0, 0x0000'0000'0000'ffff},
+                                      {flush_halves, 0x0000'ffff'0000'ffff},
+                                      {alternative_halves, 0x0000'0000'0000'ffff}}) {
+        jit.SetFpcr(fpcr);
+        jit.SetVector(1, left);
+        jit.SetVector(2, right);
+        jit.ClearHalt(CpuHaltReason::SupervisorCall);
+        jit.SetPC(0);
+        jit.Run();
+        Require(jit.GetVector(0) == Vector{lanes, 0xffff'ffff'ffff'ffff}, "FCMEQ of halves");
+    }
+#endif
+}
 } // namespace
 int main(int argc, char **argv) {
     const bool bench = argc > 1 && std::string_view(argv[1]) == "--benchmark";
@@ -249,4 +279,5 @@ int main(int argc, char **argv) {
     Run(bench ? 10000 : 100, 6, Dynarmic::all_safe_optimizations);
     Run(100, 3, Dynarmic::no_optimizations);
     TestUnsignedToSingleUnderPressure();
+    TestHalfCompareModes();
 }
