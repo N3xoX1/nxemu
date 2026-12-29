@@ -4,10 +4,13 @@
 #include <cassert>
 #include <cstddef>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include "yuzu_video_core/lock_order.h"
 
 namespace VideoCommon {
 
@@ -247,6 +250,37 @@ private:
     std::vector<std::unique_ptr<Page>> slots{32};
     size_t head{};
     size_t count{};
+};
+
+/// Chunks to record again, given back by the worker. Past the limit they are freed: a burst of
+/// recording must not hold its memory for the rest of the session.
+template <class Chunk>
+class ChunkReserve {
+public:
+    [[nodiscard]] std::unique_ptr<Chunk> Take() {
+        {
+            std::scoped_lock lock{mutex};
+            if (!chunks.empty()) {
+                std::unique_ptr<Chunk> chunk = std::move(chunks.back());
+                chunks.pop_back();
+                return chunk;
+            }
+        }
+        return std::make_unique<Chunk>();
+    }
+
+    void Give(std::unique_ptr<Chunk> chunk) {
+        std::scoped_lock lock{mutex};
+        if (chunks.size() < MAX_CHUNKS) {
+            chunks.push_back(std::move(chunk));
+        }
+    }
+
+private:
+    static constexpr size_t MAX_CHUNKS = 64;
+
+    Common::NamedMutex mutex{"recorder reserve"};
+    std::vector<std::unique_ptr<Chunk>> chunks;
 };
 
 } // namespace VideoCommon

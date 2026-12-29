@@ -15,10 +15,10 @@
 #include "core/hle/service/psc/time/time_zone_service.h"
 #include "core/hle/service/set/system_settings_server.h"
 #include "core/hle/service/sm/sm.h"
+#include "module_common/assert_format.h"
 #include "os_settings.h"
 #include "os_time_zone.h"
 #include "host_time_zone.h"
-#include "yuzu_common/assert_format.h"
 
 namespace Service::Glue::Time
 {

@@ -15,7 +15,6 @@
 #include <vector>
 
 #include "video_settings.h"
-#include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/word_stream.h"
 #include "yuzu_video_core/coherence/physical_dependencies.h"
@@ -504,6 +503,72 @@ void TestRaster() {
     Check(block.discard == 1, "no rasterization");
 }
 
+// Every value of the depth bits of SET_VIEWPORT_CLIP_CONTROL (class clb197)
+void TestDepthClip() {
+    using Clip = Regs::ViewportClipControl::GeometryClip;
+    std::unique_ptr<Regs> regs = EmptyRegs();
+    const RasterBlock zero = Lowered<RasterBlock>(*regs);
+    for (std::uint32_t bits = 0; bits < 7 * 8; ++bits) {
+        const Clip geometry = static_cast<Clip>(bits >> 3);
+        const bool zero_to_one = (bits & 1) != 0;
+        const bool clamp_near = (bits & 2) != 0;
+        const bool clamp_far = (bits & 4) != 0;
+        regs->viewport_clip_control.geometry_clip.Assign(geometry);
+        regs->viewport_clip_control.depth_0_to_1.Assign(zero_to_one ? 1 : 0);
+        regs->viewport_clip_control.pixel_min_z.Assign(clamp_near ? 1 : 0);
+        regs->viewport_clip_control.pixel_max_z.Assign(clamp_far ? 1 : 0);
+        const RasterBlock block = Lowered<RasterBlock>(*regs);
+        const bool geometry_clips =
+            geometry == Clip::Passthrough || geometry == Clip::FrustumXYZ || geometry == Clip::FrustumZ;
+        Check((block.depth_clamp != 0) == !geometry_clips, "hosts with one setting clamp or clip");
+        if (geometry_clips) {
+            Check(block.clip_depth == 1, "the geometry clip holds with any pixel clamp");
+        }
+        if (!clamp_near && !clamp_far) {
+            Check(block.clip_depth == 1 && block.clamp_pixel_depth == 0,
+                  "pixels that are not clamped are clipped");
+        }
+        if (clamp_near && clamp_far) {
+            Check((block.clip_depth != 0) == geometry_clips, "clamped pixels are not clipped");
+            Check((block.clamp_pixel_depth != 0) == !zero_to_one,
+                  "only the range of the viewport is clamped to");
+        }
+        const bool moved = block.depth_clamp != zero.depth_clamp ||
+                           block.clip_depth != zero.clip_depth ||
+                           block.clamp_pixel_depth != zero.clamp_pixel_depth;
+        Check(((ChangesBetween(zero, block).groups & GroupBit(StateGroup::DepthClamp)) != 0) == moved,
+              "either setting records the state again");
+    }
+}
+
+// SET_TIR_MODULATION (class clb197) only holds for single-sample colors with multisampled depth
+void TestCoverageModulation() {
+    using VideoCommon::IR::CoverageModulation;
+    using Component = Regs::TIRModulation::Component;
+    std::unique_ptr<Regs> regs = EmptyRegs();
+    regs->zeta_enable = 1;
+    regs->anti_alias_raster = Regs::AntiAliasRaster::Mode2x2;
+    for (const auto& [component, expected] :
+         {std::pair{Component::None, CoverageModulation::None},
+          std::pair{Component::RGB, CoverageModulation::Color},
+          std::pair{Component::AlphaOnly, CoverageModulation::Alpha},
+          std::pair{Component::RGBA, CoverageModulation::ColorAndAlpha}}) {
+        regs->tir_mode = Regs::TIRMode::RasterNTargetM;
+        regs->tir_modulation.component = Component::None;
+        const RasterBlock none = Lowered<RasterBlock>(*regs);
+        regs->tir_modulation.component = component;
+        const RasterBlock block = Lowered<RasterBlock>(*regs);
+        Check(block.resolve_color == 1 && block.coverage_modulation == expected,
+              "the covered share weighs the components of the register");
+        Check(((ChangesBetween(none, block).groups & GroupBit(StateGroup::CoverageModulation)) != 0) ==
+                  (component != Component::None),
+              "another modulation records the state again");
+        regs->tir_mode = Regs::TIRMode::Disabled;
+        Check(Lowered<RasterBlock>(*regs).coverage_modulation == CoverageModulation::None,
+              "no modulation when colors have the samples of the raster");
+    }
+}
+
 void TestDepthStencil() {
     std::unique_ptr<Regs> regs = EmptyRegs();
     regs->stencil_enable = 1;
@@ -782,7 +847,7 @@ void TestStateChanges() {
     TestBytes<ViewportsBlock>(BlockKind::Viewports, 0);
     TestBytes<VertexBuffersBlock>(BlockKind::VertexBuffers, VertexBuffersBlock::Count * 4);
     TestBytes<ProgramsBlock>(BlockKind::Programs, 0);
-    TestBytes<RasterBlock>(BlockKind::Raster, 3);
+    TestBytes<RasterBlock>(BlockKind::Raster, 0);
     TestBytes<DepthStencilBlock>(BlockKind::DepthStencil, 2);
     TestBytes<BlendBlock>(BlockKind::Blend, 1);
     TestBytes<VertexInputBlock>(BlockKind::VertexInput, 0);
@@ -942,13 +1007,13 @@ std::uint32_t RandomValueForRegister(std::size_t reg, std::uint32_t current, std
 }
 
 /// Runs the real DecodeFrontend, WordStream and MaxwellFrontend across randomized register writes,
-/// partial updates, stale/unknown kinds, HLE GPU-side writes, resets, and direct/indirect draws.
+/// partial updates, resets, and direct/indirect draws.
 void TestFrontendFuzz() {
     const RegisterUseTable decode_uses = DecodeRegisterUses();
-    const RegisterUse* const raw_uses = RegisterUses();
+    const std::array<RegisterUse, Regs::NUM_REGS> raw_uses = LoweredRegisterUses();
     for (std::size_t reg = 0; reg < Regs::NUM_REGS; ++reg) {
         if (decode_uses[reg] != raw_uses[reg]) {
-            Check(false, "DecodeRegisterUses matches RegisterUses");
+            Check(false, "DecodeRegisterUses matches LoweredRegisterUses");
             return;
         }
     }
@@ -972,21 +1037,7 @@ void TestFrontendFuzz() {
     stream.Grow(4096);
 
     RegisterUse ir_dirty = AllUses;
-    std::vector<std::size_t> stale_regs;
     std::mt19937 random{0xC0FFEE42U};
-
-    const auto is_stale = [&](std::size_t reg) {
-        return std::find(stale_regs.begin(), stale_regs.end(), reg) != stale_regs.end();
-    };
-    const auto clear_stale = [&](std::size_t reg) {
-        const std::vector<std::size_t>::iterator it =
-            std::find(stale_regs.begin(), stale_regs.end(), reg);
-        if (it != stale_regs.end()) {
-            stale_regs.erase(it);
-            return true;
-        }
-        return false;
-    };
 
     BlockTypes previous_blocks{};
     bool have_previous = false;
@@ -1000,16 +1051,12 @@ void TestFrontendFuzz() {
                          *cur.transform_feedback};
     };
 
-    Tegra::Engines::DrawManager::State draw_state{};
-    draw_state.topology = Regs::PrimitiveTopology::Triangles;
-
     for (int step = 0; step < 15000; ++step) {
         // Periodic full reset (capture restore / channel reset)
         if (step % 2500 == 1250) {
             decode.Reset();
             frontend.Reset();
             ir_dirty = AllUses;
-            stale_regs.clear();
             std::memcpy(static_cast<void*>(front_regs.get()),
                         static_cast<const void*>(gpu_regs.get()), sizeof(Regs));
             have_previous = false;
@@ -1024,52 +1071,20 @@ void TestFrontendFuzz() {
                                     : ir_regs[random() % ir_regs.size()];
             const std::uint32_t value =
                 RandomValueForRegister(reg, front_regs->reg_array[reg], random);
-            const bool was_stale = clear_stale(reg);
-            if (front_regs->reg_array[reg] != value || was_stale) {
+            if (front_regs->reg_array[reg] != value) {
                 front_regs->reg_array[reg] = value;
                 gpu_regs->reg_array[reg] = value;
                 ir_dirty |= decode_uses[reg] & AllUses;
             }
         }
 
-        // Occasional HLE macro mutating GPU-side registers directly
-        if (random() % 9 == 0) {
-            KindMask written_kinds = 0;
-            const std::uint32_t muts = 1 + (random() % 3);
-            for (std::uint32_t m = 0; m < muts; ++m) {
-                const std::size_t reg = ir_regs[random() % ir_regs.size()];
-                const std::uint32_t value =
-                    RandomValueForRegister(reg, gpu_regs->reg_array[reg], random);
-                gpu_regs->reg_array[reg] = value;
-                written_kinds |= static_cast<KindMask>(raw_uses[reg] & AllKinds);
-                if (!is_stale(reg)) {
-                    stale_regs.push_back(reg);
-                }
-            }
-            frontend.MarkWritten(written_kinds);
-        }
-
-        // Occasional SyncStaleRegisters (decode reads back stale registers from GPU)
-        if (!stale_regs.empty() && random() % 7 == 0) {
-            for (const std::size_t reg : stale_regs) {
-                front_regs->reg_array[reg] = gpu_regs->reg_array[reg];
-                ir_dirty |= decode_uses[reg] & AllUses;
-            }
-            stale_regs.clear();
-        }
-
         // Emit IR blocks into the stream and apply them on the GPU side
-        KindMask unknown = 0;
-        for (const std::size_t reg : stale_regs) {
-            unknown |= static_cast<KindMask>(decode_uses[reg] & AllKinds);
-        }
-        const KindMask build = static_cast<KindMask>(ir_dirty & ~unknown & AllKinds);
-        const KindMask unk_dirty = static_cast<KindMask>(ir_dirty & unknown);
         const RegisterUse written = ir_dirty;
         ir_dirty = 0;
 
         stream.Clear();
-        const bool emitted = decode.Emit(*front_regs, build, unk_dirty, written, stream);
+        const bool emitted =
+            decode.Emit(*front_regs, static_cast<KindMask>(written & AllKinds), written, stream);
         if (emitted) {
             const std::uint32_t header = stream.Data()[0];
             const std::uint32_t count = header >> 8;
@@ -1085,31 +1100,37 @@ void TestFrontendFuzz() {
         const bool indirect = (random() % 5) == 0;
         const bool update_only = (random() % 7) == 0;
         const bool host_params = (random() % 3) == 0;
-        draw_state.topology =
+        const Regs::PrimitiveTopology topology =
             static_cast<Regs::PrimitiveTopology>(random() % (static_cast<uint32_t>(Topology::Patches) + 1));
-        draw_state.base_instance = random() % 16;
-        draw_state.base_index = random() % 32;
-        draw_state.vertex_buffer.first = random() % 64;
-        draw_state.vertex_buffer.count = random() % 128;
-        draw_state.index_buffer.start_addr_low = (random() % 4) * 0x1000;
-        draw_state.index_buffer.limit_addr_low = draw_state.index_buffer.start_addr_low + 0x3FF;
-        draw_state.index_buffer.format =
-            static_cast<Regs::IndexFormat>(random() % 3);
-        draw_state.index_buffer.first = random() % 16;
-        draw_state.index_buffer.count = random() % 64;
-        draw_state.inline_index_draw_indexes.clear();
-        if (indexed && !indirect && (random() % 6) == 0) {
-            draw_state.inline_index_draw_indexes = {1, 0, 0, 0, 2, 0, 0, 0};
-            draw_state.index_buffer.count = 2;
-            draw_state.index_buffer.format = Regs::IndexFormat::UnsignedInt;
+        const std::uint32_t base_instance = random() % 16;
+        const std::uint32_t instances = 1 + (random() % 4);
+        DrawArgs args;
+        std::vector<std::uint8_t> inline_indices;
+        if (indexed) {
+            Regs::IndexBuffer buffer{};
+            buffer.start_addr_low = (random() % 4) * 0x1000;
+            buffer.limit_addr_low = buffer.start_addr_low + 0x3FF;
+            buffer.format = static_cast<Regs::IndexFormat>(random() % 3);
+            args = LowerIndexedDraw(topology, buffer, random() % 16, random() % 64, random() % 32,
+                                    base_instance, instances);
+            if (!indirect && (random() % 6) == 0) {
+                inline_indices = {1, 0, 0, 0, 2, 0, 0, 0};
+                args.index_address = 0;
+                args.index_limit = 0;
+                args.count = 2;
+                args.index_format = IndexFormat::U32;
+            }
+        } else {
+            args = LowerArrayDraw(topology, random() % 64, random() % 128, base_instance, instances);
         }
+        args.host_draw_parameters = host_params ? 1 : 0;
 
         if (update_only) {
             frontend.Update();
         } else if (indirect) {
-            frontend.OnIndirectDraw(draw_state, host_params, indexed);
+            frontend.OnIndirectDraw(args, {.is_indexed = indexed, .buffer_size = 20});
         } else {
-            frontend.OnDraw(draw_state, host_params, indexed, 1 + (random() % 4));
+            frontend.OnDraw(args, inline_indices);
         }
 
         // Verify every single block against a fresh full Lower(gpu_regs)
@@ -1168,18 +1189,21 @@ void TestInlineIndicesAndMultiChannel() {
     regs->zeta.format = Tegra::DepthFormat::Z32_FLOAT;
     MaxwellFrontend ch_a{*regs};
     MaxwellFrontend ch_b{*regs};
+    for (MaxwellFrontend* const channel : {&ch_a, &ch_b}) {
+        DecodeFrontend decode{channel->Programs()};
+        Tegra::Engines::WordStream stream;
+        decode.Emit(*regs, AllKinds, AllUses, stream);
+        channel->Apply(stream.Data() + 1, stream.Data()[0] >> 8);
+    }
 
-    Tegra::Engines::DrawManager::State draw{};
-    draw.topology = Regs::PrimitiveTopology::Triangles;
-    draw.index_buffer.start_addr_low = 0x4000;
-    draw.index_buffer.limit_addr_low = 0x4FFF;
-    draw.index_buffer.format = Regs::IndexFormat::UnsignedShort;
-    draw.index_buffer.first = 3;
-    draw.index_buffer.count = 12;
-    draw.base_index = 5;
-    draw.base_instance = 2;
+    Regs::IndexBuffer buffer{};
+    buffer.start_addr_low = 0x4000;
+    buffer.limit_addr_low = 0x4FFF;
+    buffer.format = Regs::IndexFormat::UnsignedShort;
+    DrawArgs draw =
+        LowerIndexedDraw(Regs::PrimitiveTopology::Triangles, buffer, 3, 12, 5, 2, 4);
 
-    ch_a.OnDraw(draw, false, true, 4);
+    ch_a.OnDraw(draw);
     const StateChanges first_changes = ch_a.TakeChanges();
     Check((first_changes.groups & GroupBit(StateGroup::IndexBuffer)) != 0,
           "first indexed draw marks IndexBuffer");
@@ -1188,45 +1212,45 @@ void TestInlineIndicesAndMultiChannel() {
               a1.index_format == IndexFormat::U16 && a1.first == 3 && a1.count == 12 &&
               a1.base_vertex == 5 && a1.base_instance == 2 && a1.instance_count == 4 &&
               ch_a.Blocks().command.inline_indices.empty(),
-          "indexed draw args match DrawManager::State");
+          "indexed draw args");
 
     // Repeating the same indexed range must not re-mark IndexBuffer
-    ch_a.OnDraw(draw, false, true, 4);
+    ch_a.OnDraw(draw);
     Check((ch_a.TakeChanges().groups & GroupBit(StateGroup::IndexBuffer)) == 0,
           "same index range does not re-mark IndexBuffer");
 
     // Inline indices always mark IndexBuffer, even back-to-back with identical count
-    draw.inline_index_draw_indexes = {0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0};
-    draw.index_buffer.count = 3;
-    draw.index_buffer.format = Regs::IndexFormat::UnsignedInt;
-    ch_a.OnDraw(draw, true, true, 1);
+    const std::array<std::uint8_t, 12> indices{0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0};
+    draw.index_address = 0;
+    draw.index_limit = 0;
+    draw.count = 3;
+    draw.index_format = IndexFormat::U32;
+    ch_a.OnDraw(draw, indices);
     const StateChanges inline1 = ch_a.TakeChanges();
     Check((inline1.groups & GroupBit(StateGroup::IndexBuffer)) != 0 &&
-              ch_a.Blocks().command.args.index_address == 0 &&
-              ch_a.Blocks().command.args.host_draw_parameters == 1 &&
               ch_a.Blocks().command.inline_indices.size() == 12,
-          "inline indices clear index_address and expose span");
-    ch_a.OnDraw(draw, true, true, 1);
+          "inline indices mark IndexBuffer and expose their data");
+    ch_a.OnDrawEnd();
+    Check(ch_a.Blocks().command.inline_indices.empty(), "inline indices outlive their draw");
+    ch_a.OnDraw(draw, indices);
     Check((ch_a.TakeChanges().groups & GroupBit(StateGroup::IndexBuffer)) != 0,
           "repeated inline indices still mark IndexBuffer");
 
-    // Non-indexed draw clears inline_indices and resets index_range_known
-    draw.inline_index_draw_indexes.clear();
-    draw.vertex_buffer.first = 7;
-    draw.vertex_buffer.count = 9;
-    ch_a.OnDraw(draw, false, false, 2);
+    // An array draw forgets the index range
+    draw = LowerArrayDraw(Regs::PrimitiveTopology::Triangles, 7, 9, 0, 2);
+    ch_a.OnDraw(draw);
     Check(ch_a.Blocks().command.inline_indices.empty() && ch_a.Blocks().command.args.indexed == 0 &&
               ch_a.Blocks().command.args.first == 7 && ch_a.Blocks().command.args.count == 9,
           "non-indexed draw clears inline indices and sets vertex range");
 
     // Two channels must have disjoint BlockId ranges
-    ch_b.OnDraw(draw, false, false, 1);
+    ch_b.OnDraw(draw);
     Check(ch_a.Blocks().command.blocks[0] != ch_b.Blocks().command.blocks[0] &&
               (ch_a.Blocks().command.blocks[0] >> 48) != (ch_b.Blocks().command.blocks[0] >> 48),
           "channels have disjoint BlockId ranges");
 }
 
-void TestIrOnlyAndHelpers() {
+void TestCommandsAndHelpers() {
     // ComputeCommand table limits must not underflow when table size is 0
     ComputeCommand empty_compute{};
     Check(empty_compute.TextureTableLimit() == 0 && empty_compute.SamplerTableLimit() == 0,
@@ -1254,47 +1278,27 @@ void TestIrOnlyAndHelpers() {
               VertexLayoutSizeBytes(VertexLayout::None) == 0,
           "VertexLayoutSizeBytes handles B10G11R11 and None");
 
-    // IrOnlyBit must be set on plain IR-only registers and cleared on GPU-thread-read ones
-    const RegisterUse* const uses = RegisterUses();
-    const RegisterUseTable decode_uses = DecodeRegisterUses();
-    Check((uses[MAXWELL3D_REG_INDEX(vertex_streams)] & IrOnlyBit) != 0 &&
-              (uses[MAXWELL3D_REG_INDEX(vertex_attrib_format)] & IrOnlyBit) != 0 &&
-              (uses[MAXWELL3D_REG_INDEX(viewport_transform)] & IrOnlyBit) != 0 &&
-              (uses[MAXWELL3D_REG_INDEX(depth_test_enable)] & IrOnlyBit) != 0 &&
-              (uses[MAXWELL3D_REG_INDEX(blend)] & IrOnlyBit) != 0,
-          "plain IR-only registers have IrOnlyBit set");
-    Check((uses[MAXWELL3D_REG_INDEX(pipelines)] & IrOnlyBit) == 0 &&
-              (uses[MAXWELL3D_REG_INDEX(program_region)] & IrOnlyBit) == 0 &&
-              (uses[MAXWELL3D_REG_INDEX(transform_feedback_enabled)] & IrOnlyBit) == 0 &&
-              (uses[MAXWELL3D_REG_INDEX(window_origin)] & IrOnlyBit) == 0 &&
-              (uses[MAXWELL3D_REG_INDEX(surface_clip)] & IrOnlyBit) == 0 &&
-              (uses[MAXWELL3D_REG_INDEX(rt_control)] & IrOnlyBit) == 0 &&
-              (uses[MAXWELL3D_REG_INDEX(conservative_raster_enable)] & IrOnlyBit) == 0,
-          "GPU-thread-read and HLE-written registers do not have IrOnlyBit set");
-    for (std::size_t i = 0; i < Regs::NumRenderTargets; ++i) {
-        const std::size_t depth =
-            MAXWELL3D_REG_INDEX(rt) +
-            (i * sizeof(Regs::RenderTargetConfig) + offsetof(Regs::RenderTargetConfig, depth)) / 4;
-        const std::size_t addr =
-            MAXWELL3D_REG_INDEX(rt) + (i * sizeof(Regs::RenderTargetConfig)) / 4;
-        Check((uses[depth] & IrOnlyBit) == 0 && (uses[addr] & IrOnlyBit) != 0,
-              "rt[i].depth keeps StreamRegs while rt[i].address is IR-only");
-    }
+    // The feedback bits are on what LowerFeedback reads, and on no other register
+    const std::array<RegisterUse, Regs::NUM_REGS> uses = LoweredRegisterUses();
+    const std::unique_ptr<Regs> regs = EmptyRegs();
+    const FeedbackState none = LowerFeedback(*regs);
     for (std::size_t m = 0; m < Regs::NUM_REGS; ++m) {
-        Check(decode_uses[m] == uses[m], "DecodeRegisterUses matches RegisterUses");
+        const std::uint32_t old = std::exchange(regs->reg_array[m], ~regs->reg_array[m]);
+        Check(LowerFeedback(*regs) == none || (uses[m] & FeedbackBit) != 0,
+              "a register of FeedbackState has FeedbackBit");
+        regs->reg_array[m] = old;
+        Check(((uses[m] & FeedbackSessionBit) != 0) ==
+                  (m == MAXWELL3D_REG_INDEX(transform_feedback_enabled)),
+              "one register starts and stops the capture");
     }
 
-    // MaxwellFrontend::OnClear returns ClearCommand directly
-    const std::unique_ptr<Regs> regs = EmptyRegs();
-    regs->clear_surface.raw = 1 | (0xF << 2) | (2 << 6) | (3 << 10);
-    regs->clear_depth = 0.25f;
-    regs->rt_control.count.Assign(4);
-    MaxwellFrontend frontend{*regs};
-    const ClearCommand clear = frontend.OnClear(5);
-    Check(clear.depth && !clear.stencil && clear.color_mask == 0xF && clear.target == 2 &&
-              clear.layer == 3 && clear.layer_count == 5 && clear.target_count == 4 &&
-              clear.depth_value == 0.25f,
-          "MaxwellFrontend::OnClear returns lowered ClearCommand");
+    // A register replaces the topology of the draws
+    Check(!TopologyOverride(*regs), "no topology override");
+    regs->primitive_topology_control = Regs::PrimitiveTopologyControl::UseSeparateState;
+    regs->topology_override = Regs::PrimitiveTopologyOverride::None;
+    Check(!TopologyOverride(*regs), "topology override none");
+    regs->topology_override = Regs::PrimitiveTopologyOverride::LineStrip;
+    Check(TopologyOverride(*regs) == Regs::PrimitiveTopology::LineStrip, "topology override");
 }
 
 void TestBufferTransferBatch() {
@@ -1505,6 +1509,8 @@ int main() {
     TestVertexBuffers();
     TestPrograms();
     TestRaster();
+    TestDepthClip();
+    TestCoverageModulation();
     TestDepthStencil();
     TestBlend();
     TestVertexInput();
@@ -1514,7 +1520,7 @@ int main() {
     TestProgramTable();
     TestFrontendFuzz();
     TestInlineIndicesAndMultiChannel();
-    TestIrOnlyAndHelpers();
+    TestCommandsAndHelpers();
     TestBufferTransferBatch();
     TestComputeBatchTracker();
     if (failures != 0) {

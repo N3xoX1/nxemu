@@ -15,9 +15,9 @@
 #include "common/bit_cast.h"
 #include "common/bit_util.h"
 #include "common/div_ceil.h"
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
-#include "yuzu_common/assert_format.h"
 #include "video_settings.h"
 
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
@@ -33,6 +33,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
 #include "yuzu_video_core/texture_cache/formatter.h"
+#include "yuzu_video_core/texture_cache/reinterpret_copies.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/texture_cache/util.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
@@ -123,7 +124,7 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
 }
 
 [[nodiscard]] VkImageUsageFlags ImageUsageFlags(const Device& device, const MaxwellToVK::FormatInfo& info,
-                                                PixelFormat format) {
+                                                PixelFormat format, VkSampleCountFlagBits samples) {
     VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
                               VK_IMAGE_USAGE_SAMPLED_BIT;
     if (info.attachable) {
@@ -144,7 +145,8 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
             break;
         }
     }
-    if (info.storage) {
+    // VUID-VkImageCreateInfo-usage-00968
+    if (info.storage && (samples == VK_SAMPLE_COUNT_1_BIT || device.IsStorageImageMultisampleSupported())) {
         usage |= VK_IMAGE_USAGE_STORAGE_BIT;
     }
     return usage;
@@ -162,6 +164,7 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
         flags |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;
     }
     const auto [samples_x, samples_y] = VideoCommon::SamplesLog2(info.num_samples);
+    const VkSampleCountFlagBits samples = ConvertSampleCount(device, info.num_samples);
     return VkImageCreateInfo{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .pNext = nullptr,
@@ -177,9 +180,9 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
         },
         .mipLevels = static_cast<uint32_t>(info.resources.levels),
         .arrayLayers = static_cast<uint32_t>(info.resources.layers),
-        .samples = ConvertSampleCount(device, info.num_samples),
+        .samples = samples,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = ImageUsageFlags(device, format_info, info.format),
+        .usage = ImageUsageFlags(device, format_info, info.format, samples),
         .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .queueFamilyIndexCount = 0,
         .pQueueFamilyIndices = nullptr,
@@ -985,12 +988,6 @@ void RecordInitialLayout(Scheduler& scheduler, VkImage image, VkImageAspectFlags
     });
 }
 
-bool ValidSubresource(const VideoCommon::SubresourceLayers& sub, const ImageInfo& info) {
-    return sub.base_level >= 0 && sub.base_level < info.resources.levels &&
-           sub.base_level < 32 && sub.base_layer >= 0 &&
-           sub.base_layer < info.resources.layers && sub.num_layers > 0;
-}
-
 Region2D LevelRegion(VideoCommon::Extent2D size, int32_t level) {
     return Region2D{
         .start = {0, 0},
@@ -1008,8 +1005,8 @@ TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& sched
                                          RenderPassCache& render_pass_cache_,
                                          DescriptorPool& descriptor_pool,
                                          ComputePassDescriptorQueue& compute_pass_descriptor_queue)
-    : device{device_}, scheduler{scheduler_}, memory_allocator{memory_allocator_},
-      staging_buffer_pool{staging_buffer_pool_}, blit_image_helper{blit_image_helper_},
+    : HostRuntimeCore{scheduler_, staging_buffer_pool_}, device{device_},
+      memory_allocator{memory_allocator_}, blit_image_helper{blit_image_helper_},
       render_pass_cache{render_pass_cache_}, resolution{videoSettings.resolution_info} {
     if (const std::optional<VideoCommon::Bindless::Capacity> capacity = BindlessHeap::Choose(device)) {
         // Before any pipeline is built: without the heap, pipelines and their cache keys take
@@ -1024,16 +1021,16 @@ TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& sched
         }
     }
     if (videoSettings.accelerate_astc == AstcDecodeMode::Gpu && !device.IsOptimalAstcSupported()) {
-        astc_decoder_pass.emplace(device, scheduler, descriptor_pool, staging_buffer_pool,
+        astc_decoder_pass.emplace(device, scheduler, descriptor_pool, staging_pool,
                                   compute_pass_descriptor_queue, memory_allocator);
     }
     bl2d_buffer_unswizzle_pass.emplace(device, scheduler, descriptor_pool,
-                                       staging_buffer_pool, compute_pass_descriptor_queue);
+                                       staging_pool, compute_pass_descriptor_queue);
     depth_stencil_pack_pass.emplace(device, scheduler, descriptor_pool,
                                     compute_pass_descriptor_queue);
     if (device.IsStorageImageMultisampleSupported()) {
         msaa_copy_pass = std::make_unique<MSAACopyPass>(
-            device, scheduler, descriptor_pool, staging_buffer_pool, compute_pass_descriptor_queue);
+            device, scheduler, descriptor_pool, staging_pool, compute_pass_descriptor_queue);
     }
     if (!device.IsKhrImageFormatListSupported()) {
         return;
@@ -1066,41 +1063,8 @@ TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& sched
     }
 }
 
-void TextureCacheRuntime::Finish() {
-    scheduler.Finish();
-}
-
-uint64_t TextureCacheRuntime::GetReadbackTick() const {
-    return scheduler.CurrentTick();
-}
-
 const std::atomic<uint64_t>* TextureCacheRuntime::ReadbackTickSource() const {
     return scheduler.GetMasterSemaphore().CurrentTickPtr();
-}
-
-bool TextureCacheRuntime::IsReadbackReady(uint64_t tick) const {
-    return scheduler.IsFree(tick);
-}
-
-void TextureCacheRuntime::WaitReadback(uint64_t tick) {
-    scheduler.Wait(tick);
-}
-
-void TextureCacheRuntime::SubmitReadbacks() {
-    scheduler.Flush();
-}
-
-StagingBufferRef TextureCacheRuntime::UploadStagingBuffer(size_t size) {
-    return staging_buffer_pool.Request(size, MemoryUsage::Upload);
-}
-
-StagingBufferRef TextureCacheRuntime::DownloadStagingBuffer(size_t size, bool deferred) {
-    return staging_buffer_pool.Request(size, MemoryUsage::Download, deferred);
-}
-
-void TextureCacheRuntime::FreeDeferredStagingBuffer(StagingBufferRef& ref) {
-    // The cache only frees readbacks it waited for and copied to guest memory.
-    staging_buffer_pool.FreeCompleted(ref);
 }
 
 bool TextureCacheRuntime::ShouldReinterpret(Image& dst, Image& src) {
@@ -1117,36 +1081,25 @@ bool TextureCacheRuntime::ShouldReinterpret(Image& dst, Image& src) {
 }
 
 VkBuffer TextureCacheRuntime::GetTemporaryBuffer(size_t needed_size) {
-    const size_t level = (8 * sizeof(size_t)) - std::countl_zero(needed_size - 1ULL);
-    buffer_ticks[level] = scheduler.CurrentTick();
-    buffer_frames[level] = frame_counter;
-    if (buffers[level]) {
-        return *buffers[level];
-    }
-    const size_t new_size = Common::NextPow2(needed_size);
     static constexpr VkBufferUsageFlags flags =
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
         VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT;
-    const VkBufferCreateInfo temp_ci = {
-        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .size = new_size,
-        .usage = flags,
-        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-        .queueFamilyIndexCount = 0,
-        .pQueueFamilyIndices = nullptr,
-    };
-    buffers[level] = memory_allocator.CreateBuffer(temp_ci, MemoryUsage::DeviceLocal);
-    return *buffers[level];
-}
-
-void TextureCacheRuntime::BarrierFeedbackLoop() {
-    scheduler.RequestOutsideRenderPassOperationContext();
-}
-
-uint64_t TextureCacheRuntime::AttachmentBarrierTick() const noexcept {
-    return scheduler.RenderPassEndTick();
+    const vk::Buffer* const buffer =
+        temporary_buffers.Get(needed_size, scheduler.CurrentTick(), [this](size_t size) {
+            return memory_allocator.CreateBuffer(
+                {
+                    .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+                    .pNext = nullptr,
+                    .flags = 0,
+                    .size = size,
+                    .usage = flags,
+                    .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+                    .queueFamilyIndexCount = 0,
+                    .pQueueFamilyIndices = nullptr,
+                },
+                MemoryUsage::DeviceLocal);
+        });
+    return buffer ? **buffer : VK_NULL_HANDLE;
 }
 
 bool TextureCacheRuntime::NeedsAliasCopyThroughBuffer() const noexcept {
@@ -1665,88 +1618,15 @@ struct ImageCopyBatch {
 
 void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
                                     std::span<const VideoCommon::ImageCopy> copies) {
-    const uint32_t src_bpp = BytesPerBlock(src.info.format);
-    const uint32_t dst_bpp = BytesPerBlock(dst.info.format);
-    if (src_bpp != dst_bpp) {
+    if (BytesPerBlock(src.info.format) != BytesPerBlock(dst.info.format)) {
         // Vulkan image copies require size-compatible texel blocks. Reinterpret through a
         // buffer when their sizes differ, regardless of the host driver or image tiling.
-        // ReinterpretImage expresses its source X offset in destination-byte units.
-        const uint32_t src_unit = src_bpp / DefaultBlockWidth(src.info.format);
-        const uint32_t dst_unit = dst_bpp / DefaultBlockWidth(dst.info.format);
-        if (src_unit == 0 || dst_unit == 0) {
-            return;
+        const VideoCommon::ReinterpretCopies reinterpret_copies =
+            VideoCommon::MakeReinterpretCopies(dst, src, copies, resolution);
+        if (!reinterpret_copies.empty()) {
+            ReinterpretImage(dst, src, reinterpret_copies);
         }
-        const uint32_t dst_granularity = src_unit / std::gcd(src_unit, dst_unit);
-        const auto host_size = [this](const Image& image) {
-            VideoCommon::Extent3D size = image.info.size;
-            if (True(image.flags & ImageFlagBits::Rescaled)) {
-                size.width = resolution.ScaleUp(size.width);
-                if (image.info.type == ImageType::e2D) {
-                    size.height = resolution.ScaleUp(size.height);
-                }
-            }
-            return size;
-        };
-        const VideoCommon::Extent3D src_size = host_size(src);
-        const VideoCommon::Extent3D dst_size = host_size(dst);
-        boost::container::small_vector<VideoCommon::ImageCopy, 16> reinterpret_copies;
-        reinterpret_copies.reserve(copies.size());
-        for (VideoCommon::ImageCopy copy : copies) {
-            if (!ValidSubresource(copy.src_subresource, src.info) ||
-                !ValidSubresource(copy.dst_subresource, dst.info)) {
-                continue;
-            }
-            const VideoCommon::Extent3D src_mip = VideoCommon::MipSize(src_size, copy.src_subresource.base_level);
-            const VideoCommon::Extent3D dst_mip = VideoCommon::MipSize(dst_size, copy.dst_subresource.base_level);
-            if (copy.src_offset.x < 0 || copy.dst_offset.x < 0 ||
-                copy.src_offset.y < 0 || copy.dst_offset.y < 0 ||
-                copy.src_offset.z < 0 || copy.dst_offset.z < 0 ||
-                static_cast<uint32_t>(copy.src_offset.x) >= src_mip.width ||
-                static_cast<uint32_t>(copy.dst_offset.x) >= dst_mip.width ||
-                static_cast<uint32_t>(copy.src_offset.y) >= src_mip.height ||
-                static_cast<uint32_t>(copy.dst_offset.y) >= dst_mip.height ||
-                static_cast<uint32_t>(copy.src_offset.z) >= src_mip.depth ||
-                static_cast<uint32_t>(copy.dst_offset.z) >= dst_mip.depth) {
-                continue;
-            }
-            const uint64_t src_byte_offset = static_cast<uint64_t>(copy.src_offset.x) * src_unit;
-            if (src_byte_offset % dst_unit != 0) {
-                continue;
-            }
-            const uint64_t available_src_bytes =
-                static_cast<uint64_t>(src_mip.width - copy.src_offset.x) * src_unit;
-            // Copy widths are destination texels; the source width is rescaled by
-            // ReinterpretImage. Clamp both sides before issuing any Vulkan command.
-            copy.extent.width = std::min({
-                copy.extent.width,
-                static_cast<uint32_t>(available_src_bytes / dst_unit),
-                dst_mip.width - static_cast<uint32_t>(copy.dst_offset.x),
-            });
-            // Each copied source row must occupy exactly the bytes written to the
-            // destination row. Otherwise the last texel can read uninitialized scratch.
-            copy.extent.width -= copy.extent.width % dst_granularity;
-            copy.extent.height = std::min({copy.extent.height,
-                src_mip.height - static_cast<uint32_t>(copy.src_offset.y),
-                dst_mip.height - static_cast<uint32_t>(copy.dst_offset.y)});
-            copy.extent.depth = std::min({copy.extent.depth,
-                src_mip.depth - static_cast<uint32_t>(copy.src_offset.z),
-                dst_mip.depth - static_cast<uint32_t>(copy.dst_offset.z)});
-            const int32_t layers = std::min({copy.src_subresource.num_layers,
-                copy.dst_subresource.num_layers,
-                src.info.resources.layers - copy.src_subresource.base_layer,
-                dst.info.resources.layers - copy.dst_subresource.base_layer});
-            copy.src_subresource.num_layers = layers;
-            copy.dst_subresource.num_layers = layers;
-            copy.src_offset.x = static_cast<int32_t>(src_byte_offset / dst_unit);
-            if (copy.extent.width == 0 || copy.extent.height == 0 || copy.extent.depth == 0) {
-                continue;
-            }
-            reinterpret_copies.push_back(copy);
-        }
-        if (reinterpret_copies.empty()) {
-            return;
-        }
-        return ReinterpretImage(dst, src, reinterpret_copies);
+        return;
     }
     const VkImageAspectFlags aspect_mask = dst.AspectMask();
     ASSERT(aspect_mask == src.AspectMask());
@@ -1901,21 +1781,18 @@ VkImage TextureCacheRuntime::AcquireMsaaScratchImage(const VkImageCreateInfo& im
     return handle;
 }
 
-VkImageView TextureCacheRuntime::GetOrCreateTirColorScratch(VkImage color_image, VkFormat format,
-                                                            VkExtent2D extent, uint32_t layers,
-                                                            VkSampleCountFlagBits samples) {
-    TirColorScratch& scratch = tir_color_scratch[color_image];
-    if (scratch.image && scratch.format == format && scratch.samples == samples &&
-        scratch.layers == layers && scratch.extent.width >= extent.width &&
-        scratch.extent.height >= extent.height) {
-        return *scratch.view;
+const TextureCacheRuntime::TirColorScratch& TextureCacheRuntime::GetOrCreateTirColorScratch(
+    VkImage color_image, VkFormat format, VkExtent2D extent, uint32_t layers,
+    VkSampleCountFlagBits samples) {
+    std::vector<TirColorScratch>& scratches = tir_color_scratch[color_image];
+    for (const TirColorScratch& scratch : scratches) {
+        if (scratch.format == format && scratch.samples == samples && scratch.layers == layers &&
+            scratch.extent.width >= extent.width && scratch.extent.height >= extent.height) {
+            return scratch;
+        }
     }
-    if (scratch.image) {
-        // Older framebuffers may still reference the previous image.
-        scheduler.Finish();
-        extent.width = (std::max)(extent.width, scratch.extent.width);
-        extent.height = (std::max)(extent.height, scratch.extent.height);
-    }
+    // Older framebuffers may still draw to the others
+    TirColorScratch& scratch = scratches.emplace_back();
     scratch.image = memory_allocator.CreateImage(VkImageCreateInfo{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .pNext = nullptr,
@@ -1989,7 +1866,7 @@ VkImageView TextureCacheRuntime::GetOrCreateTirColorScratch(VkImage color_image,
         cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
                                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, to_attachment);
     });
-    return *scratch.view;
+    return scratch;
 }
 
 void TextureCacheRuntime::ReleaseTirColorScratch(VkImage color_image) {
@@ -2014,7 +1891,6 @@ void TextureCacheRuntime::ReleaseMsaaScratchImage(VkImage image) {
 }
 
 void TextureCacheRuntime::TickFrame() {
-    ++frame_counter;
     std::erase_if(dimensions_by_extent, [](const auto& item) { return item.second.expired(); });
     msaa_scratch_last = static_cast<size_t>(-1);
     // Retire completed views/framebuffers before their scratch images are evicted.
@@ -2029,15 +1905,8 @@ void TextureCacheRuntime::TickFrame() {
     });
     // Device memory only: releasing it gives nothing back to the host heap, and trimming that
     // heap here (malloc_trim on Linux) would stall the GPU thread with the texture cache locked.
-    static constexpr uint64_t MAX_UNUSED_TEMP_BUFFER_FRAMES = 300;
-    for (size_t level = 0; level < indexing_slots; ++level) {
-        if (buffers[level] && frame_counter - buffer_frames[level] >= MAX_UNUSED_TEMP_BUFFER_FRAMES &&
-            scheduler.IsFree(buffer_ticks[level])) {
-            buffers[level].reset();
-            buffer_ticks[level] = 0;
-            buffer_frames[level] = 0;
-        }
-    }
+    temporary_buffers.TickFrame([this](uint64_t tick) { return scheduler.IsFree(tick); },
+                                [](vk::Buffer&) {});
 }
 
 Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu_addr_,
@@ -2281,7 +2150,7 @@ void Image::DownloadMemory(std::span<VkBuffer> buffers_span, std::span<size_t> o
             planes.push_back(SplitD24S8Download(copy, size, alignment));
             size = planes.back().End();
         }
-        scratch = runtime->staging_buffer_pool.Request(size, MemoryUsage::DeviceLocal);
+        scratch = runtime->staging_pool.Request(size, MemoryUsage::DeviceLocal);
         buffers_vector.push_back(scratch.buffer);
         boost::container::small_vector<VkBufferImageCopy, 16>& regions = vk_copies.emplace_back();
         for (const D24S8DownloadPlanes& plane : planes) {
@@ -2649,7 +2518,7 @@ ImageView::ImageView(TextureCacheRuntime& runtime, const VideoCommon::ImageViewI
         .pNext = nullptr,
         // A compatible view format may support usages that the backing image
         // was not created with. Restrict the view to the image's actual usages.
-        .usage = ImageUsageFlags(*device, format_info, format) &
+        .usage = ImageUsageFlags(*device, format_info, format, samples) &
                  MakeImageCreateInfo(*device, image.info).usage,
     };
     const VkImageViewCreateInfo create_info{
@@ -3141,7 +3010,10 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
         std::ranges::all_of(color_buffers, [](const ImageView* color) {
             return !color || color->Samples() == VK_SAMPLE_COUNT_1_BIT;
         });
-    renderpass_key.resolve_color = mixed_samples;
+    // Without device support, draw to multisampled stand-ins that are resolved into the targets
+    const bool resolve_color = mixed_samples && !runtime.device.SupportsMixedSamples();
+    renderpass_key.resolve_color = resolve_color;
+    renderpass_key.mixed_samples = mixed_samples && !resolve_color;
     renderpass_key.samples = samples;
 
     renderpass = runtime.render_pass_cache.Get(renderpass_key);
@@ -3157,7 +3029,7 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
     render_area.width = std::clamp(render_area.width, 1U, limits.maxFramebufferWidth);
     render_area.height = std::clamp(render_area.height, 1U, limits.maxFramebufferHeight);
     framebuffer_layers = std::clamp(framebuffer_layers, 1U, limits.maxFramebufferLayers);
-    if (mixed_samples) {
+    if (resolve_color) {
         // Same order as RenderPassCache: MSAA color, depth, single-sample resolve color.
         size_t attachment_index{};
         for (size_t slot = 0; slot < NUM_RT; ++slot) {
@@ -3166,9 +3038,31 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
             }
             const VkFormat format = MaxwellToVK::SurfaceFormat(
                 runtime.device, FormatType::Optimal, true, color_buffers[slot]->format).format;
-            framebuffer_attachments[attachment_index++] = runtime.GetOrCreateTirColorScratch(
-                color_buffers[slot]->ImageHandle(), format, render_area, framebuffer_layers,
-                samples);
+            const TextureCacheRuntime::TirColorScratch& scratch =
+                runtime.GetOrCreateTirColorScratch(color_images[slot], format, render_area,
+                                                   framebuffer_layers, samples);
+            framebuffer_attachments[attachment_index++] = *scratch.view;
+            // The copy can not read a slice of a 3D image
+            if (True(color_buffers[slot]->flags & VideoCommon::ImageViewFlagBits::Slice)) {
+                continue;
+            }
+            const VideoCommon::SubresourceRange& range = color_buffers[slot]->range;
+            const int32_t layers =
+                std::min(range.extent.layers, static_cast<int32_t>(framebuffer_layers));
+            mixed_samples_color.push_back({
+                .target = color_images[slot],
+                .scratch = *scratch.image,
+                .format = color_buffers[slot]->format,
+                .copy{
+                    .src_subresource{.base_level = range.base.level,
+                                     .base_layer = range.base.layer,
+                                     .num_layers = layers},
+                    .dst_subresource{.base_level = 0, .base_layer = 0, .num_layers = layers},
+                    .src_offset{},
+                    .dst_offset{},
+                    .extent{render_area.width, render_area.height, 1},
+                },
+            });
         }
         framebuffer_attachments[attachment_index++] = attachments[num_colors];
         std::copy_n(attachments.begin(), num_colors,
@@ -3177,7 +3071,7 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
         std::copy(attachments.begin(), attachments.end(), framebuffer_attachments.begin());
     }
     const uint32_t attachment_count = static_cast<uint32_t>(attachments.size() +
-                                                  (mixed_samples ? num_colors : 0));
+                                                  (resolve_color ? num_colors : 0));
     framebuffer = runtime.device.GetLogical().CreateFramebuffer({
         .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
         .pNext = nullptr,
@@ -3189,6 +3083,14 @@ void Framebuffer::CreateFramebuffer(TextureCacheRuntime& runtime,
         .height = render_area.height,
         .layers = framebuffer_layers,
     });
+}
+
+void Framebuffer::LoadMixedSamplesColor() const {
+    for (const MixedSamplesColor& color : mixed_samples_color) {
+        runtime_ptr->blit_image_helper.BroadcastToMSAA(runtime_ptr->render_pass_cache,
+                                                       color.scratch, color.format, color.target,
+                                                       samples, color.copy);
+    }
 }
 
 uint32_t Framebuffer::ColorScratchMask(uint32_t color_write_mask) const {
@@ -3275,7 +3177,9 @@ void Framebuffer::EnsureScratchColorAttachment(size_t slot) const {
         });
     };
 
-    scratch.image = create_image(render_pass_key.resolve_color ? VK_SAMPLE_COUNT_1_BIT : samples);
+    scratch.image = create_image(render_pass_key.resolve_color || render_pass_key.mixed_samples
+                                     ? VK_SAMPLE_COUNT_1_BIT
+                                     : samples);
     scratch.view = create_view(*scratch.image);
 }
 

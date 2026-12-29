@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "nxemu-audio/adsp/adsp.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 ADSP::ADSP(IAudioHost & host, AudioSink & sink)
 {

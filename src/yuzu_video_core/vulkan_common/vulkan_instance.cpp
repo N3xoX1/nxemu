@@ -11,9 +11,9 @@
 
 #include <cstdint>
 #include "common/dynamic_library.h"
-#include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
 #include "frontend/emu_window.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/vulkan_common/vulkan_instance.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
@@ -42,7 +42,7 @@ namespace {
 struct MoltenVKSetting {
     const char* name;
     VkLayerSettingTypeEXT type;
-    uint32_t value;
+    uint64_t value; // the smaller types are read from its low bytes
 };
 
 // MoltenVK configuration nxemu runs best with. An environment variable of the same name wins.
@@ -54,6 +54,10 @@ constexpr std::array MOLTENVK_SETTINGS{
     // Everything is submitted to one queue, whose order makes binary semaphores redundant
     // (MVK_CONFIG_VK_SEMAPHORE_SUPPORT_STYLE_SINGLE_QUEUE)
     MoltenVKSetting{"MVK_CONFIG_VK_SEMAPHORE_SUPPORT_STYLE", VK_LAYER_SETTING_TYPE_UINT32_EXT, 0},
+    // Nanoseconds. The Metal compiler can run out of memory on a huge shader and start over without
+    // end: give up on it, so that the game goes on and can be closed
+    MoltenVKSetting{"MVK_CONFIG_METAL_COMPILE_TIMEOUT", VK_LAYER_SETTING_TYPE_UINT64_EXT,
+                    60'000'000'000},
 };
 
 [[nodiscard]] std::vector<VkLayerSettingEXT> MoltenVKLayerSettings() {

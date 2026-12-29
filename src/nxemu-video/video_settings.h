@@ -38,6 +38,7 @@ struct ResolutionScalingInfo
 };
 
 std::string DescribeGpuAccuracy();
+std::string DescribeGpuSyncLevel();
 bool IsGpuCommandSynchronizationEnabled();
 bool IsGpuThreadSplit();
 bool IsStrictComputeOrderingEnabled();

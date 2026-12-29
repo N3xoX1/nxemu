@@ -2,9 +2,9 @@
 // Manual headless integration test. Runs the indirect draw preparation of the stages running
 // as compute on a real Vulkan device and checks it against the CPU primitive count.
 #include "fixture.h"
+#include "module_common/log.h"
 #include "nxemu-video/video_settings.h"
 #include "common/dynamic_library.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/vtg_as_compute.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"
@@ -104,7 +104,6 @@ int main(int argc, char** argv) {
     channel.maxwell_3d = std::make_unique<Tegra::Engines::Maxwell3D>(memory.gpu);
     channel.kepler_compute = std::make_unique<Tegra::Engines::KeplerCompute>(memory.gpu);
     Vulkan::StateTracker state;
-    state.SetupTables(channel);
     state.ChangeChannel(channel);
     Vulkan::Scheduler scheduler{device, state};
     Vulkan::MemoryAllocator allocator{device};

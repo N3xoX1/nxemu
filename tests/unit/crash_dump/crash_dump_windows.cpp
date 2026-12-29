@@ -16,9 +16,9 @@
 // After windows.h, which it needs.
 #include <dbghelp.h>
 
-#include "yuzu_common/crash_dump.h"
-#include "yuzu_common/logging/backend.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
+#include "nxemu-core/crash_dump.h"
+#include "nxemu-core/logging/backend.h"
 
 // A heap that a crash left damaged: this thread cannot allocate any more, or not for a while.
 static thread_local bool damaged_heap = false;
@@ -89,7 +89,7 @@ __declspec(noinline) static int Overflow(int depth) {
 
 static int RunChild(const std::string& mode, const std::filesystem::path& directory) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-    Common::Log::Initialize(nullptr, "*:Info", (directory / "log.txt").string().c_str());
+    Common::Log::Initialize("*:Info", (directory / "log.txt").string().c_str());
     Common::Log::Start();
     Common::PrepareCrashDumps(directory, "test");
     LOG_INFO(Frontend, "last step");

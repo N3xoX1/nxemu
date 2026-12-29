@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <bitset>
 #include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"

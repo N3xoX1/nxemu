@@ -146,7 +146,8 @@ public:
 
     std::pair<VkBuffer, VkDeviceSize> Assemble(
         Tegra::Engines::Maxwell3D::Regs::IndexFormat index_format, uint32_t num_vertices,
-        uint32_t base_vertex, VkBuffer src_buffer, uint32_t src_offset, bool is_strip);
+        uint32_t first_index, VkBuffer src_buffer, uint32_t src_offset, uint32_t src_size,
+        bool is_strip, bool provoking_last);
 
 private:
     Scheduler& scheduler;

@@ -24,7 +24,7 @@
 #include "core/hle/service/ipc_helpers.h"
 #include <cstdint>
 #include "common/hex_util.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_common/string_util.h"
 #include "common/asserts.h"
 #include <nxemu-module-spec/system_loader.h>

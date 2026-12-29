@@ -3,8 +3,8 @@
 
 #include "common/hex_util.h"
 #include <cstdint>
+#include "module_common/log.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "nxemu-loader/core/file_sys/errors.h"
 #include "core/hle/service/bcat/backend/backend.h"

@@ -34,8 +34,4 @@ GroupFlags CommonGroupFlags() {
     return table;
 }
 
-void TakeChangesFromBlocks(Maxwell3D::DirtyState& dirty) {
-    dirty.UpdateRegisterEffects();
-}
-
 } // namespace VideoCommon::Dirty

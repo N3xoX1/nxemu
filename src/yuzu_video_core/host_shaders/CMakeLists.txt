@@ -29,6 +29,9 @@ set(SHADER_FILES
     blit_color_msaa_uint.frag
     blit_depth_msaa.frag
     blit_depth_stencil_msaa.frag
+    broadcast_to_msaa.frag
+    broadcast_to_msaa_sint.frag
+    broadcast_to_msaa_uint.frag
     convert_abgr8_to_d24s8.frag
     convert_abgr8_to_d24s8_depth.frag
     convert_abgr8_to_s8d24.frag

@@ -6,11 +6,11 @@
 #include <vector>
 
 #include "common/scratch_buffer.h"
+#include "module_common/log.h"
 #include "nxemu-audio/renderer/command/data_source/decode.h"
 #include "nxemu-audio/renderer/command/resample/resample.h"
 #include "nxemu-audio/renderer/fixed_point.h"
 #include "yuzu_common/guest_memory.h"
-#include "yuzu_common/logging/log.h"
 #include <nxemu-module-spec/cpu.h>
 
 constexpr uint32_t TempBufferSize = 0x3F00;

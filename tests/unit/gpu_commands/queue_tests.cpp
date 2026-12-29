@@ -1,4 +1,5 @@
 #include "common/bounded_threadsafe_queue.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include <algorithm>

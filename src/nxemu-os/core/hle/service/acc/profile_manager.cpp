@@ -6,12 +6,12 @@
 
 #include <fmt/format.h>
 
+#include "module_common/log.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
 #include "common/polyfill_ranges.h"
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/logging/log.h"
 #include <nxemu-module-spec/base.h>
 #include "os_settings.h"
 #include "os_settings_identifiers.h"

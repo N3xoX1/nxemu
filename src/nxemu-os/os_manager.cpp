@@ -1,8 +1,10 @@
 #include "os_manager.h"
+#include "module_common/log.h"
 #include "profile_image_writer.h"
 #include "core/core_timing.h"
 #include "core/cpu_manager.h"
 #include "core/device_memory.h"
+#include "core/hle/kernel/hle_zstd.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/service/acc/profile_manager.h"
 #include "core/hle/service/am/applet_manager.h"
@@ -20,7 +22,6 @@
 #include <array>
 #include <cstdint>
 #include "yuzu_common/string_util.h"
-#include "yuzu_common/logging/log.h"
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
 #ifdef ANDROID
@@ -95,6 +96,14 @@ void OSManager::DockedModeChanged(const char *, void * userData)
     if (system.IsPoweredOn() && !system.IsShuttingDown())
     {
         system.GetAppletManager().OperationModeChanged();
+    }
+}
+
+void OSManager::SystemReady(IFunctionHooks & functionHooks)
+{
+    if (g_settings->GetBool(NXOsSetting::GameNativeZstd))
+    {
+        Kernel::HleZstd::HookFunctions(functionHooks, m_coreSystem);
     }
 }
 

@@ -20,19 +20,18 @@
 #include "yuzu_common/common_funcs.h"
 #include <cstdint>
 #include "yuzu_common/thread_worker.h"
-#include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_video_core/ir/compute_command.h"
-#include "yuzu_shader_recompiler/frontend/maxwell/control_flow.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate_program.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
-#include "yuzu_shader_recompiler/object_pool.h"
 #include "yuzu_shader_recompiler/profile.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
+#include "yuzu_video_core/cbuf_size_dependencies.h"
+#include "yuzu_video_core/completed_keys.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_compute_pipeline.h"
 #include "yuzu_video_core/renderer_metal/mtl_graphics_pipeline.h"
-#include "yuzu_video_core/renderer_vulkan/cbuf_size_dependencies.h"
 #include "yuzu_video_core/shader_cache.h"
+#include "yuzu_video_core/stage_translation.h"
 
 namespace VideoCore {
 class ShaderNotify;
@@ -145,10 +144,6 @@ public:
     [[nodiscard]] GraphicsPipeline* CurrentGraphicsPipeline(CanSkipDrawFn can_skip_fn = nullptr,
                                                             void* can_skip_ctx = nullptr);
 
-    /// Waits for the pipeline of the current draw when CurrentGraphicsPipeline skipped it
-    /// only because its build had not finished. Returns null otherwise.
-    [[nodiscard]] GraphicsPipeline* WaitForCurrentGraphicsPipeline();
-
     /// True when the last CurrentGraphicsPipeline skipped a pipeline whose build had not
     /// finished yet.
     [[nodiscard]] bool SkippedUnfinished() const noexcept {
@@ -168,10 +163,6 @@ public:
                            const VideoCore::DiskResourceLoadCallback& callback,
                            std::string_view content_identity, std::string_view game_path,
                            std::string_view game_context, VideoCore::ShaderImportRequest* import);
-
-    [[nodiscard]] bool NeedsGuestRegisters() const noexcept {
-        return recording_enabled;
-    }
 
     void EndFrame() noexcept;
 
@@ -193,17 +184,7 @@ public:
 
 private:
     /// Arena pools for one translation. Released between pipelines.
-    struct ShaderPools {
-        void ReleaseContents() {
-            flow_block.ReleaseContents();
-            block.ReleaseContents();
-            inst.ReleaseContents();
-        }
-
-        Shader::ObjectPool<Shader::IR::Inst> inst{8192};
-        Shader::ObjectPool<Shader::IR::Block> block{32};
-        Shader::ObjectPool<Shader::Maxwell::Flow::Block> flow_block{32};
-    };
+    using ShaderPools = VideoCommon::ShaderPools;
 
     /// Full off-thread graphics translation + compilation job (IR -> SPIR-V -> MSL -> PSO).
     struct PendingGraphicsPipeline {
@@ -233,9 +214,7 @@ private:
                                    GraphicsEnvironments& environments,
                                    std::string portable_key = {},
                                    std::shared_ptr<std::string> portable_id = {});
-    [[nodiscard]] std::string CapturePortableGraphicsKey(
-        const GraphicsPipelineCacheKey& key,
-        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) const;
+    [[nodiscard]] std::string CapturePortableGraphicsKey(const GraphicsPipelineCacheKey& key) const;
     void AssociatePortableRecord(const std::string& record_id);
     void AliasPortableRecord(std::shared_ptr<std::string> source_id, std::string new_key);
     void ImportProfile(const std::filesystem::path& store, const std::filesystem::path& base_dir,
@@ -275,7 +254,6 @@ private:
     void ObserveGraphicsEnvironments(const GraphicsPipelineCacheKey& key,
                                      const GraphicsEnvironments& environments,
                                      const GraphicsPipeline* pipeline);
-    [[nodiscard]] bool HasUnknownDependencies(const GraphicsPipelineCacheKey& key) const;
     [[nodiscard]] static GraphicsPipelineCacheKey WithoutUnknownDependencies(
         GraphicsPipelineCacheKey key);
 
@@ -313,7 +291,6 @@ private:
     /// check it per draw and the setting must not change mid-session.
     const bool use_asynchronous_shaders;
     mutable bool skipped_unfinished{false};
-    bool wait_for_current_draw{false};
     size_t live_background_workers{1};
 
     // Version stamped into the shader cache file. MUST be bumped whenever the
@@ -369,8 +346,8 @@ private:
     FixedPipelineState graphics_state{};
 
     GraphicsPipelineCacheKey graphics_key{};
-    Vulkan::CbufSizeDependencies cbuf_size_dependencies;
-    Vulkan::GraphicsCbufSizeState<5, 18> graphics_cbuf_size_state;
+    VideoCommon::CbufSizeDependencies cbuf_size_dependencies;
+    VideoCommon::GraphicsCbufSizeState<5, 18> graphics_cbuf_size_state;
 
     ComputePipelineCacheKey compute_key{};
 
@@ -406,9 +383,7 @@ private:
         pending_unknown_sizes;
     struct StageTranslationCache;
     std::unique_ptr<StageTranslationCache> stage_cache;
-    std::mutex completed_graphics_mutex;
-    std::vector<GraphicsPipelineCacheKey> completed_graphics;
-    std::atomic<bool> has_completed_graphics{false};
+    VideoCommon::CompletedKeys<GraphicsPipelineCacheKey> completed_graphics;
     VideoCommon::GraphicsEnvironment::SnapshotCache snapshot_cache;
 
     std::unordered_map<ComputePipelineCacheKey, std::unique_ptr<ComputePipeline>> compute_cache;

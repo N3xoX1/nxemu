@@ -10,7 +10,7 @@
 
 namespace Vulkan {
 
-// Diagnostic only. Full register capture is deliberately not the production recorder.
+// Diagnostic only. A full capture is deliberately not the production recorder.
 // This probe never substitutes a key, dispatches compilation, or reads shader instructions.
 class GuestPipelineRecipeProbe {
 public:
@@ -22,9 +22,7 @@ public:
 
     explicit GuestPipelineRecipeProbe(std::string path_) : path(std::move(path_)) {}
 
-    void Observe(const Maxwell& regs, Maxwell::PrimitiveTopology topology,
-                 Tegra::Engines::Maxwell3D::EngineHint hint,
-                 const GraphicsPipelineCacheKey& key, const DynamicFeatures& features,
+    void Observe(const VideoCommon::IR::DrawBlocks& blocks, const GraphicsPipelineCacheKey& key, const DynamicFeatures& features,
                  uint64_t vertex_inputs = ~0ULL) noexcept {
         if (failed) return;
         const std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
@@ -36,7 +34,7 @@ public:
                 (features.has_extended_dynamic_state_3_enables ? 16U : 0U) |
                 (features.has_dynamic_vertex_input ? 32U : 0U) |
                 (features.has_vertex_stride_workaround ? 64U : 0U);
-            const GuestPipelineState guest = GuestPipelineState::Capture(regs, topology, hint);
+            const GuestPipelineState guest = GuestPipelineState::Capture(blocks);
             FixedPipelineState projected = guest.Project(features);
             projected.MaskUnusedState(vertex_inputs);
             ++observations;

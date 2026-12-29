@@ -2,8 +2,8 @@
 #include "core/hle/service/ro/nce_runtime_module.h"
 #include "core/hle/service/ro/ro_results.h"
 #include "core/hle/kernel/k_page_table_base.h"
+#include "module_common/log.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>
-#include "yuzu_common/logging/log.h"
 
 extern IModuleSettings* g_settings;
 

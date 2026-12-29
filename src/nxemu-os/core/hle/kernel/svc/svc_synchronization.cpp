@@ -4,13 +4,13 @@
 #include "common/scope_exit.h"
 #include <cstdint>
 #include "common/scratch_buffer.h"
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_hardware_timer.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/kernel/k_readable_event.h"
 #include "core/hle/kernel/svc.h"
 #include "core/hle/kernel/svc_results.h"
+#include "module_common/log.h"
 
 namespace Kernel::Svc {
 

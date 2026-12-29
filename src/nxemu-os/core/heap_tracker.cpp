@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "core/heap_tracker.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Common {
 

@@ -257,15 +257,17 @@ std::vector<Recipe> StaticRecipes(const StaticPipelines & found, const StaticOrd
         recipe.guest_words = pipeline.guest_words;
         recipe.workgroup_size = pipeline.workgroup_size;
         recipe.shared_memory_size = pipeline.shared_memory_size;
-        bool preferred{};
+        bool preferred{}, too_large{};
         for (const std::string & key : pipeline.programs)
         {
             const Ready & program = ready.at(key);
             recipe.environments.push_back(program.environment);
+            if (program.environment.size() > MaxPreparedProgram) too_large = true;
             const size_t slot = static_cast<size_t>(std::ranges::find(pipeline.shader_hashes, ProgramKeyHash(key)) - pipeline.shader_hashes.begin());
             recipe.shader_hashes[slot] = program.hash;
             if (options.preferred_shaders.contains(program.hash)) preferred = true;
         }
+        if (too_large) continue;
         if (recipe.compute && options.skip_compute.contains(recipe.shader_hashes[0])) continue;
         if (!recipe.compute && options.skip_graphics.contains(recipe.shader_hashes)) continue;
         // An unlikely set stays one with a shader seen in play: that shader has likelier sets.

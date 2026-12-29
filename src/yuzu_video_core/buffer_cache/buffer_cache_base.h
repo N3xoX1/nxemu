@@ -23,6 +23,7 @@
 #include "common/literals.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/lru_cache.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "common/range_sets.h"
 #include "yuzu_video_core/buffer_cache/readback_reference.h"
 #include "yuzu_video_core/recursive_mutex.h"
@@ -31,17 +32,18 @@
 #include "yuzu_video_core/buffer_cache/buffer_base.h"
 #include "yuzu_video_core/buffer_cache/empty_storage_buffer_warning.h"
 #include "yuzu_video_core/buffer_cache/overlap_placement.h"
+#include "yuzu_video_core/buffer_cache/transfer_profile.h"
 #include "yuzu_video_core/buffer_cache/uniform_stream_reuse.h"
 #include "yuzu_video_core/bindings/draw_bindings.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/coherence/manager.h"
-#include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/memory_manager.h"
+#include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/types.h"
 
@@ -102,6 +104,10 @@ struct Binding {
     /// buffer assembled from its parts
     GPUVAddr sparse_gpu_addr{};
     bool is_sparse{};
+    /// Bytes from device_addr a storage buffer may be written at, all of them unless the shader
+    /// proves less
+    uint32_t write_begin{};
+    uint32_t write_end{};
 };
 
 struct TextureBufferBinding : Binding {
@@ -243,9 +249,7 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
         return (device_addr % page_size + size + page_size - 1) / page_size;
     }
 
-    static constexpr int64_t DEFAULT_EXPECTED_MEMORY = 512_MiB;
-    static constexpr int64_t DEFAULT_CRITICAL_MEMORY = 1_GiB;
-    static constexpr int64_t TARGET_THRESHOLD = 4_GiB;
+    static constexpr MemoryBudget::Floor MEMORY_FLOOR{.expected = 512_MiB, .critical = 1_GiB};
 
     static constexpr bool DISABLE_DOWNLOADS = true;
 
@@ -288,10 +292,6 @@ public:
     void InvalidateMemory(DAddr device_addr, uint64_t size);
 
     /// Records a proven full overwrite of [device_addr, device_addr + size) and invalidates caches.
-    void WriteMemoryProvenFull(DAddr device_addr, uint64_t size,
-                               Coherence::CommandClass kind = Coherence::CommandClass::CpuWrite,
-                               Coherence::AccessStage stage = Coherence::AccessStage::Host);
-
     void EngineWriteMemory(DAddr device_addr, uint64_t size);
 
     /// Engine write of constant buffer data before a draw. Raises no content signal: Maxwell3D
@@ -619,8 +619,8 @@ public:
                                                             GPUVAddr gpu_addr, uint32_t size,
                                                             bool is_written);
 
-    void BindGraphicsStorageBuffer(size_t stage, size_t ssbo_index, uint32_t cbuf_index, uint32_t cbuf_offset,
-                                   bool is_written, bool untracked_writes_only);
+    void BindGraphicsStorageBuffer(size_t stage, size_t ssbo_index,
+                                   const Shader::StorageBufferDescriptor& desc);
 
     void UnbindGraphicsTextureBuffers(size_t stage);
 
@@ -630,8 +630,7 @@ public:
     void UnbindComputeStorageBuffers();
 
     void BindComputeStorageBuffer(const VideoCommon::IR::ComputeCommand& command, size_t ssbo_index,
-                                  uint32_t cbuf_index, uint32_t cbuf_offset, bool is_written,
-                                  bool untracked_writes_only);
+                                  const Shader::StorageBufferDescriptor& desc);
 
     void UnbindComputeTextureBuffers();
 
@@ -651,15 +650,10 @@ public:
     [[nodiscard]] std::pair<Buffer*, uint32_t> ObtainCPUBuffer(DAddr gpu_addr, uint32_t size,
                                                           ObtainBufferSynchronize sync_info,
                                                           ObtainBufferOperation post_op);
-    void FlushCachedWrites();
-
     /// Return true when there are uncommitted buffers to be downloaded
     [[nodiscard]] bool HasUncommittedFlushes() const noexcept;
 
     void AccumulateFlushes();
-
-    /// Return true when the caller should wait for async downloads
-    [[nodiscard]] bool ShouldWaitAsyncFlushes() const noexcept;
 
     /// Commit asynchronous downloads
     void CommitAsyncFlushes();
@@ -729,10 +723,6 @@ public:
         return coherence_manager.AnyGpuModifiedDevicePages(addr, size);
     }
 
-    [[nodiscard]] bool MayHaveGpuWriteHistory(DAddr addr, uint64_t size) const noexcept {
-        return coherence_manager.MayHaveGpuWriteHistory(addr, size);
-    }
-
     /// Lock-free: false proves that no compute dispatch ever wrote this memory
     [[nodiscard]] bool MayHaveComputeWrites(DAddr addr, size_t size) const noexcept {
         return coherence_manager.MayHaveComputeWrites(addr, size);
@@ -750,7 +740,7 @@ public:
     [[nodiscard]] bool IsRegionCpuModified(DAddr addr, size_t size);
 
     void SetDrawIndirect(
-        const Tegra::Engines::DrawManager::IndirectParams* current_draw_indirect_) {
+        const VideoCommon::IR::IndirectArgs* current_draw_indirect_) {
         current_draw_indirect = current_draw_indirect_;
     }
 
@@ -828,7 +818,7 @@ public:
         } while (channel_state->has_deleted_buffers);
     }
 
-    Common::RecursiveMutex mutex;
+    Common::RecursiveMutex mutex{"buffer cache"};
     Runtime& runtime;
 
 private:
@@ -990,19 +980,15 @@ private:
     /// A tracked write is one the bitmap of written pages records
     void MarkWrittenBuffer(BufferId buffer_id, DAddr device_addr, uint32_t size, bool tracked = false);
 
+    void MarkWrittenStorageBuffer(const Binding& binding, bool readback, bool tracked = false);
+
     void MarkWrittenWithoutReadback(BufferId buffer_id, DAddr device_addr, uint32_t size);
 
-    void MarkGpuWriteHistory(DAddr device_addr, uint64_t size) noexcept {
-        coherence_manager.MarkGpuWriteHistory(device_addr, size);
+    void NoteGpuWrite(DAddr device_addr, uint64_t size) {
         content_signal.Raise();
-    }
-
-    void MarkRegionAsGpuModified(DAddr device_addr, uint64_t size) {
-        MarkGpuWriteHistory(device_addr, size);
         if (binding_compute) {
             coherence_manager.MarkComputeWrite(device_addr, size);
         }
-        memory_tracker.MarkRegionAsGpuModified(device_addr, size);
     }
 
     /// Write tracking words of a written binding, or disabled ones when it cannot be tracked
@@ -1025,10 +1011,10 @@ private:
 
     void TouchBuffer(Buffer& buffer, BufferId buffer_id) noexcept;
 
-    bool SynchronizeBuffer(Buffer& buffer, DAddr device_addr, uint32_t size);
+    bool SynchronizeBuffer(Buffer& buffer, DAddr device_addr, uint32_t size, TransferUse use);
 
     /// @param uploads Receives the ranges of the buffer that were uploaded
-    bool SynchronizeBuffer(Buffer& buffer, DAddr device_addr, uint32_t size,
+    bool SynchronizeBuffer(Buffer& buffer, DAddr device_addr, uint32_t size, TransferUse use,
                            boost::container::small_vector<BufferCopy, 4>& uploads);
 
     void UploadMemory(Buffer& buffer, uint64_t total_size_bytes, std::span<BufferCopy> copies);
@@ -1053,8 +1039,11 @@ private:
 
     void RetireReplacedBuffers(std::span<const BufferId> replaced_ids);
 
-    [[nodiscard]] Binding StorageBufferBinding(GPUVAddr ssbo_addr, uint32_t cbuf_index,
-                                               uint32_t cbuf_offset, bool is_written) const;
+    [[nodiscard]] Binding StorageBufferBinding(GPUVAddr ssbo_addr,
+                                               const Shader::StorageBufferDescriptor& desc) const;
+
+    [[nodiscard]] Binding ResolveStorageBuffer(GPUVAddr ssbo_addr, uint32_t cbuf_index, uint32_t cbuf_offset,
+                                               bool is_written) const;
 
     [[nodiscard]] TextureBufferBinding GetTextureBufferBinding(GPUVAddr gpu_addr, uint32_t size,
                                                                PixelFormat format);
@@ -1070,6 +1059,7 @@ private:
     Tegra::MaxwellDeviceMemoryManager& device_memory;
 
     // Owned by this cache: a new renderer/scheduler must never reuse retired staging offsets.
+    TransferProfile transfers;
     UniformStreamReuse<Runtime> uniform_stream_reuse;
 
     std::array<std::array<std::atomic<uint32_t>, NUM_GRAPHICS_UNIFORM_BUFFERS>, NUM_STAGES>
@@ -1084,7 +1074,7 @@ private:
     Coherence::Manager& coherence_manager;
     Coherence::ManagerMode coherence_mode = Coherence::ManagerMode::Off;
 
-    const Tegra::Engines::DrawManager::IndirectParams* current_draw_indirect{};
+    const VideoCommon::IR::IndirectArgs* current_draw_indirect{};
 
     uint32_t last_index_count = 0;
 
@@ -1253,10 +1243,6 @@ private:
         coherence_manager.SubtractBufferGpuModifiedRange(addr, size);
     }
 
-    [[nodiscard]] bool HasGpuModifiedRanges() const noexcept {
-        return coherence_manager.HasBufferGpuModifiedRanges();
-    }
-
     template <typename Func>
     void ForEachGpuModifiedInRange(DAddr addr, uint64_t size, Func&& func) const {
         coherence_manager.ForEachBufferGpuModifiedInRange(addr, size, std::forward<Func>(func));
@@ -1316,8 +1302,7 @@ private:
     /// Buffers created since the last TickFrame; ResolveOverlaps does not cut these
     std::vector<BufferId> frame_created_buffers;
     uint64_t total_used_memory = 0;
-    uint64_t minimum_memory = 0;
-    uint64_t critical_memory = 0;
+    MemoryBudget memory_levels{};
     BufferId inline_buffer_id;
 
     struct FindMemo {

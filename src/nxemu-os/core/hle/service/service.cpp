@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <fmt/format.h>
-#include "yuzu_common/assert_format.h"
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include <cstdint>
 #include "core/core.h"
@@ -14,6 +12,8 @@
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/service.h"
 #include "core/hle/service/sm/sm.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 
 namespace Service {
 

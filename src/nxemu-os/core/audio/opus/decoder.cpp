@@ -11,7 +11,7 @@
 #include "common/swap.h"
 #include <cstdint>
 #include "core/core.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace AudioCore::OpusDecoder {
 using namespace Service::Audio;

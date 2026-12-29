@@ -8,7 +8,6 @@
 #include "core/hle/service/am/applet_manager.h"
 
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "core/hle/kernel/k_shared_memory.h"
 #include "core/hle/kernel/k_transfer_memory.h"
 #include "core/hle/kernel/kernel.h"
@@ -22,6 +21,7 @@
 #include "hid_core/hid_util.h"
 #include "hid_core/resource_manager.h"
 #include "hid_core/resources/hid_firmware_settings.h"
+#include "module_common/log.h"
 
 #include "hid_core/resources/controller_base.h"
 #include "hid_core/resources/debug_pad/debug_pad.h"

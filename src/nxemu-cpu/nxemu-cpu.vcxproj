@@ -404,7 +404,6 @@
     <ClCompile Include="dynarmic\ir\value.cpp" />
     <ClCompile Include="dynarmic_cp15.cpp" />
     <ClCompile Include="exclusive_monitor_interface.cpp" />
-    <ClCompile Include="..\yuzu_common\module_setup.cpp" />
     <ClCompile Include="nxemu-cpu.cpp" />
     <ClCompile Include="patch\patch_collection.cpp" />
     <ClCompile Include="aot\aot_cache_store.cpp" />
@@ -441,6 +440,9 @@
     </ProjectReference>
     <ProjectReference Include="..\common\common.vcxproj">
       <Project>{ec81be93-8316-4db6-8a26-b13fb5b13848}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\module_common\module_common.vcxproj">
+      <Project>{f9c8770c-0a8c-4237-a7d2-1cdf9fd4bc9c}</Project>
     </ProjectReference>
     <ProjectReference Include="..\yuzu_common\yuzu_common.vcxproj">
       <Project>{250224f2-2e89-410e-8bdb-875959daba2c}</Project>

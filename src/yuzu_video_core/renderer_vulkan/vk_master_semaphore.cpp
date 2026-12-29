@@ -5,8 +5,8 @@
 #include <thread>
 
 #include "common/polyfill_ranges.h"
+#include "module_common/log.h"
 #include "video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/renderer_vulkan/vk_stall_profile.h"
 #include "yuzu_video_core/vulkan_common/vk_enum_string_helper.h"

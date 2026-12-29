@@ -1,8 +1,8 @@
 #include "audio_opus.h"
 #include <algorithm>
 #include <cstring>
+#include <module_common/log.h>
 #include <nxemu-audio/common/common.h>
-#include <yuzu_common/logging/log.h>
 
 using OpusMessage = AdspOpusDecoder::Message;
 

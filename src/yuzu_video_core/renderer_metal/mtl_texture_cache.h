@@ -45,14 +45,12 @@ class ImageAlloc : public VideoCommon::ImageAllocBase {};
 /// runtime, Metal has no image layouts (so TransitionImageLayout is empty) and no
 /// render pass objects (a Framebuffer is just a RenderPassState we hand to the
 /// scheduler).
-class TextureCacheRuntime {
+class TextureCacheRuntime : public VideoCommon::HostRuntimeCore<HostRuntimeTraits> {
 public:
     explicit TextureCacheRuntime(const Device& device_, Scheduler& scheduler_,
                                  MemoryAllocator& memory_allocator_,
                                  StagingBufferPool& staging_buffer_pool_,
                                  BlitImageHelper& blit_image_helper_);
-
-    void Finish();
 
     /// Vulkan batches clears in its scheduler. Metal turns them into load actions, so
     /// there is never one to flush.
@@ -71,10 +69,6 @@ public:
     /// pass state stays identical and encoder reuse keeps working.
     [[nodiscard]] MTL::Texture* GetScratchAttachment(MTL::PixelFormat format, uint32_t width,
                                                      uint32_t height, uint32_t samples);
-
-    [[nodiscard]] StagingBufferRef UploadStagingBuffer(size_t size, bool deferred = false);
-    [[nodiscard]] StagingBufferRef DownloadStagingBuffer(size_t size, bool deferred = false);
-    void FreeDeferredStagingBuffer(StagingBufferRef& ref);
 
     [[nodiscard]] uint64_t GetDeviceLocalMemory() const;
     [[nodiscard]] uint64_t GetDeviceMemoryUsage() const;
@@ -119,20 +113,6 @@ public:
 
     /// Metal has no image layouts; nothing to transition.
     void TransitionImageLayout(Image&) {}
-
-    /// Breaks the render pass when a bound texture overlaps a render target.
-    /// Can't be a no-op. Inside an open pass the target is still in tile memory,
-    /// so sampling it gives you whatever the texture held when the pass started.
-    /// Ending the encoder stores the tiles out.
-    void BarrierFeedbackLoop();
-
-    /// Render passes ended so far; see Scheduler::RenderPassEndTick.
-    [[nodiscard]] uint64_t AttachmentBarrierTick() const noexcept;
-
-    [[nodiscard]] uint64_t GetReadbackTick() const;
-    [[nodiscard]] bool IsReadbackReady(uint64_t tick) const;
-    void WaitReadback(uint64_t tick);
-    void SubmitReadbacks();
 
     /// Widest and tallest 2D texture of every Apple silicon GPU
     [[nodiscard]] uint32_t MaxImageDimension() const noexcept {
@@ -179,9 +159,7 @@ public:
     void ReleaseTirColorScratch(MTL::Texture* color_image);
 
     const Device& device;
-    Scheduler& scheduler;
     MemoryAllocator& memory_allocator;
-    StagingBufferPool& staging_buffer_pool;
     BlitImageHelper& blit_image_helper;
     const ::Settings::ResolutionScalingInfo& resolution;
 
@@ -191,10 +169,7 @@ private:
     VideoCommon::Bindless::SamplerSlots sampler_slots{VideoCommon::Bindless::MAX_SLOTS};
     std::array<std::vector<uint64_t>, VideoCommon::Bindless::NUM_IMAGE_KINDS> sampled_ids;
     std::vector<uint64_t> sampler_ids;
-    static constexpr size_t INDEXING_SLOTS = 8 * sizeof(size_t);
-    std::array<Owned<MTL::Buffer>, INDEXING_SLOTS> temporary_buffers{};
-    std::array<uint64_t, INDEXING_SLOTS> temporary_buffer_frames{};
-    std::array<uint64_t, INDEXING_SLOTS> temporary_buffer_ticks{};
+    VideoCommon::TemporaryBuffers<Owned<MTL::Buffer>> temporary_buffers;
 
     struct ScratchAttachmentKey {
         MTL::PixelFormat format;

@@ -16,16 +16,18 @@
 
 #include <boost/container/small_vector.hpp>
 
+#include "yuzu_video_core/accelerate_dma.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
+#include "yuzu_video_core/descriptor_lookup.h"
 #include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/pointer_windows.h"
-#include "yuzu_video_core/rasterizer_interface.h"
+#include "yuzu_video_core/rasterizer_core.h"
 #include "yuzu_video_core/renderer_metal/mtl_argument_buffer.h"
 #include "yuzu_video_core/renderer_metal/mtl_blit_image.h"
 #include "yuzu_video_core/renderer_metal/mtl_buffer_cache.h"
@@ -36,7 +38,7 @@
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
 #include "yuzu_video_core/renderer_metal/mtl_texture_cache.h"
 #include "yuzu_video_core/renderer_metal/mtl_transform_feedback.h"
-#include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
+#include "yuzu_video_core/shader_resources.h"
 
 namespace Core {
 class System;
@@ -44,7 +46,6 @@ class System;
 
 namespace Metal {
 class Device;
-class RescalingMaskBuilder;
 class Scheduler;
 
 // Whether captured transform feedback is written back to guest RAM. Not dead
@@ -57,37 +58,46 @@ class Scheduler;
 // Re-enable once captures can be published without a pipeline stall.
 constexpr bool XFB_WRITEBACK_ENABLED = false;
 
-class AccelerateDMA final : public VideoCore::AccelerateDMAInterface {
+class AccelerateDMA final
+    : public VideoCommon::AccelerateDMACore<AccelerateDMA, BufferCache, TextureCache, Scheduler> {
 public:
-    explicit AccelerateDMA(BufferCache& buffer_cache, TextureCache& texture_cache,
-                           Scheduler& scheduler);
+    using AccelerateDMACore::AccelerateDMACore;
 
-    bool BufferCopy(const VideoCommon::IR::BufferCopyCommand&) override;
-    bool BufferClear(const VideoCommon::IR::BufferClearCommand&) override;
-    bool ImageToBuffer(const VideoCommon::IR::ImageCopy& copy_info,
-                       const VideoCommon::IR::ImageOperand& src,
-                       const VideoCommon::IR::BufferOperand& dst) override;
-    bool BufferToImage(const VideoCommon::IR::ImageCopy& copy_info,
-                       const VideoCommon::IR::BufferOperand& src,
-                       const VideoCommon::IR::ImageOperand& dst) override;
+    /// Copies are recorded outside of a pass, in the submission their resources were marked with
+    class CopyScope {
+    public:
+        explicit CopyScope(Scheduler& scheduler_) : scheduler{scheduler_} {
+            scheduler.RequestOutsideRenderPassOperationContext();
+            scheduler.DeferBoundaryFlush(true);
+        }
+        ~CopyScope() {
+            scheduler.DeferBoundaryFlush(false);
+        }
+        CopyScope(const CopyScope&) = delete;
+        CopyScope& operator=(const CopyScope&) = delete;
 
-private:
-    /// Don't just return false here. The engine's fallback goes through guest
-    /// memory, and a render target the GPU never wrote back reads as nothing.
-    template <bool IS_IMAGE_UPLOAD>
-    bool DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_info,
-                            const VideoCommon::IR::BufferOperand& buffer_operand,
-                            const VideoCommon::IR::ImageOperand& image_operand);
+    private:
+        Scheduler& scheduler;
+    };
+    static constexpr bool COPIES_IMAGES = false;
 
-    BufferCache& buffer_cache;
-    TextureCache& texture_cache;
-    Scheduler& scheduler;
+    [[nodiscard]] static bool AcceptsImageRows(const Image&, const VideoCommon::IR::ImageCopy&,
+                                               const VideoCommon::IR::BufferOperand&,
+                                               const VideoCommon::IR::ImageOperand&) {
+        return true;
+    }
+    [[nodiscard]] static bool AcceptsImageCopy(const Image&, const VideoCommon::BufferImageCopy&,
+                                               uint64_t) {
+        return true;
+    }
+    static void MarkCopied(Buffer& buffer) {
+        buffer.MarkGpuCopy();
+    }
 };
 
 /// Metal rasterizer. A draw whose pipeline fails to build is skipped rather
 /// than issued with wrong state.
-class RasterizerMetal final : public VideoCore::RasterizerInterface,
-                              protected VideoCommon::ChannelSetupCaches<VideoCommon::ChannelInfo> {
+class RasterizerMetal final : public VideoCommon::RasterizerCore<RasterizerMetal> {
 public:
     explicit RasterizerMetal(Tegra::GPU& gpu, Tegra::MaxwellDeviceMemoryManager& device_memory,
                              const Device& device, MemoryAllocator& memory_allocator,
@@ -101,77 +111,15 @@ public:
     void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) override;
     void ResetCounter(VideoCommon::QueryType type) override;
     void Query(const VideoCommon::IR::QueryCommand&) override;
-    void BindGraphicsUniformBuffer(size_t stage, uint32_t index, GPUVAddr gpu_addr, uint32_t size) override;
-    void DisableGraphicsUniformBuffer(size_t stage, uint32_t index) override;
-    bool PrefetchUniform(size_t stage, uint32_t index, DAddr device_addr, uint32_t max_size,
-                         VideoCommon::UniformPrefetch& prefetch) override;
-    uint64_t UniformPrefetchPosition() override;
-    void ApplyUniformPrefetch(size_t stage, uint32_t index,
-                              const VideoCommon::UniformPrefetch& prefetch) override;
-    void ResetUniformPrefetch(uint64_t position) override;
-    void FlushAll() override;
-    void FlushNativeRegion(DAddr addr, uint64_t size) override;
-    bool MayFlushSharedPage(DAddr addr, uint64_t size) override;
-    bool MayHaveComputeWrites(DAddr addr, uint64_t size) override;
-    uint64_t ComputeWriteEpoch() override;
-    VideoCore::SharedPageAccess ObserveSharedPage(DAddr addr, uint64_t size) override;
-    bool AwaitsProtectedDownload(DAddr addr, uint64_t size) override;
-    bool AwaitsProtectedBufferDownload(DAddr addr, uint64_t size) override;
-    bool HasReadCachedProtectedDownloads() const override;
-    void WaitProtectedBufferDownloads(DAddr addr, uint64_t size) override;
     bool HasPendingResult(DAddr addr, uint64_t size) override;
-    bool CommitReadbacksForEarlySignal() override;
-    void DiscardReadbacksForEarlySignal(DAddr addr, uint64_t size) override;
-    void FlushRegion(DAddr addr, uint64_t size,
-                     VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
-    bool MustFlushRegion(DAddr addr, uint64_t size,
-                         VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
-    void InvalidateRegion(DAddr addr, uint64_t size,
-                          VideoCommon::CacheType which = VideoCommon::CacheType::All) override;
-    void InnerInvalidation(std::span<const std::pair<DAddr, std::size_t>> sequences) override;
-    void InnerConstBufferInvalidation(
-        std::span<const std::pair<DAddr, std::size_t>> sequences) override;
-    void OnCacheInvalidation(DAddr addr, uint64_t size) override;
-    uint64_t OnCacheInvalidationAhead(DAddr addr, uint64_t size) override;
-    void OnCoarseCacheInvalidation(DAddr addr, uint64_t size) override;
-    bool OnCPUWrite(DAddr addr, uint64_t size) override;
-    void OnGuestSynchronization() override;
-    bool IsReadCachedOnlyForQueryResults(DAddr addr, uint64_t size) const override;
-    RasterizerDownloadArea GetFlushArea(DAddr addr, uint64_t size) override;
-    void InvalidateGPUCache() override;
-    void UnmapMemory(DAddr addr, uint64_t size) override;
-    void ModifyGPUMemory(size_t as_id, GPUVAddr addr, uint64_t size,
-                         bool preserve_contents = false) override;
-    void SignalFence(std::function<void()>&& func) override;
-    void SignalMemoryOperationFence(std::function<void()>&& func) override;
-    void WaitForFence() override;
-    void SyncOperation(std::function<void()>&& func) override;
-    void SignalSyncPoint(uint32_t value) override;
-    void SignalSyncPointPassedAtDecode(uint32_t value) override;
     void SignalReference() override;
-    void ReleaseFences(bool force) override;
     void WaitForIdle() override;
     void FragmentBarrier() override;
     void TiledCacheBarrier() override;
     void FlushCommands() override;
-    void TickFrame() override;
 
     bool AccelerateConditionalRendering() override;
     bool HasDrawTransformFeedback() override;
-    bool AccelerateSurfaceCopy(const VideoCommon::IR::BlitSurface& src,
-                               const VideoCommon::IR::BlitSurface& dst,
-                               const VideoCommon::IR::BlitConfig& copy_config) override;
-    VideoCore::AccelerateDMAInterface& AccessAccelerateDMA() override;
-    void AccelerateInlineToMemory(GPUVAddr address, size_t copy_size,
-                                  std::span<const uint8_t> memory) override;
-    void LoadDiskResources(uint64_t title_id, std::stop_token stop_loading,
-                           const VideoCore::DiskResourceLoadCallback& callback,
-                           std::string_view content_identity = {}, std::string_view game_path = {},
-                           std::string_view game_context = {},
-                           VideoCore::ShaderImportRequest* import = nullptr) override;
-    void InitializeChannel(Tegra::Control::ChannelState& channel) override;
-    void BindChannel(Tegra::Control::ChannelState& channel) override;
-    void ReleaseChannel(int32_t channel_id) override;
 
     /// Hands recorded work to the worker and commits mid-frame. Without this a
     /// guest thread waiting on a fence waits out the whole frame's command list.
@@ -183,14 +131,58 @@ public:
                                                       uint32_t* unscaled_width = nullptr,
                                                       uint32_t* unscaled_height = nullptr);
 
-    struct FrameDraws {
-        uint32_t total{};
-        uint32_t skipped{};
-        bool new_render_targets{};
-    };
-    [[nodiscard]] FrameDraws TakeFrameDraws();
-
 private:
+    friend class VideoCommon::RasterizerCore<RasterizerMetal>;
+
+    // What RasterizerCore asks
+    // clang-format off
+    [[nodiscard]] Tegra::GPU& Gpu() noexcept { return m_gpu; }
+    [[nodiscard]] Tegra::MaxwellDeviceMemoryManager& DeviceMemory() const noexcept { return m_device_memory; }
+    [[nodiscard]] VideoCommon::Coherence::Manager& CoherenceManager() noexcept { return m_coherence_manager; }
+    [[nodiscard]] VideoCommon::Coherence::ManagerMode CoherenceMode() const noexcept { return m_coherence_mode; }
+    [[nodiscard]] VideoCommon::ResourceLifetimeManager& Lifetime() noexcept { return m_lifetime_manager; }
+    [[nodiscard]] Scheduler& GpuScheduler() noexcept { return m_scheduler; }
+    [[nodiscard]] StagingBufferPool& Staging() noexcept { return m_staging_pool; }
+    [[nodiscard]] TextureCache& Textures() noexcept { return m_texture_cache; }
+    [[nodiscard]] const TextureCache& Textures() const noexcept { return m_texture_cache; }
+    [[nodiscard]] BufferCache& Buffers() noexcept { return m_buffer_cache; }
+    [[nodiscard]] const BufferCache& Buffers() const noexcept { return m_buffer_cache; }
+    [[nodiscard]] PipelineCache& Pipelines() noexcept { return m_pipeline_cache; }
+    [[nodiscard]] FenceManager& Fences() noexcept { return m_fence_manager; }
+    [[nodiscard]] AccelerateDMA& DmaEngine() noexcept { return m_accelerate_dma; }
+    // clang-format on
+    static constexpr bool FLUSH_AREAS_INCLUDE_BUFFERS = true;
+
+    void FlushQueryResults(DAddr addr, uint64_t size);
+    [[nodiscard]] bool HasUnwrittenQueryResults(DAddr addr, uint64_t size) {
+        return PendingOcclusionTickAt(addr, size) != 0;
+    }
+    void DropQueryResults(DAddr addr, uint64_t size) {
+        InvalidatePendingOcclusion(addr, size);
+    }
+    void DropQueryResultsOnCpuWrite(DAddr addr, uint64_t size) {
+        InvalidatePendingOcclusion(addr, size);
+    }
+    [[nodiscard]] bool ProtectsQueryResults(DAddr addr, uint64_t size) const {
+        return m_coherence_manager.AnyQueryProtectedResultPages(addr, size);
+    }
+    [[nodiscard]] bool HoldsQueryResultPage(DAddr page) const {
+        return m_coherence_manager.AnyQueryProtectedResultPages(page, Core::DEVICE_PAGESIZE);
+    }
+
+    void OnCpuWriteOutsideBuffers(DAddr, uint64_t) {}
+    /// Captures the guest may read after the signal
+    void PrepareGuestSignal() {
+        DrainPendingXfb(XfbDrain::ForGuestRead);
+    }
+    void OnChannelCreated(Tegra::Control::ChannelState&) {}
+    void OnChannelBound(Tegra::Control::ChannelState& channel);
+    void BeforeChannelReleased(int32_t channel_id);
+    void OnFrameEnd();
+    void AfterFrameEnd() {
+        m_pipeline_cache.EndFrame();
+    }
+
     /// Occlusion counts. Metal has no query pool: a pass names one visibility buffer and each
     /// draw accumulates into the 8-byte slot its encoder's visibility mode picks, overwritten
     /// (not accumulated) across passes. Every counting range (a pass between two resets or
@@ -207,8 +199,6 @@ private:
     void ResolveOcclusionQueriesAt(GPUVAddr gpu_addr, uint64_t size);
     /// Invalidates pending occlusion queries overlapping a CPU write / invalidation / unmap.
     void InvalidatePendingOcclusion(DAddr addr, uint64_t size);
-    void InvalidateSequences(std::span<const std::pair<DAddr, std::size_t>> sequences,
-                             bool const_buffer_uploads);
 
     struct PendingOcclusion {
         uint64_t tick;
@@ -253,7 +243,7 @@ private:
     bool m_zpass_enabled{};
 
     /// Active GPU-evaluated conditional rendering predicate (avoids synchronous
-    /// m_scheduler.Wait() on ProcessQueryCondition while occlusion results are
+    /// m_scheduler.Wait() on ProcessRenderCondition while occlusion results are
     /// still in flight on the GPU).
     struct GpuPredicate {
         bool active{false};
@@ -342,16 +332,12 @@ private:
     /// False when there is nothing to draw into.
     bool UpdateRenderTargets(bool is_clear, const ClearAspects& aspects,
                              const VideoCommon::IR::ClearCommand* clear = nullptr);
-    void FlushRegionImpl(DAddr addr, uint64_t size, VideoCommon::CacheType which, bool native_read);
     /// Points aliased colour slots that `written` leaves alone at throwaway
     /// memoryless targets, so only the slot that writes stores to the image.
     void ScratchUnwrittenAliases(RenderPassState& pass, uint32_t written);
 
     void UpdatePipelineState();
     [[nodiscard]] PipelineAttachments CurrentPipelineAttachments();
-
-    /// Where the state of the draws is, in the bound channel
-    void SetDrawBlocks(const VideoCommon::IR::DrawBlocks* blocks);
 
     /// Sets the dirty flags of what changed in the blocks since the last call
     void TakeBlockChanges();
@@ -386,16 +372,10 @@ private:
         bool reads_gpu_texture{};
     };
 
-    /// A pixel local read of the fragment stage, and which of the views it samples
-    struct AttachmentRead {
-        size_t view;
-        Shader::PixelLocalRead kind;
-    };
-
     /// Picks the color attachment each pixel local read of the fragment shader takes
     /// through framebuffer fetch, and nulls the view it would have sampled instead.
     uint32_t SelectAttachmentReads(const CompactStageInfo& fragment,
-                              std::span<const AttachmentRead> reads,
+                              std::span<const VideoCommon::Bindings::AttachmentRead> reads,
                               std::span<VideoCommon::ImageViewInOut> views, uint32_t scratch);
 
     /// The colour attachments a draw with `pipeline` may modify.
@@ -570,54 +550,9 @@ private:
     using MetalComputeBatchTracker =
         VideoCommon::IR::ComputeBatchTracker<const MTL::Buffer*, const void*>;
 
-    struct ComputeDispatchAccesses {
-        static constexpr size_t MaxBuffers = 48;
-        static constexpr size_t MaxImages = 24;
-        using BufferSpan = MetalComputeBatchTracker::BufferSpan;
-        using ImageSpan = MetalComputeBatchTracker::ImageSpan;
-
-        std::array<BufferSpan, MaxBuffers> buffers{};
-        std::array<ImageSpan, MaxImages> images{};
-        size_t num_buffers{};
-        size_t num_images{};
-        bool untracked{};
-        bool has_image_writes{};
-        bool dynamic_image_reads{};
-
-        void Reset() noexcept {
-            num_buffers = 0;
-            num_images = 0;
-            untracked = false;
-            has_image_writes = false;
-            dynamic_image_reads = false;
-        }
-
-        void PushBuffer(const MTL::Buffer* buf, uint64_t off, uint64_t sz, uint64_t dev_addr, uint64_t dev_size,
-                        bool is_write) noexcept {
-            if (num_buffers >= MaxBuffers) {
-                untracked = true;
-                return;
-            }
-            buffers[num_buffers++] = BufferSpan{buf, off, sz, dev_addr, dev_size, is_write};
-        }
-
-        void PushImage(uint32_t img_id, bool is_write) noexcept {
-            has_image_writes |= is_write;
-            if (num_images >= MaxImages) {
-                untracked = true;
-                return;
-            }
-            images[num_images++] = ImageSpan{nullptr, img_id, is_write};
-        }
-
-        [[nodiscard]] std::span<const BufferSpan> Buffers() const noexcept {
-            return std::span<const BufferSpan>(buffers.data(), num_buffers);
-        }
-
-        [[nodiscard]] std::span<const ImageSpan> Images() const noexcept {
-            return std::span<const ImageSpan>(images.data(), num_images);
-        }
-    };
+    // Metal tracks the hazards of its textures: dispatches only name the images they use
+    using ComputeDispatchAccesses =
+        VideoCommon::IR::ComputeDispatchAccesses<const MTL::Buffer*, const void*>;
 
     [[nodiscard]] bool ConfigureComputeResources(
         const VideoCommon::IR::ComputeCommand& qmd, ComputePipeline& pipeline,
@@ -627,7 +562,6 @@ private:
         uint32_t& out_write_tracking_bytes, RuntimeImageWriteState& out_runtime_image_writes,
         ComputeDispatchAccesses& out_accesses, ComputePipeline** out_pipeline = nullptr);
 
-    const VideoCommon::IR::DrawBlocks* ir_draw{};
     Tegra::GPU& m_gpu;
     Tegra::MaxwellDeviceMemoryManager& m_device_memory;
     const Device& m_device;
@@ -669,6 +603,7 @@ private:
     std::array<uint32_t, 2> m_capture_draw_base{};
     std::array<uint64_t, 4> m_xfb_bytes{};
     bool m_xfb_session_active{};
+    uint32_t m_xfb_session{}; ///< FeedbackState::session of the last draw
     std::array<uint64_t, 4> m_xfb_session_addr{};
     Owned<MTL::Buffer> m_xfb_counter_buffer;
     std::array<bool, 4> m_xfb_vtg_pending{};
@@ -774,7 +709,7 @@ private:
     /// textures/stage) avoid repeated heap reallocations and redundant guest-memory TSC lookups.
     std::vector<VideoCommon::ImageViewInOut> m_scratch_views;
     std::vector<VideoCommon::SamplerId> m_scratch_samplers;
-    Vulkan::DrawDescriptorCache<VideoCommon::SamplerId, 256> m_sampler_cache;
+    VideoCommon::DrawDescriptorCache<VideoCommon::SamplerId, 256> m_sampler_cache;
     /// Per-tick cache for Set 1 bindless texture/sampler tables so draws sharing
     /// the same guest TIC/TSC table skip rebuilding and re-hashing thousands of
     /// entries on every draw.
@@ -845,8 +780,6 @@ private:
     MetalComputeBatchTracker m_compute_batch;
     uint64_t m_last_compute_record_epoch{~0ull};
     uint64_t m_last_compute_tick{~0ull};
-    uint32_t m_frame_draws{};
-    uint32_t m_frame_skipped_draws{};
 };
 
 } // namespace Metal

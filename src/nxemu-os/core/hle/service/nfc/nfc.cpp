@@ -3,12 +3,12 @@
 
 #include <memory>
 
-#include "yuzu_common/logging/log.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/nfc/nfc.h"
 #include "core/hle/service/nfc/nfc_interface.h"
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
+#include "module_common/log.h"
 
 namespace Service::NFC {
 

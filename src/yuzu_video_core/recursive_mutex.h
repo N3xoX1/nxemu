@@ -9,12 +9,18 @@
 
 #include <cstdint>
 #include "common/spin_lock.h"
+#include "yuzu_video_core/lock_order.h"
 
 namespace Common {
 
 class RecursiveMutex {
 public:
-    RecursiveMutex() = default;
+    explicit RecursiveMutex([[maybe_unused]] const char* name_ = "unnamed")
+#ifdef NXEMU_CHECK_LOCK_ORDER
+        : name{name_}
+#endif
+    {
+    }
     RecursiveMutex(const RecursiveMutex&) = delete;
     RecursiveMutex& operator=(const RecursiveMutex&) = delete;
 
@@ -25,6 +31,7 @@ public:
             ++depth;
             return;
         }
+        LockOrder::Wait(this, Name());
         if (!plain_lock.try_lock()) {
             waiters.fetch_add(1, std::memory_order_relaxed);
             if (!TrySpinLock()) {
@@ -84,10 +91,20 @@ private:
     void TakeOwnership(uint64_t thread_id) noexcept {
         owner.store(thread_id, std::memory_order_relaxed);
         depth = 1;
+        LockOrder::Take(this, Name());
     }
 
     void ReleaseOwnership() noexcept {
+        LockOrder::Release(this);
         owner.store(NoOwner, std::memory_order_relaxed);
+    }
+
+    const char* Name() const noexcept {
+#ifdef NXEMU_CHECK_LOCK_ORDER
+        return name;
+#else
+        return nullptr;
+#endif
     }
 
     bool TrySpinLock() noexcept {
@@ -104,6 +121,9 @@ private:
     std::atomic<uint32_t> waiters{0};
     uint32_t depth = 0;
     PlainLock plain_lock;
+#ifdef NXEMU_CHECK_LOCK_ORDER
+    const char* name;
+#endif
 };
 
 /// Locks both without a fixed order, like std::lock. The one of MSVC and libc++ yields the time

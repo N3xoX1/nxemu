@@ -4,9 +4,9 @@
 #include <stdexcept>
 
 #include <nxemu-module-spec/base.h>
+#include "module_common/log.h"
 #include "nxemu-os/os_settings_identifiers.h"
 #include "video_settings.h"
-#include "yuzu_common/logging/log.h"
 #include "common/thread.h"
 #include <cstdint>
 #include "yuzu_video_core/metal_common/metal_device.h"
@@ -117,7 +117,6 @@ DisplayBridge::~DisplayBridge() {
     void(vk_device.GetLogical().WaitIdle());
     for (Slot& slot : slots) {
         if (slot.texture != nullptr) {
-            device.RemoveResidentAllocation(slot.srgb_view.get());
             device.RemoveResidentAllocation(slot.texture);
         }
     }
@@ -164,7 +163,7 @@ const DisplayBridge::Slot& DisplayBridge::SlotOf(const Vulkan::Frame* frame) con
 }
 
 MTL::Texture* DisplayBridge::Texture(const Vulkan::Frame* frame) const {
-    return SlotOf(frame).srgb_view.get();
+    return SlotOf(frame).texture;
 }
 
 Vulkan::Frame* DisplayBridge::AcquireFrame(uint32_t width, uint32_t height) {
@@ -200,9 +199,7 @@ void DisplayBridge::Recreate(Slot& slot, uint32_t width, uint32_t height) {
     const vk::Device& logical = vk_device.GetLogical();
     if (slot.texture != nullptr) {
         // Metal may still draw into the old texture.
-        device.RemoveResidentAllocation(slot.srgb_view.get());
         device.RemoveResidentAllocation(slot.texture);
-        slot.srgb_view = {};
         slot.texture = nullptr;
     }
     frame.composite_set = VK_NULL_HANDLE;
@@ -222,8 +219,7 @@ void DisplayBridge::Recreate(Slot& slot, uint32_t width, uint32_t height) {
         {
             .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
             .pNext = &export_info,
-            // For the sRGB view the Metal renderer draws through.
-            .flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT,
+            .flags = 0,
             .imageType = VK_IMAGE_TYPE_2D,
             .format = format,
             .extent = {.width = width, .height = height, .depth = 1},
@@ -268,14 +264,9 @@ void DisplayBridge::Recreate(Slot& slot, uint32_t width, uint32_t height) {
     if (slot.texture == nullptr) {
         throw std::runtime_error{"Could not export the frame as a Metal texture"};
     }
-    slot.srgb_view = Adopt(slot.texture->newTextureView(MTL::PixelFormatBGRA8Unorm_sRGB));
-    if (!slot.srgb_view) {
-        throw std::runtime_error{"Could not make an sRGB view of the frame"};
-    }
     // Metal 4 reads only what is in the residency set; this texture comes
     // from the Vulkan allocator, which the set does not know about.
     device.AddResidentAllocation(slot.texture);
-    device.AddResidentAllocation(slot.srgb_view.get());
     device.CommitResidency();
 
     // The display expects frames in the GENERAL layout, which Metal has no

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "common/asserts.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include "yuzu_video_core/query_cache/bank_base.h"
@@ -147,7 +148,7 @@ protected:
         UNREACHABLE();
     }
 
-    std::mutex guard;
+    Common::NamedMutex guard{"query stream"};
     std::deque<QueryType> slot_queries;
     std::deque<size_t> old_queries;
 };

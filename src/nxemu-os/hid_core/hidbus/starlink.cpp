@@ -4,7 +4,7 @@
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
 #include "hid_core/hidbus/starlink.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Service::HID {
 constexpr uint8_t DEVICE_ID = 0x28;

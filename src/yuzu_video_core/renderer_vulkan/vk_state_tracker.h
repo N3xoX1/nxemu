@@ -52,6 +52,7 @@ enum : uint8_t {
     LogicOp,
     LogicOpEnable,
     DepthClampEnable,
+    CoverageModulation,
 
     Blending,
     BlendEnable,
@@ -218,6 +219,10 @@ public:
         return Exchange(Dirty::DepthClampEnable, false);
     }
 
+    bool TouchCoverageModulation() {
+        return Exchange(Dirty::CoverageModulation, false);
+    }
+
     bool TouchDepthCompareOp() {
         return Exchange(Dirty::DepthCompareOp, false);
     }
@@ -269,7 +274,6 @@ public:
         return true;
     }
 
-    void SetupTables(Tegra::Control::ChannelState& channel_state);
 
     /// Restricts dynamic and invalidation flags to the dynamic state this device actually handles
     void Configure(const DynamicFeatures& features);

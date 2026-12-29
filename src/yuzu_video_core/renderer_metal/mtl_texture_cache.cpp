@@ -18,8 +18,8 @@
 
 #include "common/alignment.h"
 #include "common/div_ceil.h"
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/address_types.h"
 #include <array>
 #include <cstdint>
@@ -29,6 +29,7 @@
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
 #include "yuzu_video_core/renderer_metal/mtl_texture_cache.h"
 #include "yuzu_video_core/texture_cache/decode_bc.h"
+#include "yuzu_video_core/texture_cache/reinterpret_copies.h"
 #include "yuzu_video_core/texture_cache/expand_format.h"
 #include "yuzu_video_core/texture_cache/formatter.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
@@ -703,12 +704,6 @@ MTL::Size ToSize(const VideoCommon::Extent3D& extent) {
                            static_cast<NS::UInteger>(extent.depth));
 }
 
-bool ValidSubresource(const VideoCommon::SubresourceLayers& sub, const ImageInfo& info) {
-    return sub.base_level >= 0 && sub.base_level < info.resources.levels &&
-           sub.base_level < 32 && sub.base_layer >= 0 &&
-           sub.base_layer < info.resources.layers && sub.num_layers > 0;
-}
-
 } // Anonymous namespace
 
 // ---------------------------------------------------------------------------
@@ -719,13 +714,9 @@ TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& sched
                                          MemoryAllocator& memory_allocator_,
                                          StagingBufferPool& staging_buffer_pool_,
                                          BlitImageHelper& blit_image_helper_)
-    : device{device_}, scheduler{scheduler_}, memory_allocator{memory_allocator_},
-      staging_buffer_pool{staging_buffer_pool_}, blit_image_helper{blit_image_helper_},
+    : HostRuntimeCore{scheduler_, staging_buffer_pool_}, device{device_},
+      memory_allocator{memory_allocator_}, blit_image_helper{blit_image_helper_},
       resolution{videoSettings.resolution_info} {}
-
-void TextureCacheRuntime::Finish() {
-    scheduler.Finish();
-}
 
 void TextureCacheRuntime::ReleaseBindlessView(VideoCommon::ImageViewId id, bool) {
     image_slots.Release(id.index, scheduler.CurrentTick());
@@ -779,32 +770,10 @@ uint64_t TextureCacheRuntime::SampledSamplerId(VideoCommon::SamplerId id, const 
 void TextureCacheRuntime::TickFrame() {
     image_slots.Reclaim(scheduler.GetMasterSemaphore().KnownGpuTick());
     ++frame_index;
-    constexpr uint64_t TEMP_BUFFER_IDLE_FRAMES = 300;
     // Retired buffers are GPU allocations: no host heap trim on the GPU thread for them
-    if ((frame_index % 60) == 0) {
-        for (size_t log2 = 0; log2 < INDEXING_SLOTS; ++log2) {
-            if (!temporary_buffers[log2]) {
-                continue;
-            }
-            if (frame_index - temporary_buffer_frames[log2] >= TEMP_BUFFER_IDLE_FRAMES &&
-                scheduler.IsFree(temporary_buffer_ticks[log2])) {
-                device.RemoveResidentAllocation(temporary_buffers[log2].get());
-                temporary_buffers[log2].reset();
-            }
-        }
-    }
-}
-
-StagingBufferRef TextureCacheRuntime::UploadStagingBuffer(size_t size, bool deferred) {
-    return staging_buffer_pool.Request(size, MemoryUsage::Upload, deferred);
-}
-
-StagingBufferRef TextureCacheRuntime::DownloadStagingBuffer(size_t size, bool deferred) {
-    return staging_buffer_pool.Request(size, MemoryUsage::Download, deferred);
-}
-
-void TextureCacheRuntime::FreeDeferredStagingBuffer(StagingBufferRef& ref) {
-    staging_buffer_pool.FreeDeferred(ref);
+    temporary_buffers.TickFrame(
+        [this](uint64_t tick) { return scheduler.IsFree(tick); },
+        [this](Owned<MTL::Buffer>& buffer) { device.RemoveResidentAllocation(buffer.get()); });
 }
 
 uint64_t TextureCacheRuntime::GetDeviceLocalMemory() const {
@@ -842,24 +811,17 @@ std::optional<size_t> TextureCacheRuntime::GetSamplerHeapBudget() const {
 }
 
 MTL::Buffer* TextureCacheRuntime::GetTemporaryBuffer(size_t needed_size) {
-    const size_t log2 = static_cast<size_t>(std::bit_width(needed_size - 1));
-    if (log2 >= INDEXING_SLOTS) {
-        return nullptr;
-    }
-    if (temporary_buffers[log2]) {
-        temporary_buffer_frames[log2] = frame_index;
-        temporary_buffer_ticks[log2] = scheduler.CurrentTick() + 1;
-        return temporary_buffers[log2].get();
-    }
-
-    const size_t size = size_t{1} << log2;
-    temporary_buffers[log2] = memory_allocator.CreateBuffer(size, MemoryUsage::DeviceLocal);
-    if (temporary_buffers[log2]) {
-        temporary_buffers[log2]->setLabel(MTLSTR("nxemu temp texture buffer"));
-        temporary_buffer_frames[log2] = frame_index;
-        temporary_buffer_ticks[log2] = scheduler.CurrentTick() + 1;
-    }
-    return temporary_buffers[log2].get();
+    // The next tick: the pass this one is copied in may end in the submission after
+    const Owned<MTL::Buffer>* const buffer =
+        temporary_buffers.Get(needed_size, scheduler.CurrentTick() + 1, [this](size_t size) {
+            Owned<MTL::Buffer> created =
+                memory_allocator.CreateBuffer(size, MemoryUsage::DeviceLocal);
+            if (created) {
+                created->setLabel(MTLSTR("nxemu temp texture buffer"));
+            }
+            return created;
+        });
+    return buffer != nullptr ? buffer->get() : nullptr;
 }
 
 bool TextureCacheRuntime::IsFormatDitherable(PixelFormat format) {
@@ -1023,12 +985,6 @@ void TextureCacheRuntime::ReleaseTirColorScratch(MTL::Texture* color_image) {
     }
 }
 
-void TextureCacheRuntime::BarrierFeedbackLoop() {
-    // TextureCache::CheckFeedbackLoop already found a sampled image this pass
-    // wrote. On a tiler those writes are still in tile memory until the pass ends.
-    scheduler.RequestOutsideRenderPassOperationContext();
-}
-
 void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
                                     std::span<const VideoCommon::ImageCopy> copies) {
     dst.MarkGpuHistory();
@@ -1050,77 +1006,10 @@ void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
     const uint32_t dst_bw = (std::max)(VideoCore::Surface::DefaultBlockWidth(dst.info.format), 1u);
     const uint32_t dst_bh = (std::max)(VideoCore::Surface::DefaultBlockHeight(dst.info.format), 1u);
 
-    // Formats of different texel size can't be copied texture-to-texture. Clamp and
-    // convert source X offsets into destination-texel units (matching Vulkan) before
-    // routing through ReinterpretImage.
+    // Formats of different texel size can't be copied texture-to-texture.
     if (src_bpp != dst_bpp) {
-        const uint32_t src_unit = src_bpp / src_bw;
-        const uint32_t dst_unit = dst_bpp / dst_bw;
-        if (src_unit == 0 || dst_unit == 0) {
-            return;
-        }
-        const uint32_t dst_granularity = src_unit / std::gcd(src_unit, dst_unit);
-        const auto host_size = [this](const Image& image) {
-            VideoCommon::Extent3D size = image.info.size;
-            if (True(image.flags & VideoCommon::ImageFlagBits::Rescaled)) {
-                size.width = resolution.ScaleUp(size.width);
-                if (image.info.type == VideoCommon::ImageType::e2D) {
-                    size.height = resolution.ScaleUp(size.height);
-                }
-            }
-            return size;
-        };
-        const VideoCommon::Extent3D src_size = host_size(src);
-        const VideoCommon::Extent3D dst_size = host_size(dst);
-        boost::container::small_vector<VideoCommon::ImageCopy, 16> reinterpret_copies;
-        reinterpret_copies.reserve(copies.size());
-        for (VideoCommon::ImageCopy copy : copies) {
-            if (!ValidSubresource(copy.src_subresource, src.info) ||
-                !ValidSubresource(copy.dst_subresource, dst.info)) {
-                continue;
-            }
-            const VideoCommon::Extent3D src_mip = VideoCommon::MipSize(src_size, copy.src_subresource.base_level);
-            const VideoCommon::Extent3D dst_mip = VideoCommon::MipSize(dst_size, copy.dst_subresource.base_level);
-            if (copy.src_offset.x < 0 || copy.dst_offset.x < 0 || copy.src_offset.y < 0 ||
-                copy.dst_offset.y < 0 || copy.src_offset.z < 0 || copy.dst_offset.z < 0 ||
-                static_cast<uint32_t>(copy.src_offset.x) >= src_mip.width ||
-                static_cast<uint32_t>(copy.dst_offset.x) >= dst_mip.width ||
-                static_cast<uint32_t>(copy.src_offset.y) >= src_mip.height ||
-                static_cast<uint32_t>(copy.dst_offset.y) >= dst_mip.height ||
-                static_cast<uint32_t>(copy.src_offset.z) >= src_mip.depth ||
-                static_cast<uint32_t>(copy.dst_offset.z) >= dst_mip.depth) {
-                continue;
-            }
-            const uint64_t src_byte_offset = static_cast<uint64_t>(copy.src_offset.x) * src_unit;
-            if (src_byte_offset % dst_unit != 0) {
-                continue;
-            }
-            const uint64_t available_src_bytes =
-                static_cast<uint64_t>(src_mip.width - copy.src_offset.x) * src_unit;
-            copy.extent.width = (std::min)({
-                copy.extent.width,
-                static_cast<uint32_t>(available_src_bytes / dst_unit),
-                dst_mip.width - static_cast<uint32_t>(copy.dst_offset.x),
-            });
-            copy.extent.width -= copy.extent.width % dst_granularity;
-            copy.extent.height = (std::min)({copy.extent.height,
-                                             src_mip.height - static_cast<uint32_t>(copy.src_offset.y),
-                                             dst_mip.height - static_cast<uint32_t>(copy.dst_offset.y)});
-            copy.extent.depth = (std::min)({copy.extent.depth,
-                                            src_mip.depth - static_cast<uint32_t>(copy.src_offset.z),
-                                            dst_mip.depth - static_cast<uint32_t>(copy.dst_offset.z)});
-            const int32_t layers =
-                (std::min)({copy.src_subresource.num_layers, copy.dst_subresource.num_layers,
-                            src.info.resources.layers - copy.src_subresource.base_layer,
-                            dst.info.resources.layers - copy.dst_subresource.base_layer});
-            copy.src_subresource.num_layers = layers;
-            copy.dst_subresource.num_layers = layers;
-            copy.src_offset.x = static_cast<int32_t>(src_byte_offset / dst_unit);
-            if (copy.extent.width == 0 || copy.extent.height == 0 || copy.extent.depth == 0) {
-                continue;
-            }
-            reinterpret_copies.push_back(copy);
-        }
+        const VideoCommon::ReinterpretCopies reinterpret_copies =
+            VideoCommon::MakeReinterpretCopies(dst, src, copies, resolution);
         if (!reinterpret_copies.empty()) {
             ReinterpretImage(dst, src, reinterpret_copies);
         }
@@ -1189,7 +1078,7 @@ void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
         if (total == 0 || steps.empty()) {
             return;
         }
-        const StagingBufferRef ref = staging_buffer_pool.Request(total, MemoryUsage::DeviceLocal);
+        const StagingBufferRef ref = staging_pool.Request(total, MemoryUsage::DeviceLocal);
         if (ref.buffer == nullptr) {
             LOG_WARNING(Render_Metal, "No staging space for cross-format copy ({} bytes)", total);
             return;
@@ -1614,7 +1503,7 @@ void TextureCacheRuntime::ReinterpretImage(Image& dst, Image& src,
         return;
     }
 
-    const StagingBufferRef ref = staging_buffer_pool.Request(total, MemoryUsage::DeviceLocal);
+    const StagingBufferRef ref = staging_pool.Request(total, MemoryUsage::DeviceLocal);
     if (ref.buffer == nullptr) {
         LOG_WARNING(Render_Metal, "No staging space to reinterpret a {} byte image", total);
         return;
@@ -1995,26 +1884,6 @@ void TextureCacheRuntime::BlitImage(Framebuffer* dst_framebuffer, ImageView& dst
     blit_image_helper.BlitColor(destination, blit_source, dst_region, src_region, filter);
 }
 
-uint64_t TextureCacheRuntime::AttachmentBarrierTick() const noexcept {
-    return scheduler.RenderPassEndTick();
-}
-
-uint64_t TextureCacheRuntime::GetReadbackTick() const {
-    return scheduler.CurrentTick();
-}
-
-bool TextureCacheRuntime::IsReadbackReady(uint64_t tick) const {
-    return scheduler.IsFree(tick);
-}
-
-void TextureCacheRuntime::WaitReadback(uint64_t tick) {
-    scheduler.Wait(tick);
-}
-
-void TextureCacheRuntime::SubmitReadbacks() {
-    scheduler.Flush();
-}
-
 void TextureCacheRuntime::AccelerateImageUpload(
     Image&, const StagingBufferRef&, std::span<const VideoCommon::SwizzleParameters>) {
     LOG_WARNING(Render_Metal, "Accelerated image upload is not implemented");
@@ -2327,7 +2196,7 @@ void Image::UploadMemoryImpl(MTL::Buffer* buffer, uint64_t offset,
         }
 
         const StagingBufferRef scratch =
-            runtime->staging_buffer_pool.Request(static_cast<size_t>(scratch_bytes),
+            runtime->staging_pool.Request(static_cast<size_t>(scratch_bytes),
                                                  MemoryUsage::Upload);
         if (scratch.buffer == nullptr || scratch.mapped_span.empty()) {
             LOG_WARNING(Render_Metal, "No staging space to split a {} byte depth/stencil upload",
@@ -2655,7 +2524,7 @@ void Image::DownloadMemory(MTL::Buffer* buffer, size_t offset,
 
         // DeviceLocal, the GPU writes these planes and reads them back in the
         // kernel. Nothing on the CPU ever looks at them.
-        const StagingBufferRef scratch = runtime->staging_buffer_pool.Request(
+        const StagingBufferRef scratch = runtime->staging_pool.Request(
             static_cast<size_t>(scratch_bytes), MemoryUsage::DeviceLocal);
         if (scratch.buffer == nullptr) {
             LOG_WARNING(Render_Metal, "No staging space to split a {} byte depth/stencil download",

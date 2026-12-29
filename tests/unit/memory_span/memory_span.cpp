@@ -14,8 +14,8 @@
 #include <random>
 #include <vector>
 
-#include "yuzu_common/assert_format.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_common/page_table.h"
 
 namespace {

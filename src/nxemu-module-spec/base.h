@@ -25,12 +25,12 @@
 
 enum
 {
-    MODULE_LOADER_SPECS_VERSION = 0x0141,
-    MODULE_VIDEO_SPECS_VERSION = 0x0138,
-    MODULE_CPU_SPECS_VERSION = 0x012B,
-    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0136,
-    MODULE_INPUT_SPECS_VERSION = 0x0103,
-    MODULE_AUDIO_SPECS_VERSION = 0x0100,
+    MODULE_LOADER_SPECS_VERSION = 0x0143,
+    MODULE_VIDEO_SPECS_VERSION = 0x013B,
+    MODULE_CPU_SPECS_VERSION = 0x012D,
+    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0138,
+    MODULE_INPUT_SPECS_VERSION = 0x0105,
+    MODULE_AUDIO_SPECS_VERSION = 0x0102,
 };
 
 enum MODULE_TYPE : uint16_t
@@ -117,7 +117,7 @@ enum class LogLevel : uint8_t
     Count
 };
 
-// Every entry needs a matching one in ALL_LOG_CLASSES (yuzu_common/logging/filter.cpp).
+// Every entry needs a matching one in ALL_LOG_CLASSES (nxemu-core/logging/filter.cpp).
 enum class LogClass : uint8_t
 {
     Log,                ///< Messages about the log system itself
@@ -224,6 +224,8 @@ enum class LogClass : uint8_t
 nxinterface IModuleLogger
 {
     virtual void Log(LogClass log_class, LogLevel log_level, const char * filename, unsigned int line_num, const char * function, const char * message) = 0;
+    // The lowest level the log filter lets through for log_class.
+    virtual LogLevel ClassLevel(LogClass log_class) = 0;
 };
 
 typedef struct
@@ -329,8 +331,19 @@ nxinterface IProcess
     virtual uint64_t GetProcessId() const = 0;
 };
 
+// Runs on the calling game thread before the function does. arguments are x0 to x7.
+// True ends the call with the result as its return value, false runs the function.
+typedef bool (*FunctionHook)(const uint64_t * arguments, uint64_t * result, void * userData);
+
+nxinterface IFunctionHooks
+{
+    // The function is left alone if the game does not have it, or a mod changed it.
+    virtual void HookFunction(const char * name, FunctionHook hook, void * userData) = 0;
+};
+
 nxinterface ISystemModules
 {
+    virtual void SystemReady(IFunctionHooks & functionHooks) = 0;
     virtual void StartEmulation() = 0;
     virtual void StopEmulation(bool wait) = 0;
     virtual bool IsValid() const = 0;
@@ -372,6 +385,14 @@ Input: None
 Output: None
 */
 EXPORT void CALL ModuleCleanup();
+
+/*
+Function: SystemReady
+Purpose: Called when every module is set up and the settings of the game are loaded, before its code is.
+Input: The interface to hook functions of the game.
+Output: None.
+*/
+EXPORT void CALL SystemReady(IFunctionHooks & functionHooks);
 
 /*
 Function: EmulationStarting

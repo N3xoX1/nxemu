@@ -7,7 +7,7 @@
 #include "common/alignment.h"
 #include "common/cityhash.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_argument_buffer.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
