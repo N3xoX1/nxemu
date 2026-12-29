@@ -16,11 +16,11 @@
 
 #include "common/stb.h"
 #include "core/hle/service/psc/time/time_zone.h"
+#include "module_common/log.h"
 #include "nxemu-loader/core/file_sys/romfs.h"
 #include "nxemu-loader/core/file_sys/save_transaction.h"
 #include "nxemu-loader/core/file_sys/savedata_factory.h"
 #include "nxemu-loader/core/file_sys/vfs/vfs_real.h"
-#include "yuzu_common/logging/log.h"
 
 // vfs_types.cpp refers to it, and no test opens a RomFS
 FileSys::VirtualDir FileSys::ExtractRomFS(VirtualFile) {
