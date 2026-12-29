@@ -2118,6 +2118,9 @@
     <ClInclude Include="core\hle\service\nvdrv\core\syncpoint_manager.h">
       <Filter>Header Files\core\hle\service\nvdrv\core</Filter>
     </ClInclude>
+    <ClInclude Include="core\hle\service\nvdrv\core\syncpoint_stoppable_wait.h">
+      <Filter>Header Files\core\hle\service\nvdrv\core</Filter>
+    </ClInclude>
     <ClInclude Include="core\hle\service\nvdrv\devices\ioctl_serialization.h">
       <Filter>Header Files\core\hle\service\nvdrv\devices</Filter>
     </ClInclude>

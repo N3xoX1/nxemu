@@ -365,6 +365,8 @@ add_executable(test_session_lifecycle
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/host1x/syncpoint_manager.cpp")
 target_include_directories(test_session_lifecycle PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_session_lifecycle PRIVATE Threads::Threads)
+target_compile_options(test_session_lifecycle PRIVATE
+    $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
 if(NOT MSVC)
     target_compile_options(test_session_lifecycle PRIVATE -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
     target_link_options(test_session_lifecycle PRIVATE -fsanitize=address,undefined)
