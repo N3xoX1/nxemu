@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <queue>
-#include "yuzu_common/logging/log.h"
 #include "common/uuid.h"
 #include <cstdint>
 #include "core/core.h"
@@ -13,6 +12,7 @@
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/server_manager.h"
+#include "module_common/log.h"
 
 namespace Service::Friend {
 

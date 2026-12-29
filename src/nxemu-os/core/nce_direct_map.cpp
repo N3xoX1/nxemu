@@ -10,9 +10,9 @@
 #include <sys/mman.h>
 
 #include "common/alignment.h"
-#include "yuzu_common/logging/log.h"
 #include "core/nce_direct_map.h"
-#include "yuzu_common/assert_format.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 
 namespace Common {
 

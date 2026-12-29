@@ -15,7 +15,7 @@
 #include <unordered_set>
 
 #include "common/alignment.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/bindings/bindless_slots.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
@@ -119,14 +119,14 @@ GraphicsPipeline::GraphicsPipeline(
     bool uses_direct_table = false;
     bool uses_attachment_reads = false;
     bool has_large_texture_array = false;
-    boost::container::small_vector<Vulkan::NumericTypeBinding, 4> numeric_bindings;
+    boost::container::small_vector<VideoCommon::NumericTypeBinding, 4> numeric_bindings;
     uint32_t numeric_view_index{};
     for (size_t stage_index = 0; stage_index < stage_infos.size(); ++stage_index) {
         const std::optional<CompactStageInfo>& info = stage_infos[stage_index];
         if (!info) {
             continue;
         }
-        Vulkan::CollectNumericTypeBindings(*info, true, numeric_view_index, numeric_bindings);
+        VideoCommon::CollectNumericTypeBindings(*info, true, numeric_view_index, numeric_bindings);
         binds_only_uniform_buffers &= VideoCommon::Bindings::BindsOnlyUniformBuffers(*info);
         uses_pointer_windows |= info->uses_pointer_windows;
         uses_direct_table |= info->runtime_sampler_count != 0;
@@ -167,8 +167,6 @@ GraphicsPipeline::GraphicsPipeline(
         numeric_variants->bindings = std::move(numeric_bindings);
     }
     if (const CompactStageInfo* const vertex_info = StageInfo(PipelineStage::Vertex)) {
-        vertex_reads_textures =
-            !vertex_info->texture_descriptors.empty() || !vertex_info->image_descriptors.empty();
         vertex_reads_buffers = !vertex_info->texture_buffer_descriptors.empty() ||
                                !vertex_info->image_buffer_descriptors.empty() ||
                                !vertex_info->storage_buffers_descriptors.empty() ||
@@ -312,79 +310,6 @@ Owned<MTL::VertexDescriptor> GraphicsPipeline::BuildVertexDescriptor() const {
         }
     }
 
-    return descriptor;
-}
-
-Owned<MTL::StageInputOutputDescriptor> GraphicsPipeline::BuildStageInputDescriptor() const {
-    Owned<MTL::StageInputOutputDescriptor> descriptor =
-        Adopt(MTL::StageInputOutputDescriptor::alloc()->init());
-
-    std::array<uint32_t, MAX_VERTEX_BUFFERS> min_strides{};
-
-    MTL::AttributeDescriptorArray* attributes = descriptor->attributes();
-    const size_t max_attributes = std::min<size_t>(key.attributes.size(), MAX_ATTRIBUTE_SLOTS);
-    for (size_t index = 0; index < max_attributes; ++index) {
-        const FixedPipelineState::VertexAttribute& attribute = key.attributes[index];
-        if (attribute.format == MTL::VertexFormatInvalid) {
-            continue;
-        }
-        const uint32_t slot = BindingMap::VERTEX_BUFFER_BASE + attribute.buffer_index;
-        if (IsCaptureReservedBufferSlot(slot)) {
-            // A dropped attribute then reads undefined data, not zero.
-            static std::atomic<uint32_t> reported{0};
-            if (reported++ < 8) {
-                LOG_WARNING(Render_Metal,
-                            "Capture kernel drops attribute {}: stream slot {} is one of its own "
-                            "buffers",
-                            index, slot);
-            }
-            continue;
-        }
-        MTL::AttributeDescriptor* target = attributes->object(index);
-        // MTLAttributeFormat mirrors MTLVertexFormat value for value.
-        target->setFormat(static_cast<MTL::AttributeFormat>(static_cast<MTL::VertexFormat>(attribute.format)));
-        target->setOffset(attribute.offset);
-        target->setBufferIndex(slot);
-
-        if (attribute.buffer_index < min_strides.size()) {
-            uint32_t& min_stride = min_strides[attribute.buffer_index];
-            min_stride =
-                std::max(min_stride, attribute.offset + IrToMTL::VertexFormatSize(attribute.format));
-        }
-    }
-
-    MTL::BufferLayoutDescriptorArray* layouts = descriptor->layouts();
-    const size_t max_bindings = std::min<size_t>(
-        key.bindings.size(), BindingMap::MAX_BUFFER_SLOTS - BindingMap::VERTEX_BUFFER_BASE);
-    for (size_t index = 0; index < max_bindings; ++index) {
-        const FixedPipelineState::VertexBinding& binding = key.bindings[index];
-        const uint32_t slot = BindingMap::VERTEX_BUFFER_BASE + static_cast<uint32_t>(index);
-        if (!binding.enabled || IsCaptureReservedBufferSlot(slot)) {
-            continue;
-        }
-        MTL::BufferLayoutDescriptor* layout = layouts->object(slot);
-        const uint32_t min_stride = Common::AlignUp(std::max(min_strides[index], 4u), 4u);
-
-        if (binding.stride == 0) {
-            layout->setStride(min_stride);
-            layout->setStepFunction(MTL::StepFunctionConstant);
-            layout->setStepRate(0);
-            continue;
-        }
-        layout->setStride(binding.stride);
-        if (binding.divisor == 0) {
-            // Always indexed: the capture runs off a generated index buffer.
-            layout->setStepFunction(MTL::StepFunctionThreadPositionInGridXIndexed);
-            layout->setStepRate(1);
-        } else {
-            // Instances are the dispatch's Y axis, matching the capture grid.
-            layout->setStepFunction(MTL::StepFunctionThreadPositionInGridY);
-            layout->setStepRate(binding.divisor);
-        }
-    }
-
-    descriptor->setIndexType(MTL::IndexTypeUInt32);
-    descriptor->setIndexBufferIndex(CAPTURE_INDEX_BUFFER_INDEX);
     return descriptor;
 }
 

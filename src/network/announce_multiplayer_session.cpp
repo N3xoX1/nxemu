@@ -5,9 +5,9 @@
 #include <future>
 #include <vector>
 #include "announce_multiplayer_session.h"
+#include "module_common/log.h"
 #include "network/announce_multiplayer_room.h"
 #include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
 #include "network/network.h"
 
 #ifdef ENABLE_WEB_SERVICE

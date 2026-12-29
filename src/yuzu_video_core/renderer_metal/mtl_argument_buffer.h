@@ -56,7 +56,6 @@ public:
     void AddBufferAddress(uint64_t gpu_address) noexcept {
         slots.push_back(gpu_address);
     }
-    void AddTexture(MTL::Texture* texture, MTL::SamplerState* sampler);
     /// AddTexture with the resource IDs already known, 0 for none.
     void AddTextureIds(uint64_t texture, uint64_t sampler) {
         slots.push_back(texture);

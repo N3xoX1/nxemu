@@ -22,6 +22,7 @@
 #include "yuzu_video_core/renderer_vulkan/descriptor_limits.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
+#include "yuzu_video_core/shader_resources.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/texture_cache/types.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
@@ -393,43 +394,7 @@ private:
     size_t offset{};
 };
 
-class RescalingPushConstant {
-public:
-    explicit RescalingPushConstant() noexcept {}
-
-    explicit RescalingPushConstant(
-        const std::array<uint32_t, NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>& data) noexcept
-        : words{data} {}
-
-    void PushTexture(bool is_rescaled) noexcept {
-        *texture_ptr |= is_rescaled ? texture_bit : 0u;
-        texture_bit <<= 1u;
-        if (texture_bit == 0u) {
-            texture_bit = 1u;
-            ++texture_ptr;
-        }
-    }
-
-    void PushImage(bool is_rescaled) noexcept {
-        *image_ptr |= is_rescaled ? image_bit : 0u;
-        image_bit <<= 1u;
-        if (image_bit == 0u) {
-            image_bit = 1u;
-            ++image_ptr;
-        }
-    }
-
-    const std::array<uint32_t, NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>& Data() const noexcept {
-        return words;
-    }
-
-private:
-    std::array<uint32_t, NUM_TEXTURE_AND_IMAGE_SCALING_WORDS> words{};
-    uint32_t* texture_ptr{words.data()};
-    uint32_t* image_ptr{words.data() + Shader::Backend::SPIRV::NUM_TEXTURE_SCALING_WORDS};
-    uint32_t texture_bit{1u};
-    uint32_t image_bit{1u};
-};
+using RescalingPushConstant = VideoCommon::Bindings::RescalingMasks;
 
 class RenderAreaPushConstant {
 public:
@@ -585,6 +550,96 @@ inline void PushImageDescriptors(TextureCache& texture_cache,
             .sampler = sampler.HasAddedAnisotropy() ? sampler.HandleWithDefaultAnisotropy()
                                                     : sampler.Handle(),
             .imageView = VK_NULL_HANDLE,
+            .imageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        });
+    }
+}
+
+// Counts the descriptors of a texture table set for its allocator
+inline DescriptorBankInfo TextureTableBankInfo(
+    std::span<const VkDescriptorSetLayoutBinding> bindings) {
+    DescriptorBankInfo bank{};
+    for (const VkDescriptorSetLayoutBinding& binding : bindings) {
+        switch (binding.descriptorType) {
+        case VK_DESCRIPTOR_TYPE_SAMPLER:
+            bank.samplers += binding.descriptorCount;
+            break;
+        case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
+            bank.textures += binding.descriptorCount;
+            break;
+        default:
+            bank.sampled_images += binding.descriptorCount;
+            break;
+        }
+    }
+    bank.score = static_cast<int32_t>(bank.textures + bank.sampled_images + bank.samplers);
+    return bank;
+}
+
+inline void WriteTextureTableSet(const vk::Device& device, VkDescriptorSet set,
+                                 std::span<const VkDescriptorSetLayoutBinding> bindings,
+                                 std::span<const VkDescriptorImageInfo> table) {
+    boost::container::small_vector<VkWriteDescriptorSet, 4> writes;
+    const VkDescriptorImageInfo* entries{table.data()};
+    for (const VkDescriptorSetLayoutBinding& binding : bindings) {
+        writes.push_back({
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .pNext = nullptr,
+            .dstSet = set,
+            .dstBinding = binding.binding,
+            .dstArrayElement = 0,
+            .descriptorCount = binding.descriptorCount,
+            .descriptorType = binding.descriptorType,
+            .pImageInfo = entries,
+            .pBufferInfo = nullptr,
+            .pTexelBufferView = nullptr,
+        });
+        entries += binding.descriptorCount;
+    }
+    device.UpdateDescriptorSets(writes, {});
+}
+
+// Appends the entries of one stage in the order its shader declares them: the direct textures,
+// then the runtime samplers. scales gets one value per direct texture.
+template <typename StageInfo>
+void AppendRuntimeTextureTable(TextureCache& texture_cache, const StageInfo& info,
+                               const VideoCommon::RuntimeTextureTable& table,
+                               std::vector<VkDescriptorImageInfo>& entries,
+                               std::vector<uint8_t>& scales) {
+    ImageView& null_view = texture_cache.GetImageView(VideoCommon::NULL_IMAGE_VIEW_ID);
+    for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
+        if (!desc.is_direct) {
+            continue;
+        }
+        const size_t start = entries.size();
+        entries.resize(start + desc.count, VkDescriptorImageInfo{
+                                                .imageView = null_view.Handle(desc.type),
+                                                .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                            });
+        bool is_rescaled = false;
+        for (const auto& [index, id] : table.images) {
+            if (index >= desc.count) {
+                break;
+            }
+            const ImageView& view = texture_cache.GetImageView(id);
+            const VkImageView handle = view.Handle(desc.type);
+            // Entries that the image type of the shader cannot view keep the null view
+            if (handle != VK_NULL_HANDLE &&
+                !VideoCore::Surface::IsPixelFormatInteger(view.format)) {
+                entries[start + index].imageView = handle;
+                is_rescaled |= texture_cache.IsRescaling(view);
+            }
+        }
+        scales.push_back(is_rescaled);
+    }
+    for (uint32_t index = 0; index < info.runtime_sampler_count; ++index) {
+        const VideoCommon::SamplerId id = index < table.samplers.size() ? table.samplers[index]
+                                                      : VideoCommon::NULL_SAMPLER_ID;
+        const Sampler& sampler = texture_cache.GetSampler(id);
+        // The sampled image is unknown here, so the guest anisotropy is kept as is
+        entries.push_back({
+            .sampler = sampler.HasAddedAnisotropy() ? sampler.HandleWithDefaultAnisotropy()
+                                                    : sampler.Handle(),
             .imageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
         });
     }

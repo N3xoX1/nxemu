@@ -6,12 +6,12 @@
 #include <optional>
 #include <unordered_map>
 #include <boost/container_hash/hash.hpp>
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/lm/lm.h"
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
+#include "module_common/log.h"
 
 namespace Service::LM {
 enum class LogSeverity : uint8_t {

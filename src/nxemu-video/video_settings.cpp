@@ -1,4 +1,5 @@
 #include "video_settings.h"
+#include "gpu_sync_level.h"
 #include "presentation_settings.h"
 #include "video_enum_strings.h"
 #include "video_settings_identifiers.h"
@@ -82,6 +83,25 @@ std::string DescribeGpuAccuracy()
     result += "dma_accuracy=";
     result += DmaAccuracyNames[static_cast<int32_t>(videoSettings.dma_accuracy)];
     return result;
+}
+
+std::string DescribeGpuSyncLevel()
+{
+    const auto isActive = [](const GpuSyncSetting & setting) {
+        // On by default, but only some configurations skip the wait
+        return strcmp(setting.active, NXVideoSetting::GameSkipReadbackWait) == 0 ? IsReadbackWaitSkipped() : g_settings->GetBool(setting.active);
+    };
+    std::string result = GpuSyncLevelName(ResolveGpuSyncLevel(isActive));
+    for (const GpuSyncSetting & setting : GpuSyncSettings)
+    {
+        if (setting.loosest != GpuSyncLevel::Exact && isActive(setting) != setting.strict)
+        {
+            result += result.find('(') == std::string::npos ? " (" : ", ";
+            result += setting.name;
+            result += setting.strict ? "=off" : "=on";
+        }
+    }
+    return result.find('(') == std::string::npos ? result : result + ")";
 }
 
 bool IsLegacyFsrEnabled()
@@ -325,6 +345,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::SystemSplitGpuThread, "video", "split_gpu_thread", &videoSettings.global_split_gpu_thread, true, true},
     {NXVideoSetting::SystemStrictComputeOrdering, "video", "strict_compute_ordering", &videoSettings.global_strict_compute_ordering, false, true},
     {NXVideoSetting::SystemSkipUntrackedStoreReadback, "video", "skip_untracked_store_readback", &videoSettings.global_skip_untracked_store_readback, false},
+    {NXVideoSetting::SystemIgnoreD24DepthBias, "video", "ignore_d24_depth_bias", &videoSettings.global_ignore_d24_depth_bias, false},
     {NXVideoSetting::SystemBackgroundGpuReadbacks, "video", "background_gpu_readbacks", &videoSettings.global_background_gpu_readbacks, true},
     {NXVideoSetting::SystemSkipReadbackWait, "video", "skip_readback_wait", &videoSettings.global_skip_readback_wait, kDefaultSkipReadbackWait},
     {NXVideoSetting::SystemVSyncMode, "video", "vsync_mode", &videoSettings.global_vsync_mode, VSyncMode::Fifo},
@@ -361,6 +382,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::GameSplitGpuThread, "video", "split_gpu_thread", &videoSettings.split_gpu_thread, NXVideoSetting::SystemSplitGpuThread},
     {NXVideoSetting::GameStrictComputeOrdering, "video", "strict_compute_ordering", &videoSettings.strict_compute_ordering, NXVideoSetting::SystemStrictComputeOrdering},
     {NXVideoSetting::GameSkipUntrackedStoreReadback, "video", "skip_untracked_store_readback", &videoSettings.skip_untracked_store_readback, NXVideoSetting::SystemSkipUntrackedStoreReadback},
+    {NXVideoSetting::GameIgnoreD24DepthBias, "video", "ignore_d24_depth_bias", &videoSettings.ignore_d24_depth_bias, NXVideoSetting::SystemIgnoreD24DepthBias},
     {NXVideoSetting::GameBackgroundGpuReadbacks, "video", "background_gpu_readbacks", &videoSettings.background_gpu_readbacks, NXVideoSetting::SystemBackgroundGpuReadbacks},
     {NXVideoSetting::GameSkipReadbackWait, "video", "skip_readback_wait", &videoSettings.skip_readback_wait, NXVideoSetting::SystemSkipReadbackWait},
     {NXVideoSetting::GameVSyncMode, "video", "vsync_mode", &videoSettings.vsync_mode, NXVideoSetting::SystemVSyncMode},

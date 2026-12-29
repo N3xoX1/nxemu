@@ -45,18 +45,13 @@ class ImageAlloc : public VideoCommon::ImageAllocBase {};
 /// runtime, Metal has no image layouts (so TransitionImageLayout is empty) and no
 /// render pass objects (a Framebuffer is just a RenderPassState we hand to the
 /// scheduler).
-class TextureCacheRuntime {
+class TextureCacheRuntime : public VideoCommon::HostRuntimeCore<HostRuntimeTraits> {
 public:
     explicit TextureCacheRuntime(const Device& device_, Scheduler& scheduler_,
                                  MemoryAllocator& memory_allocator_,
                                  StagingBufferPool& staging_buffer_pool_,
                                  BlitImageHelper& blit_image_helper_);
 
-    void Finish();
-
-    /// Vulkan batches clears in its scheduler. Metal turns them into load actions, so
-    /// there is never one to flush.
-    void FlushDeferredClear() {}
     void TickFrame();
     void ReleaseBindlessView(VideoCommon::ImageViewId id, bool);
     [[nodiscard]] uint64_t SampledImageId(VideoCommon::ImageViewId id, const ImageView& view,
@@ -72,14 +67,9 @@ public:
     [[nodiscard]] MTL::Texture* GetScratchAttachment(MTL::PixelFormat format, uint32_t width,
                                                      uint32_t height, uint32_t samples);
 
-    [[nodiscard]] StagingBufferRef UploadStagingBuffer(size_t size, bool deferred = false);
-    [[nodiscard]] StagingBufferRef DownloadStagingBuffer(size_t size, bool deferred = false);
-    void FreeDeferredStagingBuffer(StagingBufferRef& ref);
-
     [[nodiscard]] uint64_t GetDeviceLocalMemory() const;
     [[nodiscard]] uint64_t GetDeviceMemoryUsage() const;
     [[nodiscard]] bool CanReportMemoryUsage() const;
-    [[nodiscard]] std::optional<size_t> GetSamplerHeapBudget() const;
 
     void BlitImage(Framebuffer* dst_framebuffer, ImageView& dst, ImageView& src,
                    const Region2D& dst_region, const Region2D& src_region,
@@ -120,20 +110,6 @@ public:
     /// Metal has no image layouts; nothing to transition.
     void TransitionImageLayout(Image&) {}
 
-    /// Breaks the render pass when a bound texture overlaps a render target.
-    /// Can't be a no-op. Inside an open pass the target is still in tile memory,
-    /// so sampling it gives you whatever the texture held when the pass started.
-    /// Ending the encoder stores the tiles out.
-    void BarrierFeedbackLoop();
-
-    /// Render passes ended so far; see Scheduler::RenderPassEndTick.
-    [[nodiscard]] uint64_t AttachmentBarrierTick() const noexcept;
-
-    [[nodiscard]] uint64_t GetReadbackTick() const;
-    [[nodiscard]] bool IsReadbackReady(uint64_t tick) const;
-    void WaitReadback(uint64_t tick);
-    void SubmitReadbacks();
-
     /// Widest and tallest 2D texture of every Apple silicon GPU
     [[nodiscard]] uint32_t MaxImageDimension() const noexcept {
         return 16384;
@@ -167,7 +143,6 @@ public:
         ++view_generation;
     }
 
-    [[nodiscard]] bool IsFormatDitherable(PixelFormat format);
     [[nodiscard]] bool IsFormatScalable(PixelFormat format);
 
     /// Multisampled stand-in for a 1x color target drawn with a TIR multisampled depth buffer.
@@ -179,11 +154,20 @@ public:
     void ReleaseTirColorScratch(MTL::Texture* color_image);
 
     const Device& device;
-    Scheduler& scheduler;
     MemoryAllocator& memory_allocator;
-    StagingBufferPool& staging_buffer_pool;
     BlitImageHelper& blit_image_helper;
     const ::Settings::ResolutionScalingInfo& resolution;
+
+    struct DimensionsStorage {
+        Owned<MTL::Texture> texture;
+        uint64_t resource_id{};
+        Scheduler* scheduler{};
+
+        ~DimensionsStorage();
+    };
+
+    // Only the owning views retain storage, including views awaiting GPU retirement.
+    std::unordered_map<uint64_t, std::weak_ptr<DimensionsStorage>> dimensions_by_extent;
 
 private:
     // The encoder copies resource IDs out of these tables into immutable argument buffers.
@@ -191,10 +175,7 @@ private:
     VideoCommon::Bindless::SamplerSlots sampler_slots{VideoCommon::Bindless::MAX_SLOTS};
     std::array<std::vector<uint64_t>, VideoCommon::Bindless::NUM_IMAGE_KINDS> sampled_ids;
     std::vector<uint64_t> sampler_ids;
-    static constexpr size_t INDEXING_SLOTS = 8 * sizeof(size_t);
-    std::array<Owned<MTL::Buffer>, INDEXING_SLOTS> temporary_buffers{};
-    std::array<uint64_t, INDEXING_SLOTS> temporary_buffer_frames{};
-    std::array<uint64_t, INDEXING_SLOTS> temporary_buffer_ticks{};
+    VideoCommon::TemporaryBuffers<Owned<MTL::Buffer>> temporary_buffers;
 
     struct ScratchAttachmentKey {
         MTL::PixelFormat format;
@@ -422,6 +403,12 @@ public:
     [[nodiscard]] MTL::Texture* StencilView();
     [[nodiscard]] MTL::Texture* ColorView();
 
+    [[nodiscard]] uint64_t DimensionsResourceId(TextureCacheRuntime& runtime);
+
+    [[nodiscard]] bool HasDimensionsStorage() const noexcept {
+        return dimensions_storage != nullptr;
+    }
+
     /// Size in bytes of the guest range a texel-buffer view covers. Only means
     /// anything for a view built by the buffer constructor.
     [[nodiscard]] uint32_t BufferSize() const noexcept {
@@ -525,6 +512,7 @@ private:
     /// Storage views keyed by declared image format, see StorageView.
     std::unordered_map<uint32_t, Owned<MTL::Texture>> storage_views;
     Owned<MTL::Texture> stencil_view;
+    std::shared_ptr<TextureCacheRuntime::DimensionsStorage> dimensions_storage;
     /// Backing 1x1 zero-filled textures for NULL_IMAGE_VIEW_ID (2DArray[6] + 3D + 2DMS).
     std::array<Owned<MTL::Texture>, 3> null_backing_textures;
     MTL::PixelFormat pixel_format{MTL::PixelFormatInvalid};
@@ -669,32 +657,8 @@ public:
         return pass_state.num_color;
     }
 
-    [[nodiscard]] bool HasDepthStencil() const noexcept {
-        return pass_state.depth_stencil.texture != nullptr;
-    }
-
     [[nodiscard]] bool IsRescaled() const noexcept {
         return is_rescaled;
-    }
-
-    /// Base images behind this pass's attachments, for feedback detection. The
-    /// attachments in `pass_state` are views, so comparing those pointers against
-    /// a sampled view of the same image finds nothing. Null entries are unused
-    /// slots, the depth attachment's image comes last.
-    [[nodiscard]] std::span<MTL::Texture* const> AttachmentImages() const noexcept {
-        return std::span<MTL::Texture* const>(attachment_images.data(), num_attachment_images);
-    }
-
-    /// Image subresources the attachments render into, parallel to AttachmentImages().
-    [[nodiscard]] std::span<const VideoCommon::SubresourceRange> AttachmentRanges() const noexcept {
-        return std::span<const VideoCommon::SubresourceRange>(attachment_ranges.data(),
-                                                              num_attachment_images);
-    }
-
-    /// Scheduler attachment bit of each entry, parallel to AttachmentImages(). See
-    /// Scheduler::MarkPassDrawn.
-    [[nodiscard]] std::span<const uint32_t> AttachmentBits() const noexcept {
-        return std::span<const uint32_t>(attachment_bits.data(), num_attachment_images);
     }
 
     /// Colour slots that render into the same image subresource as another
@@ -716,18 +680,12 @@ private:
     uint32_t color_alias_mask{};
     std::array<uint32_t, NUM_RT> color_alias_groups{};
     bool is_rescaled{};
-    std::array<MTL::Texture*, NUM_RT + 1> attachment_images{};
-    std::array<VideoCommon::SubresourceRange, NUM_RT + 1> attachment_ranges{};
-    std::array<uint32_t, NUM_RT + 1> attachment_bits{};
-    uint32_t num_attachment_images{};
 };
 
 struct TextureCacheParams {
     static constexpr bool ENABLE_VALIDATION = true;
     static constexpr bool HAS_DEVICE_MEMORY_INFO = true;
     static constexpr bool IMPLEMENTS_ASYNC_DOWNLOADS = true;
-    static constexpr bool HAS_MSAA_DOWNLOADS = false;
-    static constexpr bool PREEMPTIVE_DOWNLOAD_ON_MODIFICATION = true;
 
     using Runtime = Metal::TextureCacheRuntime;
     using Image = Metal::Image;

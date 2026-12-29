@@ -68,6 +68,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "tz", "src\3rd_party\tz\tz.v
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "yuzu_common", "src\yuzu_common\yuzu_common.vcxproj", "{250224F2-2E89-410E-8BDB-875959DABA2C}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "module_common", "src\module_common\module_common.vcxproj", "{F9C8770C-0A8C-4237-A7D2-1CDF9FD4BC9C}"
+EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "sirit", "external\sirit.vcxproj", "{583146AF-EE19-454C-8646-B202C0EB82BA}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "yuzu_shader_recompiler", "src\yuzu_shader_recompiler\yuzu_shader_recompiler.vcxproj", "{70E74561-B64C-4FF8-9EA5-472BD2D98A4C}"
@@ -262,6 +264,14 @@ Global
 		{250224F2-2E89-410E-8BDB-875959DABA2C}.Release|x64.Build.0 = Release|x64
 		{250224F2-2E89-410E-8BDB-875959DABA2C}.Release|x86.ActiveCfg = Release|x64
 		{250224F2-2E89-410E-8BDB-875959DABA2C}.Release|x86.Build.0 = Release|x64
+		{F9C8770C-0A8C-4237-A7D2-1CDF9FD4BC9C}.Debug|x64.ActiveCfg = Debug|x64
+		{F9C8770C-0A8C-4237-A7D2-1CDF9FD4BC9C}.Debug|x64.Build.0 = Debug|x64
+		{F9C8770C-0A8C-4237-A7D2-1CDF9FD4BC9C}.Debug|x86.ActiveCfg = Debug|x64
+		{F9C8770C-0A8C-4237-A7D2-1CDF9FD4BC9C}.Debug|x86.Build.0 = Debug|x64
+		{F9C8770C-0A8C-4237-A7D2-1CDF9FD4BC9C}.Release|x64.ActiveCfg = Release|x64
+		{F9C8770C-0A8C-4237-A7D2-1CDF9FD4BC9C}.Release|x64.Build.0 = Release|x64
+		{F9C8770C-0A8C-4237-A7D2-1CDF9FD4BC9C}.Release|x86.ActiveCfg = Release|x64
+		{F9C8770C-0A8C-4237-A7D2-1CDF9FD4BC9C}.Release|x86.Build.0 = Release|x64
 		{583146AF-EE19-454C-8646-B202C0EB82BA}.Debug|x64.ActiveCfg = Debug|x64
 		{583146AF-EE19-454C-8646-B202C0EB82BA}.Debug|x64.Build.0 = Debug|x64
 		{583146AF-EE19-454C-8646-B202C0EB82BA}.Debug|x86.ActiveCfg = Debug|x64

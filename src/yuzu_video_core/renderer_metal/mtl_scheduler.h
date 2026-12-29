@@ -27,6 +27,8 @@
 #include "yuzu_video_core/renderer_metal/mtl_encoder.h"
 #include "yuzu_video_core/renderer_metal/mtl_master_semaphore.h"
 #include "yuzu_video_core/renderer_metal/mtl_render_pass_state.h"
+#include "yuzu_video_core/upload_order_tracker.h"
+#include "yuzu_video_core/written_buffers.h"
 
 namespace Metal {
 
@@ -58,9 +60,6 @@ public:
     void BarrierOpenBlitIfNeeded();
 
     void EndEncoding();
-
-    /// For the few things that encode into a command buffer instead of an encoder (MetalFX).
-    [[nodiscard]] MTL4::CommandBuffer* MTL4CommandBuffer() const;
 
     /// All of it encoder state, so reset it whenever an encoder is opened or re-entered.
     struct RenderStateCache {
@@ -170,6 +169,12 @@ public:
     /// ordered behind this submission and not just recorded before it. signalDrawable is why.
     uint64_t Flush(std::function<void()> after_commit = {});
 
+    /// Submits the recorded work and returns the tick that covers it. Always the tick Flush()
+    /// hands back: one sampled before it can be taken by the flush of another thread.
+    [[nodiscard]] uint64_t SubmitForFence() {
+        return Flush();
+    }
+
     /// Flushes now when no render pass is open, otherwise at the end of the open one: a
     /// submission boundary inside a pass stores and reloads every attachment on a tiler.
     void FlushAtPassBoundary();
@@ -213,20 +218,9 @@ public:
 
     void RequestOutsideRenderPassOperationContext();
 
-    /// Closes any open encoder without looking at the render-pass mirror. See the definition.
-    void RequestCloseEncoders();
-
-    /// Ends the pass so a texture that is also an attachment can be sampled, but only if a draw
-    /// wrote depth since the last break. Each break stores and reloads every attachment.
-    void RequestFeedbackBarrier();
-
     /// Pass the state too: a stale last_requested_pass answers for an encoder the worker no
     /// longer has.
     void NotifyRenderPassOpened(const RenderPassState& state);
-
-    void MarkDepthWritten() noexcept {
-        pass_wrote_depth.store(true, std::memory_order_release);
-    }
 
     /// Attachment bits for MarkPassDrawn: bit i is colour attachment i.
     static constexpr uint32_t DEPTH_ATTACHMENT_BIT = 1u << 8;
@@ -265,10 +259,6 @@ public:
             return;
         }
         RequestOutsideRenderPassOperationContext();
-    }
-
-    [[nodiscard]] bool IsRenderPassActive() const noexcept {
-        return recorded_pass_active.load(std::memory_order_acquire);
     }
 
     /// Returns true when a render pass compatible with @p state is currently open.
@@ -323,10 +313,6 @@ public:
         DispatchWorkLocked();
         (void)chunk->RecordVariableBatch(header, item, max_items);
     }
-
-    using RenderEncoderRef = RenderEncoder;
-    using ComputeEncoderRef = ComputeEncoder;
-    using BlitEncoderRef = BlitEncoder;
 
     /// Record with chunk_mutex already held, see the comment in Flush.
     template <typename T>
@@ -422,52 +408,19 @@ private:
     void AllocateNewCommandBuffer();
 
 public:
-    /// Emits a Blit->Blit intra-encoder barrier inside the Metal 4 upload
-    /// encoder ONLY when [@p begin, @p end) overlaps an earlier upload to the
-    /// same @p dst_buffer in this submission. Uses per-buffer bounding intervals
-    /// so monotonic ring-buffer uploads take O(1) with zero barriers.
+    /// Emits a barrier inside the upload encoder when [@p begin, @p end) overlaps an earlier
+    /// upload to the same @p dst_buffer in this submission, to keep the order of the writes.
     void EnsureUploadOrder(MTL4::ComputeCommandEncoder* encoder, const MTL::Buffer* dst_buffer,
                            uint64_t begin, uint64_t end) {
-        if (dst_buffer == nullptr || begin >= end) {
+        if (dst_buffer == nullptr) {
             return;
         }
-        UploadWriteRange* bounds = nullptr;
-        for (UploadWriteRange& b : upload_buffer_bounds) {
-            if (b.buffer == dst_buffer) {
-                bounds = &b;
-                break;
-            }
-        }
-        if (bounds == nullptr) {
-            upload_buffer_bounds.push_back(UploadWriteRange{dst_buffer, begin, end});
-            upload_written_ranges.push_back(UploadWriteRange{dst_buffer, begin, end});
-            return;
-        }
-        // O(1) fast path: strictly outside every previous write to this buffer.
-        if (begin >= bounds->end || end <= bounds->begin) {
-            bounds->begin = std::min(bounds->begin, begin);
-            bounds->end = std::max(bounds->end, end);
-            upload_written_ranges.push_back(UploadWriteRange{dst_buffer, begin, end});
-            return;
-        }
-        bool overlaps = false;
-        for (const UploadWriteRange& prev : upload_written_ranges) {
-            if (prev.buffer == dst_buffer && begin < prev.end && prev.begin < end) {
-                overlaps = true;
-                break;
-            }
-        }
-        if (overlaps) {
+        if (upload_order.Overlaps(dst_buffer, begin, end)) {
             encoder->barrierAfterEncoderStages(MTL::StageBlit, MTL::StageBlit,
                                                MTL4::VisibilityOptionDevice);
-            upload_written_ranges.clear();
-            upload_buffer_bounds.clear();
-            upload_buffer_bounds.push_back(UploadWriteRange{dst_buffer, begin, end});
-        } else {
-            bounds->begin = std::min(bounds->begin, begin);
-            bounds->end = std::max(bounds->end, end);
+            upload_order.Reset();
         }
-        upload_written_ranges.push_back(UploadWriteRange{dst_buffer, begin, end});
+        upload_order.Add(dst_buffer, begin, end);
     }
 
     /// Records a staging upload onto the upload command buffer, so it doesn't evict the open
@@ -510,11 +463,10 @@ public:
             if (!self.mtl4_upload_encoder || !self.mtl4_upload_table) {
                 return;
             }
-            if (!self.upload_written_ranges.empty()) {
+            if (!self.upload_order.Empty()) {
                 self.mtl4_upload_encoder->barrierAfterEncoderStages(
                     MTL::StageBlit, MTL::StageDispatch, MTL4::VisibilityOptionDevice);
-                self.upload_written_ranges.clear();
-                self.upload_buffer_bounds.clear();
+                self.upload_order.Reset();
             }
             ComputeEncoder encoder{self.mtl4_upload_encoder.get()};
             if (!self.mtl4_upload_table_bound) {
@@ -562,15 +514,10 @@ private:
 
     /// See RecordUpload. Kept out of the main buffer's encoder state machine so the render
     /// encoder stays open across an upload.
-    struct UploadWriteRange {
-        const MTL::Buffer* buffer;
-        uint64_t begin;
-        uint64_t end;
-    };
     Owned<MTL4::CommandBuffer> mtl4_upload_buffer{};
     Owned<MTL4::ComputeCommandEncoder> mtl4_upload_encoder{};
-    std::vector<UploadWriteRange> upload_written_ranges;
-    std::vector<UploadWriteRange> upload_buffer_bounds;
+    /// Worker: ranges written by the uploads of the upload encoder
+    VideoCommon::UploadOrderTracker<const MTL::Buffer*> upload_order;
     bool mtl4_upload_open{false};
     bool mtl4_upload_has_work{false};
     bool mtl4_upload_table_bound{false};
@@ -638,9 +585,8 @@ private:
 
     void WaitCommitted(uint64_t tick);
 
-    /// See RequestFeedbackBarrier. Atomic because recording helpers and concurrent
+    /// State of the open pass. Atomic because recording helpers and concurrent
     /// NCE/applet threads can read/reset these flags without sharing a single lock.
-    std::atomic<bool> pass_wrote_depth{false};
     std::atomic<uint32_t> pass_written_attachments{0};
     std::atomic<bool> pass_storage_writes{false};
     std::atomic<bool> flush_at_pass_boundary{false};
@@ -666,8 +612,7 @@ private:
     /// Guards `chunk` itself. Taking queue_mutex here instead would mean holding it across
     /// every command's construction.
     mutable std::mutex chunk_mutex;
-    std::vector<const MTL::Buffer*> written_buffers;
-    bool all_buffers_written{false};
+    VideoCommon::WrittenBuffers<const MTL::Buffer*> written_buffers;
     std::function<void()> on_submit;
 
     VideoCommon::CommandRing<CommandChunk> work_queue;
@@ -676,10 +621,9 @@ private:
     std::atomic<uint32_t> queued_chunks{0};
     std::atomic<bool> worker_sleeping{false};
     std::atomic<uint32_t> worker_waiters{0};
-    std::vector<std::unique_ptr<CommandChunk>> chunk_reserve;
+    VideoCommon::ChunkReserve<CommandChunk> chunk_reserve;
 
     std::mutex execution_mutex;
-    std::mutex reserve_mutex;
     std::mutex queue_mutex;
     std::condition_variable_any event_cv;
     std::jthread worker_thread;

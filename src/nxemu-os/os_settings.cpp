@@ -624,6 +624,7 @@ void GameSettingsChanged(const char * /*setting*/, void * /*userData*/)
 void SetupOsSetting(void)
 {
     InitializeOsSettingDefaults();
+    osSettings.host_counter_frequency = static_cast<uint32_t>(g_settings->GetInt(NXCoreSetting::HostCounterFrequency));
     ModuleSettingTable::SetupSettings(settings, "nxemu-os", OsSettingChanged, GameSettingsChanged);
     VideoSettingsChanged(nullptr, nullptr);
     g_settings->RegisterCallback(NXVideoSetting::GameEnableReactiveFlushing, VideoSettingsChanged, nullptr);

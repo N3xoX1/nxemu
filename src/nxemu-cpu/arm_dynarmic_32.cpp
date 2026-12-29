@@ -10,8 +10,8 @@
 #include "host_float_mode.h"
 #include "dynarmic_cp15.h"
 #include "exclusive_monitor_interface.h"
+#include <module_common/log.h>
 #include <yuzu_common/page_table.h>
-#include <yuzu_common/logging/log.h>
 #include <common/asserts.h>
 #include "yuzu_common/guest_write_journal.h"
 

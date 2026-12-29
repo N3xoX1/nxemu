@@ -38,6 +38,7 @@ struct ResolutionScalingInfo
 };
 
 std::string DescribeGpuAccuracy();
+std::string DescribeGpuSyncLevel();
 bool IsGpuCommandSynchronizationEnabled();
 bool IsGpuThreadSplit();
 bool IsStrictComputeOrderingEnabled();
@@ -120,6 +121,8 @@ struct VideoSettings
     bool global_strict_compute_ordering;
     bool skip_untracked_store_readback;
     bool global_skip_untracked_store_readback;
+    bool ignore_d24_depth_bias; // Only where 24-bit depth is kept in a float buffer
+    bool global_ignore_d24_depth_bias;
 
     bool check_modified_textures;
     bool wait_for_async_flush;

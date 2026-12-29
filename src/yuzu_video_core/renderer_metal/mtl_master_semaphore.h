@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "yuzu_common/common_funcs.h"
+#include "yuzu_video_core/gpu_ticks.h"
 #include <cstdint>
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 
@@ -46,34 +47,12 @@ struct SubmissionContents {
 /// Tracks GPU progress as a monotonically increasing tick, backed by an
 /// MTLSharedEvent. Ticks are handed out by NextTick() and signalled by the GPU
 /// in submission order, so reaching a tick implies every earlier one is done.
-class MasterSemaphore : Common::NonCopyable, Common::NonMoveable {
+class MasterSemaphore : public VideoCommon::GpuTicks,
+                        Common::NonCopyable,
+                        Common::NonMoveable {
 public:
     explicit MasterSemaphore(const Device& device);
     ~MasterSemaphore();
-
-    /// The tick that will be assigned to the next submission.
-    [[nodiscard]] uint64_t CurrentTick() const noexcept {
-        return current_tick.load(std::memory_order_acquire);
-    }
-
-    /// The most recent tick we know the GPU has passed. May lag reality until
-    /// Refresh() is called. Never reports a tick the GPU has not reached.
-    [[nodiscard]] uint64_t KnownGpuTick() const noexcept {
-        return gpu_tick.load(std::memory_order_acquire);
-    }
-
-    /// Lock-free atomic views for ResourceLifetimeManager (G1.1 / T10).
-    [[nodiscard]] const std::atomic<uint64_t>* CurrentTickPtr() const noexcept {
-        return &current_tick;
-    }
-    [[nodiscard]] const std::atomic<uint64_t>* KnownGpuTickPtr() const noexcept {
-        return &gpu_tick;
-    }
-
-    /// Whether the GPU has finished the work associated with a tick.
-    [[nodiscard]] bool IsFree(uint64_t tick) const noexcept {
-        return KnownGpuTick() >= tick;
-    }
 
     /// How many submissions the GPU watchdog has killed. Each one discarded the
     /// work it held, so the frame is torn as well as late.
@@ -95,14 +74,6 @@ public:
         return true;
     }
 
-    /// Installed by the renderer, called from Wait once a tick has been stuck long
-    /// enough to count as a hang. Runs on whichever thread is blocked, which is the
-    /// point, a queue stuck on an unpresented drawable never lets the worker reach
-    /// the code that would repair it. Must be safe to call repeatedly, any thread.
-    void SetStallHandler(std::function<void()> handler) {
-        on_stall = std::move(handler);
-    }
-
     /// True once per page fault, for the submitter to react to. A fault is not
     /// always fatal, the same three faults give zero `SubmissionsIgnored` and no
     /// hang when the queue is shallow, but take 32 neighbours down and kill the
@@ -111,11 +82,6 @@ public:
     [[nodiscard]] bool ConsumeNewFault() noexcept {
         const uint32_t seen = faults.load(std::memory_order_acquire);
         return acknowledged_faults.exchange(seen, std::memory_order_acq_rel) != seen;
-    }
-
-    /// Claims the current tick and advances the counter.
-    [[nodiscard]] uint64_t NextTick() noexcept {
-        return current_tick.fetch_add(1, std::memory_order_release);
     }
 
     /// Polls the shared event and updates the known GPU tick. Cheap, safe to call
@@ -149,7 +115,6 @@ private:
 
     Owned<MTL::SharedEvent> event;
 
-    std::function<void()> on_stall;   ///< See SetStallHandler.
     std::atomic<uint32_t> timeouts{0};     ///< Submissions the GPU watchdog killed.
     std::atomic<uint32_t> faults{0};       ///< Submissions killed by a GPU page fault.
     /// Faults the submitter has already reacted to; see ConsumeNewFault.
@@ -161,8 +126,6 @@ private:
     /// neighbours killed by one fault will not qualify, those arrive together and
     /// are followed by submissions that run.
     static constexpr uint32_t DEAD_QUEUE_STREAK = 16;
-    std::atomic<uint64_t> gpu_tick{0};     ///< Highest tick known to be complete.
-    std::atomic<uint64_t> current_tick{1}; ///< Next tick to hand out.
     std::mutex callback_mutex;
     std::condition_variable callback_cv;
     std::atomic<uint32_t> pending_callbacks{0}; ///< In-flight MTL4 commit feedback handlers.

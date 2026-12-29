@@ -6,8 +6,8 @@
 #include <RmlUi/Core.h>
 #include <RmlUi_Platform_SDL.h>
 #include <algorithm>
+#include <module_common/log.h>
 #include <stb_image.h>
-#include <yuzu_common/logging/log.h>
 #if defined(_WIN32)
 #include <windows.h>
 #endif

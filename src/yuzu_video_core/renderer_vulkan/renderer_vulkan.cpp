@@ -12,10 +12,10 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
-#include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
 #include "common/scope_exit.h"
 #include <cstdint>
+#include "module_common/log.h"
 #include "video_settings.h"
 #include "common/stb.h"
 #include "yuzu_video_core/capture.h"
@@ -188,7 +188,7 @@ void RendererVulkan::Composite(std::span<const Tegra::FramebufferConfig> framebu
     }
 
     RenderScreenshot(framebuffers);
-    if (HoldIncompleteFrame())
+    if (incomplete_frames.Hold(rasterizer.TakeFrameDraws()))
     {
         scheduler.Flush(nullptr, nullptr,
                         std::chrono::nanoseconds{framebuffers.front().frame_interval_ns});
@@ -196,7 +196,6 @@ void RendererVulkan::Composite(std::span<const Tegra::FramebufferConfig> framebu
         rasterizer.TickFrame();
         return;
     }
-    presented_once = true;
     Frame * frame = present_manager.GetRenderFrame();
     blit_swapchain.DrawToFrame(rasterizer, frame, framebuffers,
                                render_window.GetFramebufferLayout(),
@@ -213,34 +212,6 @@ void RendererVulkan::Composite(std::span<const Tegra::FramebufferConfig> framebu
 
     gpu.RendererFrameEndNotify();
     rasterizer.TickFrame();
-}
-
-bool RendererVulkan::HoldIncompleteFrame()
-{
-    // A scene that just loaded compiles many pipelines at once, and its first frames miss many
-    // draws. Those frames are not shown: the screen keeps the previous frame, often the
-    // transition, while emulation goes on. During play, a few missing draws are better than a
-    // frozen screen, so frames are held only right after a scene change, and never for long.
-    constexpr std::chrono::milliseconds scene_change_window{1000};
-    constexpr std::chrono::milliseconds max_hold{1500};
-    constexpr uint32_t incomplete_percent = 10;
-    const RasterizerVulkan::FrameDraws draws = rasterizer.TakeFrameDraws();
-    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-    if (draws.new_render_targets)
-    {
-        last_new_render_target = now;
-    }
-    const bool incomplete = draws.skipped > 0 && draws.skipped * 100 >= draws.total * incomplete_percent;
-    if (!incomplete)
-    {
-        incomplete_since.reset();
-    }
-    else if (!incomplete_since)
-    {
-        incomplete_since = now;
-        hold_incomplete = last_new_render_target && now - *last_new_render_target < scene_change_window;
-    }
-    return incomplete && hold_incomplete && presented_once && now - *incomplete_since < max_hold;
 }
 
 void RendererVulkan::InitializeWatermark()

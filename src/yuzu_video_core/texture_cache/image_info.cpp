@@ -3,7 +3,7 @@
 
 #include <fmt/format.h>
 
-#include "yuzu_common/assert_format.h"
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
 #include "yuzu_video_core/texture_cache/image_info.h"
@@ -115,7 +115,6 @@ ImageInfo::ImageInfo(const TICEntry& config) noexcept {
         size.height *= NumSamplesY(config.msaa_mode);
     }
     if (type != ImageType::Linear) {
-        // FIXME: Call this without passing *this
         layer_stride = CalculateLayerStride(*this);
         maybe_unaligned_layer_stride = CalculateLayerSize(*this);
         rescaleable &= block.depth == 0;

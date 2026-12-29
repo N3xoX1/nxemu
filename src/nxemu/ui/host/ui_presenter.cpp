@@ -4,12 +4,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <module_common/log.h>
+#include <nxemu-core/logging/backend.h>
 #include <optional>
 #include <common/dynamic_library.h>
 #include <vulkan/vk_enum_string_helper.h>
 #include <yuzu_common/fs/path_util.h>
-#include <yuzu_common/logging/backend.h>
-#include <yuzu_common/logging/log.h>
 #include <yuzu_video_core/vulkan_common/physical_devices.h>
 
 #ifdef _WIN32

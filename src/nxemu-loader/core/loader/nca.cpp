@@ -3,12 +3,12 @@
 
 #include <utility>
 
+#include "module_common/log.h"
 #include "system_loader.h"
 #include "common/hex_util.h"
 #include <cstdint>
 #include "common/scope_exit.h"
 #include "common/literals.h"
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/file_sys/content_archive.h"
 #include "core/file_sys/nca_metadata.h"

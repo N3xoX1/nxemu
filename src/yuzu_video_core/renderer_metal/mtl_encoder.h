@@ -8,7 +8,7 @@
 
 #include "common/alignment.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 
 namespace Metal {
@@ -187,14 +187,6 @@ public:
             }
         }
     }
-    // A null resource still writes the slot. See NullBindings, skipping the call is the bug.
-    void setVertexBuffer(MTL::Buffer* buffer, NS::UInteger offset, NS::UInteger index) {
-        if (mtl4 && vertex_table) {
-            if (const MTL::GPUAddress address = BufferAddress(buffer, offset, nulls)) {
-                vertex_table->setAddress(address, index);
-            }
-        }
-    }
     // No setVertexBufferOffset here, on purpose: Metal 4 has no offset-only rebind, so a caller
     // reaching for it should fail to compile instead of quietly binding the old offset.
     void setFragmentBuffer(MTL::Buffer* buffer, NS::UInteger offset, NS::UInteger index) {
@@ -202,6 +194,11 @@ public:
             if (const MTL::GPUAddress address = BufferAddress(buffer, offset, nulls)) {
                 fragment_table->setAddress(address, index);
             }
+        }
+    }
+    void setVertexTexture(MTL::Texture* texture, NS::UInteger index) {
+        if (mtl4 && vertex_table) {
+            vertex_table->setTexture(TextureID(texture), index);
         }
     }
     void setFragmentTexture(MTL::Texture* texture, NS::UInteger index) {
@@ -435,8 +432,7 @@ public:
     }
 
     /// Makes everything encoded here visible to LATER queue stages, the only outbound barrier
-    /// direction we have. MetalFX encodes into the command buffer directly, so it never sees
-    /// the inbound barrier at the top of our encoders.
+    /// direction we have.
     void barrierBeforeQueueStages(MTL::Stages after_encoder_stages,
                                   MTL::Stages before_queue_stages) {
         if (mtl4) {

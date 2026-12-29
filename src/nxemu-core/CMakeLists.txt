@@ -14,8 +14,17 @@ add_library(nxemu_core STATIC
     settings/settings.cpp
     i18n/plural_rule.cpp
     i18n/translation.cpp
+    logging/backend.cpp
+    logging/backend.h
+    logging/filter.cpp
+    logging/filter.h
+    logging/log_entry.h
+    logging/text_formatter.cpp
+    logging/text_formatter.h
     app_init.cpp
     asserts.cpp
+    crash_dump.cpp
+    host_counter.cpp
     logging.cpp
     notification.cpp
     play_time.cpp

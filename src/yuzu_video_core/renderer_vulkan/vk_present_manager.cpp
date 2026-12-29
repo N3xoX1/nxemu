@@ -5,7 +5,7 @@
 #include <exception>
 #include <utility>
 
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "video_settings.h"
 #include "common/thread.h"
 #include <cstdint>

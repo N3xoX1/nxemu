@@ -12,7 +12,6 @@
 #include <type_traits>
 #include <vector>
 
-#include "yuzu_common/assert_format.h"
 #include <cstdint>
 #include "common/concepts.h"
 #include "common/swap.h"
@@ -20,6 +19,7 @@
 #include "core/hle/kernel/k_handle_table.h"
 #include "core/hle/kernel/svc_common.h"
 #include "core/hle/service/ipc_reply_transaction.h"
+#include "module_common/assert_format.h"
 
 union Result;
 

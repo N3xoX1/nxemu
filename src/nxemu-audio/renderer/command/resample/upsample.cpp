@@ -3,10 +3,10 @@
 
 #include <array>
 
+#include "module_common/log.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/resample/upsample.h"
 #include "nxemu-audio/renderer/upsampler/upsampler_info.h"
-#include "yuzu_common/logging/log.h"
 
 static void PushSample(UpsamplerState & state, int32_t sample)
 {

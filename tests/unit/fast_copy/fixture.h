@@ -58,14 +58,12 @@ struct TestRasterizer : VideoCore::RasterizerInterface {
     void BindGraphicsUniformBuffer(size_t stage, uint32_t index, GPUVAddr gpu_addr, uint32_t size) override {}
     void DisableGraphicsUniformBuffer(size_t stage, uint32_t index) override {}
     void SignalFence(std::function<void()>&& func) override {}
-    void SignalMemoryOperationFence(std::function<void()>&& func) override {}
     void WaitForFence() override {}
     void SyncOperation(std::function<void()>&& func) override {}
     void SignalSyncPoint(uint32_t value) override {}
     void SignalSyncPointPassedAtDecode(uint32_t value) override {}
     void SignalReference() override {}
     void ReleaseFences(bool force) override {}
-    void FlushAll() override {}
     RasterizerDownloadArea GetFlushArea(DAddr addr, uint64_t size) override {
         return {};
     }
@@ -144,8 +142,10 @@ struct TestMemory : IDeviceMemory, IMemory {
         page_count = 0;
         return nullptr;
     }
+    /// CPU accesses to a result the GPU has not written yet fault
+    bool protects_query_results{};
     bool ProtectsQueryResults() override {
-        return false;
+        return protects_query_results;
     }
     bool NceTrackReads(uint64_t vaddr) override {
         return false;

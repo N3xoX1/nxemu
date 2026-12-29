@@ -10,6 +10,7 @@
 #include <thread>
 
 #include "nxemu-os/core/hle/kernel/host_thread_state.h"
+#include "nxemu-os/core/hle/service/nvdrv/core/syncpoint_stoppable_wait.h"
 #include "yuzu_video_core/composite_request.h"
 #include "yuzu_video_core/host1x/syncpoint_manager.h"
 
@@ -53,21 +54,47 @@ static void TestHostThreadSessions() {
     assert(Thread::destroyed == 2);
 }
 
-static void TestFenceCancellation() {
+struct SyncpointVideo {
+    Tegra::Host1x::SyncpointManager& manager;
+
+    uint32_t HostSyncpointRegisterAction(uint32_t id, uint32_t value, HostActionCallback operation,
+                                         uint32_t slot, void* user_data) {
+        return manager.RegisterHostAction(id, value, [=] { operation(slot, user_data); });
+    }
+    void DeregisterHostAction(uint32_t id, uint32_t action) {
+        manager.DeregisterHostAction(id, action);
+    }
+};
+
+static bool WaitHost(Tegra::Host1x::SyncpointManager& manager, uint32_t id, uint32_t value,
+                     std::stop_token stop) {
+    SyncpointVideo video{manager};
+    return Service::Nvidia::NvCore::WaitForSyncpointUnlessStopped(video, id, value, stop);
+}
+
+static bool WaitCompleted(Tegra::Host1x::SyncpointManager& manager, uint32_t id, uint32_t value,
+                          std::stop_token stop) {
+    return manager.WaitCompleted(id, value, stop);
+}
+
+using WaitFunction = decltype(WaitHost);
+
+static void TestFenceCancellation(WaitFunction& wait_fence) {
     auto manager = std::make_unique<Tegra::Host1x::SyncpointManager>();
     std::stop_source already_stopped;
     already_stopped.request_stop();
-    assert(!manager->WaitHost(0, 1, already_stopped.get_token()));
+    assert(!wait_fence(*manager, 0, 1, already_stopped.get_token()));
     manager->IncrementHost(0); // No callback may retain the cancelled wait's stack.
-    assert(manager->WaitHost(0, 1, std::stop_token{}));
+    assert(wait_fence(*manager, 0, 1, std::stop_token{}));
+    assert(wait_fence(*manager, 0, 1, already_stopped.get_token()));
 
-    for (int i = 0; i < 300; ++i) {
+    for (int i = 0; i < 150; ++i) {
         const auto target = manager->GetHostSyncpointValue(0) + 1;
         std::stop_source stop;
         std::promise<void> started;
         auto wait = std::async(std::launch::async, [&] {
             started.set_value();
-            return manager->WaitHost(0, target, stop.get_token());
+            return wait_fence(*manager, 0, target, stop.get_token());
         });
         started.get_future().wait();
         // Include shutdown while the GPU never reaches the requested fence.
@@ -94,7 +121,7 @@ static void TestFenceCancellation() {
     std::stop_source stop;
     manager->RegisterHostAction(1, 1, [&] { stop.request_stop(); });
     auto wait = std::async(std::launch::async, [&] {
-        return manager->WaitHost(1, 2, stop.get_token());
+        return wait_fence(*manager, 1, 2, stop.get_token());
     });
     assert(wait.wait_for(1ms) == std::future_status::timeout);
     manager->IncrementHost(1);
@@ -151,13 +178,14 @@ int main() {
     bool done = false;
     std::jthread watchdog([&] {
         std::unique_lock lock(mutex);
-        if (!cv.wait_for(lock, 20s, [&] { return done; })) {
+        if (!cv.wait_for(lock, 60s, [&] { return done; })) {
             std::fputs("Session lifecycle test timed out\n", stderr);
             std::abort();
         }
     });
     TestHostThreadSessions();
-    TestFenceCancellation();
+    TestFenceCancellation(WaitHost);
+    TestFenceCancellation(WaitCompleted);
     TestCompositeFences();
     {
         std::lock_guard lock(mutex);

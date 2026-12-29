@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "yuzu_common/logging/log.h"
 #include "core/hle/service/btm/btm_system_core.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/set/system_settings_server.h"
 #include "core/hle/service/sm/sm.h"
+#include "module_common/log.h"
 
 namespace Service::BTM {
 

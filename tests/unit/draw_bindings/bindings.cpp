@@ -143,6 +143,47 @@ void TestSingleUniformUpdate() {
           "two rebound uniforms require more than a single descriptor push");
 }
 
+void TestExpireWrittenUniforms() {
+    struct Cache {
+        bool UniformContentChangedSince(size_t, uint32_t slot, uint64_t version) const noexcept {
+            return written[slot] > version;
+        }
+        bool IsUniformEphemeral(size_t, uint32_t slot) const noexcept {
+            return copied[slot];
+        }
+        std::array<uint64_t, 4> written{};
+        std::array<bool, 4> copied{};
+    };
+    Reads reads{};
+    reads.uniforms[0] = 0b0111;
+    reads.handles[0] = 0b1000;
+    WatchedSlotTable table;
+    table.Build(reads);
+    WatchedVersions versions;
+    versions.slots.resize(4);
+    const auto expire = [&](const Cache& cache, uint64_t rebound) {
+        for (size_t i = 0; i < 4; ++i) {
+            versions.slots[i].write_version = 10;
+        }
+        return ExpireWrittenEphemeralUniforms(versions, table, cache, 5, rebound);
+    };
+
+    Cache cache;
+    cache.written = {5, 5, 5, 9};
+    cache.copied = {true, true, true, true};
+    Check(!expire(cache, ~uint64_t{0}), "no uniform was written since, and handles do not count");
+
+    cache.written = {9, 9, 5, 5};
+    cache.copied = {true, false, true, true};
+    Check(expire(cache, ~uint64_t{0}), "a written copy is found");
+    Check(versions.slots[0].write_version == 9, "and bound again by the next draw");
+    Check(versions.slots[1].write_version == 10, "a uniform bound from its buffer sees the write");
+    Check(versions.slots[2].write_version == 10, "a copy that nothing wrote stays");
+
+    Check(expire(cache, 0b01), "a bind of an earlier draw is not known");
+    Check(versions.slots[1].write_version == 9, "so it counts as a copy");
+}
+
 void TestCompareWatched() {
     UniformSignals signals;
     signals.Rebind(0, 0, true);
@@ -1003,6 +1044,7 @@ int main() {
               "direct TIC/TSC uses uniforms, mixed host bindings keep their handle sources");
     }
     TestUniformSignals();
+    TestExpireWrittenUniforms();
     TestCompareWatched();
     TestSingleUniformUpdate();
     TestUnresolvedHandleSlot();

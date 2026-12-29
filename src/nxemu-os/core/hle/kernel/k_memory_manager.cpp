@@ -14,7 +14,6 @@
 #include "common/alignment.h"
 #include "common/asserts.h"
 #include "yuzu_common/guest_write_journal.h"
-#include "yuzu_common/logging/log.h"
 #include "common/scope_exit.h"
 #include <cstdint>
 #include "core/core.h"
@@ -25,6 +24,7 @@
 #include "core/hle/kernel/k_page_table.h"
 #include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/svc_results.h"
+#include "module_common/log.h"
 
 namespace Kernel {
 

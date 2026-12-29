@@ -8,28 +8,25 @@ ROOT = Path(__file__).resolve().parents[1] / "yuzu_video_core"
 NEUTRAL = {"ir", "lifetime", "coherence", "bindings"}
 FRONTEND = {"ir/maxwell_frontend.cpp", "ir/maxwell_frontend.h",
             "ir/maxwell_lowering.cpp", "ir/maxwell_lowering.h"}
-# These consumers compare against the original registers or serialize a guest recipe.
+# Only the decode side has registers. In verify mode these consumers compare with a copy of them.
 OBSERVERS = {
     "shader_cache.cpp": ("Mode::Verify",),
     "buffer_cache/buffer_cache.h": ("Mode::Verify",),
     "texture_cache/texture_cache.h": ("Mode::Verify", "DepthBufferInfo("),
     "renderer_metal/mtl_draw.cpp": ("::VerifyDrawContext(",),
-    "renderer_metal/mtl_pipeline_cache.cpp": ("GuestPipelineState::Capture(",),
     "renderer_vulkan/vk_draw_verify.cpp": ("const Maxwell& regs =",),
     "renderer_vulkan/vk_draw_state.cpp": ("VerifyViewports(", "VerifyScissors("),
-    "renderer_vulkan/vk_pipeline_cache.cpp": ("guest_recipe_probe->Observe(",),
-    "renderer_vulkan/guest_pipeline_recorder.h": ("ObserveStateBytes(",),
 }
 # Legacy type dependencies during migration. Do not let new consumers join this list.
 TYPE_USERS = {
     "maxwell_3d.h": set("""
-        buffer_cache_base.h maxwell_to_mtl.h mtl_buffer_cache.h mtl_draw.cpp
+        buffer_cache_base.h mtl_buffer_cache.h mtl_draw.cpp
         mtl_draw_resources.cpp mtl_draw_state.h mtl_draw_verify.h mtl_geometry_emulation.cpp
-        mtl_index_pass.h mtl_pipeline_cache.cpp mtl_rasterizer.cpp fixed_pipeline_state.h
+        mtl_index_pass.h mtl_pipeline_cache.cpp mtl_rasterizer.cpp
         maxwell_to_vk.cpp maxwell_to_vk.h vk_buffer_cache.h vk_compute_pass.h vk_draw_state.cpp
         vk_draw_state.h vk_draw_verify.cpp vk_graphics_pipeline.h vk_pipeline_cache.cpp
         vk_pipeline_cache.h vk_rasterizer.cpp vk_state_tracker.cpp vk_state_tracker.h
-        image_info.h util.cpp shader_cache.cpp
+        image_info.h shader_cache.cpp
     """.split()),
     "kepler_compute.h": set(),
     "maxwell_dma.h": set(),
@@ -56,10 +53,10 @@ def check(name, source):
             if ({"engines", "renderer_metal", "renderer_vulkan"} & set(parts)
                     or parts[-1].startswith(("maxwell_", "kepler_"))):
                 yield number, "engine or backend include in a neutral module"
-        if (neutral or consumer) and READ.search(line.partition("//")[0]):
+        if group not in {"engines", "capture"} and READ.search(line.partition("//")[0]):
             context = "\n".join(lines[max(0, number - 5):number])
             if not any(marker in context for marker in OBSERVERS.get(name, ())):
-                yield number, "read the lowered GPU command instead of live registers"
+                yield number, "read the lowered GPU command: the GPU thread has no registers"
 
 
 def main():

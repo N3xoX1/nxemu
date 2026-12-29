@@ -167,6 +167,14 @@ private:
     /// surface never pays for compiling it.
     [[nodiscard]] MTL::ComputePipelineState* GetPackDepthStencilPipeline();
 
+    /// What a conversion draw writes, whatever is there already
+    enum class ConvertDepthState : uint32_t {
+        None,
+        Depth,
+        DepthStencil,
+    };
+    [[nodiscard]] MTL::DepthStencilState* GetConvertDepthState(ConvertDepthState kind);
+
     Owned<MTL::ComputePipelineState> pack_depth_stencil_pipeline;
 
     /// A library of their own, few games mix sample counts

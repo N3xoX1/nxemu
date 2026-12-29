@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core/hle/service/am/hid_registration.h"
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/service/hid/hid_server.h"
 #include "hid_core/hid_result.h"
 #include "core/hle/service/sm/sm.h"
 #include "hid_core/resource_manager.h"
+#include "module_common/log.h"
 
 namespace Service::AM {
 

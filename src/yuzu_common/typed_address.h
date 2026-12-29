@@ -7,7 +7,7 @@
 #include <type_traits>
 
 #include <cstdint>
-#include "yuzu_common/format.h"
+#include "common/format.h"
 
 namespace Common {
 

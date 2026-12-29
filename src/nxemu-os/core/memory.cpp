@@ -43,6 +43,8 @@
 #include "core/memory.h"
 #include "core/nce_write_streams.h"
 #include "core/nce_written_ranges.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "nxemu-video/video_settings_identifiers.h"
 #include "os_settings.h"
 #include "core/atomic_ops.h"
@@ -52,12 +54,11 @@
 #include "yuzu_common/hardware_properties.h"
 #include "core/spin_then_block_mutex.h"
 #include "core/heap_tracker.h"
-#include "yuzu_common/logging/log.h"
 #include "common/make_unique_for_overwrite.h"
+#include "common/process_barrier.h"
 #include "yuzu_common/page_table.h"
 #include "common/scope_exit.h"
 #include "common/swap.h"
-#include "yuzu_common/assert_format.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-module-spec/video.h>
 
@@ -1319,9 +1320,10 @@ struct Memory::Impl
     }
 
     // The JIT only sets the summary levels when the page byte is clear, so an old mark would
-    // hide the writes to a page that becomes cached
-    void ClearWriteMarks(uint64_t vaddr, uint64_t size)
+    // hide the writes to a page that becomes cached. Returns true if there was one.
+    bool ClearWriteMarks(uint64_t vaddr, uint64_t size)
     {
+        bool cleared = false;
         uint8_t * const map = current_page_table->write_track_map;
         const uint64_t end = (vaddr + size + YUZU_PAGEMASK) >> YUZU_PAGEBITS;
         for (uint64_t page = vaddr >> YUZU_PAGEBITS; page < end; ++page)
@@ -1330,8 +1332,10 @@ struct Memory::Impl
             if (mark.load(std::memory_order_relaxed) != 0)
             {
                 mark.store(0, std::memory_order_relaxed);
+                cleared = true;
             }
         }
+        return cleared;
     }
 
     // Native code reports its writes to GPU-cached pages only by faulting
@@ -1463,9 +1467,16 @@ struct Memory::Impl
         runs.Flush();
         // After the pages are watched, so that a harvest keeps the marks of later writes. A write
         // in between loses its mark, but the caller uploads the region after this.
+        bool cleared = false;
         for (const uint64_t page : newly_watched_pages)
         {
-            ClearWriteMarks(page, YUZU_PAGESIZE);
+            cleared |= ClearWriteMarks(page, YUZU_PAGESIZE);
+        }
+        // Guest code that saw an old mark skips it, maybe before its write left the processor. As in
+        // HarvestCpuWrites, wait until the upload can see every such write.
+        if (cleared)
+        {
+            Common::ProcessMemoryBarrier();
         }
     }
 
@@ -1638,6 +1649,13 @@ struct Memory::Impl
         if (WriteTracking())
         {
             HarvestWriteMarks();
+            // A write skips the mark when the page has one. Guest code may have seen the mark this
+            // harvest took before its write left the processor: wait until every such write is
+            // visible, since only the copy made after this report will hold it.
+            if (!harvested_pages.empty())
+            {
+                Common::ProcessMemoryBarrier();
+            }
         }
         HarvestWrittenPages();
         for (const uint64_t page : harvested_pages)

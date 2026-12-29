@@ -14,16 +14,17 @@
 #include <vector>
 
 #include "common/bit_util.h"
+#include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/address_types.h"
-#include <array>
 #include <cstdint>
-#include "yuzu_video_core/engines/draw_manager.h"
+#include <array>
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/query_cache/query_cache.h"
 #include "yuzu_video_core/query_cache/query_bank_operations.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_query_copy.h"
 #include "yuzu_video_core/renderer_vulkan/vk_resource_pool.h"
@@ -335,8 +336,8 @@ public:
         for (size_t q : pending_sync) {
             VideoCommon::HostQueryBase* query = GetQuery(q);
             size_t sync_value_slot = 0;
-            if (query->IsAsyncRewritten() ||
-                True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
+            const VideoCommon::QueryBase::ValueRange range = query->HostRange();
+            if (range.size == 0 || True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
                 continue;
             }
             if (query->IsAsyncInvalidated() ||
@@ -353,14 +354,15 @@ public:
             if (True(query->flags & VideoCommon::QueryFlagBits::IsOrphan)) {
                 continue;
             }
-            query->flags |= VideoCommon::QueryFlagBits::IsHostSynced;
+            query->MarkHostSynced();
             std::pair<size_t, size_t> loc_data = offsets[query->start_bank_id];
             sync_values_stash[sync_value_slot].emplace_back(HostSyncValues{
-                .address = query->guest_address,
-                .size = SamplesQueryBank::QUERY_SIZE,
+                .address = query->guest_address + range.offset,
+                .size = range.size,
                 .offset =
-                    loc_data.second + (query->start_slot - loc_data.first + query->size_slots - 1) *
-                                          SamplesQueryBank::QUERY_SIZE,
+                    loc_data.second + range.offset +
+                    (query->start_slot - loc_data.first + query->size_slots - 1) *
+                        SamplesQueryBank::QUERY_SIZE,
             });
         }
 
@@ -551,7 +553,7 @@ private:
 
     void Free(size_t query_id) override {
         std::scoped_lock lk(guard);
-        VideoCommon::HostQueryBase* query = GetQuery(query_id);
+        VideoCommon::HostQueryBase* query = FindQuery(query_id);
         ApplyBankOp(query, [](SamplesQueryBank* bank, size_t start, size_t amount) {
             bank->CloseReference(amount);
         });
@@ -661,7 +663,7 @@ private:
     VideoCommon::HostQueryBase* current_query;
     bool has_started{};
     bool counter_enabled{};
-    std::mutex flush_guard;
+    Common::NamedMutex flush_guard{"query stream flushes"};
 
     std::unique_ptr<QueriesPrefixScanPass> queries_prefix_scan_pass;
 };
@@ -797,15 +799,18 @@ public:
         std::unordered_map<size_t, std::vector<HostSyncValues>> sync_values_stash;
         for (size_t q : pending_sync) {
             VideoCommon::HostQueryBase* query = GetQuery(q);
-            if (query->IsAsyncRewritten() ||
-                True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
+            const VideoCommon::QueryBase::ValueRange range = query->HostRange();
+            if (range.size == 0 || True(query->flags & VideoCommon::QueryFlagBits::IsRewritten)) {
                 continue;
             }
             if (query->IsAsyncInvalidated() ||
                 True(query->flags & VideoCommon::QueryFlagBits::IsInvalidated)) {
                 continue;
             }
-            query->flags |= VideoCommon::QueryFlagBits::IsHostSynced;
+            if (range.offset != 0) {
+                continue; // The host counts 32 bits: a newer report replaced them all
+            }
+            query->MarkHostSynced();
             sync_values_stash.try_emplace(query->start_bank_id);
             sync_values_stash[query->start_bank_id].emplace_back(HostSyncValues{
                 .address = query->guest_address,
@@ -1039,7 +1044,7 @@ private:
         last_queries_stride.fill(1);
         runtime.ViewFeedback([this](const VideoCommon::IR::FeedbackState& tf) {
             buffers_count = 0;
-            out_topology = static_cast<Maxwell3D::Regs::PrimitiveTopology>(tf.topology);
+            out_topology = runtime.DrawTopology();
             for (const VideoCommon::IR::FeedbackState::Buffer& buffer : tf.buffers) {
                 if (!buffer.enable) {
                     continue;
@@ -1130,7 +1135,7 @@ private:
     std::deque<StagingBufferRef> download_buffers;
     std::deque<std::vector<size_t>> pending_flush_sets;
     std::vector<StagingBufferRef> free_queue;
-    std::mutex flush_guard;
+    Common::NamedMutex flush_guard{"query stream flushes"};
 
     // state machine
     bool has_started{};
@@ -1312,7 +1317,7 @@ private:
     // flush levels
     std::vector<size_t> pending_flush_queries;
     std::deque<std::vector<size_t>> pending_flush_sets;
-    std::mutex flush_guard;
+    Common::NamedMutex flush_guard{"query stream flushes"};
 };
 
 } // namespace
@@ -1419,7 +1424,12 @@ void QueryCacheRuntime::Bind3DEngine(Maxwell3D* maxwell3d) {
 }
 
 bool QueryCacheRuntime::IsTransformFeedbackEnabled() const noexcept {
-    return impl->maxwell3d && impl->maxwell3d->IsTransformFeedbackEnabled();
+    return impl->maxwell3d && impl->maxwell3d->CurrentFeedback().enabled != 0;
+}
+
+Maxwell3D::Regs::PrimitiveTopology QueryCacheRuntime::DrawTopology() const {
+    return static_cast<Maxwell3D::Regs::PrimitiveTopology>(
+        impl->maxwell3d->IrFrontend().Blocks().command.args.topology);
 }
 
 template <typename Func>

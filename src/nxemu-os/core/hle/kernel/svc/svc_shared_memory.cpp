@@ -3,11 +3,11 @@
 
 #include "common/scope_exit.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/kernel/k_shared_memory.h"
 #include "core/hle/kernel/svc.h"
+#include "module_common/log.h"
 
 namespace Kernel::Svc {
 namespace {

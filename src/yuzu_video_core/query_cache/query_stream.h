@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "common/asserts.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include "yuzu_video_core/query_cache/bank_base.h"
@@ -112,11 +113,10 @@ public:
     virtual ~SimpleStreamer() = default;
 
 protected:
+    /// Any thread: a query stays where it is, but the table that finds it grows with BuildQuery
     virtual QueryType* GetQuery(size_t query_id) override {
-        if (query_id < slot_queries.size()) {
-            return &slot_queries[query_id];
-        }
-        return nullptr;
+        std::scoped_lock lk(guard);
+        return FindQuery(query_id);
     }
 
     virtual void Free(size_t query_id) override {
@@ -138,8 +138,13 @@ protected:
         return new_id;
     }
 
-    void ReleaseQuery(size_t query_id) {
+    /// Requires guard
+    QueryType* FindQuery(size_t query_id) {
+        return query_id < slot_queries.size() ? &slot_queries[query_id] : nullptr;
+    }
 
+    /// Requires guard
+    void ReleaseQuery(size_t query_id) {
         if (query_id < slot_queries.size()) {
             old_queries.push_back(query_id);
             return;
@@ -147,7 +152,7 @@ protected:
         UNREACHABLE();
     }
 
-    std::mutex guard;
+    Common::NamedMutex guard{"query stream"};
     std::deque<QueryType> slot_queries;
     std::deque<size_t> old_queries;
 };

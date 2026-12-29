@@ -25,6 +25,7 @@
 #include <vector>
 
 #include <common/path.h>
+#include <module_common/log.h>
 #include <nxemu-core/app_init.h>
 #include <nxemu-core/modules/module_notification.h>
 #include <nxemu-core/modules/module_settings.h>
@@ -32,9 +33,9 @@
 #include <nxemu-core/settings/core_settings.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/settings.h>
+#include <nxemu-video/gpu_sync_level.h>
 #include <nxemu-video/video_settings_identifiers.h>
 #include <yuzu_common/fs/path_util.h>
-#include <yuzu_common/logging/log.h>
 #include <yuzu_common/nvdata.h>
 #include <zstd.h>
 #include <yuzu_video_core/capture/gpu_capture_format.h>
@@ -603,6 +604,7 @@ struct Options {
     bool trace = false;
     uint64_t cycles_from = 0; // Frames to leave out of the thread cycles, 0 = do not report
     bool gpu_time = false;    // Report the host GPU time of the same frames
+    GpuSyncLevel level = GpuSyncLevel::Exact;
     std::filesystem::path video; // Video module to load, empty = modules/video of this exe
 };
 
@@ -610,7 +612,7 @@ void PrintUsage() {
     std::fprintf(stderr,
                  "usage: nxgpureplay <capture.nxgcap> [--out dir] [--frames N] [--no-images]\n"
                  "                   [--async-gpu] [--hidden] [--cycles-from frame]\n"
-                 "                   [--gpu-time] [--video nxemu-video.dll]\n"
+                 "                   [--gpu-time] [--video nxemu-video.dll] [--level exact|fast|relaxed]\n"
                  "Writes <out>/hashes.txt (one line per frame) and <out>/frame_NNNNN.tga.\n"
                  "       nxgpureplay --compare <replay dir A> <replay dir B> [--report dir]\n"
                  "                   [--pixel-tolerance 8] [--max-pixels 64]\n"
@@ -636,6 +638,17 @@ bool ParseOptions(int argc, char** argv, Options& options) {
             options.trace = true;
         } else if (arg == "--video" && i + 1 < argc) {
             options.video = std::filesystem::u8path(argv[++i]);
+        } else if (arg == "--level" && i + 1 < argc) {
+            const std::string level = argv[++i];
+            if (level == "exact") {
+                options.level = GpuSyncLevel::Exact;
+            } else if (level == "fast") {
+                options.level = GpuSyncLevel::Fast;
+            } else if (level == "relaxed") {
+                options.level = GpuSyncLevel::Relaxed;
+            } else {
+                return false;
+            }
         } else if (arg == "--hidden") {
             options.visible = false;
         } else if (!arg.empty() && arg[0] != '-' && options.capture.empty()) {
@@ -748,20 +761,15 @@ int main(int argc, char** argv) {
                                 NXVideoSetting::RecordShaderRecipes}) {
         settings.SetBool(setting, false);
     }
-    // Wait for GPU results instead of using whatever is ready (conditional rendering, readbacks)
-    for (const char* setting : {NXVideoSetting::SystemSkipConditionalRenderWait,
-                                NXVideoSetting::GameSkipConditionalRenderWait,
-                                NXVideoSetting::SystemSkipReadbackWait,
-                                NXVideoSetting::GameSkipReadbackWait,
-                                NXVideoSetting::SystemBackgroundGpuReadbacks,
-                                NXVideoSetting::GameBackgroundGpuReadbacks,
-                                NXVideoSetting::SystemSkipUntrackedStoreReadback,
-                                NXVideoSetting::GameSkipUntrackedStoreReadback}) {
-        settings.SetBool(setting, false);
+    // Exact is what captures are compared on. Fast replays the same images: guest stores wait as
+    // a faulting store does. Relaxed uses whatever is ready, so its images may differ.
+    for (const GpuSyncSetting& setting : GpuSyncSettings) {
+        const bool value = GpuSyncValue(setting, options.level);
+        if (setting.system != nullptr) {
+            settings.SetBool(setting.system, value);
+        }
+        settings.SetBool(setting.active, value);
     }
-    // Exact readback, the accurate path, is what captures are compared on. Fast readback (the
-    // shipping default) replays the same too since guest stores wait as a faulting store does.
-    settings.SetBool("nxcore:GpuExactReadback", true);
     // NXEMU_REPLAY_FALSE / NXEMU_REPLAY_TRUE: comma separated setting names (SplitGpuThread for
     // nxvideo:SystemSplitGpuThread and nxvideo:GameSplitGpuThread) to force, for experiments
     for (const auto& [env, value] : {std::pair{"NXEMU_REPLAY_FALSE", false},
@@ -984,13 +992,12 @@ int main(int argc, char** argv) {
             break;
         }
         case Rec::Host1xMemoryAllocate: {
-            const uint64_t result = in.Get<uint64_t>(), size = in.Get<uint64_t>();
+            // The records that follow hold the addresses of the capture. The allocator only hands
+            // out addresses, and a newer one may choose others: nothing is asked of it.
+            in.Get<uint64_t>();
+            in.Get<uint64_t>();
             if (in.Failed()) {
                 return fail("truncated record");
-            }
-            const uint64_t replayed = video->Host1xMemoryAllocate(size);
-            if (replayed != result) {
-                return fail("device allocation diverged");
             }
             break;
         }
@@ -1078,12 +1085,11 @@ int main(int argc, char** argv) {
             break;
         }
         case Rec::Host1xFree: {
-            const uint64_t start_address = in.Get<uint64_t>();
-            const uint64_t size = in.Get<uint64_t>();
+            in.Get<uint64_t>();
+            in.Get<uint64_t>();
             if (in.Failed()) {
                 return fail("truncated record");
             }
-            video->Host1xFree(start_address, size);
             break;
         }
         case Rec::Host1xTrackContinuity: {

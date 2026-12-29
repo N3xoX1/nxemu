@@ -3,7 +3,7 @@
 
 #include <algorithm>
 
-#include "yuzu_common/assert_format.h"
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/compatible_formats.h"
 #include "yuzu_video_core/surface.h"

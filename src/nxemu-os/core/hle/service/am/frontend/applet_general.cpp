@@ -10,8 +10,8 @@
 #include "common/hex_util.h"
 #include <array>
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
+#include "module_common/log.h"
 
 namespace Service::AM::Frontend
 {

@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <cstring>
 
 #include "common/div_ceil.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
+#include "yuzu_video_core/host_shaders/vulkan_vtg_indirect_comp_spv.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_index_pass.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
@@ -202,8 +204,8 @@ kernel void convert_indices(device const uchar* src [[buffer(0)]],
         return;
     }
 
-    // Quads and quad strips. The corner order matches the Vulkan backend's
-    // generated buffers. Reverse it and the facing flips and the quad is culled.
+    // Quads and quad strips, with the corners of QuadCorners(): reverse them and the facing flips
+    // and the quad is culled.
     uint corners[6];
     uint stride;
     if (p.mode == 0u) {
@@ -212,86 +214,14 @@ kernel void convert_indices(device const uchar* src [[buffer(0)]],
         corners[3] = 0u; corners[4] = 2u; corners[5] = 3u;
     } else {
         stride = 2u;
-        corners[0] = 0u; corners[1] = 3u; corners[2] = 1u;
-        corners[3] = 0u; corners[4] = 2u; corners[5] = 3u;
+        corners[0] = 0u; corners[1] = 1u; corners[2] = 3u;
+        corners[3] = 0u; corners[4] = 3u; corners[5] = 2u;
     }
 
     const uint base = id * stride;
     for (uint k = 0u; k < 6u; ++k) {
         dst[id * 6u + k] = ReadIndex(src, base + corners[k], p.index_size) + p.base_vertex;
     }
-}
-
-struct VtgIndirectParams {
-    uint args_word;
-    uint topology;
-    uint capacity;
-    uint indices_per_primitive;
-    uint instance_mask;
-};
-
-static uint VtgPrimitiveCountMsl(uint topology, uint count) {
-    switch (topology) {
-    case 0u: return count;                              // Points
-    case 1u: return count / 2u;                         // Lines
-    case 2u: return count >= 2u ? count : 0u;           // LineLoop
-    case 3u: return count >= 2u ? count - 1u : 0u;      // LineStrip
-    case 4u: return count / 3u;                         // Triangles
-    case 5u:                                            // TriangleStrip
-    case 6u: return count >= 3u ? count - 2u : 0u;      // TriangleFan
-    case 7u: return (count / 4u) * 2u;                  // Quads
-    case 8u: return count >= 4u ? ((count - 2u) / 2u) * 2u : 0u; // QuadStrip
-    case 9u: return count / 4u;                         // LinesAdjacency
-    case 10u: return count >= 4u ? count - 3u : 0u;     // LineStripAdjacency
-    case 11u: return count / 6u;                        // TrianglesAdjacency
-    case 12u: return count >= 6u ? (count - 4u) / 2u : 0u; // TriangleStripAdjacency
-    default: return 0u;
-    }
-}
-
-kernel void prepare_vtg_indirect(device const uint* args [[buffer(0)]],
-                                 device uint* info [[buffer(1)]],
-                                 device uint* commands [[buffer(2)]],
-                                 device atomic_uint* feedback [[buffer(3)]],
-                                 constant VtgIndirectParams& p [[buffer(4)]]) {
-    constexpr uint LOCAL_SIZE = 32u;
-    const uint count = args[p.args_word];
-    const uint instances = args[p.args_word + 1u] & p.instance_mask;
-    const uint first = args[p.args_word + 2u];
-    const uint base_instance = args[p.args_word + 3u];
-
-    const uint per_instance = VtgPrimitiveCountMsl(p.topology, count);
-    const bool overflows = count != 0u && instances > (0xffffffffu / count);
-    atomic_fetch_max_explicit(&feedback[0], overflows ? 0xffffffffu : (count * instances),
-                              memory_order_relaxed);
-
-    const uint drawn = count == 0u ? 0u : min(instances, p.capacity / count);
-    if (count != 0u && drawn < instances) {
-        atomic_store_explicit(&feedback[1], 1u, memory_order_relaxed);
-    }
-    const uint vertices = count * drawn;
-    const uint primitives = per_instance * drawn;
-
-    info[0] = count;
-    info[1] = max(drawn, 1u);
-    info[2] = first;
-    info[3] = base_instance;
-    info[6] = per_instance;
-
-    // Vertex compute dispatch indirect
-    commands[0] = primitives == 0u ? 0u : (vertices + LOCAL_SIZE - 1u) / LOCAL_SIZE;
-    commands[1] = 1u;
-    commands[2] = 1u;
-    // Geometry compute dispatch indirect
-    commands[3] = (primitives + LOCAL_SIZE - 1u) / LOCAL_SIZE;
-    commands[4] = 1u;
-    commands[5] = 1u;
-    // MTLDrawIndexedPrimitivesIndirectArguments
-    commands[6] = primitives * p.indices_per_primitive;
-    commands[7] = 1u;
-    commands[8] = 0u;
-    commands[9] = 0u;
-    commands[10] = 0u;
 }
 
 struct ConditionalDrawParams {
@@ -319,6 +249,21 @@ static ulong SumVisibilitySlots(device const ulong* vis, uint first_slot, uint c
     return total;
 }
 
+struct VisibilityRange {
+    uint first_slot;
+    uint slot_count;
+    ulong base;
+};
+
+kernel void sum_visibility(device const ulong* vis [[buffer(0)]],
+                           device const VisibilityRange* ranges [[buffer(1)]],
+                           device ulong* dst [[buffer(2)]],
+                           constant uint& mask [[buffer(3)]],
+                           uint index [[thread_position_in_grid]]) {
+    device const VisibilityRange& range = ranges[index];
+    dst[index] = range.base + SumVisibilitySlots(vis, range.first_slot, range.slot_count, mask);
+}
+
 kernel void conditional_draw_args(device const ulong* vis [[buffer(0)]],
                                   device uint* dst [[buffer(1)]],
                                   constant ConditionalDrawParams& p [[buffer(2)]]) {
@@ -338,19 +283,19 @@ kernel void conditional_draw_args(device const ulong* vis [[buffer(0)]],
     } else {
         ulong val_a = p.a_cpu_value;
         if ((p.flags & 1u) != 0u) {
-            const ulong sum_a =
+            const ulong sum_a = p.a_cpu_value +
                 SumVisibilitySlots(vis, p.a_first_slot, p.a_slot_count, p.vis_mask);
             val_a = (p.flags & 2u) != 0u
                         ? sum_a
                         : ((p.a_cpu_value & 0xFFFFFFFF00000000ul) | (sum_a & 0xFFFFFFFFul));
         }
         if (p.mode == 2u) {
-            // RenderEnable::Mode::Conditional (matches Maxwell3D::ProcessQueryCondition)
+            // RenderEnable::Mode::Conditional (matches Maxwell3D::ProcessRenderCondition)
             execute = (val_a & 0xFFFFFFFFul) != 0ul && (val_a >> 32u) != 0ul;
         } else {
             ulong val_b = p.b_cpu_value;
             if ((p.flags & 4u) != 0u) {
-                const ulong sum_b =
+                const ulong sum_b = p.b_cpu_value +
                     SumVisibilitySlots(vis, p.b_first_slot, p.b_slot_count, p.vis_mask);
                 val_b = (p.flags & 8u) != 0u
                             ? sum_b
@@ -393,6 +338,9 @@ uint32_t IndexSize(IndexFormat format) {
     return 0;
 }
 
+/// Buffer index of the push constants of vulkan_vtg_indirect.comp, after its four buffers.
+constexpr uint32_t VTG_INDIRECT_PARAMS_INDEX = 4;
+
 } // Anonymous namespace
 
 IndexPass::IndexPass(const Device& device_, Scheduler& scheduler_,
@@ -420,10 +368,14 @@ IndexPass::IndexPass(const Device& device_, Scheduler& scheduler_,
         BuildComputePipeline(device, library.get(), "byte_count_draw_args", "nxemu byte count");
     indirect_patch_state =
         BuildComputePipeline(device, library.get(), "patch_indirect", "nxemu indirect patch");
-    vtg_indirect_state = BuildComputePipeline(device, library.get(), "prepare_vtg_indirect",
-                                              "nxemu vtg indirect");
+    const Owned<MTL::Library> vtg_indirect = BuildHostLibrary(
+        device, VULKAN_VTG_INDIRECT_COMP_SPV, "vtg indirect", VTG_INDIRECT_PARAMS_INDEX);
+    vtg_indirect_state =
+        BuildComputePipeline(device, vtg_indirect.get(), "main0", "nxemu vtg indirect");
     conditional_draw_state = BuildComputePipeline(device, library.get(), "conditional_draw_args",
                                                   "nxemu conditional draw");
+    sum_visibility_state =
+        BuildComputePipeline(device, library.get(), "sum_visibility", "nxemu occlusion sums");
 }
 
 IndexPass::~IndexPass() = default;
@@ -464,6 +416,38 @@ PatchedIndirect IndexPass::MakeConditionalDrawArgs(MTL::Buffer* visibility_buffe
         encoder->dispatchThreads(MTL::Size::Make(1, 1, 1), MTL::Size::Make(1, 1, 1));
     });
     return PatchedIndirect{dst_buffer, dst_offset, CONDITIONAL_ENTRY_STRIDE, true};
+}
+
+StagingBufferRef IndexPass::SumVisibility(MTL::Buffer* visibility_buffer,
+                                          std::span<const VisibilityRange> ranges,
+                                          uint32_t slot_mask) {
+    if (!sum_visibility_state || visibility_buffer == nullptr || ranges.empty()) {
+        return {};
+    }
+    const StagingBufferRef params = staging_pool.Request(ranges.size_bytes(), MemoryUsage::Upload);
+    const StagingBufferRef sums =
+        staging_pool.Request(ranges.size() * sizeof(uint64_t), MemoryUsage::DeviceLocal);
+    if (params.buffer == nullptr || sums.buffer == nullptr) {
+        return {};
+    }
+    std::memcpy(params.mapped_span.data(), ranges.data(), ranges.size_bytes());
+    MemoryAllocator::FlushRange(params.buffer, params.offset, ranges.size_bytes());
+    MTL::ComputePipelineState* const state = sum_visibility_state.get();
+    scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.Record([state, visibility_buffer, params, sums, slot_mask,
+                      count = ranges.size()](CommandContext& context) {
+        ComputeEncoder encoder = context.RequestCompute();
+        if (encoder == nullptr) {
+            return;
+        }
+        encoder->setComputePipelineState(state);
+        encoder->setBuffer(visibility_buffer, 0, 0);
+        encoder->setBuffer(params.buffer, params.offset, 1);
+        encoder->setBuffer(sums.buffer, sums.offset, 2);
+        encoder->setBytes(&slot_mask, sizeof(slot_mask), 3);
+        encoder->dispatchThreads(MTL::Size::Make(count, 1, 1), MTL::Size::Make(1, 1, 1));
+    });
+    return sums;
 }
 
 PatchedIndirect IndexPass::MakeByteCountDrawArgs(MTL::Buffer* count_buffer, uint32_t count_offset,
@@ -532,7 +516,7 @@ PatchedIndirect IndexPass::PrepareVtgIndirect(MTL::Buffer* args_buffer, uint32_t
         encoder->setBuffer(info_buffer, info_offset, 1);
         encoder->setBuffer(commands.buffer, commands.offset, 2);
         encoder->setBuffer(feedback_buffer, feedback_offset, 3);
-        encoder->setBytes(params.data(), sizeof(params), 4);
+        encoder->setBytes(params.data(), sizeof(params), VTG_INDIRECT_PARAMS_INDEX);
         encoder->dispatchThreads(MTL::Size::Make(1, 1, 1), MTL::Size::Make(1, 1, 1));
         encoder->barrierBeforeQueueStages(
             static_cast<MTL::Stages>(MTL::StageDispatch | MTL::StageBlit), MTL::StageAll);

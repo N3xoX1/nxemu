@@ -5,9 +5,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "nxemu-audio/renderer/command/effect/biquad_filter.h"
+#include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/voice/voice_state.h"
-#include "yuzu_common/logging/formatter.h"
 #include <algorithm>
 #include <bit>
 #include <cmath>

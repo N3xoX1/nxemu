@@ -24,7 +24,7 @@
 
 #include "core/core_timing.h"
 #include "core/hardware_properties.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Core::Timing {
 
@@ -102,7 +102,7 @@ struct CoreTiming::Event {
     }
 };
 
-CoreTiming::CoreTiming() : clock{Common::CreateOptimalClock()} {}
+CoreTiming::CoreTiming() : clock{Common::CreateOptimalClock(osSettings.host_counter_frequency)} {}
 
 CoreTiming::~CoreTiming() {
     Reset();

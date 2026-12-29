@@ -17,8 +17,8 @@
 #include <array>
 #include <cstdint>
 #include <string>
-#include "yuzu_common/logging/log.h"
 #include <nxemu-cpu/cpu_settings_identifiers.h>
+#include "module_common/log.h"
 #include "os_settings.h"
 #include <random>
 

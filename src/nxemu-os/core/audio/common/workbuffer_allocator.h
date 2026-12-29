@@ -7,7 +7,7 @@
 
 #include "common/alignment.h"
 #include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include <cstdint>
 
 namespace AudioCore {

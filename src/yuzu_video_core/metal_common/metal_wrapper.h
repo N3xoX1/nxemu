@@ -15,7 +15,6 @@
 // is metal_common/metal_impl.cpp. Everywhere else just includes this header.
 #include <Foundation/Foundation.hpp>
 #include <Metal/Metal.hpp>
-#include <MetalFX/MetalFX.hpp>
 #include <QuartzCore/QuartzCore.hpp>
 
 #include <cstdint>

@@ -31,10 +31,6 @@ struct ScopedLockBoth {
 
 namespace VideoCommon {
 namespace IR {
-struct BufferAccess {
-    std::uint64_t offset, size;
-    bool Fits(std::uint64_t capacity) const { return size <= capacity && offset <= capacity - size; }
-};
 struct ImageCopy { std::uint32_t length_x; };
 struct BufferOperand { DAddr address; std::uint32_t pitch, height; };
 struct ImageOperand {
@@ -42,10 +38,7 @@ struct ImageOperand {
     struct { struct { std::uint32_t x; } origin; } params;
 };
 } // namespace IR
-struct BufferCopy {
-    std::uint64_t src_offset, dst_offset, size;
-    IR::BufferAccess Destination() const { return {dst_offset, size}; }
-};
+using IR::BufferCopy;
 struct BufferImageCopy {
     std::uint32_t buffer_row_length, buffer_image_height;
     struct { std::int32_t base_level; } image_subresource;
@@ -127,21 +120,16 @@ struct BufferCache {
 struct Image {
     Scheduler& scheduler;
     struct { int format; struct { std::uint32_t width, height; } size; } info{0, {64, 64}};
-    bool CanPackDepthStencil() const { return false; }
     void UploadMemory(VkBuffer, std::uint64_t, std::span<const VideoCommon::BufferImageCopy>) {
         scheduler.Record([](vk::CommandBuffer) {});
     }
 };
-std::uint32_t BytesPerBlock(int) { return 4; }
-bool IsD24S8DmaLayout(std::uint64_t, std::uint64_t, std::uint64_t) { return true; }
 
 struct TextureCache {
     Image image;
     bool out_of_memory{};
     std::mutex mutex;
-    int DmaImageId(const VideoCommon::IR::ImageCopy&, const VideoCommon::IR::ImageOperand&, bool) {
-        return 1;
-    }
+    int DmaImageId(const VideoCommon::IR::ImageCopy&, const VideoCommon::IR::ImageOperand&, bool) { return 1; }
     int ImageFormat(int) const { return 0; }
     Image& GetImage(int) { return image; }
     void NotifyUnsafeWrite(DAddr, std::size_t, int, bool) {}
@@ -161,15 +149,34 @@ struct TextureCache {
     template <typename... Args> void RecordImageTransferAccesses(Args&&...) {}
 };
 
-struct AccelerateDMA {
+/// What the Vulkan class adds to the shared one
+struct Host {
+    struct CopyScope {
+        explicit CopyScope(Scheduler&) {}
+    };
+    template <typename... Args> static bool AcceptsImageRows(Args&&...) { return true; }
+    template <typename... Args> static bool AcceptsImageCopy(Args&&...) { return true; }
+    static void MarkCopied(Buffer&) {}
+};
+} // namespace Vulkan
+
+namespace VideoCore::Surface {
+std::uint32_t BytesPerBlock(int) { return 4; }
+} // namespace VideoCore::Surface
+
+namespace VideoCommon {
+template <class Derived, class BufferCache, class TextureCache, class Scheduler>
+struct AccelerateDMACore {
     BufferCache& buffer_cache;
     TextureCache& texture_cache;
     Scheduler& scheduler;
-    template <bool IS_IMAGE_UPLOAD>
-    bool DmaBufferImageCopy(const VideoCommon::IR::ImageCopy& copy_info,
-                            const VideoCommon::IR::BufferOperand& buffer_operand,
-                            const VideoCommon::IR::ImageOperand& image_operand);
+#include "image_copy.inc"
 };
+} // namespace VideoCommon
+
+namespace Vulkan {
+using AccelerateDMA =
+    VideoCommon::AccelerateDMACore<Host, BufferCache, TextureCache, Scheduler>;
 
 enum class MemoryUsage { Upload };
 struct StagingBufferRef {
@@ -224,6 +231,45 @@ struct QueryCacheRuntime {
 
 #include "upload_reorder.inc"
 } // namespace Vulkan
+
+namespace Metal {
+using Vulkan::Scheduler;
+
+struct Buffer {
+    explicit Buffer(Scheduler& scheduler_) : scheduler{&scheduler_}, tracker{SIZE} {}
+    static constexpr uint64_t SIZE = 1 << 20;
+    Scheduler* scheduler;
+    VideoCommon::UsageTracker tracker;
+    uint64_t last_usage_tick{};
+    uint64_t previous_usage_tick{};
+    VkBuffer Handle() const { return VK_NULL_HANDLE; }
+    uint64_t SizeBytes() const { return SIZE; }
+    bool IsRegionUsed(uint64_t offset, uint64_t size) const noexcept;
+    void MarkUsage(uint64_t offset, uint64_t size) noexcept;
+    void TouchUsageTick() noexcept;
+};
+
+#include "metal_usage.inc"
+
+struct BufferCache {
+    Buffer& buffer;
+    std::mutex mutex;
+    bool CanObtainContinuousBuffer(DAddr, uint32_t, uint32_t) const { return true; }
+    std::pair<Buffer*, uint32_t> ObtainBuffer(DAddr address, uint32_t,
+                                              VideoCommon::ObtainBufferSynchronize,
+                                              VideoCommon::ObtainBufferOperation) {
+        return {&buffer, static_cast<uint32_t>(address)};
+    }
+    bool DependenciesEnabled() const { return false; }
+};
+
+struct Host : Vulkan::Host {
+    static void MarkCopied(Buffer&) {}
+};
+
+using AccelerateDMA =
+    VideoCommon::AccelerateDMACore<Host, BufferCache, Vulkan::TextureCache, Scheduler>;
+} // namespace Metal
 
 namespace {
 int failures = 0;
@@ -297,6 +343,17 @@ int main() {
         f.queries.SyncValues<Vulkan::StoredQueryValue>(values, VK_NULL_HANDLE);
         Check(!f.CanReorder(ADDRESS, 256), "stored query values", false,
               "an upload to the copied bytes must not pass the copy");
+    }
+    for (const bool out_of_memory : {false, true}) {
+        Vulkan::Scheduler scheduler;
+        Metal::Buffer buffer{scheduler};
+        Metal::BufferCache buffer_cache{buffer};
+        Vulkan::TextureCache texture_cache{{scheduler}, out_of_memory};
+        Metal::AccelerateDMA dma{buffer_cache, texture_cache, scheduler};
+        dma.DmaBufferImageCopy<true>(image_copy, buffer_operand, image_operand);
+        const std::array copies{VideoCommon::BufferCopy{0, ADDRESS, 256}};
+        Check(!VideoCommon::CanMoveUploadAhead(buffer, copies), "buffer to image on Metal",
+              out_of_memory, "an upload to the copied bytes must not pass the copy");
     }
     if (failures == 0) {
         std::puts("upload_reorder: all checks passed");

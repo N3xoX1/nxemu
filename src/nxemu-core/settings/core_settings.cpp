@@ -132,6 +132,7 @@ namespace
         { NXCoreSetting::Has39BitAddressSpace, false },
         { NXCoreSetting::Has36BitAddressSpace, false },
         { NXCoreSetting::Is64BitProgram, false },
+        { NXCoreSetting::HostCounterFrequency, 0 },
         { NXCoreSetting::DisplayedFrames, false },
         { NXCoreSetting::GpuInitializationState, (int)GpuInitializationState::Preparing },
         { NXCoreSetting::ShuttingDown, false},

@@ -19,8 +19,8 @@
 #include <vector>
 
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/backend.h"
-#include "yuzu_common/logging/log.h"
+#include <nxemu-core/logging/backend.h>
+#include "module_common/log.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN

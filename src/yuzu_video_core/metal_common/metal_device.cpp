@@ -11,14 +11,15 @@
 #include <cstdint>
 #include <filesystem>
 
+#include "module_common/log.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 #include <atomic>
 #include <cstdlib>
 
 #include "common/thread.h"
 #include "video_settings.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/native_compile.h"
@@ -465,10 +466,6 @@ bool Device::RecreateMTL4Queue() const {
     mtl4_queue = std::move(replacement);
     LOG_WARNING(Render_Metal,
                 "Rebuilt the Metal 4 command queue after it stopped executing submissions");
-    // A drawable left waiting on a dead queue never returns to the layer's pool.
-    if (on_queue_rebuilt) {
-        on_queue_rebuilt();
-    }
     return true;
 }
 
@@ -515,8 +512,8 @@ void Device::CreateMetal4Objects() {
 
     // Graphics and compute each get their own serializer and archive so compute
     // pipelines never mix into the graphics dataset (mixing them caused Metal's
-    // archive generator to fail with "missing 'vertex' stage"). Internal helpers
-    // like MetalFX use a third unserialized compiler.
+    // archive generator to fail with "missing 'vertex' stage"). Shader libraries
+    // use a third, unserialized compiler.
     const bool capture = Metal::Options::PipelineArchive();
     mtl4_compiler = make_compiler("nxemu mtl4 graphics compiler", capture, &mtl4_serializer);
     mtl4_compute_compiler =
@@ -568,9 +565,10 @@ void Device::DetectCapabilities() {
     metal3 = device->supportsFamily(MTL::GPUFamilyMetal3);
     metal4 = device->supportsFamily(MTL::GPUFamilyMetal4);
     argument_buffers_tier2 = device->argumentBuffersSupport() == MTL::ArgumentBuffersTier2;
-    float32_filtering = device->supports32BitFloatFiltering();
     raster_order_groups = device->areRasterOrderGroupsSupported();
     shader_stencil_export =
+        device->supportsFamily(MTL::GPUFamilyApple5) || device->supportsFamily(MTL::GPUFamilyMac2);
+    viewport_index_layer =
         device->supportsFamily(MTL::GPUFamilyApple5) || device->supportsFamily(MTL::GPUFamilyMac2);
 
     // Off until there is a way to ask. Metal publishes no query for min/max
@@ -619,6 +617,16 @@ void Device::DetectCapabilities() {
         // Some devices report zero, and the caches divide by this.
         recommended_working_set = 2_GiB;
     }
+}
+
+uint64_t Device::GetDeviceLocalMemory() const noexcept {
+    return VideoCommon::MemoryBudget::UnifiedDeviceLimit(
+        recommended_working_set, videoSettings.resolution_info.ScaleUp(1),
+        videoSettings.vram_usage_mode == VramUsageMode::Aggressive, unified_memory);
+}
+
+uint64_t Device::GetDeviceMemoryUsage() const noexcept {
+    return device ? static_cast<uint64_t>(device->currentAllocatedSize()) : 0;
 }
 
 std::string Device::GetVendorName() const {

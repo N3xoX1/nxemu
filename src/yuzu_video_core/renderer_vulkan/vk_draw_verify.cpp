@@ -9,14 +9,17 @@
 #include <limits>
 
 #include <cstdint>
-#include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/surface_clip_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_draw_state.h"
 
 namespace Vulkan {
+
+using Maxwell = Tegra::Engines::Maxwell3D::Regs;
+using VideoCommon::DynamicFeatures;
+using VideoCommon::FixedPipelineState;
 
 namespace IR = VideoCommon::IR;
 
@@ -122,8 +125,10 @@ void VerifyDraw(const Tegra::Engines::Maxwell3D& maxwell3d, const IR::DrawBlocks
     FixedPipelineState registers{};
     FixedPipelineState from_blocks{};
     FixedPipelineState::RefreshFlags dirty{true, true, true, true};
-    registers.RefreshFromRegisters(regs, maxwell3d.draw_manager->GetDrawState().topology,
-                                   maxwell3d.engine_state, DynamicFeatures{}, dirty);
+    const Maxwell::PrimitiveTopology topology =
+        static_cast<Maxwell::PrimitiveTopology>(blocks.command.args.topology);
+    registers.RefreshFromRegisters(regs, topology, maxwell3d.engine_state, DynamicFeatures{},
+                                   dirty);
     dirty = {true, true, true, true};
     from_blocks.RefreshFromBlocks(blocks, DynamicFeatures{}, dirty);
     const auto check = [](bool same, IR::BlockKind kind) {

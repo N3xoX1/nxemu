@@ -18,7 +18,7 @@
 #include <vector>
 #include <yuzu_common/fs/path_util.h>
 #include <yuzu_common/guest_write_journal.h>
-#include <yuzu_common/logging/log.h>
+#include <module_common/log.h>
 #if defined(_M_X64) || defined(__x86_64__)
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN

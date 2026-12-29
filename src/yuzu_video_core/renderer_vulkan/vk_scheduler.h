@@ -24,9 +24,12 @@
 #include "common/stack_thread.h"
 #include "yuzu_video_core/command_stream.h"
 #include "yuzu_video_core/ir/compute_batch_tracker.h"
-#include "yuzu_video_core/renderer_vulkan/upload_order_tracker.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
+#include "yuzu_video_core/renderer_vulkan/vk_pass_counters.h"
+#include "yuzu_video_core/upload_order_tracker.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
+#include "yuzu_video_core/written_buffers.h"
 
 namespace VideoCommon {
 template <typename Trait>
@@ -55,6 +58,16 @@ public:
     uint64_t Flush(VkSemaphore signal_semaphore = nullptr, VkSemaphore wait_semaphore = nullptr,
               std::optional<std::chrono::nanoseconds> frame_budget = std::nullopt);
 
+    /// Submits the recorded work and returns the tick that covers it. With nothing recorded since
+    /// the last submission, that one covers all prior work: no empty command buffer is submitted.
+    [[nodiscard]] uint64_t SubmitForFence() {
+        const uint64_t current = CurrentTick();
+        if (!HasRecordedWork() && current > 1) {
+            return current - 1;
+        }
+        return Flush();
+    }
+
     /// Sends the current execution context to the GPU and waits for it to complete.
     void Finish(VkSemaphore signal_semaphore = nullptr, VkSemaphore wait_semaphore = nullptr);
 
@@ -72,7 +85,8 @@ public:
     void DispatchWorkIfChunkFilled(size_t min_bytes);
 
     /// Requests to begin a renderpass. Any deferred compute barrier is published before it.
-    void RequestRenderpass(const Framebuffer* framebuffer, uint32_t color_scratch_mask = 0);
+    void RequestRenderpass(const Framebuffer* framebuffer,
+                           uint32_t color_scratch_mask = 0 PASS_CALLER_PARAM);
 
     /// Requests a render pass that clears whole attachments as it begins, which spares tiled GPUs
     /// the load of their contents. clear_bits are the RenderPassKey::clear_mask bits of `slot`,
@@ -86,7 +100,13 @@ public:
     /// Any deferred compute barrier is also published.
     bool RequestOutsideRenderPassOperationContext(
         VkPipelineStageFlags extra_src_stages = 0,
-        const VkMemoryBarrier* extra_memory_barrier = nullptr);
+        const VkMemoryBarrier* extra_memory_barrier = nullptr PASS_CALLER_PARAM);
+
+#ifdef NXEMU_VK_PASS_PROFILE
+    [[nodiscard]] PassCounters& Passes() noexcept {
+        return pass_counters;
+    }
+#endif
 
     [[nodiscard]] bool IsInsideRenderPass() const noexcept {
         return state.renderpass != VK_NULL_HANDLE;
@@ -129,11 +149,15 @@ public:
     void InvalidateState();
 
     /// Notes that commands recorded on the current execution context write to a buffer.
-    void MarkBufferWrite(VkBuffer buffer);
+    void MarkBufferWrite(VkBuffer buffer) {
+        written_buffers.Mark(buffer);
+    }
 
     /// Returns true when the current execution context writes to a buffer. Commands recorded on
     /// the upload buffer run before these writes and would read the previous contents.
-    [[nodiscard]] bool IsBufferWritten(VkBuffer buffer) const noexcept;
+    [[nodiscard]] bool IsBufferWritten(VkBuffer buffer) const noexcept {
+        return written_buffers.Contains(buffer);
+    }
 
     void MarkTransformFeedbackCountersWritten() noexcept {
         transform_feedback_counters_written = true;
@@ -428,7 +452,7 @@ private:
     void EndPendingOperations();
 
     bool EndRenderPass(VkPipelineStageFlags extra_src_stages = 0,
-                       const VkMemoryBarrier* extra_memory_barrier = nullptr);
+                       const VkMemoryBarrier* extra_memory_barrier = nullptr PASS_CALLER_PARAM);
 
     /// Records the begin of the requested render pass, with the clears gathered so far.
     void BeginPendingPass();
@@ -449,12 +473,18 @@ private:
     /// Worker: true once current_upload_cmdbuf has begun for the current submission
     bool upload_cmdbuf_open = false;
     /// Worker: ranges written by the uploads of current_upload_cmdbuf
-    UploadOrderTracker<VkBuffer> upload_order;
+    VideoCommon::UploadOrderTracker<VkBuffer> upload_order;
 
     std::unique_ptr<CommandChunk> chunk;
     std::function<void()> on_submit;
 
     State state;
+
+#ifdef NXEMU_VK_PASS_PROFILE
+    PassCounters pass_counters;
+    uint32_t pass_color_mask{};
+    bool pass_has_depth{};
+#endif
 
     /// The render pass is requested and nothing is recorded in it yet
     bool pass_begin_pending = false;
@@ -466,8 +496,7 @@ private:
 
     std::unique_ptr<PendingComputeTracker> pending_compute;
 
-    std::vector<VkBuffer> written_buffers;
-    bool all_buffers_written = false;
+    VideoCommon::WrittenBuffers<VkBuffer> written_buffers;
 
     uint32_t num_renderpass_images = 0;
     bool transform_feedback_counters_written = false;
@@ -480,9 +509,8 @@ private:
     std::array<VkImageSubresourceRange, 9> renderpass_image_ranges{};
 
     VideoCommon::CommandRing<CommandChunk> work_queue;
-    std::vector<std::unique_ptr<CommandChunk>> chunk_reserve;
+    VideoCommon::ChunkReserve<CommandChunk> chunk_reserve;
     std::mutex execution_mutex;
-    std::mutex reserve_mutex;
     std::mutex queue_mutex;
     /// WaitWorker waits here for an empty queue
     std::condition_variable_any event_cv;

@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "module_common/formatter.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/decode.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/location.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/impl/impl.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/translate.h"
-#include "yuzu_common/logging/formatter.h"
 
 namespace Shader::Maxwell {
 

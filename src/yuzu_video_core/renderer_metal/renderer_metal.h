@@ -13,6 +13,7 @@
 #include "common/scratch_buffer.h"
 #include <string>
 
+#include "yuzu_video_core/incomplete_frame_hold.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
@@ -61,8 +62,14 @@ private:
     /// when the guest's final image is not a render target the texture cache
     /// knows about, which is the common case for display-controller compositing.
     [[nodiscard]] MTL::Texture* UploadFramebuffer(const Tegra::FramebufferConfig& config);
-    [[nodiscard]] bool HoldIncompleteFrame();
     void RenderCaptureLayerLocked(std::span<const Tegra::FramebufferConfig> framebuffers);
+
+    struct Layer {
+        MTL::Texture* source;
+        Common::Rectangle<float> crop;
+    };
+    /// Image of a composited layer and the part of it to show, when there is one
+    [[nodiscard]] std::optional<Layer> ResolveLayer(const Tegra::FramebufferConfig& config);
 
     Tegra::GPU& m_gpu;
 
@@ -77,9 +84,6 @@ private:
 
     Tegra::MaxwellDeviceMemoryManager& m_device_memory;
 
-    /// Reused across frames, only reallocated when the layout changes.
-    /// Guest-side bytes, read out of device memory before unswizzling.
-    Common::ScratchBuffer<uint8_t> m_framebuffer_source;
     /// Linear bytes handed to Metal.
     Common::ScratchBuffer<uint8_t> m_framebuffer_staging;
 
@@ -110,10 +114,7 @@ private:
     uint32_t m_framebuffer_height{};
     MTL::PixelFormat m_framebuffer_format{MTL::PixelFormatInvalid};
 
-    bool m_presented_once{};
-    bool m_hold_incomplete{};
-    std::optional<std::chrono::steady_clock::time_point> m_last_new_render_target;
-    std::optional<std::chrono::steady_clock::time_point> m_incomplete_since;
+    VideoCommon::IncompleteFrameHold m_incomplete_frames;
 };
 
 } // namespace Metal

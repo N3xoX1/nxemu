@@ -13,10 +13,10 @@
 #ifdef HAVE_SDL
 #include "nxemu-audio/sink/sdl_sink.h"
 #endif
+#include "module_common/log.h"
 #include "nxemu-audio/audio_settings.h"
 #include "nxemu-audio/audio_types.h"
 #include "nxemu-audio/sink/null_sink.h"
-#include "yuzu_common/logging/log.h"
 
 namespace
 {

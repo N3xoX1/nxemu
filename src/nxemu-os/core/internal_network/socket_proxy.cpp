@@ -5,12 +5,12 @@
 #include <thread>
 
 #include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
 #include "common/zstd_compression.h"
 #include <cstdint>
 #include "core/internal_network/network.h"
 #include "core/internal_network/network_interface.h"
 #include "core/internal_network/socket_proxy.h"
+#include "module_common/log.h"
 #include "network/network.h"
 
 #if YUZU_UNIX

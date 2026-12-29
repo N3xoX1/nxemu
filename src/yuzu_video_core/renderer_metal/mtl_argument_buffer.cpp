@@ -7,7 +7,7 @@
 #include "common/alignment.h"
 #include "common/cityhash.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_argument_buffer.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
@@ -70,20 +70,6 @@ void ArgumentBufferBuilder::AddStorageBuffer(MTL::Buffer* buffer, uint32_t offse
         return;
     }
     PushHandle(buffer->gpuAddress() + offset);
-}
-
-void ArgumentBufferBuilder::AddTexture(MTL::Texture* texture, MTL::SamplerState* sampler) {
-    // A combined image sampler takes two consecutive slots, texture then
-    // sampler. See the layout contract in the header.
-    if (texture == nullptr) {
-        PushHandle(0);
-        PushHandle(0);
-        return;
-    }
-    PushHandle(texture->gpuResourceID()._impl);
-
-    PushHandle(sampler != nullptr ? sampler->gpuResourceID()._impl : 0);
-    // Sampler states are not MTLResources and need no residency declaration.
 }
 
 void ArgumentBufferBuilder::AddImage(MTL::Texture* texture, bool is_written) {

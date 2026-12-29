@@ -10,8 +10,8 @@
 #include <shared_mutex>
 #include <sstream>
 #include <thread>
-#include "yuzu_common/logging/log.h"
 #include "enet/enet.h"
+#include "module_common/log.h"
 #include "network/packet.h"
 #include "network/room.h"
 #include "network/verify_user.h"

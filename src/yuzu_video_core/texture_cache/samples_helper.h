@@ -6,8 +6,8 @@
 #include <atomic>
 #include <utility>
 
-#include "yuzu_common/logging/log.h"
-#include "yuzu_common/assert_format.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/textures/texture.h"
 
 namespace VideoCommon {

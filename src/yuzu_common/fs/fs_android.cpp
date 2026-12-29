@@ -3,10 +3,10 @@
 
 #ifdef ANDROID
 
+#include "module_common/log.h"
 #include "yuzu_common/android/java_bridge.h"
 #include "common/asserts.h"
 #include "yuzu_common/fs/fs_android.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_common/string_util.h"
 
 #include <filesystem>

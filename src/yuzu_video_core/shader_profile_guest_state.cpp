@@ -5,15 +5,15 @@
 #include <memory>
 #include "common/bit_cast.h"
 #include "yuzu_shader_recompiler/shader_info.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
 
 namespace VideoCommon::ShaderProfile::GuestState
 {
 namespace
 {
-using Vulkan::FixedPipelineState;
-using Vulkan::GuestPipelineState;
+using VideoCommon::FixedPipelineState;
+using VideoCommon::GuestPipelineState;
 using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 using EngineHint = Tegra::Engines::Maxwell3D::EngineHint;
 static_assert(sizeof(Maxwell) == RegisterCount * sizeof(uint32_t));

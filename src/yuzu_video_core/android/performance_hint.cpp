@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 #include "common/dynamic_library.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 // Resolve API 33 functions at runtime to retain Android API 28 compatibility.
 struct APerformanceHintManager;

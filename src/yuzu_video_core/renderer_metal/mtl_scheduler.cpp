@@ -20,8 +20,8 @@
 
 #include "common/literals.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/spin_lock.h"
+#include "module_common/log.h"
 #include "video_settings.h"
 #include "common/thread.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
@@ -130,11 +130,6 @@ void CommandContext::InvalidateRenderCache() const {
     scheduler.encoder.render_cache = RenderStateCache{};
 }
 
-MTL4::CommandBuffer* CommandContext::MTL4CommandBuffer() const {
-    // The handle outlives the submission, so a null check alone is not enough.
-    return scheduler.mtl4_committed ? nullptr : scheduler.mtl4_command_buffer.get();
-}
-
 Scheduler::Scheduler(const Device& device_)
     : device{device_}, master_semaphore{std::make_unique<MasterSemaphore>(device_)} {
     CreateMetal4Bindings();
@@ -181,13 +176,7 @@ Scheduler::~Scheduler() {
 }
 
 void Scheduler::AcquireNewChunk() {
-    std::scoped_lock lock{reserve_mutex};
-    if (chunk_reserve.empty()) {
-        chunk = std::make_unique<CommandChunk>();
-        return;
-    }
-    chunk = std::move(chunk_reserve.back());
-    chunk_reserve.pop_back();
+    chunk = chunk_reserve.Take();
 }
 
 void Scheduler::CreateMetal4Bindings() {
@@ -360,7 +349,6 @@ void Scheduler::NotifyRenderPassOpened(const RenderPassState& state) {
     }
     recorded_pass_active.store(true, std::memory_order_release);
     last_requested_pass = state;
-    pass_wrote_depth.store(false, std::memory_order_relaxed);
     pass_drew.store(false, std::memory_order_relaxed);
     pass_written_attachments.store(0, std::memory_order_relaxed);
     pass_storage_writes.store(false, std::memory_order_relaxed);
@@ -420,15 +408,9 @@ void Scheduler::RequestRenderPassLocked(std::unique_lock<std::mutex>& lock,
 
     recorded_pass_active.store(true, std::memory_order_release);
     if (!same_pass) {
-        pass_wrote_depth.store(false, std::memory_order_relaxed);
         pass_drew.store(false, std::memory_order_relaxed);
         pass_written_attachments.store(0, std::memory_order_relaxed);
         pass_storage_writes.store(false, std::memory_order_relaxed);
-        // A depth clear is a load action, and the feedback gate only sees draws.
-        if (state.depth_stencil.texture != nullptr &&
-            state.depth_stencil.depth_load == LoadAction::Clear) {
-            pass_wrote_depth.store(true, std::memory_order_relaxed);
-        }
         // Cleared attachments no longer match memory either.
         uint32_t cleared_bits = 0;
         for (uint32_t index = 0; index < state.num_color; ++index) {
@@ -502,8 +484,7 @@ void Scheduler::WorkerBeginUpload() {
     mtl4_upload_has_work = false;
     mtl4_upload_table_bound = false;
     mtl4_upload_dispatched = false;
-    upload_written_ranges.clear();
-    upload_buffer_bounds.clear();
+    upload_order.Reset();
 }
 
 MTL4::CommandBuffer* Scheduler::WorkerFinishUpload() {
@@ -541,7 +522,6 @@ void Scheduler::RequestOutsideRenderPassOperationContext() {
         }
         pass_end_tick.fetch_add(1, std::memory_order_relaxed);
         recorded_pass_active.store(false, std::memory_order_release);
-        pass_wrote_depth.store(false, std::memory_order_relaxed);
         pass_drew.store(false, std::memory_order_relaxed);
         pass_written_attachments.store(0, std::memory_order_relaxed);
         pass_storage_writes.store(false, std::memory_order_relaxed);
@@ -567,40 +547,6 @@ void Scheduler::FlushAtPassBoundary() {
     if (flush_now) {
         Flush();
     }
-}
-
-void Scheduler::RequestCloseEncoders() {
-    // Unconditional: RequestOutsideRenderPassOperationContext only tracks *render*
-    // passes and can leave a compute or copy encoder open, which is fatal for
-    // MetalFX and friends (AGX::ComputeContext::endComputePass faults).
-    std::scoped_lock lock{chunk_mutex};
-    if (recorded_pass_active.load(std::memory_order_relaxed)) {
-        pass_end_tick.fetch_add(1, std::memory_order_relaxed);
-    }
-    recorded_pass_active.store(false, std::memory_order_release);
-    pass_wrote_depth.store(false, std::memory_order_relaxed);
-    pass_drew.store(false, std::memory_order_relaxed);
-    pass_written_attachments.store(0, std::memory_order_relaxed);
-    pass_storage_writes.store(false, std::memory_order_relaxed);
-    RecordLocked([](CommandContext& context) {
-        context.EndEncoding();
-
-        // Ending the encoder does not order it, and MetalFX never gets the
-        // encoder-open barrier. Compute and not render because a render encoder
-        // can't name Fragment as a producer stage on TBDR.
-        ComputeEncoder barrier = context.RequestCompute();
-        if (barrier != nullptr) {
-            barrier.barrierBeforeQueueStages(COMPUTE_ENCODER_STAGES, MTL::StageAll);
-        }
-        context.EndEncoding();
-    });
-}
-
-void Scheduler::RequestFeedbackBarrier() {
-    if (!pass_wrote_depth.load(std::memory_order_acquire)) {
-        return;
-    }
-    RequestOutsideRenderPassOperationContext();
 }
 
 uint64_t Scheduler::FlushLocked(std::unique_lock<std::mutex>& lock,
@@ -687,14 +633,12 @@ uint64_t Scheduler::FlushLocked(std::unique_lock<std::mutex>& lock,
         pass_end_tick.fetch_add(1, std::memory_order_relaxed);
     }
     recorded_pass_active.store(false, std::memory_order_release);
-    pass_wrote_depth.store(false, std::memory_order_relaxed);
     pass_drew.store(false, std::memory_order_relaxed);
     pass_written_attachments.store(0, std::memory_order_relaxed);
     pass_storage_writes.store(false, std::memory_order_relaxed);
     flush_at_pass_boundary.store(false, std::memory_order_relaxed);
     passes_since_flush.store(0, std::memory_order_relaxed);
-    written_buffers.clear();
-    all_buffers_written = false;
+    written_buffers.Clear();
     DispatchWorkLocked();
     lock.unlock();
     return signal_tick;
@@ -707,20 +651,8 @@ bool Scheduler::IsCurrentRenderPass(const RenderPassState& state) const noexcept
 }
 
 void Scheduler::MarkBufferWrite(const MTL::Buffer* buffer) {
-    static constexpr size_t MAX_WRITTEN_BUFFERS = 64;
-    if (buffer == nullptr) {
-        return;
-    }
     std::scoped_lock lock{chunk_mutex};
-    if (all_buffers_written ||
-        std::ranges::find(written_buffers, buffer) != written_buffers.end()) {
-        return;
-    }
-    if (written_buffers.size() == MAX_WRITTEN_BUFFERS) {
-        all_buffers_written = true;
-        return;
-    }
-    written_buffers.push_back(buffer);
+    written_buffers.Mark(buffer);
 }
 
 bool Scheduler::IsBufferWritten(const MTL::Buffer* buffer) const noexcept {
@@ -728,13 +660,12 @@ bool Scheduler::IsBufferWritten(const MTL::Buffer* buffer) const noexcept {
         return false;
     }
     std::scoped_lock lock{chunk_mutex};
-    return all_buffers_written ||
-           std::ranges::find(written_buffers, buffer) != written_buffers.end();
+    return written_buffers.Contains(buffer);
 }
 
 bool Scheduler::HasWrittenBuffers() const noexcept {
     std::scoped_lock lock{chunk_mutex};
-    return all_buffers_written || !written_buffers.empty();
+    return !written_buffers.Empty();
 }
 
 uint64_t Scheduler::Flush(std::function<void()> after_commit) {
@@ -928,11 +859,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
                 if (has_submit) {
                     AllocateNewCommandBuffer();
                 }
-                std::scoped_lock reserve_lock{reserve_mutex};
-                constexpr size_t MAX_RESERVED_CHUNKS = 64;
-                if (chunk_reserve.size() < MAX_RESERVED_CHUNKS) {
-                    chunk_reserve.emplace_back(std::move(work));
-                }
+                chunk_reserve.Give(std::move(work));
                 continue;
             }
             quick_idles = (quick_idles << 1) | 1U;
@@ -967,11 +894,7 @@ void Scheduler::WorkerThread(std::stop_token stop_token) {
             }
         }
 
-        std::scoped_lock reserve_lock{reserve_mutex};
-        constexpr size_t MAX_RESERVED_CHUNKS = 64;
-        if (chunk_reserve.size() < MAX_RESERVED_CHUNKS) {
-            chunk_reserve.emplace_back(std::move(work));
-        }
+        chunk_reserve.Give(std::move(work));
     }
 
     WorkerEndEncoding();

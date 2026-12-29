@@ -12,9 +12,9 @@
 #include <string>
 #include <vector>
 
+#include "module_common/log.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 #include "video_settings.h"
 #include "frontend/emu_window.h"
 #include "yuzu_video_core/address_types.h"
@@ -158,12 +158,11 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
         return;
     }
 
-    if (HoldIncompleteFrame()) {
+    if (m_incomplete_frames.Hold(m_rasterizer.TakeFrameDraws())) {
         m_scheduler.Record([](CommandContext& context) { context.EndEncoding(); });
         m_scheduler.Flush();
         return;
     }
-    m_presented_once = true;
 
     const Layout::FramebufferLayout& layout = render_window.GetFramebufferLayout();
     if (layout.width == 0 || layout.height == 0) {
@@ -186,22 +185,12 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
     const uint32_t screen_width = layout.screen.GetWidth();
     const uint32_t screen_height = layout.screen.GetHeight();
     for (const Tegra::FramebufferConfig& config : framebuffers) {
-        uint32_t guest_width = 0;
-        uint32_t guest_height = 0;
-        MTL::Texture* source =
-            m_rasterizer.GetFramebufferTexture(config, &guest_width, &guest_height);
-        if (source == nullptr) {
-            source = UploadFramebuffer(config);
-        }
-        if (source == nullptr || !m_blit_screen.IsValid()) {
+        const std::optional<Layer> layer = ResolveLayer(config);
+        if (!layer) {
             continue;
         }
-        // The guest's crop_rect is the authority on what is on screen (it narrows
-        // rather than shrinking the buffer across a docked/handheld switch) and it
-        // carries the transform flags. Pass the guest extent, not the texture's.
-        const Common::Rectangle<float> crop = Tegra::NormalizeCrop(
-            config, guest_width != 0 ? guest_width : static_cast<uint32_t>(source->width()),
-            guest_height != 0 ? guest_height : static_cast<uint32_t>(source->height()));
+        MTL::Texture* const source = layer->source;
+        const Common::Rectangle<float>& crop = layer->crop;
 
         // The first layer that resolves owns the frame, whatever its index: if
         // layer 0's lookup missed, layer 1 still has to clear rather than blend
@@ -222,8 +211,7 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
         m_blit_screen.Draw(source, target, width, height, crop.left, crop.top, crop.right,
                            crop.bottom, config.blending, !drew_any, layout.screen,
                            /*apply_post_processing=*/true,
-                           True(config.transform_flags &
-                                Service::android::BufferTransformFlags::Rotate90));
+                           config.transform_flags);
         drew_any = true;
     }
     VideoCore::PublishPresentationStatus(false, screen_width, screen_height,
@@ -262,32 +250,6 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
     RenderScreenshot(framebuffers);
 }
 
-bool RendererMetal::HoldIncompleteFrame() {
-    // A scene that just loaded compiles many pipelines at once, and its first frames miss many
-    // draws. Those frames are not shown: the screen keeps the previous frame, often the
-    // transition, while emulation goes on. During play, a few missing draws are better than a
-    // frozen screen, so frames are held only right after a scene change, and never for long.
-    constexpr std::chrono::milliseconds scene_change_window{1000};
-    constexpr std::chrono::milliseconds max_hold{1500};
-    constexpr uint32_t incomplete_percent = 10;
-    const RasterizerMetal::FrameDraws draws = m_rasterizer.TakeFrameDraws();
-    const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-    if (draws.new_render_targets) {
-        m_last_new_render_target = now;
-    }
-    const bool incomplete =
-        draws.skipped > 0 && draws.skipped * 100 >= draws.total * incomplete_percent;
-    if (!incomplete) {
-        m_incomplete_since.reset();
-    } else if (!m_incomplete_since) {
-        m_incomplete_since = now;
-        m_hold_incomplete =
-            m_last_new_render_target && now - *m_last_new_render_target < scene_change_window;
-    }
-    return incomplete && m_hold_incomplete && m_presented_once &&
-           now - *m_incomplete_since < max_hold;
-}
-
 void RendererMetal::RenderScreenshot(std::span<const Tegra::FramebufferConfig> framebuffers) {
     if (!renderer_settings.screenshot_requested) {
         return;
@@ -313,8 +275,8 @@ void RendererMetal::RenderScreenshot(std::span<const Tegra::FramebufferConfig> f
         }
         MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::alloc()->init();
         descriptor->setTextureType(MTL::TextureType2D);
-        // sRGB like the drawable, so the bytes read back are the ones that are displayed.
-        descriptor->setPixelFormat(MTL::PixelFormatBGRA8Unorm_sRGB);
+        // Like the display's frames, so the bytes read back are the ones that are displayed.
+        descriptor->setPixelFormat(MTL::PixelFormatBGRA8Unorm);
         descriptor->setWidth(width);
         descriptor->setHeight(height);
         descriptor->setMipmapLevelCount(1);
@@ -343,24 +305,16 @@ void RendererMetal::RenderScreenshot(std::span<const Tegra::FramebufferConfig> f
 
     bool drew_any = false;
     for (const Tegra::FramebufferConfig& config : framebuffers) {
-        uint32_t guest_width = 0;
-        uint32_t guest_height = 0;
-        MTL::Texture* source =
-            m_rasterizer.GetFramebufferTexture(config, &guest_width, &guest_height);
-        if (source == nullptr) {
-            source = UploadFramebuffer(config);
-        }
-        if (source == nullptr) {
+        const std::optional<Layer> layer = ResolveLayer(config);
+        if (!layer) {
             continue;
         }
-        const Common::Rectangle<float> crop = Tegra::NormalizeCrop(
-            config, guest_width != 0 ? guest_width : static_cast<uint32_t>(source->width()),
-            guest_height != 0 ? guest_height : static_cast<uint32_t>(source->height()));
+        MTL::Texture* const source = layer->source;
+        const Common::Rectangle<float>& crop = layer->crop;
         m_blit_screen.Draw(source, m_screenshot_texture.get(), width, height, crop.left, crop.top,
                            crop.right, crop.bottom, config.blending, !drew_any, layout.screen,
                            /*apply_post_processing=*/true,
-                           True(config.transform_flags &
-                                Service::android::BufferTransformFlags::Rotate90));
+                           config.transform_flags);
         drew_any = true;
     }
     if (!drew_any) {
@@ -393,6 +347,29 @@ void RendererMetal::RenderCaptureLayer(std::span<const Tegra::FramebufferConfig>
     RenderCaptureLayerLocked(framebuffers);
 }
 
+std::optional<RendererMetal::Layer> RendererMetal::ResolveLayer(
+    const Tegra::FramebufferConfig& config) {
+    uint32_t guest_width = 0;
+    uint32_t guest_height = 0;
+    MTL::Texture* source =
+        m_rasterizer.GetFramebufferTexture(config, &guest_width, &guest_height);
+    if (source == nullptr) {
+        source = UploadFramebuffer(config);
+    }
+    if (source == nullptr || !m_blit_screen.IsValid()) {
+        return std::nullopt;
+    }
+    // The guest's crop_rect is the authority on what is on screen (it narrows
+    // rather than shrinking the buffer across a docked/handheld switch) and it
+    // carries the transform flags. Pass the guest extent, not the texture's.
+    return Layer{
+        .source = source,
+        .crop = Tegra::NormalizeCrop(
+            config, guest_width != 0 ? guest_width : static_cast<uint32_t>(source->width()),
+            guest_height != 0 ? guest_height : static_cast<uint32_t>(source->height())),
+    };
+}
+
 void RendererMetal::RenderCaptureLayerLocked(
     std::span<const Tegra::FramebufferConfig> framebuffers) {
     using namespace VideoCore::Capture;
@@ -401,8 +378,8 @@ void RendererMetal::RenderCaptureLayerLocked(
         MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::alloc()->init();
         descriptor->setTextureType(MTL::TextureType2D);
         // VideoCore::Capture::Format is A8B8G8R8_UNORM (RGBA, sRGB-encoded bytes).
-        // Rendering into RGBA8Unorm_sRGB keeps the display transfer curve intact.
-        descriptor->setPixelFormat(MTL::PixelFormatRGBA8Unorm_sRGB);
+        // The filters keep the display transfer curve of the guest's bytes.
+        descriptor->setPixelFormat(MTL::PixelFormatRGBA8Unorm);
         descriptor->setWidth(LinearWidth);
         descriptor->setHeight(LinearHeight);
         descriptor->setMipmapLevelCount(1);
@@ -417,24 +394,16 @@ void RendererMetal::RenderCaptureLayerLocked(
 
     bool drew_any = false;
     for (const Tegra::FramebufferConfig& config : framebuffers) {
-        uint32_t guest_width = 0;
-        uint32_t guest_height = 0;
-        MTL::Texture* source =
-            m_rasterizer.GetFramebufferTexture(config, &guest_width, &guest_height);
-        if (source == nullptr) {
-            source = UploadFramebuffer(config);
-        }
-        if (source == nullptr || !m_blit_screen.IsValid()) {
+        const std::optional<Layer> layer = ResolveLayer(config);
+        if (!layer) {
             continue;
         }
-        const Common::Rectangle<float> crop = Tegra::NormalizeCrop(
-            config, guest_width != 0 ? guest_width : static_cast<uint32_t>(source->width()),
-            guest_height != 0 ? guest_height : static_cast<uint32_t>(source->height()));
+        MTL::Texture* const source = layer->source;
+        const Common::Rectangle<float>& crop = layer->crop;
         m_blit_screen.Draw(source, m_capture_texture.get(), LinearWidth, LinearHeight, crop.left,
                            crop.top, crop.right, crop.bottom, config.blending, !drew_any, {},
                            /*apply_post_processing=*/false,
-                           True(config.transform_flags &
-                                Service::android::BufferTransformFlags::Rotate90));
+                           config.transform_flags);
         drew_any = true;
     }
 }

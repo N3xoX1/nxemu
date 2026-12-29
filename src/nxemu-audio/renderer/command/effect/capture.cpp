@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "nxemu-audio/renderer/command/effect/capture.h"
+#include "module_common/log.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/effect/aux_.h"
-#include "yuzu_common/logging/log.h"
 #include <nxemu-module-spec/cpu.h>
 
 static void ResetAuxBufferDsp(IMemory & memory, const CpuAddr aux_info)

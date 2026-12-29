@@ -4,7 +4,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/ns/system_update_control.h"
 #include "core/hle/service/ns/system_update_interface.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace Service::NS {
 

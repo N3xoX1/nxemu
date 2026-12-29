@@ -6,7 +6,7 @@
 #include <cstring>
 #include <limits>
 
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include <boost/container/small_vector.hpp>
 
 #include "common/div_ceil.h"
@@ -375,19 +375,6 @@ TransformFeedback::TransformFeedback(const Device& device_, Scheduler& scheduler
 }
 
 TransformFeedback::~TransformFeedback() = default;
-
-Owned<MTL::Buffer> TransformFeedback::CreateCaptureSegment(uint32_t bytes) {
-    if (bytes == 0) {
-        return {};
-    }
-    Owned<MTL::Buffer> buffer = memory_allocator.CreateBuffer(bytes, MemoryUsage::DeviceLocal);
-    if (buffer) {
-        buffer->setLabel(MTLSTR("nxemu xfb capture segment"));
-    } else {
-        LOG_WARNING(Render_Metal, "Could not allocate a {} byte capture segment", bytes);
-    }
-    return buffer;
-}
 
 MTL::Buffer* TransformFeedback::AcquireCaptureSegment(uint32_t bytes) {
     if (bytes == 0) {

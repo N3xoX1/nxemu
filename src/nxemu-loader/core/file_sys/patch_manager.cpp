@@ -10,8 +10,8 @@
 
 #include "common/hex_util.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include <nxemu-module-spec/base.h>
+#include "module_common/log.h"
 #include "nxemu-os/os_settings_identifiers.h"
 #include <nxemu-core/settings/identifiers.h>
 #ifndef _WIN32

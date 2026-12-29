@@ -9,13 +9,17 @@
 #include <boost/container/static_vector.hpp>
 #include <vulkan/vulkan.h>
 
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 
 namespace Vulkan {
 
-inline boost::container::static_vector<VkDynamicState, 29> BuildGraphicsDynamicStates(
-    const FixedPipelineState& state, bool depth_bounds_supported, bool dynamic_topology) {
-    boost::container::static_vector<VkDynamicState, 29> dynamic_states{
+using VideoCommon::DynamicFeatures;
+using VideoCommon::FixedPipelineState;
+
+inline boost::container::static_vector<VkDynamicState, 31> BuildGraphicsDynamicStates(
+    const FixedPipelineState& state, bool depth_bounds_supported, bool dynamic_topology,
+    bool dynamic_depth_clip, bool mixed_samples) {
+    boost::container::static_vector<VkDynamicState, 31> dynamic_states{
         VK_DYNAMIC_STATE_VIEWPORT,           VK_DYNAMIC_STATE_SCISSOR,
         VK_DYNAMIC_STATE_DEPTH_BIAS,         VK_DYNAMIC_STATE_BLEND_CONSTANTS,
         VK_DYNAMIC_STATE_DEPTH_BOUNDS,       VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK,
@@ -60,6 +64,12 @@ inline boost::container::static_vector<VkDynamicState, 29> BuildGraphicsDynamicS
                 VK_DYNAMIC_STATE_LOGIC_OP_ENABLE_EXT,
             };
             dynamic_states.insert(dynamic_states.end(), extended3.begin(), extended3.end());
+            if (dynamic_depth_clip) {
+                dynamic_states.push_back(VK_DYNAMIC_STATE_DEPTH_CLIP_ENABLE_EXT);
+            }
+            if (mixed_samples) {
+                dynamic_states.push_back(VK_DYNAMIC_STATE_COVERAGE_MODULATION_MODE_NV);
+            }
         }
     }
     if (!depth_bounds_supported) {

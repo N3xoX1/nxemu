@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core/audio/renderer/command/command_processing_time_estimator.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 namespace AudioCore::Renderer {
 

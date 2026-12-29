@@ -3,7 +3,6 @@
 
 #include "common/scope_exit.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/hle/kernel/k_shared_memory.h"
@@ -19,6 +18,7 @@
 #include "core/hle/service/psc/time/system_clock.h"
 #include "core/hle/service/psc/time/time_zone.h"
 #include "core/hle/service/psc/time/time_zone_service.h"
+#include "module_common/log.h"
 
 namespace Service::PSC::Time {
 namespace {

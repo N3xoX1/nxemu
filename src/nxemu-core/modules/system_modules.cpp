@@ -12,10 +12,10 @@
 #include <atomic>
 #include <chrono>
 #include <future>
+#include <module_common/log.h>
 #include <vector>
 #include <nxemu-core/settings/settings.h>
 #include <nxemu-core/settings/identifiers.h>
-#include <yuzu_common/logging/log.h>
 
 namespace
 {
@@ -81,6 +81,14 @@ struct SystemModules::Impl :
     bool IsValid() const override
     {
         return valid;
+    }
+
+    void SystemReady(IFunctionHooks & functionHooks) override
+    {
+        for (ModuleBase * module : baseModules)
+        {
+            module->SystemReady(functionHooks);
+        }
     }
 
     void StartEmulation() override

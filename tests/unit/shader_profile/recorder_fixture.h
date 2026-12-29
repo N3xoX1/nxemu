@@ -1,15 +1,16 @@
 #pragma once
 // SPDX-License-Identifier: GPL-2.0-or-later
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
 #include "video_settings.h"
-namespace Vulkan {
+namespace VideoCommon {
 struct GraphicsPipelineCacheKey {
     std::array<uint32_t,104> prefix{};
     FixedPipelineState state{};
 };
 }
-#include "yuzu_video_core/renderer_vulkan/guest_pipeline_recorder.h"
+#include "yuzu_video_core/guest_pipeline_recorder.h"
+#include "draw_blocks_fixture.h"
 #include <cstdint>
 #include <iostream>
 VideoSettings videoSettings{};
@@ -23,7 +24,8 @@ void FmtLogMessageImpl(LogClass,LogLevel,const char*,unsigned,const char*,const 
 }
 void assert_fail_impl(const char *, uint32_t, const char *, const char *){throw std::runtime_error("renderer assertion");}
 [[noreturn]] void unreachable_impl(const char *, uint32_t, const char *, const char *){throw std::runtime_error("renderer unreachable");}
-using namespace Vulkan;
+using namespace VideoCommon;
+using Maxwell = FixedPipelineState::Maxwell;
 using namespace VideoCommon::ShaderProfile;
 #include "legacy_guest_words.inc"
 void Check(bool v){if(!v)throw std::runtime_error("recorder replay changed recipe coverage");}

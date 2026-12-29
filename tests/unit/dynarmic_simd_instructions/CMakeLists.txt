@@ -4,7 +4,7 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
     target_include_directories(test_dynarmic_simd_instructions PRIVATE
         "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
     target_link_libraries(test_dynarmic_simd_instructions PRIVATE common yuzu_common
-        yuzu_module_setup fmt merry::mcl)
+        module_common fmt merry::mcl)
     if(ARCHITECTURE_x86_64)
         target_link_libraries(test_dynarmic_simd_instructions PRIVATE ${_cpu_x64_libs})
     endif()

@@ -1,5 +1,6 @@
 #include "cpu_settings.h"
 #include "cpu_enum_strings.h"
+#include <module_common/log.h>
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-core/settings/module_setting_table.h>
@@ -9,7 +10,6 @@
 #include <cstring>
 #include <nxemu-module-spec/base.h>
 #include <yuzu_common/guest_write_journal.h>
-#include <yuzu_common/logging/log.h>
 #include <common/asserts.h>
 
 extern IModuleSettings * g_settings;
@@ -213,6 +213,11 @@ void UpdateNceEnabled()
         is_nce = false;
     }
 #endif
+    if (is_nce && g_settings->GetInt(NXCoreSetting::HostCounterFrequency) == 0)
+    {
+        LOG_WARNING(Common, "The host counter frequency is unknown, unable to natively execute code");
+        is_nce = false;
+    }
 #else
     const bool is_nce = false;
 #endif

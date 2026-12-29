@@ -133,8 +133,10 @@
     <ClInclude Include="core\hle\service\set\settings_server.h" />
     <ClInclude Include="core\hle\service\set\settings_types.h" />
     <ClInclude Include="core\loader\deconstructed_rom_directory.h" />
-    <ClInclude Include="core\loader\hle_zstd_patcher.h" />
+    <ClInclude Include="core\loader\function_hook_patcher.h" />
+    <ClInclude Include="core\loader\function_hooks.h" />
     <ClInclude Include="core\loader\nvn_function_scanner.h" />
+    <ClInclude Include="core\loader\zstd_call_scanner.h" />
     <ClInclude Include="core\loader\loader.h" />
     <ClInclude Include="core\loader\loose_romfs_paths.h" />
     <ClInclude Include="core\loader\nca.h" />
@@ -219,8 +221,10 @@
     <ClCompile Include="core\hle\service\ns\platform_service_manager.cpp" />
     <ClCompile Include="core\hle\service\set\settings_server.cpp" />
     <ClCompile Include="core\loader\deconstructed_rom_directory.cpp" />
-    <ClCompile Include="core\loader\hle_zstd_patcher.cpp" />
+    <ClCompile Include="core\loader\function_hook_patcher.cpp" />
+    <ClCompile Include="core\loader\function_hooks.cpp" />
     <ClCompile Include="core\loader\nvn_function_scanner.cpp" />
+    <ClCompile Include="core\loader\zstd_call_scanner.cpp" />
     <ClCompile Include="core\loader\loader.cpp" />
     <ClCompile Include="core\loader\nx.cpp" />
     <ClCompile Include="core\file_sys\vfs\vfs_nx.cpp" />
@@ -232,7 +236,6 @@
     <ClCompile Include="firmware_install.cpp" />
     <ClCompile Include="firmware_zip.cpp" />
     <ClCompile Include="loader_settings.cpp" />
-    <ClCompile Include="..\yuzu_common\module_setup.cpp" />
     <ClCompile Include="nxemu-loader.cpp" />
     <ClCompile Include="game_list_cache.cpp" />
     <ClCompile Include="rom_info.cpp" />
@@ -253,6 +256,9 @@
     </ProjectReference>
     <ProjectReference Include="..\common\common.vcxproj">
       <Project>{ec81be93-8316-4db6-8a26-b13fb5b13848}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\module_common\module_common.vcxproj">
+      <Project>{f9c8770c-0a8c-4237-a7d2-1cdf9fd4bc9c}</Project>
     </ProjectReference>
     <ProjectReference Include="..\nx_tzdb\nx_tzdb.vcxproj">
       <Project>{93a649b4-9e40-44a4-80a5-5eafa3af6024}</Project>

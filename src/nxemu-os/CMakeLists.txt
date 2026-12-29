@@ -29,6 +29,9 @@ endif()
 if(NOT ARCHITECTURE_x86_64)
     list(FILTER NXEMU_OS_SOURCES EXCLUDE REGEX ".*/core/x64/.*\\.cpp$")
 endif()
+if(NOT ARCHITECTURE_arm64)
+    list(FILTER NXEMU_OS_SOURCES EXCLUDE REGEX ".*/core/arm64/.*\\.cpp$")
+endif()
 
 add_library(nxemu-os SHARED ${NXEMU_OS_SOURCES})
 
@@ -70,7 +73,7 @@ target_link_libraries(nxemu-os PRIVATE
     common
     network
     yuzu_common
-    yuzu_module_setup
+    module_common
     Boost::context
     fmt::fmt
     lz4

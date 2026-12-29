@@ -4,7 +4,7 @@
 #include <thread>
 
 #include "applets/software_keyboard.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_common/string_util.h"
 
 void DefaultSoftwareKeyboardApplet::Close() {}

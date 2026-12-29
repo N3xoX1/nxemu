@@ -60,11 +60,11 @@
 #include <vector>
 
 #include "common/alignment.h"
-#include "yuzu_common/assert_format.h"
 #include "core/free_region_manager.h"
 #include "core/host_memory.h"
 #include "yuzu_common/guest_write_journal.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/assert_format.h"
+#include "module_common/log.h"
 
 namespace Common {
 

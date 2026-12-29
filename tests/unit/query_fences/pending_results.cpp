@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <random>
+#include <vector>
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/query_cache/pending_results.h"
 #include "yuzu_video_core/query_cache/query_base.h"
+#include "yuzu_video_core/renderer_metal/mtl_host_results.h"
 
 using VideoCommon::GuestQuery;
 using VideoCommon::HostQueryBase;
@@ -105,9 +109,14 @@ void CheckCancelAndByteMask() {
     Check(long_query.SkipByteMask() == 0x0F0FU, "bytes 0..3 and 8..11 masked");
 
     // Independent flags do not disturb the 16-bit byte mask.
-    long_query.MarkAsyncRewritten();
+    long_query.MarkHostSynced();
     long_query.MarkAsyncPublished();
-    Check(long_query.IsAsyncRewritten() && long_query.IsAsyncPublished(), "async bits set");
+    Check(!long_query.IsPageProtected(), "page not counted yet");
+    long_query.MarkPageProtected();
+    Check(long_query.IsHostSynced() && long_query.IsAsyncPublished() && long_query.IsPageProtected(),
+          "async bits set");
+    Check(long_query.HostRange().offset == 4 && long_query.HostRange().size == 4,
+          "flags preserve the host range");
     Check(long_query.SkipByteMask() == 0x0F0FU, "flags preserve byte mask");
 
     // Overwriting full 16 bytes completes the mask.
@@ -162,6 +171,70 @@ void CheckNewestKnownValue() {
     counter.MarkFinalValueSynced();
     Check(!counter.HoldsKnownValue(A, 8), "host counter before its fence retires");
 }
+
+// What the GPU reads in a host buffer: a word a newer report replaced is not copied again.
+void CheckHostRange() {
+    GuestQuery query(true, A, 0x1122334455667788ULL);
+    Check(query.HostRange().offset == 0 && query.HostRange().size == 8, "whole value");
+    query.MarkHostReplaced(A + 8, 8);
+    query.MarkHostReplaced(A - 4, 4);
+    Check(query.HostRange().size == 8, "neighbours replace nothing");
+    query.MarkHostReplaced(A, 4);
+    Check(query.HostRange().offset == 4 && query.HostRange().size == 4, "high word left");
+    Check(query.SkipByteMask() == 0, "guest memory still gets the value");
+    query.MarkHostReplaced(A + 4, 4);
+    Check(query.HostRange().size == 0, "nothing left");
+
+    GuestQuery high(true, A, 1);
+    Check(!high.MaskOverlappingBytes(A + 4, 4), "high word published");
+    Check(high.HostRange().offset == 0 && high.HostRange().size == 4, "low word left");
+
+    GuestQuery short_query(false, A, 1);
+    Check(short_query.HostRange().offset == 0 && short_query.HostRange().size == 4, "short value");
+    short_query.MarkHostReplaced(A, 8);
+    Check(short_query.HostRange().size == 0, "short value replaced");
+}
+
+// Copies of one batch run in any order: they must be disjoint and give what an ordered copy gives.
+void CheckHostResultOrder() {
+    std::mt19937 random{1057};
+    for (uint32_t round = 0; round < 20000; ++round) {
+        uint8_t expected[40]{};
+        uint8_t actual[40]{};
+        std::vector<Metal::HostResult> results(random() % 7);
+        for (Metal::HostResult& result : results) {
+            result.address = A + random() % 32;
+            result.size = 1 + random() % 8;
+            result.source_offset = static_cast<uint32_t>(random() % 1000);
+            result.value = (uint64_t{random()} << 32) | random();
+            std::memcpy(expected + (result.address - A), &result.value, result.size);
+        }
+        const std::vector<Metal::HostResult> ordered = results;
+        Metal::KeepNewestBytes(results);
+        bool written[40]{};
+        bool disjoint = true;
+        bool same_source = true;
+        for (const Metal::HostResult& part : results) {
+            std::memcpy(actual + (part.address - A), &part.value, part.size);
+            bool found = false;
+            for (const Metal::HostResult& result : ordered) {
+                found |= part.address >= result.address &&
+                         part.address + part.size <= result.address + result.size &&
+                         part.source_offset - result.source_offset == part.address - result.address;
+            }
+            same_source &= found;
+            for (uint32_t byte = 0; byte < part.size; ++byte) {
+                bool& seen = written[part.address - A + byte];
+                disjoint &= !seen;
+                seen = true;
+            }
+        }
+        if (!disjoint || !same_source || std::memcmp(expected, actual, sizeof(actual)) != 0) {
+            Check(false, "disjoint copies that keep the newest bytes");
+            return;
+        }
+    }
+}
 } // namespace
 
 int main() {
@@ -171,6 +244,8 @@ int main() {
     CheckSameAddressEntries();
     CheckCancelAndByteMask();
     CheckNewestKnownValue();
+    CheckHostRange();
+    CheckHostResultOrder();
     if (failures != 0) {
         return EXIT_FAILURE;
     }

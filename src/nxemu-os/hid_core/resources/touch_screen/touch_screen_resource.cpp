@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "yuzu_common/logging/log.h"
 #include "core/core_timing.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/kernel/k_shared_memory.h"
@@ -12,6 +11,7 @@
 #include "hid_core/resources/shared_memory_format.h"
 #include "hid_core/resources/touch_screen/touch_screen_driver.h"
 #include "hid_core/resources/touch_screen/touch_screen_resource.h"
+#include "module_common/log.h"
 
 namespace Service::HID {
 constexpr auto GestureUpdatePeriod = std::chrono::nanoseconds{4 * 1000 * 1000}; // (4ms, 1000Hz)

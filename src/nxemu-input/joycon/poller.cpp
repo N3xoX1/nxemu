@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "joycon/poller.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 JoyconPoller::JoyconPoller(Joycon_ControllerType device_type_, Joycon_StickCalibration left_stick_calibration_, Joycon_StickCalibration right_stick_calibration_, Joycon_MotionCalibration motion_calibration_) :
     m_deviceType{device_type_},

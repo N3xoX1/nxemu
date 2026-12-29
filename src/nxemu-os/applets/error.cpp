@@ -3,7 +3,7 @@
 
 #include "applets/error.h"
 #include "core/hle/result.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 
 ErrorApplet::~ErrorApplet() = default;
 

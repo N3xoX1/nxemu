@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2014 Dolphin Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "yuzu_common/format.h"
+#include "common/format.h"
 #include <libusb.h>
 
 #include "common/polyfill_thread.h"
 #include "common/thread.h"
 #include "drivers/gc_adapter.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_common/param_package.h"
 #include <array>
 #include <cstdint>

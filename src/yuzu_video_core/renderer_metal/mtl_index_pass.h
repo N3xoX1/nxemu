@@ -9,12 +9,12 @@
 #include <cstdint>
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
+#include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
 
 namespace Metal {
 
 class Device;
 class Scheduler;
-class StagingBufferPool;
 
 
 /// Where a rewritten index buffer ended up. When `valid` is false the pass could
@@ -39,7 +39,7 @@ struct PatchedIndirect {
 
 /// Parameters for GPU-side conditional rendering (mirrors MSL ConditionalDrawParams).
 struct ConditionalDrawParams {
-    uint64_t a_cpu_value{};
+    uint64_t a_cpu_value{}; ///< The value, or what the slots add up to
     uint64_t b_cpu_value{};
     uint32_t mode{};          ///< 2 = Conditional, 3 = IfEqual, 4 = IfNotEqual
     uint32_t flags{};         ///< bit0:a_gpu bit1:a_64 bit2:b_gpu bit3:b_64 bit4:indexed
@@ -55,6 +55,14 @@ struct ConditionalDrawParams {
     uint32_t reserved{};
 };
 static_assert(sizeof(ConditionalDrawParams) == 64);
+
+/// Occlusion slots one report adds to `base` (mirrors the MSL VisibilityRange).
+struct VisibilityRange {
+    uint32_t first_slot{};
+    uint32_t slot_count{};
+    uint64_t base{};
+};
+static_assert(sizeof(VisibilityRange) == 16);
 
 // Rewrites guest index buffers into something Metal can draw, on the GPU. Metal
 // has no fan, quad, quad-strip, polygon or line-loop primitive and no 8-bit
@@ -165,6 +173,12 @@ public:
                                                           const ConditionalDrawParams& params,
                                                           uint32_t src_offset = 0);
 
+    /// Adds the slots of each range on the GPU. Returns one 64-bit sum per range, no buffer when the
+    /// pass could not run. A range past the end of the ring goes on at its start (@p slot_mask).
+    [[nodiscard]] StagingBufferRef SumVisibility(MTL::Buffer* visibility_buffer,
+                                                 std::span<const VisibilityRange> ranges,
+                                                 uint32_t slot_mask);
+
     [[nodiscard]] bool HasConditionalDraw() const noexcept {
         return static_cast<bool>(conditional_draw_state);
     }
@@ -218,6 +232,9 @@ private:
     Owned<MTL::ComputePipelineState> vtg_indirect_state;
     /// See MakeConditionalDrawArgs.
     Owned<MTL::ComputePipelineState> conditional_draw_state;
+
+    /// See SumVisibility.
+    Owned<MTL::ComputePipelineState> sum_visibility_state;
 
     static constexpr uint32_t CONDITIONAL_ARENA_SIZE = 64 * 1024;
     static constexpr uint32_t CONDITIONAL_ENTRY_STRIDE = 32;

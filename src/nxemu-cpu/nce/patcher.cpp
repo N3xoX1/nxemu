@@ -5,6 +5,8 @@
 #include <array>
 
 #include <nxemu-module-spec/cpu.h>
+#include "module_common/log.h"
+#include <nxemu-module-spec/operating_system.h>
 #include "nce/decode.h"
 #include "nce/guest_context.h"
 #include "nce/instructions.h"
@@ -12,12 +14,12 @@
 #include "nce/read_thunk.h"
 #include "nce/store_thunk.h"
 #include "common/alignment.h"
-#include "yuzu_common/arm64/native_clock.h"
-#include "common/bit_cast.h"
 #include "common/literals.h"
 #include <cstdint>
-#include "yuzu_common/logging/log.h"
 #include "common/asserts.h"
+#include <nxemu-core/settings/identifiers.h>
+
+extern IModuleSettings * g_settings;
 
 namespace Core::NCE
 {
@@ -353,10 +355,13 @@ void Patcher::PatchCaves(const uint8_t * program_image, uint64_t code_offset, ui
                                       cave_size / sizeof(uint32_t)};
     const uint64_t caves_from_text = cave_offset - code_offset;
     for (size_t i = 0; i < cave_words.size(); i++) {
-        if (SVC svc{cave_words[i]}; svc.Verify() && svc.GetValue() <= m_max_svc_id) {
+        SVC svc{cave_words[i]};
+        const uint32_t svc_id = svc.GetValue();
+        const bool is_function_hook = svc_id >= FUNCTION_HOOK_SVC_FIRST && svc_id <= FUNCTION_HOOK_SVC_LAST;
+        if (svc.Verify() && (svc_id <= m_max_svc_id || is_function_hook)) {
             const uintptr_t this_offset = caves_from_text + i * sizeof(uint32_t);
             this->BranchToPatch(this_offset);
-            WriteSvcTrampoline(this_offset + sizeof(uint32_t), svc.GetValue());
+            WriteSvcTrampoline(this_offset + sizeof(uint32_t), svc_id);
         }
     }
     curr_patch->m_patched_size = caves_from_text + cave_size;
@@ -1198,11 +1203,18 @@ void Patcher::WriteMsrHandler(ModuleDestLabel module_dest, oaknut::XReg src_reg)
     this->BranchToModule(module_dest);
 }
 
+// The guest counter as a 64.64 fixed-point multiple of the host's, low word first.
+static std::array<uint64_t, 2> GuestCounterFactor(uint32_t host_cntfrq)
+{
+    const uint64_t remainder = GuestCntfrq % host_cntfrq;
+    const uint64_t high_bits = (remainder << 32) / host_cntfrq;
+    const uint64_t low_bits = (((remainder << 32) % host_cntfrq) << 32) / host_cntfrq;
+    return {high_bits << 32 | low_bits, GuestCntfrq / host_cntfrq};
+}
+
 void Patcher::WriteCntpctHandler(ModuleDestLabel module_dest, oaknut::XReg dest_reg)
 {
-    static Common::Arm64::NativeClock clock{};
-    const auto factor = clock.GetGuestCNTFRQFactor();
-    const std::array<uint64_t, 2> raw_factor = Common::BitCast<std::array<uint64_t, 2>>(factor);
+    const std::array<uint64_t, 2> raw_factor = GuestCounterFactor(static_cast<uint32_t>(g_settings->GetInt(NXCoreSetting::HostCounterFrequency)));
 
     const auto use_x2_x3 = dest_reg.index() == 0 || dest_reg.index() == 1;
     oaknut::XReg scratch0 = use_x2_x3 ? X2 : X0;

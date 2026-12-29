@@ -10,6 +10,7 @@
 #include "yuzu_common/address_space.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/host1x/syncpoint_manager.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/memory_manager.h"
 #include <nxemu-module-spec/operating_system.h>
 
@@ -72,14 +73,14 @@ public:
 
     // Host1x workers and NVDRV mapping operations share page-table and allocator
     // state. Never hold this lock while waiting for a syncpoint or joining a worker.
-    std::recursive_mutex& MemoryMutex() { return memory_mutex; }
+    Common::NamedRecursiveMutex& MemoryMutex() { return memory_mutex; }
 
 private:
     SyncpointManager syncpoint_manager;
     Tegra::MaxwellDeviceMemoryManager memory_manager;
     Tegra::MemoryManager gmmu_manager;
     std::unique_ptr<Common::FlatAllocator<uint32_t, 0, 32>> allocator;
-    std::recursive_mutex memory_mutex;
+    Common::NamedRecursiveMutex memory_mutex{"host1x memory"};
 };
 
 } // namespace Host1x

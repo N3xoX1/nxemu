@@ -17,6 +17,10 @@ struct ChannelState;
 }
 } // namespace Tegra
 
+namespace VideoCommon {
+struct DynamicFeatures;
+}
+
 namespace Vulkan {
 
 namespace Dirty {
@@ -52,6 +56,7 @@ enum : uint8_t {
     LogicOp,
     LogicOpEnable,
     DepthClampEnable,
+    CoverageModulation,
 
     Blending,
     BlendEnable,
@@ -65,7 +70,7 @@ static_assert(Last <= std::numeric_limits<uint8_t>::max());
 
 } // namespace Dirty
 
-struct DynamicFeatures;
+using VideoCommon::DynamicFeatures;
 
 class StateTracker {
     using Maxwell = Tegra::Engines::Maxwell3D::Regs;
@@ -92,10 +97,6 @@ public:
 
     void InvalidateViewports() {
         (*flags)[Dirty::Viewports] = true;
-    }
-
-    void InvalidateScissors() {
-        (*flags)[Dirty::Scissors] = true;
     }
 
     bool TouchViewports() {
@@ -218,6 +219,10 @@ public:
         return Exchange(Dirty::DepthClampEnable, false);
     }
 
+    bool TouchCoverageModulation() {
+        return Exchange(Dirty::CoverageModulation, false);
+    }
+
     bool TouchDepthCompareOp() {
         return Exchange(Dirty::DepthCompareOp, false);
     }
@@ -269,7 +274,6 @@ public:
         return true;
     }
 
-    void SetupTables(Tegra::Control::ChannelState& channel_state);
 
     /// Restricts dynamic and invalidation flags to the dynamic state this device actually handles
     void Configure(const DynamicFeatures& features);

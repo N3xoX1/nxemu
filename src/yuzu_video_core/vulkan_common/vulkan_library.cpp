@@ -5,8 +5,8 @@
 #include <string>
 
 #include "common/dynamic_library.h"
+#include "module_common/log.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/vulkan_common/vulkan_library.h"
 
 namespace Vulkan

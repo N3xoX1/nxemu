@@ -11,7 +11,7 @@
 #include <tuple>
 
 #include "common/asserts.h"
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_common/common_funcs.h"
 #include <array>
 #include <cstdint>

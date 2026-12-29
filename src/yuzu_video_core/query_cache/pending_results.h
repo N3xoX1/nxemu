@@ -52,6 +52,22 @@ public:
         }
     }
 
+    /// Calls func(address, size, location) for each result in the range, oldest first when several
+    /// start at the same address.
+    template <typename Func>
+    void ForEach(DAddr addr, uint64_t size, Func&& func) const {
+        const DAddr begin = addr >= TIMESTAMPED_RESULT_SIZE - 1
+                                ? addr - (TIMESTAMPED_RESULT_SIZE - 1)
+                                : 0;
+        for (Map::const_iterator it = results.lower_bound(begin);
+             it != results.end() && it->first < addr + size; ++it) {
+            if ((it->second.remaining_mask &
+                 OverlapMask(it->first, it->second.size, addr, size)) != 0) {
+                func(it->first, it->second.size, it->second.location);
+            }
+        }
+    }
+
     [[nodiscard]] bool Any(DAddr addr, uint64_t size) const {
         if (size == 0) {
             return false;

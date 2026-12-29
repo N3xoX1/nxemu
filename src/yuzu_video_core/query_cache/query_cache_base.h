@@ -18,6 +18,7 @@
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
+#include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/query_cache/pending_results.h"
 #include "yuzu_video_core/query_cache/query_base.h"
 #include "yuzu_video_core/query_cache/types.h"
@@ -67,14 +68,6 @@ public:
     }
 
     bool TryWriteResults(DAddr addr, std::size_t size);
-
-    static uint64_t BuildMask(std::span<const QueryType> types) {
-        uint64_t mask = 0;
-        for (QueryType query_type : types) {
-            mask |= 1ULL << (static_cast<uint64_t>(query_type));
-        }
-        return mask;
-    }
 
     void SetCoherenceManager(Coherence::Manager* manager) noexcept {
         coherence_manager = manager;
@@ -128,8 +121,6 @@ public:
     bool HasUncommittedFlushes() const;
     bool HasUnfencedReports() const;
 
-    bool ShouldWaitAsyncFlushes();
-
     void PopAsyncFlushes();
 
     void NotifySegment(bool resume);
@@ -158,14 +149,20 @@ protected:
     bool ReplaceOlderResults(QueryLocation newest, const Entries& entries, DAddr addr, size_t size);
     void RequestGuestHostSync();
     void UnregisterPending();
+    /// Waits for the submitted GPU work of the pending results in a region and writes every result
+    /// it completed, without a new fence. Returns false when some of the region must wait for
+    /// their fence.
+    bool TryWritePendingResults(DAddr addr, size_t size);
     void UpdateProtectedResult(DAddr addr, uint64_t size, int32_t delta);
     /// Closes a held page again where a CPU read could have opened it
     void RearmHeldResultPage(DAddr page);
 
     ContentCache cached_queries;
-    std::mutex cache_mutex;
+    Common::NamedMutex cache_mutex{"query cache"};
 
     PendingResults pending_results;
+    /// Last submission whose results a CPU read wrote. Requires cache_mutex.
+    uint64_t written_result_tick{};
 
     Coherence::Manager* coherence_manager = nullptr;
 
@@ -175,7 +172,7 @@ protected:
     /// Counts of protected/held query result pages (lock-free bitmaps live in Coherence::Manager).
     std::unordered_map<uint64_t, uint32_t> protected_result_counts;
     std::unordered_map<uint64_t, std::chrono::steady_clock::time_point> idle_result_pages;
-    std::mutex protected_result_mutex;
+    Common::NamedMutex protected_result_mutex{"query protected results"};
 
     struct QueryCacheBaseImpl;
     friend struct QueryCacheBaseImpl;

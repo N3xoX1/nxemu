@@ -5,7 +5,7 @@
 #include <array>
 #include <string>
 
-#include "yuzu_common/logging/log.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_blit_image.h"
 #include "yuzu_video_core/renderer_metal/mtl_render_pass_state.h"
@@ -435,17 +435,23 @@ ColorFormatKind ClassifyColorFormat(MTL::PixelFormat format) noexcept {
     }
 }
 
-Owned<MTL::SamplerState> MakeSampler(const Device& device, MTL::SamplerMinMagFilter filter) {
-    ScopedAutoreleasePool pool;
-    MTL::SamplerDescriptor* descriptor = MTL::SamplerDescriptor::alloc()->init();
-    descriptor->setMinFilter(filter);
-    descriptor->setMagFilter(filter);
-    descriptor->setMipFilter(MTL::SamplerMipFilterNotMipmapped);
-    descriptor->setSAddressMode(MTL::SamplerAddressModeClampToEdge);
-    descriptor->setTAddressMode(MTL::SamplerAddressModeClampToEdge);
-    Owned<MTL::SamplerState> sampler = Adopt(device.GetDevice()->newSamplerState(descriptor));
-    descriptor->release();
-    return sampler;
+// A start greater than an end on either region flips that axis; mix() in the
+// shader handles the reversed UV range.
+BlitRect SourceRect(float src_width, float src_height, const VideoCommon::Region2D& dst_region,
+                    const VideoCommon::Region2D& src_region) {
+    BlitRect rect{
+        .left = static_cast<float>(src_region.start.x) / src_width,
+        .top = static_cast<float>(src_region.start.y) / src_height,
+        .right = static_cast<float>(src_region.end.x) / src_width,
+        .bottom = static_cast<float>(src_region.end.y) / src_height,
+    };
+    if (dst_region.start.x > dst_region.end.x) {
+        std::swap(rect.left, rect.right);
+    }
+    if (dst_region.start.y > dst_region.end.y) {
+        std::swap(rect.top, rect.bottom);
+    }
+    return rect;
 }
 
 } // Anonymous namespace
@@ -465,8 +471,8 @@ BlitImageHelper::BlitImageHelper(const Device& device_, Scheduler& scheduler_)
     }
     library->setLabel(MTLSTR("nxemu blit"));
 
-    sampler_linear = MakeSampler(device, MTL::SamplerMinMagFilterLinear);
-    sampler_nearest = MakeSampler(device, MTL::SamplerMinMagFilterNearest);
+    sampler_linear = MakeClampSampler(device, MTL::SamplerMinMagFilterLinear);
+    sampler_nearest = MakeClampSampler(device, MTL::SamplerMinMagFilterNearest);
 }
 
 BlitImageHelper::~BlitImageHelper() = default;
@@ -680,6 +686,34 @@ MTL::RenderPipelineState* BlitImageHelper::GetUnpackPipeline(MTL::PixelFormat fo
     return unpack_pipelines.emplace(key, std::move(pipeline)).first->second.get();
 }
 
+MTL::DepthStencilState* BlitImageHelper::GetConvertDepthState(ConvertDepthState kind) {
+    const uint32_t ds_key = static_cast<uint32_t>(kind);
+    std::unordered_map<uint32_t, Owned<MTL::DepthStencilState>>::iterator ds_it = convert_depth_states.find(ds_key);
+    if (ds_it == convert_depth_states.end()) {
+        ScopedAutoreleasePool ds_pool;
+        MTL::DepthStencilDescriptor* ds = MTL::DepthStencilDescriptor::alloc()->init();
+        ds->setDepthCompareFunction(MTL::CompareFunctionAlways);
+        ds->setDepthWriteEnabled(kind != ConvertDepthState::None);
+        if (kind == ConvertDepthState::DepthStencil) {
+            MTL::StencilDescriptor* stencil_desc = MTL::StencilDescriptor::alloc()->init();
+            stencil_desc->setStencilCompareFunction(MTL::CompareFunctionAlways);
+            stencil_desc->setStencilFailureOperation(MTL::StencilOperationReplace);
+            stencil_desc->setDepthFailureOperation(MTL::StencilOperationReplace);
+            stencil_desc->setDepthStencilPassOperation(MTL::StencilOperationReplace);
+            stencil_desc->setReadMask(0xFFu);
+            stencil_desc->setWriteMask(0xFFu);
+            ds->setFrontFaceStencil(stencil_desc);
+            ds->setBackFaceStencil(stencil_desc);
+            stencil_desc->release();
+        }
+        Owned<MTL::DepthStencilState> state =
+            Adopt(device.GetDevice()->newDepthStencilState(ds));
+        ds->release();
+        ds_it = convert_depth_states.emplace(ds_key, std::move(state)).first;
+    }
+    return ds_it->second.get();
+}
+
 void BlitImageHelper::UnpackFromMultisample(MTL::Texture* dst, MTL::Texture* src) {
     if (dst == nullptr || src == nullptr) {
         return;
@@ -693,18 +727,7 @@ void BlitImageHelper::UnpackFromMultisample(MTL::Texture* dst, MTL::Texture* src
 
     MTL::DepthStencilState* depth_state = nullptr;
     if (is_depth) {
-        std::unordered_map<uint32_t, Owned<MTL::DepthStencilState>>::iterator ds_it = convert_depth_states.find(1u);
-        if (ds_it == convert_depth_states.end()) {
-            ScopedAutoreleasePool ds_pool;
-            MTL::DepthStencilDescriptor* ds = MTL::DepthStencilDescriptor::alloc()->init();
-            ds->setDepthCompareFunction(MTL::CompareFunctionAlways);
-            ds->setDepthWriteEnabled(true);
-            Owned<MTL::DepthStencilState> state =
-                Adopt(device.GetDevice()->newDepthStencilState(ds));
-            ds->release();
-            ds_it = convert_depth_states.emplace(1u, std::move(state)).first;
-        }
-        depth_state = ds_it->second.get();
+        depth_state = GetConvertDepthState(ConvertDepthState::Depth);
     }
 
     const uint32_t src_w = (std::max)(1u, static_cast<uint32_t>(src->width()));
@@ -781,31 +804,8 @@ bool BlitImageHelper::ExpandToMultisample(MTL::Texture* dst, MTL::Texture* src,
 
     MTL::DepthStencilState* depth_state = nullptr;
     if (is_depth) {
-        const uint32_t ds_key = copy_stencil ? 2u : 1u;
-        std::unordered_map<uint32_t, Owned<MTL::DepthStencilState>>::iterator ds_it = convert_depth_states.find(ds_key);
-        if (ds_it == convert_depth_states.end()) {
-            ScopedAutoreleasePool ds_pool;
-            MTL::DepthStencilDescriptor* ds = MTL::DepthStencilDescriptor::alloc()->init();
-            ds->setDepthCompareFunction(MTL::CompareFunctionAlways);
-            ds->setDepthWriteEnabled(true);
-            if (copy_stencil) {
-                MTL::StencilDescriptor* stencil_desc = MTL::StencilDescriptor::alloc()->init();
-                stencil_desc->setStencilCompareFunction(MTL::CompareFunctionAlways);
-                stencil_desc->setStencilFailureOperation(MTL::StencilOperationReplace);
-                stencil_desc->setDepthFailureOperation(MTL::StencilOperationReplace);
-                stencil_desc->setDepthStencilPassOperation(MTL::StencilOperationReplace);
-                stencil_desc->setReadMask(0xFFu);
-                stencil_desc->setWriteMask(0xFFu);
-                ds->setFrontFaceStencil(stencil_desc);
-                ds->setBackFaceStencil(stencil_desc);
-                stencil_desc->release();
-            }
-            Owned<MTL::DepthStencilState> state =
-                Adopt(device.GetDevice()->newDepthStencilState(ds));
-            ds->release();
-            ds_it = convert_depth_states.emplace(ds_key, std::move(state)).first;
-        }
-        depth_state = ds_it->second.get();
+        depth_state = GetConvertDepthState(copy_stencil ? ConvertDepthState::DepthStencil
+                                                        : ConvertDepthState::Depth);
     }
 
     const uint32_t dst_w = (std::max)(1u, static_cast<uint32_t>(dst->width()));
@@ -903,18 +903,7 @@ void BlitImageHelper::ExpandToMultisample(MTL::Texture* dst, MTL::Texture* src,
 
     MTL::DepthStencilState* depth_state = nullptr;
     if (is_depth) {
-        std::unordered_map<uint32_t, Owned<MTL::DepthStencilState>>::iterator ds_it = convert_depth_states.find(1u);
-        if (ds_it == convert_depth_states.end()) {
-            ScopedAutoreleasePool ds_pool;
-            MTL::DepthStencilDescriptor* ds = MTL::DepthStencilDescriptor::alloc()->init();
-            ds->setDepthCompareFunction(MTL::CompareFunctionAlways);
-            ds->setDepthWriteEnabled(true);
-            Owned<MTL::DepthStencilState> state =
-                Adopt(device.GetDevice()->newDepthStencilState(ds));
-            ds->release();
-            ds_it = convert_depth_states.emplace(1u, std::move(state)).first;
-        }
-        depth_state = ds_it->second.get();
+        depth_state = GetConvertDepthState(ConvertDepthState::Depth);
     }
 
     RenderPassState pass{};
@@ -1155,12 +1144,6 @@ void BlitImageHelper::ClearAttachments(const RenderPassState& pass, uint32_t col
     if (pipeline == nullptr) {
         return;
     }
-    // NOT calling scheduler.MarkDepthWritten() on purpose, here or in Convert.
-    // It would let RequestFeedbackBarrier break the render pass on every clear,
-    // and each break is a full tile store and reload on Apple GPUs, which
-    // measures. The cost is that a shader sampling depth in a pass that cleared
-    // it can read pre-clear contents.
-
     // Depth and stencil are written by the same draw. Always-compare with depth
     // writes on is what makes it a clear instead of a test.
     const uint32_t ds_key =
@@ -1307,35 +1290,13 @@ void BlitImageHelper::Convert(const RenderPassState& pass, MTL::Texture* src, Co
     if (src_width <= 0.0f || src_height <= 0.0f) {
         return;
     }
-    BlitRect rect{
-        .left = static_cast<float>(src_region.start.x) / src_width,
-        .top = static_cast<float>(src_region.start.y) / src_height,
-        .right = static_cast<float>(src_region.end.x) / src_width,
-        .bottom = static_cast<float>(src_region.end.y) / src_height,
-    };
-    if (dst_region.start.x > dst_region.end.x) {
-        std::swap(rect.left, rect.right);
-    }
-    if (dst_region.start.y > dst_region.end.y) {
-        std::swap(rect.top, rect.bottom);
-    }
+    const BlitRect rect = SourceRect(src_width, src_height, dst_region, src_region);
 
     // Writing depth needs a state that always passes and writes; the colour
-    // direction must not touch depth at all. MarkDepthWritten is skipped here
-    // for the reason given in ClearAttachments.
+    // direction must not touch depth at all.
     const bool writes_depth = kind != ConvertKind::DepthToColor;
-    const uint32_t ds_key = writes_depth ? 1u : 0u;
-    std::unordered_map<uint32_t, Owned<MTL::DepthStencilState>>::iterator ds_it = convert_depth_states.find(ds_key);
-    if (ds_it == convert_depth_states.end()) {
-        ScopedAutoreleasePool ds_pool;
-        MTL::DepthStencilDescriptor* ds = MTL::DepthStencilDescriptor::alloc()->init();
-        ds->setDepthCompareFunction(MTL::CompareFunctionAlways);
-        ds->setDepthWriteEnabled(writes_depth);
-        Owned<MTL::DepthStencilState> state = Adopt(device.GetDevice()->newDepthStencilState(ds));
-        ds->release();
-        ds_it = convert_depth_states.emplace(ds_key, std::move(state)).first;
-    }
-    MTL::DepthStencilState* depth_state = ds_it->second.get();
+    MTL::DepthStencilState* const depth_state = GetConvertDepthState(
+        writes_depth ? ConvertDepthState::Depth : ConvertDepthState::None);
 
     MTL::SamplerState* sampler = linear ? sampler_linear.get() : sampler_nearest.get();
 
@@ -1429,20 +1390,7 @@ void BlitImageHelper::BlitColor(MTL::Texture* dst, MTL::Texture* src,
         return;
     }
 
-    // A start greater than an end on either region flips that axis; mix() in the
-    // shader handles the reversed UV range.
-    BlitRect rect{
-        .left = static_cast<float>(src_region.start.x) / src_width,
-        .top = static_cast<float>(src_region.start.y) / src_height,
-        .right = static_cast<float>(src_region.end.x) / src_width,
-        .bottom = static_cast<float>(src_region.end.y) / src_height,
-    };
-    if (dst_region.start.x > dst_region.end.x) {
-        std::swap(rect.left, rect.right);
-    }
-    if (dst_region.start.y > dst_region.end.y) {
-        std::swap(rect.top, rect.bottom);
-    }
+    const BlitRect rect = SourceRect(src_width, src_height, dst_region, src_region);
 
     // The destination region becomes the viewport, so the full-screen triangle
     // lands exactly on it without needing per-blit vertex positions.

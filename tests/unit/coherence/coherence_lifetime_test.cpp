@@ -219,11 +219,6 @@ void TestCoherenceVerifyAndAliases() {
     }
 
     // Wave R1: unified lock-free device-space hints.
-    assert(!cm.MayHaveGpuWriteHistory(0x100000, 4096));
-    cm.MarkGpuWriteHistory(0x100000, 4096);
-    assert(cm.MayHaveGpuWriteHistory(0x100000, 4096));
-    assert(!cm.MayHaveGpuWriteHistory(0x200000, 4096));
-
     const std::uint64_t ce0 = cm.ComputeWriteEpoch();
     assert(!cm.MayHaveComputeWrites(0x300000, 4096));
     cm.MarkComputeWrite(0x300000, 4096);
@@ -244,10 +239,7 @@ void TestCoherenceVerifyAndAliases() {
     assert(!cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Buffer, 0x500000, 64));
     cm.ProtectDownloads(Manager::ProtectedDomain::Buffer, p_ranges);
     assert(cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Buffer, 0x500000, 64));
-    assert(cm.AwaitsAnyProtectedDownload(0x500000, 64));
     assert(!cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Image, 0x500000, 64));
-    assert(cm.IsRangeProtected(Manager::ProtectedDomain::Buffer, 0x500000, 0x500080));
-    assert(!cm.IsRangeProtected(Manager::ProtectedDomain::Buffer, 0x500000, 0x500100));
 
     // Releasing only the first sub-range MUST keep the page protected because the second sub-range
     // on the same 4 KiB page is still in flight.
@@ -255,7 +247,6 @@ void TestCoherenceVerifyAndAliases() {
     const std::array<std::pair<std::uint64_t, std::uint64_t>, 1> r_second{p_ranges[1]};
     cm.ReleaseProtectedDownloads(Manager::ProtectedDomain::Buffer, r_first);
     assert(cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Buffer, 0x500200, 64));
-    assert(!cm.IsRangeProtected(Manager::ProtectedDomain::Buffer, 0x500000, 0x500080));
     cm.ReleaseProtectedDownloads(Manager::ProtectedDomain::Buffer, r_second);
     assert(!cm.AwaitsProtectedDownload(Manager::ProtectedDomain::Buffer, 0x500000, 4096));
 }
@@ -342,7 +333,7 @@ void TestWaveR2BufferRangeRetirement() {
     cm.AddBufferGpuModifiedRange(0x40200, 128);
     assert(page_add_count == 1);
     assert(page_sub_count == 0);
-    assert(cm.HasBufferGpuModifiedRanges());
+    assert(cm.IsBufferRegionGpuModified(0, 1ULL << 33));
     assert(cm.AnyGpuModifiedDevicePages(0x40000, 4096));
     assert(cm.IsBufferRegionGpuModified(0x40000, 64));
     assert(!cm.IsBufferRegionGpuModified(0x40100, 64));
@@ -382,7 +373,7 @@ void TestWaveR2BufferRangeRetirement() {
     cm.CancelBufferPendingGpuRanges(0x40200, 128);
     assert(!cm.HasUncommittedBufferFlushes());
     cm.SubtractBufferGpuModifiedRangeDeferred(0x40200, 128);
-    assert(!cm.HasBufferGpuModifiedRanges());
+    assert(!cm.IsBufferRegionGpuModified(0, 1ULL << 33));
     assert(cm.AnyGpuModifiedDevicePages(0x40000, 4096));
     cm.SyncBufferGpuModifiedDevicePages(0x40200, 128);
     assert(!cm.AnyGpuModifiedDevicePages(0x40000, 4096));
@@ -402,7 +393,6 @@ void TestWaveR5QueryPageTracking() {
     assert(!cm.AnyQueryActiveAsyncPages(0x60000, 4096));
     assert(!cm.AnyQueryProtectedResultPages(0x60000, 4096));
     assert(!cm.IsQueryHeldResultPage(0x60000));
-    assert(!cm.AwaitsAnyProtectedDownload(0x60000, 16));
 
     cm.SetQueryActiveAsyncPage(0x60000);
     cm.SetQueryHeldResultPage(0x60000);
@@ -410,90 +400,15 @@ void TestWaveR5QueryPageTracking() {
     assert(cm.AnyQueryActiveAsyncPages(0x60000, 16));
     assert(cm.AnyQueryProtectedResultPages(0x60000, 16));
     assert(cm.IsQueryHeldResultPage(0x60000));
-    assert(cm.AwaitsAnyProtectedDownload(0x60000, 16));
-    assert(!cm.AwaitsProtectedBufferOrImageDownload(0x60000, 16));
 
     cm.ClearQueryProtectedResultPage(0x60000);
     assert(!cm.AnyQueryProtectedResultPages(0x60000, 16));
-    assert(!cm.AwaitsAnyProtectedDownload(0x60000, 16));
     assert(cm.IsQueryHeldResultPage(0x60000));
 
     cm.ClearQueryHeldResultPage(0x60000);
     cm.ClearQueryActiveAsyncPage(0x60000);
     assert(!cm.IsQueryHeldResultPage(0x60000));
     assert(!cm.AnyQueryActiveAsyncPages(0x60000, 4096));
-}
-
-void TestAsyncWorkLifecycleStates() {
-    AsyncWorkLifecycle lifecycle;
-
-    // 1. Recorded -> Cancelled before submit: no false completion, safe retirement, waiter released.
-    const std::uint64_t id_cancel = lifecycle.Record(100, 1);
-    assert(lifecycle.Find(id_cancel) != nullptr);
-    assert(lifecycle.Find(id_cancel)->state == AsyncWorkState::Recorded);
-    assert(!lifecycle.Retire(id_cancel)); // Cannot retire while Recorded.
-    assert(!lifecycle.CanCommitReadback(id_cancel, 1, false, 100));
-    assert(lifecycle.CancelBeforeSubmit(id_cancel));
-    assert(lifecycle.Find(id_cancel)->state == AsyncWorkState::Cancelled);
-    assert(lifecycle.Find(id_cancel)->waiters_released);
-    assert(!lifecycle.Find(id_cancel)->completion_published);
-    assert(!lifecycle.CanCommitReadback(id_cancel, 1, false, 100));
-    assert(lifecycle.Retire(id_cancel));
-    assert(lifecycle.Find(id_cancel)->state == AsyncWorkState::Retired);
-
-    // 2. Recorded -> Submitted -> Completed: delayed readback allowed ONLY if dst_mapping_gen
-    //    matches AND no newer CPU write happened (Contract §18).
-    const std::uint64_t id_ok = lifecycle.Record(200, 5);
-    const TimelinePoint sub_pt = TimelinePoint::Single(QueueId::Graphics, 42);
-    assert(lifecycle.Submit(id_ok, sub_pt));
-    assert(lifecycle.Find(id_ok)->state == AsyncWorkState::Submitted);
-    assert(!lifecycle.Retire(id_ok));             // Cannot retire while Submitted.
-    assert(!lifecycle.CancelBeforeSubmit(id_ok)); // Cannot cancel after submit.
-
-    const TimelinePoint done_early = TimelinePoint::Single(QueueId::Graphics, 41);
-    assert(lifecycle.PollCompletions(done_early).empty());
-    assert(!lifecycle.CanCommitReadback(id_ok, 5, false, 200));
-
-    const TimelinePoint done_ok = TimelinePoint::Single(QueueId::Graphics, 42);
-    const std::vector<std::uint64_t> done_ids = lifecycle.PollCompletions(done_ok);
-    assert(done_ids.size() == 1 && done_ids[0] == id_ok);
-    assert(lifecycle.Find(id_ok)->state == AsyncWorkState::Completed);
-    assert(lifecycle.Find(id_ok)->completion_published);
-    // Exact match and no newer CPU write -> safe to commit readback.
-    assert(lifecycle.CanCommitReadback(id_ok, 5, false, 200));
-    // Newer CPU write -> MUST refuse delayed readback!
-    assert(!lifecycle.CanCommitReadback(id_ok, 5, true, 200));
-    // Remapped destination -> MUST refuse delayed readback!
-    assert(!lifecycle.CanCommitReadback(id_ok, 6, false, 200));
-    assert(!lifecycle.CanCommitReadback(id_ok, 0, false, 200));
-    assert(!lifecycle.CanCommitReadback(id_ok, 5, false, 201));
-    assert(lifecycle.Retire(id_ok));
-
-    // 3. Recorded -> Submitted -> Failed (post-submit failure) & OnDeviceLoss().
-    const std::uint64_t id_fail = lifecycle.Record(300, 7);
-    const TimelinePoint fail_pt = TimelinePoint::Single(QueueId::Graphics, 99);
-    assert(lifecycle.Submit(id_fail, fail_pt));
-    assert(lifecycle.FailAfterSubmit(id_fail));
-    assert(lifecycle.Find(id_fail)->state == AsyncWorkState::Failed);
-    assert(lifecycle.Find(id_fail)->waiters_released);
-    assert(!lifecycle.Find(id_fail)->completion_published);
-    assert(!lifecycle.CanCommitReadback(id_fail, 7, false, 300));
-    assert(!lifecycle.Retire(id_fail));
-    assert(lifecycle.PollCompletions(fail_pt).empty());
-    assert(lifecycle.Retire(id_fail));
-
-    // 4. Device loss transitions in-flight Submitted -> Failed and Recorded -> Cancelled.
-    const std::uint64_t id_dl_rec = lifecycle.Record(400, 9);
-    const std::uint64_t id_dl_sub = lifecycle.Record(400, 9);
-    const TimelinePoint dl_pt = TimelinePoint::Single(QueueId::Graphics, 120);
-    assert(lifecycle.Submit(id_dl_sub, dl_pt));
-    assert(lifecycle.OnDeviceLoss() == 2);
-    assert(lifecycle.Find(id_dl_rec)->state == AsyncWorkState::Cancelled);
-    assert(lifecycle.Find(id_dl_sub)->state == AsyncWorkState::Failed);
-    assert(!lifecycle.CanCommitReadback(id_dl_rec, 9, false, 400));
-    assert(!lifecycle.CanCommitReadback(id_dl_sub, 9, false, 400));
-    assert(lifecycle.Retire(id_dl_rec));
-    assert(lifecycle.Retire(id_dl_sub));
 }
 
 } // namespace
@@ -506,7 +421,6 @@ int main() {
     TestConcurrentCoherenceStress();
     TestWaveR2BufferRangeRetirement();
     TestWaveR5QueryPageTracking();
-    TestAsyncWorkLifecycleStates();
     std::printf("ALL G1 LIFETIME AND COHERENCE TESTS PASSED\n");
     return 0;
 }

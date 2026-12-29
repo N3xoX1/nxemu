@@ -25,15 +25,15 @@
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_shader_recompiler/vtg_as_compute.h"
-#include "yuzu_video_core/bindings/draw_bindings.h"
+#include "yuzu_video_core/descriptor_lookup.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
-#include "yuzu_video_core/renderer_vulkan/fixed_pipeline_state.h"
-#include "yuzu_video_core/renderer_vulkan/descriptor_lookup.h"
-#include "yuzu_video_core/renderer_vulkan/numeric_type_variants.h"
+#include "yuzu_video_core/guest_pipeline_state.h"
+#include "yuzu_video_core/numeric_type_variants.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/pointer_windows.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
+#include "yuzu_video_core/shader_resources.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace VideoCore {
@@ -41,6 +41,18 @@ class ShaderNotify;
 }
 
 namespace Vulkan {
+
+using Maxwell = Tegra::Engines::Maxwell3D::Regs;
+using VideoCommon::CollectNumericTypeBindings;
+using VideoCommon::DynamicFeatures;
+using VideoCommon::FixedPipelineState;
+using VideoCommon::NumericTypeBinding;
+using VideoCommon::NumericTypeVariantCache;
+using VideoCommon::PixelFormatNumericType;
+
+using VideoCommon::CompactStageInfo;
+using VideoCommon::DescriptorCbufReader;
+using VideoCommon::DrawDescriptorCache;
 
 struct GraphicsPipelineCacheKey {
     std::array<uint64_t, 6> unique_hashes;
@@ -98,7 +110,6 @@ class BindlessHeap;
 class Device;
 class PipelineStatistics;
 class RenderPassCache;
-class RescalingPushConstant;
 class RenderAreaPushConstant;
 class Scheduler;
 
@@ -359,9 +370,10 @@ private:
     [[nodiscard]] uint32_t ColorWriteMask() const;
 
     void RequestRenderPass();
+    void TraceDraw(std::span<const VideoCommon::ImageViewInOut> views);
 
     void UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextureTable& table);
-    void ConfigureDraw(const RescalingPushConstant& rescaling,
+    void ConfigureDraw(const VideoCommon::Bindings::RescalingMasks& rescaling,
                        const RenderAreaPushConstant& render_are);
 
     enum class TextureRefresh { Same, Changed, Failed };
@@ -388,13 +400,6 @@ private:
         const std::array<uint32_t, Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS>&
             rescaling,
         uint64_t resolved_view_content, uint64_t pre_content_signal, uint64_t pre_content_version);
-    /// A uniform copied or read in place does not see what the draw itself writes to its range,
-    /// unlike one bound from its host buffer: the next draw binds it again. Called only when the
-    /// content signal moved while the draw was configured. @p rebound holds the watched slots the
-    /// draw bound (the others count as copied). Returns true when such a uniform was found, the
-    /// published buffer content stamp must then precede the writes.
-    [[nodiscard]] bool ExpireWrittenEphemeralUniforms(uint64_t pre_content_version,
-                                                      uint64_t rebound) noexcept;
     void UnpublishBindings() noexcept {
         if (published) {
             published->valid = false;
@@ -581,6 +586,8 @@ private:
     /// Native transform feedback: the capture buffers are resolved at each draw
     bool captures_outputs{};
     bool reads_draw_id{};
+    /// The fragment shader takes values from the provoking vertex
+    bool reads_flat_inputs{};
     bool writes_storage{};
     /// A stage searches storage buffer windows over memory reached through loaded pointers
     bool uses_pointer_windows{};
@@ -632,9 +639,9 @@ private:
     std::array<uint32_t, NUM_STAGES> handle_cbuf_masks{};
 
     // Pixel local texture reads of the fragment stage in selector order, and their views
-    boost::container::static_vector<Shader::PixelLocalRead, Shader::MAX_PIXEL_LOCAL_READS>
-        attachment_read_kinds;
-    std::array<size_t, Shader::MAX_PIXEL_LOCAL_READS> attachment_read_views{};
+    boost::container::static_vector<VideoCommon::Bindings::AttachmentRead,
+                                    Shader::MAX_PIXEL_LOCAL_READS>
+        attachment_read_slots;
     uint32_t attachment_reads{Shader::Backend::SPIRV::NO_ATTACHMENT_READS};
 
     // A one-entry template per scalar uniform, indexed by its descriptor payload offset.
