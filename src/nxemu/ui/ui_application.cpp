@@ -20,6 +20,7 @@
 #include <common/json.h>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <iostream>
 #include <module_common/log.h>
 #include <nxemu-core/app_init.h>
@@ -32,6 +33,7 @@
 #include <string>
 #include <thread>
 #include <yuzu_common/fs/fs_paths.h>
+#include <yuzu_common/fs/fs_util.h>
 #include <yuzu_common/fs/path_util.h>
 
 namespace
@@ -130,6 +132,48 @@ void SetEnvVar(const char * name, const std::string & value)
 #else
     setenv(name, value.c_str(), 1);
 #endif
+}
+
+// The capture code is always compiled, so that a build without the option still checks it.
+#ifdef NXEMU_GPU_CAPTURE_UI
+constexpr bool GpuCaptureUi = true;
+#else
+constexpr bool GpuCaptureUi = false;
+#endif
+
+// Reserve a private directory per app launch. Startup probes and game restarts
+// load the video module again, so the recorder also protects completed files.
+std::filesystem::path ArmGpuCapture()
+{
+    const char * home = SDL_GetUserFolder(SDL_FOLDER_HOME);
+    if (!home) return {};
+    const std::filesystem::path parent = std::filesystem::u8path(home) / "NxEmu Captures GPU";
+    std::error_code ec;
+    std::filesystem::create_directories(parent, ec);
+    if (ec) return {};
+    const std::time_t now = std::time(nullptr);
+    char stamp[32]{};
+    const std::tm* local = std::localtime(&now);
+    if (!local || !std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H-%M-%S", local)) return {};
+    for (unsigned i = 0; i < 100; ++i)
+    {
+        const std::filesystem::path dir = parent / (stamp + (i ? "-" + std::to_string(i) : std::string{}));
+        if (!std::filesystem::create_directory(dir, ec))
+        {
+            if (ec) break;
+            continue;
+        }
+#ifndef _WIN32
+        std::filesystem::permissions(dir, std::filesystem::perms::owner_all, ec);
+        if (ec) return {};
+#endif
+        const std::filesystem::path capture = dir / "capture.nxgcap";
+        SetEnvVar("NXEMU_GPU_CAPTURE", Common::FS::PathToUTF8String(capture));
+        SetEnvVar("NXEMU_GPU_CAPTURE_START", "interactive");
+        if (!std::getenv("NXEMU_GPU_CAPTURE_FRAMES")) SetEnvVar("NXEMU_GPU_CAPTURE_FRAMES", "6");
+        return capture;
+    }
+    return {};
 }
 
 int RunListGames()
@@ -265,6 +309,17 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
         LOG_INFO(Frontend, "Startup: startup screen shown");
     }
 
+    MainWindow::LaunchOptions launchOptions;
+    // Keep explicit boot/frame captures and automated runs untouched.
+    if (GpuCaptureUi && !std::getenv("NXEMU_GPU_CAPTURE"))
+    {
+        launchOptions.gpuCapture = ArmGpuCapture();
+        if (launchOptions.gpuCapture.empty())
+        {
+            notification.DisplayError(Tr("Cannot create the GPU capture directory in your home folder.").c_str(), "NXEmu");
+            return 1;
+        }
+    }
     EmulatorSession session(window, notification, window.Handle());
     if (!session.Initialise())
     {
@@ -285,7 +340,6 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
     };
     GameLibrary library;
     MainWindow mainWindow(window, session, library, assetDir);
-    MainWindow::LaunchOptions launchOptions;
     launchOptions.fullscreenOverride = options.fullscreen;
     launchOptions.exitOnStop = options.exitOnStop;
     launchOptions.exitOnError = options.exitOnError;
@@ -422,6 +476,12 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
     notification.SetPresenter({});
     // The game may still be running and calling the applets the main window hosts: end it first.
     session.ShutDown();
+    if (!launchOptions.gpuCapture.empty())
+    {
+        // Only succeeds when the recorder left the session directory empty.
+        std::error_code ec;
+        std::filesystem::remove(launchOptions.gpuCapture.parent_path(), ec);
+    }
     startupGuard.Completed();
     return mainWindow.HadSessionError() ? 1 : 0;
 }

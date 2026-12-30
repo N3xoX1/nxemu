@@ -151,7 +151,7 @@ public:
     System(System &&) = delete;
     System & operator=(System &&) = delete;
 
-    void InitializeKernel(bool is_64_bit = true);
+    void InitializeKernel(bool is_64_bit = true, uint64_t title_id = 0);
 
     /**
      * Initializes the system

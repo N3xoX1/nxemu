@@ -93,7 +93,7 @@ public:
         kernel.GlobalSchedulerContext().m_scheduler_update_needed = false;
     }
 
-    static void DisableScheduling(KernelCore& kernel);
+    static void DisableScheduling(KThread& current);
     static void EnableScheduling(KernelCore& kernel, uint64_t cores_needing_scheduling);
 
     static uint64_t UpdateHighestPriorityThreads(KernelCore& kernel);
