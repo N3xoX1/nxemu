@@ -9,8 +9,8 @@
 #include <mutex>
 
 #include <cstdint>
-#include "yuzu_common/fence.h"
-#include "yuzu_common/nvdata.h"
+#include "core/hle/service/nvdrv/nvdata.h"
+#include "core/hle/service/nvnflinger/ui/fence.h"
 #include <nxemu-module-spec/base.h>
 
 nxinterface IVideo;
