@@ -1,0 +1,4 @@
+add_executable(test_vibration_filter vibration_filter.cpp)
+target_include_directories(test_vibration_filter PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_vibration_filter PRIVATE nxemu_test_support)
+nxemu_unit_test(test_vibration_filter)
