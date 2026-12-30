@@ -276,12 +276,13 @@ std::optional<uint64_t> AppLoader_NSO::LoadModule(Systemloader & loader, ISystem
     {
         const std::string build_id_raw = Common::HexToString(nso_header.build_id);
         const uint32_t max_svc_id = static_cast<uint32_t>(g_settings->GetInt(NXCpuSetting::NceMaxSvcId));
-        // The frame step (nxemu-os core/frame_step.h) writes the patch page
+        // The frame step (nxemu-os core/frame_step.h) writes the patch page: the frame step and the GPU list counts
         const FileSys::PatchSets::Support support{.page_written = true,
                                                   .native_code = native_code,
                                                   .native_svc = native_svc,
                                                   .max_svc_id = max_svc_id,
-                                                  .cave_alignment = native_code ? NativeCodePageSize : FileSys::PatchSets::PageSize};
+                                                  .cave_alignment = native_code ? NativeCodePageSize : FileSys::PatchSets::PageSize,
+                                                  .features = FileSys::PatchSets::FrameStep | FileSys::PatchSets::GpuListCounts};
         patch_sets.emplace(pm->CollectPatchSetFiles(), build_id_raw.substr(0, build_id_raw.find_last_not_of('0') + 1), nso_file.GetName(), support);
         if (load_into_process)
         {
@@ -457,6 +458,10 @@ std::optional<uint64_t> AppLoader_NSO::LoadModule(Systemloader & loader, ISystem
     if (reads_patch_page)
     {
         operatingSystem.SetFrameStepAddress(load_base + patch_page);
+    }
+    if (patch_sets && is_application && !patch_sets->AppliedBindings().empty())
+    {
+        loader.ApplyPatchBindings(pm->GetTitleID(), patch_sets->AppliedBindings());
     }
     // Without native code the patch set caves stay in the data segment, and only the JIT ran
     // them: every call from AOT code left it. Their own code module lets the AOT tier compile them.

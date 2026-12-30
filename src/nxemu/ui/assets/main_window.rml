@@ -136,6 +136,7 @@
                     <div id="details-badges" />
                     <div class="details-meta">
                       <div id="details-id" title="Copy the title ID" />
+                      <div id="details-extra-badges" />
                     </div>
                   </div>
                 </div>
