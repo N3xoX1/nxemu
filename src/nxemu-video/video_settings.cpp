@@ -129,6 +129,13 @@ bool IsUntrackedStoreReadbackSkipped()
     return runtime_skip_untracked_store_readback.load(std::memory_order_relaxed);
 }
 
+bool AreCpuReadTexturesCopiedBack()
+{
+    const bool already_copied_when_read = videoSettings.use_reactive_flushing;
+    return videoSettings.copy_back_cpu_read_textures && !already_copied_when_read &&
+           videoSettings.renderer_backend == RendererBackend::Vulkan;
+}
+
 bool IsGpuReadbackExact()
 {
     return videoSettings.exact_gpu_readback;
@@ -346,6 +353,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::SystemStrictComputeOrdering, "video", "strict_compute_ordering", &videoSettings.global_strict_compute_ordering, false, true},
     {NXVideoSetting::SystemSkipUntrackedStoreReadback, "video", "skip_untracked_store_readback", &videoSettings.global_skip_untracked_store_readback, false},
     {NXVideoSetting::SystemIgnoreD24DepthBias, "video", "ignore_d24_depth_bias", &videoSettings.global_ignore_d24_depth_bias, false},
+    {NXVideoSetting::SystemCopyBackCpuReadTextures, "video", "copy_back_cpu_read_textures", &videoSettings.global_copy_back_cpu_read_textures, false, true},
     {NXVideoSetting::SystemBackgroundGpuReadbacks, "video", "background_gpu_readbacks", &videoSettings.global_background_gpu_readbacks, true},
     {NXVideoSetting::SystemSkipReadbackWait, "video", "skip_readback_wait", &videoSettings.global_skip_readback_wait, kDefaultSkipReadbackWait},
     {NXVideoSetting::SystemVSyncMode, "video", "vsync_mode", &videoSettings.global_vsync_mode, VSyncMode::Fifo},
@@ -383,6 +391,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::GameStrictComputeOrdering, "video", "strict_compute_ordering", &videoSettings.strict_compute_ordering, NXVideoSetting::SystemStrictComputeOrdering},
     {NXVideoSetting::GameSkipUntrackedStoreReadback, "video", "skip_untracked_store_readback", &videoSettings.skip_untracked_store_readback, NXVideoSetting::SystemSkipUntrackedStoreReadback},
     {NXVideoSetting::GameIgnoreD24DepthBias, "video", "ignore_d24_depth_bias", &videoSettings.ignore_d24_depth_bias, NXVideoSetting::SystemIgnoreD24DepthBias},
+    {NXVideoSetting::GameCopyBackCpuReadTextures, "video", "copy_back_cpu_read_textures", &videoSettings.copy_back_cpu_read_textures, NXVideoSetting::SystemCopyBackCpuReadTextures},
     {NXVideoSetting::GameBackgroundGpuReadbacks, "video", "background_gpu_readbacks", &videoSettings.background_gpu_readbacks, NXVideoSetting::SystemBackgroundGpuReadbacks},
     {NXVideoSetting::GameSkipReadbackWait, "video", "skip_readback_wait", &videoSettings.skip_readback_wait, NXVideoSetting::SystemSkipReadbackWait},
     {NXVideoSetting::GameVSyncMode, "video", "vsync_mode", &videoSettings.vsync_mode, NXVideoSetting::SystemVSyncMode},
