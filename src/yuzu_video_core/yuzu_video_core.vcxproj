@@ -319,7 +319,9 @@
     <ClInclude Include="texture_cache\formatter.h" />
     <ClInclude Include="texture_cache\format_lookup_table.h" />
     <ClInclude Include="texture_cache\hash.h" />
+    <ClInclude Include="texture_cache\cpu_read_textures.h" />
     <ClInclude Include="texture_cache\image_base.h" />
+    <ClInclude Include="texture_cache\readback_schedule.h" />
     <ClInclude Include="texture_cache\image_info.h" />
     <ClInclude Include="texture_cache\expand_format.h" />
     <ClInclude Include="texture_cache\mip_levels.h" />
@@ -517,6 +519,7 @@
     <ClCompile Include="texture_cache\expand_format.cpp" />
     <ClCompile Include="texture_cache\formatter.cpp" />
     <ClCompile Include="texture_cache\format_lookup_table.cpp" />
+    <ClCompile Include="texture_cache\cpu_read_textures.cpp" />
     <ClCompile Include="texture_cache\image_base.cpp" />
     <ClCompile Include="texture_cache\image_info.cpp" />
     <ClCompile Include="texture_cache\image_view_base.cpp" />

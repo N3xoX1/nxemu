@@ -128,6 +128,7 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
     scheduler.SetQueryCache(query_cache);
     pipeline_cache.SetBeforeBlockingLookup([this] { ReleaseDrawLocks(); });
     ConnectCaches();
+    texture_cache.SetCpuReadTextures(gpu.CpuReadTextures());
     query_cache.SetCoherenceManager(&coherence_manager);
 }
 

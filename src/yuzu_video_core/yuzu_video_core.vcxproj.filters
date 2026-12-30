@@ -789,7 +789,13 @@
     <ClInclude Include="texture_cache\formatter.h">
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
+    <ClInclude Include="texture_cache\cpu_read_textures.h">
+      <Filter>Header Files\texture_cache</Filter>
+    </ClInclude>
     <ClInclude Include="texture_cache\image_base.h">
+      <Filter>Header Files\texture_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="texture_cache\readback_schedule.h">
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
     <ClInclude Include="texture_cache\image_info.h">
@@ -1287,6 +1293,9 @@
       <Filter>Source Files\texture_cache</Filter>
     </ClCompile>
     <ClCompile Include="texture_cache\formatter.cpp">
+      <Filter>Source Files\texture_cache</Filter>
+    </ClCompile>
+    <ClCompile Include="texture_cache\cpu_read_textures.cpp">
       <Filter>Source Files\texture_cache</Filter>
     </ClCompile>
     <ClCompile Include="texture_cache\image_base.cpp">

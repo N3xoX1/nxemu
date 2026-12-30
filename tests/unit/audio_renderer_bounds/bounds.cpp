@@ -15,10 +15,16 @@
 #include "nxemu-audio/renderer/command/mix/depop_prepare.cpp"
 #include "nxemu-audio/renderer/command/resample/resample.cpp"
 #include "core/audio/renderer/effect/light_limiter.h"
+#include "core/audio/renderer/effect/effect_context.cpp"
 #include "core/audio/renderer/memory/memory_pool_info.cpp"
+#include "core/audio/renderer/mix/mix_info.cpp"
+#include "core/audio/renderer/nodes/edge_matrix.cpp"
 #include "core/audio/renderer/performance/performance_manager.cpp"
 #include "core/audio/renderer/sink/circular_buffer_sink_info.cpp"
 #include "core/audio/renderer/sink/sink_info_base.cpp"
+#include "core/audio/renderer/splitter/splitter_context.cpp"
+#include "core/audio/renderer/splitter/splitter_destinations_data.cpp"
+#include "core/audio/renderer/splitter/splitter_info.cpp"
 
 namespace AudioCore::Renderer {
 int attach_calls = 0;
@@ -263,6 +269,52 @@ void CircularSinkUpdate() {
     Check(!sink.IsUsed(), "an unused circular sink becomes inactive");
 }
 
+// A mix that plays into a splitter gets an edge to each destination that is a mix, and nothing is
+// written for the ids that are not.
+void SplitterEdges() {
+    constexpr uint32_t MixCount = 4;
+    EdgeMatrix edges;
+    edges.Initialize({}, 0, MixCount);
+
+    BehaviorInfo behavior;
+    behavior.SetUserLibRevision(CurrentRevision);
+    AudioRendererParameterInternal params{};
+    params.splitter_infos = 1;
+    params.splitter_destinations = 5;
+    std::vector<uint8_t> work(0x1000);
+    WorkbufferAllocator allocator{work, work.size()};
+    SplitterContext context;
+    Check(context.Initialize(behavior, params, allocator), "the splitter fits");
+
+    const std::array<int32_t, 5> destination_ids{2, 4, -1, UnusedMixId, 3};
+    for (uint32_t i = 0; i < destination_ids.size(); i++) {
+        SplitterDestinationData::InParameter in{};
+        in.magic = GetSplitterSendDataMagic();
+        in.id = static_cast<int32_t>(i);
+        in.mix_id = static_cast<uint32_t>(destination_ids[i]);
+        in.in_use = true;
+        context.GetData(i).Update(in, false);
+        context.GetData(i).SetNext(i + 1 < destination_ids.size() ? &context.GetData(i + 1)
+                                                                  : nullptr);
+    }
+    context.GetInfo(0).SetDestinations(&context.GetData(0));
+    context.GetInfo(0).SetDestinationCount(static_cast<uint32_t>(destination_ids.size()));
+
+    std::array<int32_t, 1> effect_order{};
+    MixInfo mix{effect_order, 0, behavior};
+    mix.mix_id = 1;
+    MixInfo::InParameter in{};
+    in.dest_mix_id = UnusedMixId;
+    in.dest_splitter_id = 0;
+    Check(mix.UpdateConnection(edges, in, context), "a new splitter changes the mix");
+    for (uint32_t from = 0; from < MixCount; from++) {
+        for (uint32_t to = 0; to < MixCount; to++) {
+            Check(edges.Connected(from, to) == (from == 1 && (to == 2 || to == 3)),
+                  "only the destinations that exist are connected");
+        }
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -291,6 +343,9 @@ int main(int argc, char** argv) {
     }
     if (run("circular")) {
         CircularSinkUpdate();
+    }
+    if (run("splitter")) {
+        SplitterEdges();
     }
     if (failures != 0) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

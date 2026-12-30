@@ -67,6 +67,7 @@ constexpr Toggle kToggles[] = {
     {"split-gpu-thread", NXVideoSetting::SystemSplitGpuThread, Store::Module, false},
     {"strict-compute", NXVideoSetting::SystemStrictComputeOrdering, Store::Module, true},
     {"untracked-writes", NXVideoSetting::SystemSkipUntrackedStoreReadback, Store::Module, false},
+    {"copy-back-textures", NXVideoSetting::SystemCopyBackCpuReadTextures, Store::Module, false},
     {"reactive-flushing", NXVideoSetting::SystemEnableReactiveFlushing, Store::Module, false},
     {"background-readbacks", NXVideoSetting::SystemBackgroundGpuReadbacks, Store::Module, true},
     {"skip-readback-wait", NXVideoSetting::SystemSkipReadbackWait, Store::Module, true},

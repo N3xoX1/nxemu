@@ -26,6 +26,10 @@ namespace Core {
 class System;
 } // namespace Core
 
+namespace VideoCommon {
+class CpuReadTextures;
+}
+
 namespace VideoCommon::GPUThread {
 class BackQueue;
 }
@@ -154,7 +158,7 @@ struct ExecutionLock {
 
 class GPU final {
 public:
-    explicit GPU(ISystemModules & modules, Tegra::Host1x::Host1x & host1x, bool is_async, bool use_nvdec);
+    explicit GPU(ISystemModules & modules, Tegra::Host1x::Host1x & host1x, bool is_async, bool use_nvdec, std::shared_ptr<VideoCommon::CpuReadTextures> cpu_read_textures);
     ~GPU();
 
     /// Binds a renderer to the GPU.
@@ -225,6 +229,8 @@ public:
 
     /// Returns a const reference to the shader notifier.
     [[nodiscard]] const VideoCore::ShaderNotify& ShaderNotify() const;
+
+    [[nodiscard]] VideoCommon::CpuReadTextures* CpuReadTextures();
 
     [[nodiscard]] uint64_t GetTicks() const;
 

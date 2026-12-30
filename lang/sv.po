@@ -5295,3 +5295,30 @@ msgstr ""
 "Rapporten stannar på den här datorn. Den kan hjälpa till att lösa problemet om du skickar den med loggen, men kan innehålla personuppgifter som ditt användarnamn.\n"
 "\n"
 "Öppna dess mapp?"
+
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr "Ctrl + Skift + G · GPU-inspelning"
+
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr "GPU · Starta om NXEmu för en ny inspelning"
+
+msgid "GPU · Resume the game before capturing"
+msgstr "GPU · Återuppta spelet före inspelningen"
+
+msgid "GPU · Capture unavailable"
+msgstr "GPU · Inspelning är inte tillgänglig"
+
+msgid "GPU · Cannot start capture"
+msgstr "GPU · Kan inte starta inspelningen"
+
+msgid "GPU · Recording… Keep playing"
+msgstr "GPU · Spelar in… Fortsätt spela"
+
+msgid "GPU · Capture interrupted, check the log"
+msgstr "GPU · Inspelningen avbröts, kontrollera loggen"
+
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr "GPU · Bildrutor sparade i NxEmu Captures GPU (%1)"
+
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr "Kan inte skapa mappen för GPU-inspelningar i din hemmapp."

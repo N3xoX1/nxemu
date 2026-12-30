@@ -56,6 +56,15 @@ void Recorder::StartFromEnvironment(Tegra::MaxwellDeviceMemoryManager& smmu, uin
     if (path == nullptr || *path == '\0' || instance != nullptr) {
         return;
     }
+    const char* start = std::getenv("NXEMU_GPU_CAPTURE_START");
+    const std::string start_mode = start != nullptr ? start : "boot";
+    const bool interactive = start_mode == "interactive";
+    if (interactive) {
+        std::error_code ec;
+        if (std::filesystem::exists(std::filesystem::u8path(path), ec) || ec) {
+            return; // A game restart must not truncate an earlier capture.
+        }
+    }
     std::ofstream file{std::filesystem::u8path(path), std::ios::binary | std::ios::trunc};
     if (!file) {
         LOG_ERROR(Render, "GPU capture: cannot open {}", path);
@@ -69,8 +78,6 @@ void Recorder::StartFromEnvironment(Tegra::MaxwellDeviceMemoryManager& smmu, uin
     header.physical_size = smmu.PhysicalSize();
     header.page_bits = static_cast<uint32_t>(Tegra::MaxwellDeviceMemoryManager::PageBits());
     std::snprintf(header.build, sizeof(header.build), "%s", __DATE__ " " __TIME__);
-    const char* start = std::getenv("NXEMU_GPU_CAPTURE_START");
-    const std::string start_mode = start != nullptr ? start : "boot";
     const bool hot = !start_mode.empty() && start_mode != "boot";
     if (hot) {
         header.flags |= FlagHotStart;
@@ -79,6 +86,7 @@ void Recorder::StartFromEnvironment(Tegra::MaxwellDeviceMemoryManager& smmu, uin
 
     const uint64_t max_frames = EnvU64("NXEMU_GPU_CAPTURE_FRAMES", 600);
     instance.reset(new Recorder(smmu, std::move(file), max_frames));
+    instance->interactive = interactive;
     instance->file_bytes = sizeof(header);
     instance->output_path = path;
     std::error_code done_ec;
@@ -107,6 +115,11 @@ void Recorder::Shutdown() {
     if (instance->frame_count == 0 && !instance->finished) {
         // Startup probes also load and unload the video module before a game starts.
         LOG_INFO(Render, "GPU capture: no frame before shutdown, restarting with the next start");
+        if (instance->interactive) {
+            instance->file.close();
+            std::error_code ec;
+            std::filesystem::remove(std::filesystem::u8path(instance->output_path), ec);
+        }
     } else {
         instance->Finish();
     }
@@ -311,6 +324,9 @@ void Recorder::Finish() {
     std::vector<uint8_t>{}.swap(chunk);
     if (!file) {
         LOG_ERROR(Render, "GPU capture: failed to write {}", output_path);
+        if (interactive) {
+            std::ofstream{std::filesystem::u8path(output_path + ".error")};
+        }
         return;
     }
     LOG_INFO(Render, "GPU capture finished: {} frames, {} records, {} MiB file", frame_count,
@@ -334,7 +350,7 @@ bool Recorder::PollTrigger() {
     }
 #ifdef _WIN32
     const auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
-    if (down(VK_CONTROL) && down(VK_SHIFT) && down(VK_F12)) {
+    if (!interactive && down(VK_CONTROL) && down(VK_SHIFT) && down(VK_F12)) {
         return true;
     }
 #endif

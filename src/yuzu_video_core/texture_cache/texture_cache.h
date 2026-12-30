@@ -26,6 +26,7 @@
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/rare_readbacks.h"
+#include "yuzu_video_core/texture_cache/cpu_read_textures.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
 #include "yuzu_video_core/texture_cache/full_clear.h"
 #include "yuzu_video_core/texture_cache/image_copy_coverage.h"
@@ -338,7 +339,8 @@ Tegra::MemoryManager * TextureCache<P>::ImageGpuMemory(const ImageBase & image) 
 template <class P>
 void TextureCache<P>::CancelPendingDownloads(ImageId id)
 {
-    slot_images[id].flags &= ~ImageFlagBits::DownloadQueued;
+    slot_images[id].flags &= ~(ImageFlagBits::DownloadQueued | ImageFlagBits::AwaitsReadback);
+    std::erase(images_awaiting_readback, id);
     // The slot is erased (and may be reused) before queued downloads are processed.
     // Uncommitted copies were not recorded yet, so drop them; committed copies already
     // target the sentenced image and only need their publication skipped.
@@ -367,12 +369,13 @@ void TextureCache<P>::CancelPendingDownloads(std::span<const ImageId> ids)
     const auto listed = [ids](Common::SlotId id) {
         return std::ranges::find(ids, ImageId{id}) != ids.end();
     };
-    if (!uncommitted_downloads.empty())
+    if (!uncommitted_downloads.empty() || !images_awaiting_readback.empty())
     {
         for (const ImageId id : ids)
         {
-            slot_images[id].flags &= ~ImageFlagBits::DownloadQueued;
+            slot_images[id].flags &= ~(ImageFlagBits::DownloadQueued | ImageFlagBits::AwaitsReadback);
         }
+        std::erase_if(images_awaiting_readback, listed);
         std::erase_if(uncommitted_downloads, [&listed](const PendingDownload & download) {
             return listed(download.object_id);
         });
@@ -2688,6 +2691,11 @@ void TextureCache<P>::MarkImageCpuModified(ImageId image_id, Image& image, bool 
         image.flags |= ImageFlagBits::CpuModified;
         view_content_signal.Raise();
         ++cpu_modified_epoch;
+        if (ReadsBackForCpu() && !image.info.forced_flushed)
+        {
+            // A copy of what the GPU drew earlier must not replace what the CPU wrote.
+            CancelPendingDownloads(image_id);
+        }
     }
     if (!keep_tracked && True(image.flags & ImageFlagBits::Tracked))
     {
@@ -3292,8 +3300,8 @@ bool TextureCache<P>::HasUncommittedFlushes() const noexcept
 template <class P>
 bool TextureCache<P>::DownloadsProtected(std::span<const PendingDownload> downloads) {
 #if defined(__APPLE__)
-    // Native reads of images download them synchronously
-    return true;
+    // Native reads of images download them synchronously, but not without reactive flushing
+    return downloads.empty() || !ReadsBackForCpu();
 #else
     if (downloads.empty()) {
         return true;
@@ -3414,7 +3422,8 @@ bool TextureCache<P>::TryDownloadObservedImage(Image & image, AsyncBuffer & map,
 {
     constexpr bool enabled = OBSERVED_READBACK;
     const ImageInfo & info = image.info;
-    if (!enabled || info.type != ImageType::e2D || info.resources.levels != 1 ||
+    const bool pages_are_observed = info.forced_flushed;
+    if (!enabled || !pages_are_observed || info.type != ImageType::e2D || info.resources.levels != 1 ||
         info.resources.layers != 1 || info.size.depth != 1 || info.block.depth != 0 ||
         info.tile_width_spacing != 0 || info.num_samples != 1 ||
         info.size.width <= 0 || info.size.height <= 0 ||
@@ -3562,7 +3571,8 @@ bool TextureCache<P>::PublishObservedReadback(const ImageBase & image,
 {
     constexpr bool enabled = OBSERVED_READBACK;
     const ImageInfo & info = image.info;
-    if (!enabled || info.type != ImageType::e2D || info.resources.levels != 1 ||
+    const bool pages_are_observed = info.forced_flushed;
+    if (!enabled || !pages_are_observed || info.type != ImageType::e2D || info.resources.levels != 1 ||
         info.resources.layers != 1 || info.size.depth != 1 || info.block.depth != 0 ||
         info.tile_width_spacing != 0 || info.num_samples != 1 ||
         BytesPerBlock(info.format) != 4 || copies.size() != 1 ||
@@ -5161,6 +5171,8 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
             }
             SetImageModificationTick(new_image, overlap.modification_tick);
             new_image.gpu_write_tick = std::max(new_image.gpu_write_tick, overlap.gpu_write_tick);
+            // Deleting the overlap drops its own copy.
+            AwaitReadback(new_image, new_image_id);
         }
         if (True(overlap.flags & ImageFlagBits::Tracked))
         {
@@ -6517,13 +6529,22 @@ void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id,
     NotifyNativeImageModification(image, image_id);
     UpdateNativeReadTracking(image, image_id);
     QueuePreemptiveDownload(image, image_id);
+    AwaitReadback(image, image_id, write);
 }
 
 template <class P>
 void TextureCache<P>::QueuePreemptiveDownload(ImageBase & image, ImageId image_id)
 {
-    if (!image.info.forced_flushed ||
-        True(image.flags & (ImageFlagBits::DownloadQueued | ImageFlagBits::Remapped |
+    if (image.info.forced_flushed)
+    {
+        QueueDownload(image, image_id);
+    }
+}
+
+template <class P>
+void TextureCache<P>::QueueDownload(ImageBase & image, ImageId image_id)
+{
+    if (True(image.flags & (ImageFlagBits::DownloadQueued | ImageFlagBits::Remapped |
                             ImageFlagBits::MergedRows)) ||
         image.unswizzled_size_bytes == 0)
     {
@@ -6531,6 +6552,72 @@ void TextureCache<P>::QueuePreemptiveDownload(ImageBase & image, ImageId image_i
     }
     image.flags |= ImageFlagBits::DownloadQueued;
     uncommitted_downloads.emplace_back(PendingDownload{0, image_id});
+}
+
+template <class P>
+void TextureCache<P>::AwaitReadback(ImageBase & image, ImageId image_id, const SubresourceRange * write)
+{
+    if (!ReadsBackForCpu() || image.info.forced_flushed || image.info.num_samples > 1 ||
+        True(image.flags & ImageFlagBits::Sparse))
+    {
+        return;
+    }
+    if (False(image.flags & ImageFlagBits::AwaitsReadback))
+    {
+        image.flags |= ImageFlagBits::AwaitsReadback;
+        images_awaiting_readback.push_back(image_id);
+        image.readback_schedule.StartDrawing(frame_tick);
+    }
+    const SubresourceExtent & resources = image.info.resources;
+    const bool last_subresource = write == nullptr ||
+                                  (write->base.level + write->extent.levels >= resources.levels &&
+                                   write->base.layer + write->extent.layers >= resources.layers);
+    image.readback_schedule.Draw(frame_tick, last_subresource);
+}
+
+template <class P>
+void TextureCache<P>::QueueDownloadsForCpu()
+{
+    const auto is_overdue = [this](ImageId image_id) {
+        const ReadbackSchedule & schedule = slot_images[image_id].readback_schedule;
+        return schedule.IsOverdue() && !schedule.IsWaiting(frame_tick);
+    };
+    const std::vector<ImageId>::iterator overdue = std::ranges::find_if(images_awaiting_readback, is_overdue);
+    const ImageId oldest_overdue = overdue != images_awaiting_readback.end() ? *overdue : ImageId{};
+    const auto is_done = [this, oldest_overdue](ImageId image_id) {
+        ImageBase & image = slot_images[image_id];
+        ReadbackSchedule & schedule = image.readback_schedule;
+        if (schedule.IsWaiting(frame_tick) || !schedule.FinishedDrawingAtFence(frame_tick))
+        {
+            return false;
+        }
+        const uint64_t guest_address = device_memory.GuestAddress(image.cpu_addr);
+        const uint64_t read_hint = cpu_read_textures->LastReadHint(guest_address, image.guest_size_bytes);
+        const bool may_be_read = read_hint != CpuReadTextures::NoReadHint && image.IsSafeDownload();
+        if (may_be_read && !schedule.IsCopyDue(read_hint, frame_tick))
+        {
+            schedule.WaitUntilDue(frame_tick);
+            return false;
+        }
+        // The oldest overdue one needs no room, or newer ones could hold it up for ever.
+        if (may_be_read && !readback_budget.HasRoom(frame_tick) && image_id != oldest_overdue)
+        {
+            schedule.WaitForRoom(frame_tick);
+            return false;
+        }
+        if (may_be_read)
+        {
+            schedule.NoteCopy(read_hint);
+            readback_budget.Spend(frame_tick, image.guest_size_bytes);
+            QueueDownload(image, image_id);
+        }
+        image.flags &= ~ImageFlagBits::AwaitsReadback;
+        return true;
+    };
+    // The newest first: an image drawn once goes ahead of those the game draws all the time.
+    const std::vector<ImageId>::reverse_iterator done =
+        std::remove_if(images_awaiting_readback.rbegin(), images_awaiting_readback.rend(), is_done);
+    images_awaiting_readback.erase(images_awaiting_readback.begin(), done.base());
 }
 
 template <class P>
