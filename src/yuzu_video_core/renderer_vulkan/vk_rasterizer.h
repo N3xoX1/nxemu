@@ -82,6 +82,7 @@ public:
                               StateTracker& state_tracker_, Scheduler& scheduler_);
     ~RasterizerVulkan() override;
     void WaitForShaderBuilds() { pipeline_cache.WaitForBuilds(); }
+    void SetWaitingForScene(bool waiting) noexcept { pipeline_cache.SetWaitingForScene(waiting); }
 
     void Draw(bool is_indexed, uint32_t instance_count) override;
     bool DrawIndirect() override;
@@ -211,6 +212,8 @@ private:
 
     const Device& device;
     const bool has_dynamic_vertex_input;
+    const bool track_depth_bias_topology;
+    const VideoCommon::IR::DirtyState::Flags dynamic_mask;
     MemoryAllocator& memory_allocator;
     StateTracker& state_tracker;
     Scheduler& scheduler;

@@ -32,6 +32,7 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="simd_x64.h" />
     <ClInclude Include="address_space.h" />
     <ClInclude Include="android\java_bridge.h" />
     <ClInclude Include="common_funcs.h" />

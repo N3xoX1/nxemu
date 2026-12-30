@@ -15,6 +15,12 @@
 #include "common/asserts.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/engines/draw_manager.h"
+#include "yuzu_video_core/engines/register_changes.h"
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+#include <arm_neon.h>
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+#include <emmintrin.h>
+#endif
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/gpu_thread.h"
 #include "yuzu_video_core/host1x/syncpoint_manager.h"
@@ -441,20 +447,124 @@ void Maxwell3D::FrontWriteRun(uint32_t method, size_t count, Values && values)
 
 void Maxwell3D::PushMethodRun(uint32_t method, std::span<const CommandHeader> arguments)
 {
-    // Shadow mode changes are executable methods: the pusher ends the run before them.
-    const Regs::ShadowRamControl control = shadow_state.shadow_ram_control;
-    if (control == Regs::ShadowRamControl::Replay)
+    const size_t total = arguments.size();
+    if (total == 0)
     {
-        const uint32_t * const replayed = &shadow_state.reg_array[method];
-        FrontWriteRun(method, arguments.size(), [replayed](size_t i) { return replayed[i]; });
         return;
     }
-    if (control == Regs::ShadowRamControl::Track ||
-        control == Regs::ShadowRamControl::TrackWithFilter)
+    // Shadow mode changes are executable methods: the pusher ends the run before them.
+    const Regs::ShadowRamControl control = shadow_state.shadow_ram_control;
+    const bool replay = control == Regs::ShadowRamControl::Replay;
+    const bool track = control == Regs::ShadowRamControl::Track ||
+                       control == Regs::ShadowRamControl::TrackWithFilter;
+
+    static_assert(sizeof(CommandHeader) == sizeof(uint32_t));
+    const uint32_t* src = replay ? &shadow_state.reg_array[method]
+                                 : reinterpret_cast<const uint32_t*>(arguments.data());
+    if (track)
     {
-        std::memcpy(&shadow_state.reg_array[method], arguments.data(), arguments.size_bytes());
+        std::memcpy(&shadow_state.reg_array[method], src, total * sizeof(uint32_t));
     }
-    FrontWriteRun(method, arguments.size(), [arguments](size_t i) { return arguments[i].argument; });
+
+    uint32_t* const front = &front_regs.reg_array[method];
+    const uint8_t* const use_indices = ir_uses.indices + method;
+    const VideoCommon::IR::RegisterUse* const use_values = ir_uses.uses;
+    VideoCommon::IR::RegisterUse written = 0;
+
+    size_t i = 0;
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    for (; i + 16 <= total; i += 16)
+    {
+        uint32_t changed = Tegra::Engines::RegisterChanges::Neon(front + i, src + i);
+        while (changed)
+        {
+            const uint32_t bit = static_cast<uint32_t>(std::countr_zero(changed));
+            const size_t idx = i + bit;
+            const uint32_t value = src[idx];
+            front[idx] = value;
+            written |= use_values[use_indices[idx]];
+            if (verify_registers) [[unlikely]]
+            {
+                stream.Push(StreamRegister | (method + static_cast<uint32_t>(idx)) << 8, value);
+            }
+            changed &= changed - 1;
+        }
+    }
+    static constexpr uint32_t kLaneBits[4] = {1U, 2U, 4U, 8U};
+    const uint32x4_t lane_bits = vld1q_u32(kLaneBits);
+    for (; i + 4 <= total; i += 4)
+    {
+        const uint32x4_t eq = vceqq_u32(vld1q_u32(front + i), vld1q_u32(src + i));
+        uint32_t changed = vaddvq_u32(vandq_u32(eq, lane_bits)) ^ 0xFU;
+        while (changed)
+        {
+            const uint32_t bit = static_cast<uint32_t>(std::countr_zero(changed));
+            const size_t idx = i + bit;
+            const uint32_t value = src[idx];
+            front[idx] = value;
+            written |= use_values[use_indices[idx]];
+            if (verify_registers) [[unlikely]]
+            {
+                stream.Push(StreamRegister | (method + static_cast<uint32_t>(idx)) << 8, value);
+            }
+            changed &= changed - 1;
+        }
+    }
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+    // Inline SSE2 avoids indirect noinline calls, stack copies, and vzeroupper on 64-byte packets.
+    for (; i + 16 <= total; i += 16)
+    {
+        uint32_t changed = Tegra::Engines::RegisterChanges::Sse2(front + i, src + i);
+        while (changed)
+        {
+            const uint32_t bit = static_cast<uint32_t>(std::countr_zero(changed));
+            const size_t idx = i + bit;
+            const uint32_t value = src[idx];
+            front[idx] = value;
+            written |= use_values[use_indices[idx]];
+            if (verify_registers) [[unlikely]]
+            {
+                stream.Push(StreamRegister | (method + static_cast<uint32_t>(idx)) << 8, value);
+            }
+            changed &= changed - 1;
+        }
+    }
+    for (; i + 4 <= total; i += 4)
+    {
+        const __m128i eq = _mm_cmpeq_epi32(
+            _mm_loadu_si128(reinterpret_cast<const __m128i*>(front + i)),
+            _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i)));
+        uint32_t changed = static_cast<uint32_t>(_mm_movemask_ps(_mm_castsi128_ps(eq))) ^ 0xFU;
+        while (changed)
+        {
+            const uint32_t bit = static_cast<uint32_t>(std::countr_zero(changed));
+            const size_t idx = i + bit;
+            const uint32_t value = src[idx];
+            front[idx] = value;
+            written |= use_values[use_indices[idx]];
+            if (verify_registers) [[unlikely]]
+            {
+                stream.Push(StreamRegister | (method + static_cast<uint32_t>(idx)) << 8, value);
+            }
+            changed &= changed - 1;
+        }
+    }
+#endif
+    for (; i < total; ++i)
+    {
+        const uint32_t value = src[i];
+        if (front[i] == value)
+        {
+            continue;
+        }
+        front[i] = value;
+        written |= use_values[use_indices[i]];
+        if (verify_registers) [[unlikely]]
+        {
+            stream.Push(StreamRegister | (method + static_cast<uint32_t>(i)) << 8, value);
+        }
+    }
+    ir_dirty |= written;
 }
 
 void Maxwell3D::ConsumeSinkImpl()

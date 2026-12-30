@@ -90,7 +90,14 @@ int main(int argc, char** argv) {
         return 1;
     }
     Vulkan::vk::InstanceDispatch dispatch;
-    auto instance = Vulkan::CreateInstance(library, dispatch, VK_API_VERSION_1_1);
+#if defined(__APPLE__)
+    constexpr Core::Frontend::WindowSystemType platform = Core::Frontend::WindowSystemType::Cocoa;
+#elif defined(_WIN32)
+    constexpr Core::Frontend::WindowSystemType platform = Core::Frontend::WindowSystemType::Windows;
+#else
+    constexpr Core::Frontend::WindowSystemType platform = Core::Frontend::WindowSystemType::Headless;
+#endif
+    Vulkan::vk::Instance instance = Vulkan::CreateInstance(library, dispatch, VK_API_VERSION_1_1, platform);
     const auto devices = instance.EnumeratePhysicalDevices();
     if (devices.empty()) {
         std::fprintf(stderr, "FAIL: physical device available\n");

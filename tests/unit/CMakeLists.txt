@@ -1129,6 +1129,10 @@ if(NOT APPLE)
     nxemu_unit_test(test_engine_commands)
 endif()
 
+add_executable(test_texture_lru texture_hotpaths/lru.cpp)
+target_include_directories(test_texture_lru PRIVATE "${CMAKE_SOURCE_DIR}/src")
+nxemu_unit_test(test_texture_lru LINUX)
+
 set(_texture_hotpaths_generated "${CMAKE_CURRENT_BINARY_DIR}/texture_hotpaths")
 add_custom_command(
     OUTPUT "${_texture_hotpaths_generated}/regions.inc" "${_texture_hotpaths_generated}/pages.inc"

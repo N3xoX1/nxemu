@@ -49,6 +49,10 @@ constexpr uint32_t LazyWakeChunks = 2;
 void Scheduler::CommandChunk::ExecuteAll(vk::CommandBuffer cmdbuf,
                                          vk::CommandBuffer upload_cmdbuf) {
     Execute({cmdbuf, upload_cmdbuf});
+    if (after_submit) [[unlikely]] {
+        const SubmitCallback callback = std::exchange(after_submit, {});
+        callback();
+    }
     submit = false;
     uses_upload = false;
     frame_budget.reset();
@@ -70,9 +74,10 @@ Scheduler::Scheduler(const Device& device_, StateTracker& state_tracker_)
 Scheduler::~Scheduler() = default;
 
 uint64_t Scheduler::Flush(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
-                     std::optional<std::chrono::nanoseconds> frame_budget) {
+                     std::optional<std::chrono::nanoseconds> frame_budget,
+                     SubmitCallback after_submit) {
     // When flushing, we only send data to the worker thread; no waiting is necessary.
-    const uint64_t signal_value = SubmitExecution(signal_semaphore, wait_semaphore, frame_budget);
+    const uint64_t signal_value = SubmitExecution(signal_semaphore, wait_semaphore, frame_budget, after_submit);
     AllocateNewContext();
     return signal_value;
 }
@@ -456,7 +461,8 @@ void Scheduler::OpenWorkerUploadBuffer() {
 }
 
 uint64_t Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
-                               std::optional<std::chrono::nanoseconds> frame_budget) {
+                               std::optional<std::chrono::nanoseconds> frame_budget,
+                     SubmitCallback after_submit) {
     if (has_pending_compute) {
         FlushPendingComputeBarrier();
     }
@@ -520,7 +526,7 @@ uint64_t Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wa
         }
     };
     RecordCommand(submit, false);
-    chunk->MarkSubmit();
+    chunk->MarkSubmit(after_submit);
     chunk->frame_budget = frame_budget;
     DispatchWork();
     return signal_value;

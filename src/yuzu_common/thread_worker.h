@@ -39,11 +39,13 @@ public:
     explicit StatefulThreadWorker(size_t num_workers, std::string name, StateMaker func = {},
                                   ThreadPriority priority = ThreadPriority::Normal,
                                   size_t stack_size = 0)
-        : workers_queued{num_workers}, thread_name{std::move(name)} {
+        : workers_queued{num_workers}, desired_priority{priority}, thread_name{std::move(name)} {
         const auto lambda = [this, func, priority](std::stop_token stop_token) {
             Common::SetCurrentThreadName(thread_name.c_str());
+            ThreadPriority applied_priority = ThreadPriority::Normal;
             if (priority != ThreadPriority::Normal) {
                 Common::SetCurrentThreadPriority(priority);
+                applied_priority = priority;
             }
             {
                 [[maybe_unused]] std::conditional_t<with_state, StateType, int> state{func()};
@@ -61,6 +63,11 @@ public:
                         }
                         task = std::move(requests.front());
                         requests.pop_front();
+                    }
+                    const ThreadPriority target = desired_priority.load(std::memory_order_relaxed);
+                    if (target != applied_priority) {
+                        Common::SetCurrentThreadPriority(target);
+                        applied_priority = target;
                     }
                     if constexpr (with_state) {
                         task(&state);
@@ -84,6 +91,10 @@ public:
 
     StatefulThreadWorker& operator=(StatefulThreadWorker&&) = delete;
     StatefulThreadWorker(StatefulThreadWorker&&) = delete;
+
+    void SetPriority(ThreadPriority priority) noexcept {
+        desired_priority.store(priority, std::memory_order_relaxed);
+    }
 
     void QueueWork(Task work, bool high_priority = false) {
         {
@@ -119,6 +130,7 @@ private:
     std::atomic<size_t> work_done{};
     std::atomic<size_t> workers_stopped{};
     std::atomic<size_t> workers_queued{};
+    std::atomic<ThreadPriority> desired_priority{ThreadPriority::Normal};
     std::string thread_name;
     std::vector<StackThread> threads;
 };

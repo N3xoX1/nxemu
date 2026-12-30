@@ -1076,11 +1076,7 @@ void GraphicsPipeline::BuildIfQueued() {
 // A pipeline can be shared by several keys, so the transition is keyed explicitly.
 void GraphicsPipeline::AddTransition(GraphicsPipeline* transition,
                                      const GraphicsPipelineCacheKey& transition_key) {
-    transition_sigs.push_back(ShaderSig(transition_key));
-    transition_has_cbuf_sizes.push_back(transition_key.HasNonZeroCbufSizes() ? 1U : 0U);
-    transition_keys.push_back(transition_key);
-    transitions.push_back(transition);
-    transition_recipe_prefixes.push_back(0);
+    transitions.Add(transition_key, transition->key, transition);
 }
 
 namespace {
@@ -3103,14 +3099,21 @@ VkDescriptorSet GraphicsPipeline::WorkerDescriptorSet(const void* data, uint64_t
     cache.Begin(tick);
     boost::container::small_vector<VkWriteDescriptorSet, 8> writes;
     boost::container::small_vector<VkCopyDescriptorSet, 8> copies;
-    boost::container::small_vector<const VkDescriptorUpdateTemplateEntry*, 8> uncached;
+    struct UncachedEntry {
+        const VkDescriptorUpdateTemplateEntry* entry;
+        uint64_t hash;
+    };
+    boost::container::small_vector<UncachedEntry, 8> uncached;
     const auto bytes_for = [data](const VkDescriptorUpdateTemplateEntry& entry) {
         return std::span{static_cast<const std::byte*>(data) + entry.offset,
                          entry.descriptorCount * sizeof(DescriptorUpdateEntry)};
     };
     static_assert(sizeof(DescriptorUpdateEntry) == sizeof(VkDescriptorImageInfo));
     for (const VkDescriptorUpdateTemplateEntry& entry : large_image_entries) {
-        const std::optional<DescriptorCopyCache<VkDescriptorSet>::Source> source = cache.Find(entry.descriptorType, bytes_for(entry));
+        const std::span<const std::byte> entry_bytes = bytes_for(entry);
+        const uint64_t entry_hash = DescriptorCopyCache<VkDescriptorSet>::Hash(entry_bytes);
+        const std::optional<DescriptorCopyCache<VkDescriptorSet>::Source> source =
+            cache.Find(entry.descriptorType, entry_bytes, entry_hash);
         if (source) {
             // Both sets belong to this tick and are immutable once populated.
             // Commit() still protects the destination against in-flight reuse.
@@ -3126,7 +3129,7 @@ VkDescriptorSet GraphicsPipeline::WorkerDescriptorSet(const void* data, uint64_t
                 .descriptorCount = entry.descriptorCount,
             });
         } else {
-            uncached.push_back(&entry);
+            uncached.push_back({&entry, entry_hash});
             writes.push_back({
                 .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                 .pNext = nullptr,
@@ -3152,9 +3155,12 @@ VkDescriptorSet GraphicsPipeline::WorkerDescriptorSet(const void* data, uint64_t
     }
     // Publish only after every write/copy has completed on the host. These
     // snapshots own their bytes; the descriptor upload block can be retired.
-    for (const VkDescriptorUpdateTemplateEntry* entry : uncached) {
-        if (!cache.Find(entry->descriptorType, bytes_for(*entry))) {
-            cache.Store(entry->descriptorType, bytes_for(*entry), {set, entry->dstBinding});
+    const bool check_dups = uncached.size() > 1;
+    for (const UncachedEntry& item : uncached) {
+        const std::span<const std::byte> entry_bytes = bytes_for(*item.entry);
+        if (!check_dups || !cache.Find(item.entry->descriptorType, entry_bytes, item.hash)) {
+            cache.Store(item.entry->descriptorType, entry_bytes, item.hash,
+                        {set, item.entry->dstBinding});
         }
     }
     return set;
@@ -3263,7 +3269,8 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
         });
     }
 
-    if (!build_complete.load(std::memory_order_acquire)) {
+    const bool is_built = build_complete.load(std::memory_order_acquire);
+    if (!is_built) [[unlikely]] {
         // Completion includes failure, so a failed build cannot strand this worker.
         scheduler.Record([this](vk::CommandBuffer) {
             const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
@@ -3282,7 +3289,7 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
     }
     const bool update_rescaling{scheduler.UpdateRescaling(is_rescaling)};
     const bool bind_pipeline{scheduler.UpdateGraphicsPipeline(this)};
-    if (ScaleTrace::Active()) {
+    if (ScaleTrace::Active()) [[unlikely]] {
         std::ofstream& log = ScaleTrace::output;
         log << " SCALE_CONSTANTS down_factor=" << std::dec
             << (is_rescaling ? videoSettings.resolution_info.down_factor : 1.0f)
@@ -3334,7 +3341,6 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
         });
     }
     if (!uses_texture_table) {
-        const bool is_built = build_complete.load(std::memory_order_acquire);
         const bool update_factor{update_rescaling || bind_pipeline};
         const Shader::Backend::SPIRV::GraphicsPushConstants data =
             Shader::Backend::SPIRV::MakeGraphicsPushConstants(
