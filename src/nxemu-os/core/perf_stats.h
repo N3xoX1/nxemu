@@ -7,9 +7,11 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <memory>
 #include <mutex>
 #include <nxemu-module-spec/operating_system.h>
 #include <cstdint>
+#include "yuzu_common/frame_timing.h"
 
 namespace Core {
 
@@ -21,6 +23,8 @@ class PerfStats {
 public:
     using Clock = std::chrono::steady_clock;
 
+    explicit PerfStats(uint64_t title_id_ = 0);
+    ~PerfStats();
     void BeginSystemFrame();
     void EndSystemFrame();
     void EndGameFrame();
@@ -42,6 +46,7 @@ public:
     double GetLastFrameTimeScale() const;
 
 private:
+    const uint64_t title_id;
     mutable std::mutex object_mutex;
 
     /// Current index for writing to the perf_history array
@@ -61,6 +66,7 @@ private:
     uint32_t system_frames = 0;
     /// Cumulative number of game frames (GSP frame submissions) since last reset
     std::atomic<uint32_t> game_frames = 0;
+    std::unique_ptr<Common::GameFrameTrace<>> frame_trace;
     std::atomic<bool> measure_game_frames = false;
     std::atomic<Clock::rep> last_game_frame = 0;
     std::atomic<Clock::rep> longest_game_frame = 0;

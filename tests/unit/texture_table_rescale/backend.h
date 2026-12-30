@@ -5,6 +5,7 @@
 // Vulkan and Metal ones switch between when they are rescaled, and views remember theirs.
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -45,6 +46,10 @@ struct Runtime {
     std::vector<uint8_t> staging;
     /// Kept until the end: the cache reads them back several frames later
     std::deque<std::vector<uint8_t>> deferred_staging;
+    /// The staging pools can hand out a free buffer of the next size
+    size_t deferred_scale{1};
+    /// Handed out and not given back
+    size_t deferred_bytes{};
     uint64_t submission{1};
     uint32_t max_image_dimension{16384};
     uint64_t device_local_memory{0};
@@ -84,12 +89,15 @@ struct Runtime {
     }
     AsyncBuffer DownloadStagingBuffer(size_t size, bool deferred = false) {
         if (deferred) {
-            return {deferred_staging.emplace_back(size)};
+            deferred_bytes += std::bit_ceil(size) * deferred_scale;
+            return {deferred_staging.emplace_back(std::bit_ceil(size) * deferred_scale)};
         }
         staging.resize(size);
         return {staging};
     }
-    void FreeDeferredStagingBuffer(AsyncBuffer&) {}
+    void FreeDeferredStagingBuffer(AsyncBuffer& buffer) {
+        deferred_bytes -= buffer.mapped_span.size();
+    }
     void InsertUploadMemoryBarrier() {}
     void TransitionImageLayout(Image&) {}
     void AccelerateImageUpload(Image&, const AsyncBuffer&,

@@ -111,6 +111,18 @@
     <ClCompile Include="zstd\lib\decompress\zstd_decompress_block.c">
       <Filter>Source Files\decompress</Filter>
     </ClCompile>
+    <ClCompile Include="zstd\lib\legacy\zstd_v04.c">
+      <Filter>Source Files\decompress</Filter>
+    </ClCompile>
+    <ClCompile Include="zstd\lib\legacy\zstd_v05.c">
+      <Filter>Source Files\decompress</Filter>
+    </ClCompile>
+    <ClCompile Include="zstd\lib\legacy\zstd_v06.c">
+      <Filter>Source Files\decompress</Filter>
+    </ClCompile>
+    <ClCompile Include="zstd\lib\legacy\zstd_v07.c">
+      <Filter>Source Files\decompress</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="zstd\lib\common\allocations.h">

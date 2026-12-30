@@ -22,6 +22,7 @@
 #include "yuzu_video_core/rasterizer_interface.h"
 #include <nxemu-core/settings/identifiers.h>
 #include "yuzu_video_core/shader_notify.h"
+#include "yuzu_video_core/texture_cache/cpu_read_textures.h"
 #include "yuzu_video_core/textures/decoders.h"
 #include "common/polyfill_thread.h"
 #include "nxemu-video/video_settings.h"
@@ -220,6 +221,16 @@ struct VideoManager::Impl
         return true;
     }
 
+    void SystemReady(IFunctionHooks & functionHooks)
+    {
+        m_cpuReadTextures.reset();
+        if (Settings::AreCpuReadTexturesCopiedBack())
+        {
+            m_cpuReadTextures = std::make_shared<VideoCommon::CpuReadTextures>();
+            m_cpuReadTextures->HookFunctions(functionHooks);
+        }
+    }
+
     void EmulationStarting(void)
     {
         StopInitialization();
@@ -237,7 +248,7 @@ struct VideoManager::Impl
         m_emuWindow = nullptr;
         m_emuWindow = std::make_unique<RenderWindow>(m_window);
         m_emuWindow->UpdateCurrentFramebufferLayout(layout.width, layout.height);
-        m_gpuCore = VideoCore::CreateGPU(m_modules, *(m_emuWindow.get()), *m_host1x, EnsureDisplay());
+        m_gpuCore = VideoCore::CreateGPU(m_modules, *(m_emuWindow.get()), *m_host1x, EnsureDisplay(), m_cpuReadTextures);
         if (!m_gpuCore)
         {
             // Wake the CPU thread and let the frontend stop the launch with an error.
@@ -280,6 +291,8 @@ struct VideoManager::Impl
                 try {
                     const VideoCommon::ShaderProfile::LoadedContentDescription content = VideoCommon::ShaderProfile::DescribeLoadedContent(m_modules.Systemloader(), program_id);
                     if (!content.context.empty()) {
+                        import_request.base_version = content.provenance["base_version"].asString();
+                        import_request.update_version = content.provenance["update_version"].asString();
                         const std::filesystem::path cache = Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir) / fmt::format("{:016x}", program_id);
                         const bool modded = content.context != content.game_context;
                         g_settings->SetBool(NXCoreSetting::ShaderRecordingOff, modded);
@@ -328,6 +341,7 @@ struct VideoManager::Impl
     std::unique_ptr<Tegra::Host1x::Host1x> m_host1x;
     std::unique_ptr<RenderWindow> m_emuWindow;
     VideoCore::DisplayPtr m_display;
+    std::shared_ptr<VideoCommon::CpuReadTextures> m_cpuReadTextures;
     std::unique_ptr<Tegra::GPU> m_gpuCore;
     IRenderWindow & m_window;
     ISystemModules & m_modules;
@@ -342,6 +356,11 @@ VideoManager::VideoManager(IRenderWindow & window, ISystemModules & modules) :
 }
 
 VideoManager::~VideoManager() = default;
+
+void VideoManager::SystemReady(IFunctionHooks & functionHooks)
+{
+    impl->SystemReady(functionHooks);
+}
 
 void VideoManager::EmulationStarting()
 {

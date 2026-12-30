@@ -37,10 +37,11 @@ struct Reader
     }
     void Align(size_t to) { at = (at + to - 1) / to * to; }
 };
+constexpr uint32_t CompressionMask = 0x3f;
 std::string Unpack(std::string bytes, uint64_t size, uint32_t flags)
 {
     Check(size <= MaxDecodedResource, "Unity block size");
-    switch (flags & 0x3f)
+    switch (flags & CompressionMask)
     {
     case 0: Check(bytes.size() == size, "Unity block size"); return bytes;
     case 1: return DecodeLzma(bytes, static_cast<size_t>(size));
@@ -107,13 +108,20 @@ void BundleFiles(uint64_t size, const Read & read, const std::function<void(std:
         size_t i = static_cast<size_t>(std::upper_bound(blocks.begin(), blocks.end(), from, [](uint64_t n, const Block & b) { return n < b.start; }) - blocks.begin()) - 1;
         for (; length; ++i)
         {
-            if (i != kept)
+            const uint64_t within = from - blocks[i].start, take = std::min(length, blocks[i].size - within);
+            const bool plain = (blocks[i].flags & CompressionMask) == 0;
+            // A block stored as it is can be larger than what is read at once.
+            if (plain)
+            {
+                Check(blocks[i].stored == blocks[i].size, "Unity block size");
+                result += read(blocks[i].stored_at + within, take);
+            }
+            else if (i != kept)
             {
                 block = Unpack(read(blocks[i].stored_at, blocks[i].stored), blocks[i].size, blocks[i].flags);
                 kept = i;
             }
-            const uint64_t within = from - blocks[i].start, take = std::min(length, blocks[i].size - within);
-            result.append(block, static_cast<size_t>(within), static_cast<size_t>(take));
+            if (!plain) result.append(block, static_cast<size_t>(within), static_cast<size_t>(take));
             from += take;
             length -= take;
         }

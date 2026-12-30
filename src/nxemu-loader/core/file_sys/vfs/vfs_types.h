@@ -139,6 +139,7 @@ public:
     bool Resize(uint64_t size) override;
     uint64_t ReadBytes(uint8_t * data, uint64_t datalen, uint64_t offset) override;
     uint64_t WriteBytes(const uint8_t * data, uint64_t datalen, uint64_t offset) override;
+    bool Flush() override;
     IVirtualDirectory * ExtractRomFS() override;
     IVirtualDirectory * GetContainingDirectory() const override;
     IVirtualFile * Duplicate() override;

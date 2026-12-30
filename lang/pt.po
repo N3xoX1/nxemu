@@ -4916,3 +4916,30 @@ msgstr ""
 "O relatório permanece neste computador. Pode ajudar a corrigir o problema se o enviar com o registo, mas pode conter dados pessoais, como o seu nome de utilizador.\n"
 "\n"
 "Abrir a pasta?"
+
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr "Ctrl + Shift + G · Captura da GPU"
+
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr "GPU · Reinicie o NXEmu para uma nova captura"
+
+msgid "GPU · Resume the game before capturing"
+msgstr "GPU · Retome o jogo antes de capturar"
+
+msgid "GPU · Capture unavailable"
+msgstr "GPU · Captura indisponível"
+
+msgid "GPU · Cannot start capture"
+msgstr "GPU · Não é possível iniciar a captura"
+
+msgid "GPU · Recording… Keep playing"
+msgstr "GPU · A gravar… Continue a jogar"
+
+msgid "GPU · Capture interrupted, check the log"
+msgstr "GPU · Captura interrompida, consulte o registo"
+
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr "GPU · Fotogramas guardados em NxEmu Captures GPU (%1)"
+
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr "Não é possível criar a pasta de capturas da GPU na sua pasta pessoal."

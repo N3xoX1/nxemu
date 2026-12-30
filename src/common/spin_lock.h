@@ -27,6 +27,9 @@ public:
     SpinLock & operator=(SpinLock &&) = delete;
 
     void lock();
+    // Give up a contended acquisition when the scheduler changes its choice.
+    // The caller must still check for rescheduling after acquiring the lock.
+    [[nodiscard]] bool lock_or_cancel(const std::atomic<bool> & cancel);
     void unlock();
     [[nodiscard]] bool try_lock();
 

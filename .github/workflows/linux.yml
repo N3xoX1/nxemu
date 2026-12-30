@@ -12,7 +12,15 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    # x64 keeps the name it had before arm64 was added, for branch protection rules.
+    name: ${{ matrix.arch == 'x64' && 'build' || format('build ({0})', matrix.arch) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04, appimage: x86_64, apt-cache: apt-ubuntu-24.04-v2 }
+          - { arch: arm64, runner: ubuntu-24.04-arm, appimage: aarch64, apt-cache: apt-ubuntu-24.04-arm64-v2 }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
       CC: clang
@@ -43,9 +51,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/apt-archives
-          key: apt-ubuntu-24.04-v2-${{ github.run_id }}
+          key: ${{ matrix.apt-cache }}-${{ github.run_id }}
           restore-keys: |
-            apt-ubuntu-24.04-v2-
+            ${{ matrix.apt-cache }}-
       - name: Install build tools
         id: apt-packages
         timeout-minutes: 30
@@ -81,7 +89,7 @@ jobs:
           sudo apt-get "${apt_options[@]}" install -y "${packages[@]}"
           sudo apt-get "${apt_options[@]}" autoclean
           sudo chown -R "$(id -un)" "$archives"
-          echo "key=apt-ubuntu-24.04-v2-$(find "$archives" -maxdepth 1 -name '*.deb' -printf '%f\n' | sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "key=${{ matrix.apt-cache }}-$(find "$archives" -maxdepth 1 -name '*.deb' -printf '%f\n' | sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Save apt packages
         if: ${{ !env.ACT && github.ref == 'refs/heads/master' && steps.apt-packages.outputs.key != '' && steps.apt-packages.outputs.key != steps.apt-cache.outputs.cache-matched-key }}
         uses: actions/cache/save@v4
@@ -116,9 +124,9 @@ jobs:
             ${{ env.NXEMU_THINLTO_CACHE_DIR }}
           # Snapshots are written only on master, one per refreshing commit;
           # Cache maintenance keeps the newest one.
-          key: linux-x64-release-v1-${{ steps.toolchain.outputs.fingerprint }}-${{ github.sha }}
+          key: linux-${{ matrix.arch }}-release-v1-${{ steps.toolchain.outputs.fingerprint }}-${{ github.sha }}
           restore-keys: |
-            linux-x64-release-v1-${{ steps.toolchain.outputs.fingerprint }}-
+            linux-${{ matrix.arch }}-release-v1-${{ steps.toolchain.outputs.fingerprint }}-
       - name: Reset compiler cache statistics
         working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
         run: |
@@ -173,7 +181,7 @@ jobs:
       # Before the packages, which then ship without the line tables.
       - name: Package symbols
         working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
-        run: bash src/script/package_symbols.sh NxEmu-linux-x64
+        run: bash src/script/package_symbols.sh NxEmu-linux-${{ matrix.arch }}
       - name: Package
         working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
         run: |
@@ -182,17 +190,17 @@ jobs:
           mkdir -p build/package/mods
           cp -a external/nxemu-switch-mods/*\] build/package/mods/
           # The executable loads SDL by its soname, beside it.
-          tar -C bin/x64/Release --dereference -czf package/NxEmu-linux-x64.tar.gz nxemu libSDL3.so.0 nxemu.lang modules ui -C ../../../config game_defaults.json -C ../build/package mods
-          tar -tzf package/NxEmu-linux-x64.tar.gz game_defaults.json
+          tar -C bin/${{ matrix.arch }}/Release --dereference -czf package/NxEmu-linux-${{ matrix.arch }}.tar.gz nxemu libSDL3.so.0 nxemu.lang modules ui -C ../../../config game_defaults.json -C ../build/package mods
+          tar -tzf package/NxEmu-linux-${{ matrix.arch }}.tar.gz game_defaults.json
       - name: Package AppImage from the existing Release build
         working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
         run: |
           bash src/script/build-appimage.sh --skip-build
-          cp build/appimage/NxEmu-x86_64.AppImage package/
+          cp build/appimage/NxEmu-${{ matrix.appimage }}.AppImage package/
       - name: Check AppImage contents and runtime dependencies
         working-directory: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}
         run: |
-          image="$PWD/package/NxEmu-x86_64.AppImage"
+          image="$PWD/package/NxEmu-${{ matrix.appimage }}.AppImage"
           check_dir=$(mktemp -d)
           trap 'rm -rf "$check_dir"' EXIT
           cd "$check_dir"
@@ -219,13 +227,13 @@ jobs:
           done
       - uses: actions/upload-artifact@v4
         with:
-          name: NxEmu-linux-x64
+          name: NxEmu-linux-${{ matrix.arch }}
           path: |
-            ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}/package/NxEmu-linux-x64.tar.gz
-            ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}/package/NxEmu-x86_64.AppImage
+            ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}/package/NxEmu-linux-${{ matrix.arch }}.tar.gz
+            ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}/package/NxEmu-${{ matrix.appimage }}.AppImage
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: NxEmu-linux-x64-symbols
-          path: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}/package/NxEmu-linux-x64-symbols.tar.gz
+          name: NxEmu-linux-${{ matrix.arch }}-symbols
+          path: ${{ env.NXEMU_LOCAL_WORKSPACE || github.workspace }}/package/NxEmu-linux-${{ matrix.arch }}-symbols.tar.gz
           if-no-files-found: error

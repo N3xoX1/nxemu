@@ -439,12 +439,15 @@ enum : uint32_t
 };
 
 // source is the cheat file's owner (its mod folder); master codes are not listed.
-using CheatEntryVisitor = void (*)(uint32_t id, const char * source, const char * name, bool enabled, void * context);
+typedef void (*CheatEntryVisitor)(uint32_t id, const char * source, const char * name, bool enabled, void * context);
+
+enum : uint32_t
+{
+    CHEAT_FILE_TEXT_MAX_BATCH_BYTES = 8 * 1024 * 1024,
+};
 
 struct CheatFileText
 {
-    static constexpr uint32_t MaxBatchBytes = 8 * 1024 * 1024;
-
     const char * name;
     const char * text;
     uint32_t size;

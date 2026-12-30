@@ -1164,7 +1164,7 @@ GraphicsPipeline* PipelineCache::LookupGraphicsPipeline() {
 
 ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::ComputeCommand& command) {
     if (progressive_warmup) progressive_warmup->PublishReady();
-    const ShaderInfo* const shader{ComputeShader(command)};
+    const std::shared_ptr<const ShaderInfo> shader{ComputeShader(command)};
     if (!shader) {
         return nullptr;
     }
@@ -1188,7 +1188,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
         return pipeline;
     };
     const auto checked = [&] {
-        return synthetic_compute.empty() || CheckSyntheticCompute(command, key, shader);
+        return synthetic_compute.empty() || CheckSyntheticCompute(command, key, shader.get());
     };
     if(const ComputeCache::iterator found=compute_cache.find(key);found!=compute_cache.end() && checked())return recorded(found->second.get());
     if (progressive_warmup) {
@@ -1196,13 +1196,13 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
         if (const ComputeCache::iterator found = compute_cache.find(key); found != compute_cache.end() && checked())
             return recorded(found->second.get());
     }
-    if(ComputePipeline* reused=TryReuseCompute(command, key, shader))return recorded(reused);
+    if(ComputePipeline* reused=TryReuseCompute(command, key, shader.get()))return recorded(reused);
     const auto [pair, is_new]{compute_cache.try_emplace(key)};
     std::unique_ptr<ComputePipeline>& pipeline{pair->second};
     if (!is_new) {
         return recorded(pipeline.get());
     }
-    pipeline = CreateComputePipeline(command, key, shader);
+    pipeline = CreateComputePipeline(command, key, shader.get());
     return recorded(pipeline.get());
 }
 
@@ -1742,6 +1742,9 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
         }
         return true;
     };
+    // The shaders in the game's files are of use only where the driver or our cache keeps them.
+    const bool prepares_game_shaders = import && import->loader && !game_context.empty() && (driver_keeps_pipelines || use_vulkan_pipeline_cache);
+    const VideoCommon::ShaderProfile::GameVersion game_version{std::string(game_context), import ? import->base_version : std::string{}, import ? import->update_version : std::string{}};
     if (!import_path.empty()) {
         try {
             profile_progress(VideoCore::LoadCallbackStage::ReadProfile,0,0);
@@ -1768,7 +1771,19 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
                 std::filesystem::u8path(path), std::filesystem::u8path(root), title_id, &unresolved_count,
                 state.timings.get(), [&](size_t done, size_t total) {
                     return profile_progress(VideoCore::LoadCallbackStage::ReadProfile, done, total);
-                }, &import_report, capture_context, &existing_recipes, &available_programs, true, find_missing);
+                }, &import_report, capture_context, &existing_recipes, &available_programs, true, find_missing, false, prepares_game_shaders);
+            if(import_report.searched) {
+                // The rest of the file is what a search of the game would find: kept for the start that compiles it.
+                try {
+                    const std::string bytes=ReadLimitedFile(std::filesystem::u8path(path),VideoCommon::ShaderProfile::MaxProfileFileBytes);
+                    if(VideoCommon::ShaderProfile::HoldsSearch(VideoCommon::ShaderProfile::Unpack(bytes),title_id,game_version,VideoCommon::ShaderProfile::SearchMethod)) {
+                        std::filesystem::create_directories(VideoCommon::ShaderProfile::ImportedDirectory(base_dir));
+                        VideoCommon::ShaderProfile::Publish(VideoCommon::ShaderProfile::ImportedSearchPath(base_dir),bytes);
+                    }
+                } catch(const std::exception& error) {
+                    LOG_WARNING(Render_Vulkan,"The game will be searched for shaders: {}",error.what());
+                }
+            }
             state.build_stage=VideoCore::LoadCallbackStage::BuildProfile;
             profile_progress(VideoCore::LoadCallbackStage::ImportProfile,0,recipes.size());
             // Validate every guest projection before queueing work or appending local records.
@@ -2400,9 +2415,8 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
         try { PublishMetadata(VideoCommon::ShaderProfile::ImportStatusPath(base_dir),status); }
         catch(const std::exception& e) { LOG_WARNING(Render_Vulkan,"Cannot publish community warmup completion: {}",e.what()); }
     }
-    // The first time this game starts with this driver, its other shaders come from its files. They
-    // are of use only where the driver or our cache keeps them.
-    if (import && import->loader && (driver_keeps_pipelines || use_vulkan_pipeline_cache) && !stop_loading.stop_requested()) {
+    // The first time this game starts with this driver, its other shaders come from its files.
+    if (prepares_game_shaders && !stop_loading.stop_requested()) {
         VideoCommon::ShaderProfile::StaticOrderOptions priority;
         lock.lock();
         for (const auto& [key, pipeline] : graphics_cache) {
@@ -2424,6 +2438,14 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
             .threads = GetTotalPipelineWorkers(device),
             .priority = std::move(priority),
             .compile = [this](const VideoCommon::ShaderProfile::Recipe& recipe) { return BuildAndDrop(recipe); },
+            .known = [path = VideoCommon::ShaderProfile::ImportedSearchPath(base_dir), title_id, game_version](
+                         const VideoCommon::ShaderProfile::ActiveGameFiles& files, const VideoCommon::ShaderProfile::ResourceProgress& progress,
+                         const std::atomic<bool>* playing) -> std::vector<VideoCommon::ShaderProfile::FoundRecipe> {
+                if (!std::filesystem::exists(path)) return {};
+                return VideoCommon::ShaderProfile::ReadSearched(
+                    VideoCommon::ShaderProfile::Unpack(ReadLimitedFile(path, VideoCommon::ShaderProfile::MaxProfileFileBytes)),
+                    VideoCommon::ShaderProfile::OpenGameContents(files, title_id, playing), title_id, game_version, VideoCommon::ShaderProfile::SearchMethod, progress);
+            },
             .save = [this] {
                 return driver_keeps_pipelines ||
                        SerializeVulkanPipelineCache(vulkan_pipeline_cache_filename, vulkan_pipeline_cache, CACHE_VERSION);
@@ -3473,7 +3495,7 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     const ShaderInfo* shader) {
     const GPUVAddr program_base{qmd.program_base};
     ComputeEnvironment env{qmd, *gpu_memory, program_base, qmd.program_start};
-    env.SetCachedSize(shader->size_bytes);
+    env.SetCachedCode(shader->code, shader->size_bytes);
 
     main_pools.ReleaseContents();
     std::unique_ptr<ComputePipeline> pipeline{CreateComputePipeline(main_pools, key, env, nullptr, true)};
@@ -3502,10 +3524,10 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::BuildGraphicsNumericVariant(
 
 std::unique_ptr<ComputePipeline> PipelineCache::BuildComputeNumericVariant(
     const ComputePipelineCacheKey& key, const VideoCommon::IR::ComputeCommand& command) {
-    const ShaderInfo* const shader{ComputeShader(command)};
+    const std::shared_ptr<const ShaderInfo> shader{ComputeShader(command)};
     ComputeEnvironment env{command, *gpu_memory, command.program_base, command.program_start};
     if (shader) {
-        env.SetCachedSize(shader->size_bytes);
+        env.SetCachedCode(shader->code, shader->size_bytes);
     }
     main_pools.ReleaseContents();
     return CreateComputePipeline(main_pools, key, env, nullptr, false, nullptr, true);

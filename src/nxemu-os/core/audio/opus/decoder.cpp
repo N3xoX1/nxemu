@@ -22,6 +22,11 @@ OpusPacketHeader ReverseHeader(OpusPacketHeader header) {
     out.final_range = Common::swap32(header.final_range);
     return out;
 }
+
+bool IsValidSampleRate(uint32_t sample_rate) {
+    return sample_rate == 8'000 || sample_rate == 12'000 || sample_rate == 16'000 ||
+           sample_rate == 24'000 || sample_rate == 48'000;
+}
 } // namespace
 
 OpusDecoder::OpusDecoder(Core::System& system_, HardwareOpus& hardware_opus_)
@@ -35,6 +40,9 @@ OpusDecoder::~OpusDecoder() {
 
 Result OpusDecoder::Initialize(const OpusParametersEx& params,
                                Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size) {
+    R_UNLESS(params.channel_count == 1 || params.channel_count == 2, ResultInvalidOpusChannelCount);
+    R_UNLESS(IsValidSampleRate(params.sample_rate), ResultInvalidOpusSampleRate);
+
     auto frame_size{params.use_large_frame_size ? 5760 : 1920};
     // The guest buffer can be smaller than the decoder state (GetWorkBufferSizeExEx leaves it
     // out), so the host buffer holds the decode object, the input and the output frame.
@@ -72,8 +80,22 @@ Result OpusDecoder::Initialize(const OpusParametersEx& params,
 
 Result OpusDecoder::Initialize(const OpusMultiStreamParametersEx& params,
                                Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size) {
+    R_UNLESS(params.channel_count > 0 && params.channel_count <= OpusStreamCountMax,
+             ResultInvalidOpusChannelCount);
+    R_UNLESS(IsValidSampleRate(params.sample_rate), ResultInvalidOpusSampleRate);
+    R_UNLESS(params.total_stream_count > 0 && params.total_stream_count <= params.channel_count &&
+                 params.stereo_stream_count <= params.total_stream_count &&
+                 params.total_stream_count + params.stereo_stream_count <= params.channel_count,
+             ResultInvalidOpusSampleRate);
+
     auto frame_size{params.use_large_frame_size ? 5760 : 1920};
-    shared_buffer_size = transfer_memory_size;
+    // As above, the host buffer has to hold the decode object, the input and the output frame.
+    const uint64_t required_size{
+        hardware_opus.GetWorkBufferSizeForMultiStream(params.total_stream_count,
+                                                      params.stereo_stream_count) +
+        Common::AlignUp(1500ull * params.total_stream_count, 64u) +
+        Common::AlignUp((frame_size * params.channel_count) / (48'000 / params.sample_rate), 64)};
+    shared_buffer_size = (std::max)(transfer_memory_size, required_size);
     shared_buffer = std::make_unique<uint8_t[]>(shared_buffer_size);
     shared_memory_mapped = true;
 
@@ -131,7 +153,9 @@ Result OpusDecoder::DecodeInterleaved(uint32_t* out_data_size, uint64_t* out_tim
                                           channel_count, in_data.data(), header.size,
                                           shared_buffer.get(), time_taken, reset));
 
-    std::memcpy(output_data.data(), out_data.data(), out_samples * channel_count * sizeof(int16_t));
+    const uint64_t out_size{uint64_t{out_samples} * channel_count * sizeof(int16_t)};
+    R_UNLESS(out_size <= output_data.size_bytes(), ResultBufferTooSmall);
+    std::memcpy(output_data.data(), out_data.data(), out_size);
 
     *out_data_size = header.size + sizeof(OpusPacketHeader);
     *out_sample_count = out_samples;
@@ -177,7 +201,9 @@ Result OpusDecoder::DecodeInterleavedForMultiStream(uint32_t* out_data_size, uin
         out_samples, out_data.data(), out_data.size_bytes(), channel_count, in_data.data(),
         header.size, shared_buffer.get(), time_taken, reset));
 
-    std::memcpy(output_data.data(), out_data.data(), out_samples * channel_count * sizeof(int16_t));
+    const uint64_t out_size{uint64_t{out_samples} * channel_count * sizeof(int16_t)};
+    R_UNLESS(out_size <= output_data.size_bytes(), ResultBufferTooSmall);
+    std::memcpy(output_data.data(), out_data.data(), out_size);
 
     *out_data_size = header.size + sizeof(OpusPacketHeader);
     *out_sample_count = out_samples;

@@ -24,7 +24,7 @@ struct JpegOutput {
 
 void WriteJpeg(void* context, void* bytes, int count) {
     auto& output = *static_cast<JpegOutput*>(context);
-    if (count < 0 || static_cast<size_t>(count) > ApplicationControlData::MaxIconSize - output.bytes.size()) {
+    if (count < 0 || static_cast<size_t>(count) > APPLICATION_CONTROL_DATA_MAX_ICON_SIZE - output.bytes.size()) {
         output.overflow = true;
         return;
     }
@@ -78,10 +78,10 @@ bool ResizeIcon(std::span<const uint8_t> input, std::vector<uint8_t>& output) {
 LoaderResultStatus WriteApplicationControlData(std::span<const uint8_t> data,
     std::span<uint8_t> output, bool modern, bool resize_icon, ControlDataResponse& response) {
     response = {};
-    if (data.size() < ApplicationControlData::NacpSize || data.size() > ApplicationControlData::MaxSize) {
+    if (data.size() < APPLICATION_CONTROL_DATA_NACP_SIZE || data.size() > APPLICATION_CONTROL_DATA_MAX_SIZE) {
         return LoaderResultStatus::ErrorNoControl;
     }
-    auto icon = data.subspan(ApplicationControlData::NacpSize);
+    auto icon = data.subspan(APPLICATION_CONTROL_DATA_NACP_SIZE);
     // The modern success flags follow Eden's existing compatibility contract. Do not
     // return them when the icon is absent or its requested conversion failed.
     if (modern && icon.empty()) {
@@ -94,14 +94,14 @@ LoaderResultStatus WriteApplicationControlData(std::span<const uint8_t> data,
         }
         icon = resized;
     }
-    const auto size = ApplicationControlData::NacpSize + icon.size();
+    const auto size = APPLICATION_CONTROL_DATA_NACP_SIZE + icon.size();
     if (output.size() < size) {
         return LoaderResultStatus::ErrorBufferTooSmall;
     }
     // Validate everything before touching the guest's output. Never truncate JPEG data.
-    std::memcpy(output.data(), data.data(), ApplicationControlData::NacpSize);
+    std::memcpy(output.data(), data.data(), APPLICATION_CONTROL_DATA_NACP_SIZE);
     if (!icon.empty()) {
-        std::memcpy(output.data() + ApplicationControlData::NacpSize, icon.data(), icon.size());
+        std::memcpy(output.data() + APPLICATION_CONTROL_DATA_NACP_SIZE, icon.data(), icon.size());
     }
     std::fill(output.begin() + size, output.end(), 0);
     response.actual_size = static_cast<uint32_t>(size);

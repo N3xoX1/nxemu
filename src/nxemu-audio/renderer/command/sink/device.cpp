@@ -103,24 +103,38 @@ void DeviceSinkCommand::Process(const CommandListProcessor & processor)
 
     const std::span<const int32_t> sample_buffer_{processor.WorkbufferAt<int32_t>(sample_buffer), sample_buffer_count};
     std::array<int16_t, TargetSampleCount * MaxChannels> samples{};
-    if (input_count == 2)
+    // An input comes from the game: it can be negative, or past the end of the samples. Such a channel stays silent.
+    const auto channel_samples = [&](uint32_t channel) -> const int32_t * {
+        const int64_t offset{static_cast<int64_t>(inputs[channel]) * static_cast<int64_t>(out_buffer.frames)};
+        if (offset < 0 || static_cast<uint64_t>(offset) + out_buffer.frames > sample_buffer_.size())
+        {
+            return nullptr;
+        }
+        return sample_buffer_.data() + offset;
+    };
+    const int32_t * const first{input_count == 1 || input_count == 2 ? channel_samples(0) : nullptr};
+    const int32_t * const second{input_count == 2 ? channel_samples(1) : nullptr};
+    if (first && second)
     {
-        ClampInterleaveStereo(samples.data(), sample_buffer_.data() + inputs[0] * out_buffer.frames,
-                              sample_buffer_.data() + inputs[1] * out_buffer.frames, out_buffer.frames);
+        ClampInterleaveStereo(samples.data(), first, second, out_buffer.frames);
     }
-    else if (input_count == 1)
+    else if (first && input_count == 1)
     {
-        ClampPackMono(samples.data(), sample_buffer_.data() + inputs[0] * out_buffer.frames, out_buffer.frames);
+        ClampPackMono(samples.data(), first, out_buffer.frames);
     }
     else
     {
         for (uint32_t channel = 0; channel < input_count; channel++)
         {
-            const uint64_t offset{inputs[channel] * out_buffer.frames};
+            const int32_t * const source{channel_samples(channel)};
+            if (!source)
+            {
+                continue;
+            }
 
             for (uint32_t index = 0; index < out_buffer.frames; index++)
             {
-                samples[index * input_count + channel] = static_cast<int16_t>(std::clamp(sample_buffer_[offset + index], min, max));
+                samples[index * input_count + channel] = static_cast<int16_t>(std::clamp(source[index], min, max));
             }
         }
     }

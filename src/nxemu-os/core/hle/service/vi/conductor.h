@@ -42,6 +42,7 @@ public:
 private:
     void ProcessVsync();
     void VsyncThread(std::stop_token token);
+    int64_t ScheduleNextFrame();
     int64_t GetNextTicks() const;
 
 private:

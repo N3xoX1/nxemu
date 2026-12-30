@@ -211,6 +211,16 @@ if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
     endif()
     nxemu_unit_test(test_dynarmic_side_exits LINUX)
 
+    # Vector arithmetic, min/max and compares: NaNs, signed zeros, denormals and the invalid flag.
+    add_executable(test_dynarmic_vector_fp dynarmic_vector_fp/jit.cpp
+        $<TARGET_OBJECTS:nxemu-cpu>)
+    target_include_directories(test_dynarmic_vector_fp PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_dynarmic_vector_fp PRIVATE common yuzu_common module_common fmt merry::mcl)
+    if(ARCHITECTURE_x86_64)
+        target_link_libraries(test_dynarmic_vector_fp PRIVATE ${_cpu_x64_libs})
+    endif()
+    nxemu_unit_test(test_dynarmic_vector_fp LINUX)
+
     # Returns, vector pairs, barriers, masks, linked blocks and exclusives through the emitted code.
     add_executable(test_dynarmic_codegen dynarmic_codegen/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
@@ -409,6 +419,25 @@ target_include_directories(test_parallel_unswizzle PRIVATE "${CMAKE_SOURCE_DIR}/
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
 target_link_libraries(test_parallel_unswizzle PRIVATE nxemu_test_support common fmt::fmt Threads::Threads)
 nxemu_unit_test(test_parallel_unswizzle)
+
+add_executable(test_block_linear_swizzle block_linear_swizzle/swizzle.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/textures/decoders.cpp")
+target_include_directories(test_block_linear_swizzle PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_block_linear_swizzle PRIVATE nxemu_test_support common fmt::fmt Threads::Threads)
+nxemu_unit_test(test_block_linear_swizzle)
+
+add_executable(test_texture_fast_blocks texture_fast_blocks/blocks.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/textures/workers.cpp")
+target_include_directories(test_texture_fast_blocks PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_texture_fast_blocks PRIVATE nxemu_test_support common yuzu_common stb::headers
+    stb_dxt fmt::fmt Threads::Threads)
+# Most random blocks are malformed: the plain decoder must give its error color, not stop
+target_compile_definitions(test_texture_fast_blocks PRIVATE NDEBUG)
+nxemu_unit_test(test_texture_fast_blocks)
 
 add_executable(test_lock_both lock_both/lock_both.cpp)
 target_include_directories(test_lock_both PRIVATE "${CMAKE_SOURCE_DIR}/src")

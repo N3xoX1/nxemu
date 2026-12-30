@@ -871,6 +871,7 @@ bool UiPresenter::CreateSwapchain(uint32_t width, uint32_t height)
     m_swapchain = swapchain;
     m_swapchainFormat = format.format;
     m_swapchainExtent = extent;
+    m_swapchainRequest = {width, height};
     m_swapchainStale = false;
 
     VkFormatProperties properties{};
@@ -997,6 +998,13 @@ VkCommandBuffer UiPresenter::BeginFrame(uint32_t width, uint32_t height, VkImage
     if ((m_targetExtent.width != width || m_targetExtent.height != height) && !CreateTarget(width, height))
     {
         return VK_NULL_HANDLE;
+    }
+
+    // A Wayland surface has no size of its own, so the driver may never report a resized window:
+    // the old images would then be stretched to the new size.
+    if (m_swapchainRequest.width != width || m_swapchainRequest.height != height)
+    {
+        m_swapchainStale = true;
     }
 
     bool acquired = false;

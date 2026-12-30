@@ -241,6 +241,8 @@ nxinterface IVirtualFile
     virtual bool Resize(uint64_t size) = 0;
     virtual uint64_t ReadBytes(uint8_t * data, uint64_t datalen, uint64_t offset) = 0;
     virtual uint64_t WriteBytes(const uint8_t * data, uint64_t datalen, uint64_t offset) = 0;
+    // Returns whether the host accepted every write made so far
+    virtual bool Flush() = 0;
     virtual IVirtualDirectory * ExtractRomFS() = 0;
     virtual IVirtualDirectory * GetContainingDirectory() const = 0;
     virtual IVirtualFile * Duplicate() = 0;
@@ -410,13 +412,12 @@ struct ActiveProgramContent
     char code_mods[65]{}; // hash of the enabled ExeFS patches and cheats, empty without any
 };
 
-namespace ApplicationControlData {
-
-inline constexpr uint32_t NacpSize = 0x4000;
-inline constexpr uint32_t MaxIconSize = 0x20000;
-inline constexpr uint32_t MaxSize = NacpSize + MaxIconSize;
-
-} // namespace ApplicationControlData
+enum : uint32_t
+{
+    APPLICATION_CONTROL_DATA_NACP_SIZE = 0x4000,
+    APPLICATION_CONTROL_DATA_MAX_ICON_SIZE = 0x20000,
+    APPLICATION_CONTROL_DATA_MAX_SIZE = APPLICATION_CONTROL_DATA_NACP_SIZE + APPLICATION_CONTROL_DATA_MAX_ICON_SIZE,
+};
 
 nxinterface ISystemloader
 {

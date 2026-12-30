@@ -61,6 +61,12 @@ static std::function<void(BlockOfCode&)> GenRCP(const A64::UserConfig& conf) {
     };
 }
 
+/// Test variant bit 524288: only the SSE2 every x64 host has, for tests of the code hosts without
+/// AVX and the like get
+static HostFeature AllowedHostFeatures(const A64::UserConfig& conf) {
+    return (conf.test_variant & 524288) != 0 ? HostFeature{} : ~HostFeature{};
+}
+
 static Optimization::PolyfillOptions GenPolyfillOptions(const BlockOfCode& code) {
     return Optimization::PolyfillOptions{
         .sha256 = !code.HasHostFeature(HostFeature::SHA),
@@ -88,7 +94,7 @@ struct SharedCodeCache {
 
     SharedCodeCache(Jit* jit, const UserConfig& conf, CodePtr (*lookup_block)(void*))
             : conf(conf)
-            , block_of_code(GenRunCodeCallbacks(conf.callbacks, lookup_block, nullptr, conf), JitStateInfo{A64JitState{}}, conf.code_cache_size, GenRCP(conf))
+            , block_of_code(GenRunCodeCallbacks(conf.callbacks, lookup_block, nullptr, conf), JitStateInfo{A64JitState{}}, conf.code_cache_size, GenRCP(conf), AllowedHostFeatures(conf))
             , emitter(block_of_code, conf, jit)
             , polyfill_options(GenPolyfillOptions(block_of_code)) {}
 

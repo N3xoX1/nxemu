@@ -166,9 +166,8 @@ void CheckIoStore() {
     CheckDamaged(files, 150);
 }
 
-GameFiles Pak() {
-    const auto text = [](const std::string & value) { return Number(value.size() + 1, 4) + value + '\0'; };
-    // The shaders of an archive, one compressed.
+// A .ushaderbytecode file, one of its shaders compressed.
+std::string ShaderArchive() {
     std::string code, entries;
     for (const auto & [shader, compressed] : {std::pair(VertexA, false), std::pair(FragmentB, true), std::pair(VertexB, false), std::pair(FragmentA, false)}) {
         const std::string stored = compressed ? Lz4(shader) : shader;
@@ -181,8 +180,11 @@ GameFiles Pak() {
     archive += Number(4, 4) + entries + Number(0, 4);
     archive += Number(4, 4);
     for (const uint64_t index : {0, 3, 2, 1}) archive += Number(index, 4);
-    archive += code;
+    return archive + code;
+}
 
+GameFiles Pak() {
+    const auto text = [](const std::string & value) { return Number(value.size() + 1, 4) + value + '\0'; };
     std::string pak = "pak data", encoded;
     const auto add = [&](const std::string & bytes, bool compressed) {
         const size_t at = encoded.size();
@@ -194,7 +196,7 @@ GameFiles Pak() {
         return at;
     };
     std::string folders = Number(1, 4) + text("Game/Content/") + Number(2, 4);
-    const size_t first = add(archive, true);
+    const size_t first = add(ShaderArchive(), true);
     folders += text("ShaderArchive-Game.ushaderbytecode") + Number(first, 4);
     folders += text("sound.bank") + Number(add("noise", false), 4);
     const size_t folders_at = pak.size();
@@ -210,6 +212,46 @@ GameFiles Pak() {
 void CheckPak() {
     CheckMaterials(Search(Pak()));
     CheckDamaged(Pak(), 150);
+}
+
+// A pak that encrypts the list of its files: its archives are found by the entries before each file.
+GameFiles PakWithoutIndex(const std::string & archive) {
+    std::string pak;
+    const auto add = [&](const std::string & stored, uint32_t blocks, bool encrypted, size_t alignment) {
+        pak.resize((pak.size() + alignment - 1) / alignment * alignment, '\0');
+        const size_t header = 53 + (blocks ? 4 + 16 * blocks : 0);
+        std::string entry = Number(0, 8) + Number(stored.size(), 8) + Number(stored.size(), 8) + Number(blocks ? 1 : 0, 4) + std::string(20, 'h');
+        if (blocks) entry += Number(blocks, 4);
+        for (uint32_t i = 0; i < blocks; ++i) entry += Number(header, 8) + Number(header + stored.size(), 8);
+        pak += entry + static_cast<char>(encrypted) + Number(blocks ? 65536 : 0, 4) + stored;
+        if (encrypted) pak.resize(pak.size() + (16 - stored.size() % 16) % 16, 'e');
+    };
+    add("a sound", 0, false, 16);
+    add("compressed", 2, false, 16);
+    add(archive, 0, true, 16); // encrypted: not opened
+    add("", 0, false, 16);
+    pak.append(100, '\0');
+    add("after a gap", 0, false, 16);
+    add("right after", 0, false, 1);
+    add(archive, 0, false, 16);
+    const size_t index_at = pak.size();
+    pak.append(200, 'e');
+    std::string footer(221, '\0');
+    footer[16] = 1;
+    Put(footer, 17, 0x5A6F12E1, 4); Put(footer, 21, 11, 4); Put(footer, 25, index_at, 8); Put(footer, 33, 200, 8);
+    return {{"/Paks/game.pak", pak + footer}};
+}
+void CheckPakWithoutIndex() {
+    const GameFiles files = PakWithoutIndex(ShaderArchive());
+    CheckMaterials(Search(files));
+    CheckDamaged(files, 400);
+    // Without an archive, or with bytes that are no entry, it is searched as any other file.
+    GameFiles other = PakWithoutIndex(std::string(3, '\0') + VertexA); // at a multiple of 4
+    HarvestReport report = Search(other);
+    Require(report.errors.empty() && Holds(report, VertexA), "pak without an archive");
+    other[0].second[53 + 7 + 4] = 'x';
+    report = Search(other);
+    Require(report.errors.size() == 1 && Holds(report, VertexA), "pak with bytes between its files");
 }
 
 void CheckVzip() {
@@ -500,7 +542,7 @@ GameFiles Idcl() {
     const std::vector<std::string> texts{"image", "art/a.tga", "renderProgResource", "water", "bad"};
     struct Entry { size_t type, name; std::string stored; size_t size; int method; };
     const std::string pair = VertexA + FragmentA;
-    const std::vector<Entry> list{{0, 1, VertexB, VertexB.size(), 0}, {2, 3, "\xcc\x06" + pair, pair.size(), 2}, {2, 3, FragmentB, FragmentB.size(), 0}};
+    const std::vector<Entry> list{{0, 1, VertexB, VertexB.size(), 0}, {2, 3, "\xcc\x06" + pair, pair.size(), 2}, {2, 3, FragmentB, FragmentB.size(), 0}, {2, 3, "", FragmentB.size(), 2}}; // the last one has no bytes here
     std::string entries, names = Number(texts.size(), 8), chars, indices, data;
     for (const std::string & text : texts) { names += Number(chars.size(), 8); chars += text + '\0'; }
     const size_t names_at = 0x7c + list.size() * 0x90, indices_at = names_at + names.size() + chars.size(), data_at = indices_at + 4 + list.size() * 16;
@@ -629,9 +671,9 @@ void CheckDatNames() {
         const std::map<std::string, std::map<std::string, size_t>>::const_iterator pair = report.neighbours.find(KeyOf(report, FragmentA));
         Require(pair != report.neighbours.end() && pair->second.contains(vertex) && pair->second.at(vertex) == 0, "pair by name");
     }
-    const std::vector<DatMember> members = DatMembers(Dat({{"VS_Cns_X.vso", "1"}, {"filter_ps.pso", "23"}, {"vs.vso", ""}}));
+    const std::vector<NamedMember> members = NamedMembers(Dat({{"VS_Cns_X.vso", "1"}, {"filter_ps.pso", "23"}, {"vs.vso", ""}}));
     Require(members.size() == 3 && members[0].name == "cns_x" && members[1].name == "filter" && members[1].size == 2 && members[2].name.empty(), "DAT names");
-    Require(DatMembers("DAT").empty() && DatMembers(std::string("DAT\0\xff\xff\xff\xff", 8) + std::string(24, '\xff')).empty(), "damaged DAT");
+    Require(NamedMembers("DAT").empty() && NamedMembers(std::string("DAT\0\xff\xff\xff\xff", 8) + std::string(24, '\xff')).empty(), "damaged DAT");
 }
 
 // Files made of several zstd frames, with zero bytes between them.
@@ -650,7 +692,144 @@ void CheckZstdFrames() {
     CheckDamaged({{"/init.data", file}}, 150);
 }
 
+// Level-5's archive: a file of shaders in a frame of zstd 0.4, whose members have names.
+GameFiles Vfs() {
+    const std::string names = std::string("water\0", 6) + Big(28, 4) + std::string("sky\0", 4) + Big(28 + 1024, 4);
+    std::string pack = std::string("PACK\1\0", 6) + Big(2, 2) + names;
+    pack.resize(28, '\0');
+    pack += VertexA + FragmentA + VertexB + FragmentB;
+    // One block of bytes as they are, then the end.
+    const std::string frame = "\x24\xb5\x2f\xfd\x0b" + Big(0x400000 | pack.size(), 3) + pack + std::string("\xc0\0\0", 3);
+    const std::string stored = Number(pack.size(), 4) + frame;
+    const auto entry = [](uint32_t number, uint32_t method, uint32_t folder, size_t offset, size_t size) {
+        return Number(0x1234, 4) + Number(number, 4) + Number(method, 4) + Number(folder, 4) + Number(offset, 4) + Number(size, 4);
+    };
+    const auto text = [](const std::string & value) { return Number(value.size(), 4) + value; };
+    std::string file(VfsMagic);
+    file += Number(2, 4) + std::string(40, 'f') + Number(2, 4) + entry(1, 3, 1, 5, stored.size()) + entry(0, 0, 0, 0, 5);
+    file += Number(file.size() + 4 + 5 + stored.size(), 4) + "sound" + stored + Number(2, 4) + text("a.bank") + text("pack.pac") + Number(2, 4) + text("") + text("shader");
+    return {{"/data.vfs", file}};
+}
+void CheckVfs() {
+    const HarvestReport report = Search(Vfs());
+    Require(report.errors.empty() && report.programs.size() == 4, "VFS programs");
+    const std::vector<NamedMember> members = NamedMembers(std::string("PACK\1\0\0\2one\0\0\0\0\x18two\0\0\0\0\x1a" "12345", 29));
+    Require(members.size() == 2 && members[0].name == "one" && members[0].offset == 24 && members[0].size == 2 && members[1].offset == 26 && members[1].size == 3, "PACK members");
+    Require(NamedMembers(std::string("PACK\1\0\xff\xff", 8) + std::string(40, '\xff')).empty(), "damaged PACK");
+    CheckDamaged(Vfs(), 400);
+}
+
+std::string Base64(const std::string & bytes) {
+    constexpr std::string_view digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string text;
+    for (size_t i = 0; i < bytes.size(); i += 3) {
+        uint32_t bits{};
+        for (size_t n = 0; n < 3; ++n) bits = bits << 8 | (i + n < bytes.size() ? static_cast<uint8_t>(bytes[i + n]) : 0);
+        for (size_t n = 0; n < 4; ++n) text += i + n > bytes.size() ? '=' : digits[bits >> (18 - 6 * n) & 63];
+    }
+    return text;
+}
+// A Heaps archive: the shader cache holds the programs in base64, after the source of each.
+GameFiles Heaps(int version, const std::string & cache) {
+    const auto name = [](const std::string & value) { return static_cast<char>(value.size()) + value; };
+    std::string tree = name("") + '\1' + Number(2, 4);
+    tree += name("sound.bank") + '\0' + Number(0, 4) + Number(5, 4) + Number(0, 4);
+    tree += name("cache") + '\1' + Number(1, 4) + name("shaders.cache.nx");
+    tree += version ? '\2' + Number(0x4014000000000000ull, 8) : '\0' + Number(5, 4); // 5, as a double or not
+    tree += Number(cache.size(), 4) + Number(0, 4) + "DATA";
+    const std::string hash(version ? 64 : 0, 'a');
+    return {{"/res.pak", "PAK" + std::string(1, static_cast<char>(version)) + Number(12 + hash.size() + tree.size(), 4) + Number(5 + cache.size(), 4) + hash + tree + "sound" + cache}};
+}
+void CheckHeaps() {
+    const std::string cache = "void main() {}\n//BIN=" + Base64(VertexA + "1") + "#\nvoid main() {}\n//BIN=" + Base64(FragmentA) + "#\n";
+    for (const int version : {0, 1}) {
+        const HarvestReport report = Search(Heaps(version, cache));
+        Require(report.errors.empty() && report.programs.size() == 2 && Holds(report, VertexA) && Holds(report, FragmentA), "Heaps programs");
+        CheckDamaged(Heaps(version, cache), 200);
+    }
+    const HarvestReport report = Search(Heaps(1, "//BIN=AAA*#" + cache + "//BIN=AAAA"));
+    Require(report.errors.size() == 1 && report.programs.size() == 2, "Heaps cache with damaged base64");
+    // Another engine's archive with the same start is searched as any other file.
+    Require(Holds(Search({{"/other.pak", std::string("PAK\0", 4) + std::string(60, '\xff') + VertexA}}), VertexA), "another PAK");
+}
+
 // NVN control sections beside their code, or all of them apart in the same order.
+// The LZSS of CryEngine: its ring starts filled with zeros, as the 18 bytes before the first one here.
+std::string Lzss(const std::string & bytes) {
+    constexpr size_t Before = 18, Longest = 18;
+    const std::string text = std::string(Before, '\0') + bytes;
+    std::string out;
+    size_t flags{};
+    for (size_t at = Before, bit = 8; at < text.size(); ++bit) {
+        if (bit == 8) { flags = out.size(); out += '\0'; bit = 0; }
+        size_t from{}, length{};
+        for (size_t start = at - std::min<size_t>(at, 0xff0); start < at; ++start) {
+            size_t same{};
+            while (same < Longest && at + same < text.size() && text[start + same] == text[at + same]) ++same;
+            if (same > length) { length = same; from = start; }
+        }
+        if (length < 3) {
+            out[flags] = static_cast<char>(out[flags] | 1 << bit);
+            out += text[at++];
+            continue;
+        }
+        const size_t place = (0xfee - Before + from) & 0xfff;
+        out += static_cast<char>(place);
+        out += static_cast<char>((place >> 4 & 0xf0) | (length - 3));
+        at += length;
+    }
+    return out;
+}
+void CheckCryPack() {
+    const auto shader = [](const std::string & program, const std::string & constants) {
+        const std::string code = program.substr(0x100) + constants;
+        std::string head(0x6c, '\0'), control(0x880, '\0');
+        Put(control, 0, 0x98761234, 4); Put(control, 4, 1, 4); Put(control, 0x20, 0x850, 4);
+        Put(control, 0x700, code.size() - constants.size(), 4); Put(control, 0x704, code.size(), 4); Put(control, 0x708, 0x30, 4);
+        return head + code + std::string((0x100 - code.size() % 0x100) % 0x100, '\0') + control;
+    };
+    const auto pack = [](const std::vector<std::string> & shaders) {
+        std::string data = "CPCK" + Number(10, 4) + Number(shaders.size() + 1, 4) + Number(0, 8), index;
+        const auto add = [&](const std::string & entry, uint32_t flags) {
+            index += Number(index.size(), 4) + Number(entry.size() | flags, 4) + Number(data.size(), 4);
+            data += entry;
+        };
+        add("a table", 0x20000000);
+        for (const std::string & one : shaders) add(Number(one.size(), 4) + Lzss(one), 0x8c000000);
+        Put(data, 12, data.size(), 8);
+        return data + index;
+    };
+    std::string zip, directory;
+    const std::vector<std::pair<std::string, std::string>> members{
+        {"Shaders\\Cache\\NX\\CGVShaders\\Water@WaterVS.fxcb", pack({shader(VertexB, "")})},
+        {"Shaders/Cache/NX/CGPShaders/Water@WaterPS.fxcb", pack({shader(FragmentA, "")})},
+        {"Shaders/Cache/NX/CGVShaders/Ice@IceVS.fxcb", pack({shader(VertexA, "constants of A")})},
+        {"Shaders/Cache/NX/CGPShaders/Ice@IcePS.fxcb", pack({shader(FragmentB, "and of B")})},
+        {"Shaders/Cache/NX/lookupdata.bin", "CPCK" + Number(10, 4) + "Ver: 6.4" + std::string(20, '\0')}};
+    for (const auto & [name, bytes] : members) {
+        std::string local(30, '\0'), central(46, '\0');
+        local.replace(0, 4, "PK\3\4"); Put(local, 26, name.size(), 2);
+        central.replace(0, 4, "PK\1\2"); Put(central, 20, bytes.size(), 4); Put(central, 24, bytes.size(), 4); Put(central, 28, name.size(), 2); Put(central, 42, zip.size(), 4);
+        zip += local + name + bytes;
+        directory += central + name;
+    }
+    std::string tail(22, '\0');
+    tail.replace(0, 4, "PK\5\6"); Put(tail, 10, members.size(), 2); Put(tail, 12, directory.size(), 4); Put(tail, 16, zip.size(), 4);
+    zip += directory + tail;
+
+    const GameFiles files{{"/engine/shadercache.pak", zip}};
+    const HarvestReport report = Search(files);
+    Require(report.programs.size() == 4 && report.by_content == 0 && report.errors.empty(), "CryEngine programs");
+    Require(report.programs.at(KeyOf(report, VertexA)).constants == "constants of A" && report.programs.at(KeyOf(report, FragmentB)).constants == "and of B", "CryEngine constants");
+    const std::string & origin = report.programs.at(KeyOf(report, FragmentA)).origin;
+    Require(origin == report.programs.at(KeyOf(report, VertexB)).origin && origin.ends_with("#/water@water") && OriginFile(origin) == "/engine/shadercache.pak", "CryEngine technique");
+    // The programs of one technique are the likely set, even when another vertex program fits better.
+    std::vector<std::vector<std::string>> likely;
+    for (const MatchedSet & set : MatchedSets(report)) if (!set.unlikely) likely.push_back(set.programs);
+    Require(likely == std::vector<std::vector<std::string>>{{KeyOf(report, VertexB), KeyOf(report, FragmentA)}}, "CryEngine pairs");
+    CheckDamaged(files, 200);
+}
+
 void CheckBareControls() {
     const auto code = [](const std::string & shader, const std::string & constants) {
         std::string bytes = shader.substr(0x100) + constants;
@@ -671,6 +850,14 @@ void CheckBareControls() {
         Require(report.programs.size() == 3 && report.by_content == 0, "programs with their controls");
         Require(constants(report, VertexA) == "constants of A" && constants(report, FragmentB) == "and of B" && constants(report, FragmentA).empty(), "constants of bare programs");
         CheckDamaged({{"/shaders.bin", file}}, 150);
+    }
+    // MonoGame's effects write the length before each part, which start anywhere.
+    for (const size_t shift : {1, 2, 3, 4}) {
+        std::string file = "MGFX" + std::string(shift, 'x');
+        for (const auto & [section, bytes] : {std::pair(one, first.substr(0, 0x10e)), std::pair(two, second.substr(0, 0x108))}) file += Number(section.size(), 4) + section + Number(bytes.size(), 4) + bytes + "abc";
+        const HarvestReport report = Search({{"/effect.xnb", file}});
+        Require(report.programs.size() == 2 && report.by_content == 0 && constants(report, VertexA) == "constants of A" && constants(report, FragmentB) == "and of B", "programs with their lengths");
+        CheckDamaged({{"/effect.xnb", file}}, 150);
     }
     // A compute program may have no header.
     std::string compute(0x80, '\0');
@@ -698,6 +885,16 @@ void CheckBareControls() {
     }
 }
 
+// The file a program comes from is found again in its origin, whatever its name.
+void CheckOrigins() {
+    for (const std::string name : {"/shader/map#0780fd2e.nvn", "asset/50%/a#b%23.bin", "/a:b/plain.bin", "/100%"}) {
+        const HarvestReport report = Search({{name, std::string(64, 'x') + VertexA}});
+        Require(report.programs.size() == 1 && OriginFile(report.programs.begin()->second.origin) == name, "file of a program");
+    }
+    const std::string archive = Pkz()[0].first;
+    for (const auto & [key, program] : Search(Pkz()).programs) Require(OriginFile(program.origin) == archive, "file of a program in an archive");
+}
+
 // Asking to stop is obeyed inside a container too, and the progress ends at its total.
 void CheckProgress() {
     GameFiles files = IoStore();
@@ -718,6 +915,18 @@ void CheckProgress() {
         catch (const std::runtime_error & error) { stopped = std::string_view(error.what()).find("cancelled") != std::string_view::npos; }
         Require(stopped, "search cancelled");
     }
+}
+// Closing the game waits for the search: it must not look into every file first.
+void CheckCancelledAmongManyFiles() {
+    constexpr size_t Files = 1000, Stop = 10;
+    std::atomic<size_t> reads{};
+    LooseFiles files;
+    for (size_t i = 0; i < Files; ++i)
+        files.romfs.push_back({"file" + std::to_string(i) + ".bin", 64, [&](uint64_t, uint64_t size) { ++reads; return std::string(size, '\0'); }});
+    bool stopped = false;
+    try { HarvestPrograms(files, [&](size_t, size_t) { return reads < Stop; }); }
+    catch (const std::runtime_error &) { stopped = true; }
+    Require(stopped && reads <= Stop, "a search among many files stops at once");
 }
 // A frame that names a dictionary of the game is decoded with it, also where no locator can name either.
 void CheckZstdDictionary() {
@@ -785,6 +994,7 @@ int main() try {
     CheckByteBudget();
     CheckIoStore();
     CheckPak();
+    CheckPakWithoutIndex();
     CheckVzip();
     CheckPacx();
     CheckRePak();
@@ -795,9 +1005,14 @@ int main() try {
     CheckTrinity();
     CheckIdcl();
     CheckCpk();
+    CheckVfs();
+    CheckHeaps();
+    CheckCryPack();
     CheckDatNames();
     CheckZstdFrames();
     CheckBareControls();
+    CheckOrigins();
     CheckProgress();
+    CheckCancelledAmongManyFiles();
     std::cout << "engine archives verified\n";
 } catch (const std::exception & error) { std::cerr << error.what() << '\n'; return 1; }

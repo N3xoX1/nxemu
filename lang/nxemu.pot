@@ -443,6 +443,14 @@ msgid "Shaders load faster with some drivers."
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Dump shaders"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "The guest code of each shader the game builds, to the shaders folder in the dump folder."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 #: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "Processor"
 msgstr ""
@@ -947,6 +955,22 @@ msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "The log is also written as it comes."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Stop on failed asserts"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Flushes the log and breaks into the debugger at the first failed assert. Without a debugger the emulator closes."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Record recompiled code"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Each block the recompiler compiles, as guest code, IR and host code, to recompiler.log in the log folder. Slows compilation."
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
@@ -1965,6 +1989,10 @@ msgstr ""
 msgid "Crash Report"
 msgstr ""
 
+#: src/nxemu/ui/ui_application.cpp
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr ""
+
 #: src/nxemu/ui/views/about_dialog.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Debug settings are already enabled."
@@ -2980,6 +3008,38 @@ msgid "NXEmu - Exit"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "GPU · Resume the game before capturing"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "GPU · Capture unavailable"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "GPU · Cannot start capture"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "GPU · Recording… Keep playing"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "GPU · Capture interrupted, check the log"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Follows the accuracy chosen in the settings."
 msgstr ""
 
@@ -3006,6 +3066,34 @@ msgstr ""
 #: src/nxemu/ui/views/main_window.cpp
 #: src/nxemu/ui/views/shader_profile_dialog.cpp
 msgid "NXEmu shaders"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "NXEmu CPU code"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "CPU code"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Exported %1 functions for version %2."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No CPU code to export for version %1 yet. Play this version first with the AOT tier on."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Imported %1 new functions. They are compiled when the game starts."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "This file is for another game."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "This file is not a valid NXEmu CPU code file."
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -4741,6 +4829,11 @@ msgid "Loading..."
 msgstr ""
 
 #: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
+#: src/android/app/src/main/java/org/nxemu/ui/main/GameLaunchActivity.kt
+msgid "This game can't be opened."
+msgstr ""
+
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
 msgid "Unpause emulation"
 msgstr ""
 
@@ -4765,6 +4858,10 @@ msgid "Building %n shader"
 msgid_plural "Building %n shaders"
 msgstr[0] ""
 msgstr[1] ""
+
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
+msgid "Could not start this game."
+msgstr ""
 
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
 msgid "Start without"
@@ -4864,6 +4961,10 @@ msgstr ""
 
 #: src/android/app/src/main/java/org/nxemu/ui/main/GameDataActions.kt
 msgid "That did not work"
+msgstr ""
+
+#: src/android/app/src/main/java/org/nxemu/ui/main/MainActivity.kt
+msgid "Wait for the firmware installation to finish."
 msgstr ""
 
 #: src/android/app/src/main/java/org/nxemu/ui/main/MainActivity.kt

@@ -40,6 +40,9 @@ struct StaticPipelines
     size_t matched{}; // sets made up from programs stored one by one
     std::map<std::string, size_t> left_out; // reason, to how many
 };
+// Changes when the shaders found or the states made up for them do. A profile made from the game's
+// files names the one that made it.
+inline constexpr uint32_t SearchMethod = 3;
 // Switch 1 vertex and fragment sets, and Switch 1 compute programs. progress is called from several
 // threads; returning false stops the work, which then throws.
 StaticPipelines MakeStaticPipelines(const HarvestReport & harvest, const ResourceProgress & progress = {});
@@ -61,5 +64,6 @@ constexpr size_t MaxPreparedProgram = 128 * 1024;
 // 0) player-preferred shaders, 1) compute & explicit container groups, 2) matched likely pairs,
 // 3) unlikely pairs with a player-preferred shader, 4) the other unlikely pairs; smallest work first
 // within each tier. foreground_count, when set, receives how many come before the unlikely ones.
-std::vector<Recipe> StaticRecipes(const StaticPipelines & found, const StaticOrderOptions & order = {}, size_t * foreground_count = nullptr);
+std::vector<Recipe> OrderRecipes(std::vector<FoundRecipe> found, const StaticOrderOptions & order = {}, size_t * foreground_count = nullptr);
+std::vector<FoundRecipe> StaticRecipes(const StaticPipelines & found);
 } // namespace VideoCommon::ShaderProfile

@@ -329,7 +329,7 @@ bool Systemloader::LoadCheats(bool reload)
         saved = &itr->second;
     }
     std::vector<CheatSource> sources;
-    size_t remaining = CheatFileText::MaxBatchBytes;
+    size_t remaining = CHEAT_FILE_TEXT_MAX_BATCH_BYTES;
     for (const FileSys::VirtualFile & file : files)
     {
         const size_t size = file->GetSize();
@@ -850,13 +850,13 @@ LoaderResultStatus ReadApplicationControlData(std::span<const uint8_t> nacp, uin
                                               IconReader&& read_icon, uint8_t* buffer, uint32_t buffer_size,
                                               uint32_t& actual_size) {
     actual_size = 0;
-    if (nacp.size() != ApplicationControlData::NacpSize) {
+    if (nacp.size() != APPLICATION_CONTROL_DATA_NACP_SIZE) {
         return LoaderResultStatus::ErrorNoControl;
     }
-    if (icon_size > ApplicationControlData::MaxIconSize) {
+    if (icon_size > APPLICATION_CONTROL_DATA_MAX_ICON_SIZE) {
         return LoaderResultStatus::ErrorNoIcon;
     }
-    const uint32_t size = ApplicationControlData::NacpSize + static_cast<uint32_t>(icon_size);
+    const uint32_t size = APPLICATION_CONTROL_DATA_NACP_SIZE + static_cast<uint32_t>(icon_size);
     if (buffer == nullptr && buffer_size == 0) {
         actual_size = size;
         return LoaderResultStatus::Success;
@@ -864,10 +864,10 @@ LoaderResultStatus ReadApplicationControlData(std::span<const uint8_t> nacp, uin
     if (buffer == nullptr || buffer_size < size) {
         return LoaderResultStatus::ErrorBufferTooSmall;
     }
-    if (icon_size != 0 && read_icon(buffer + ApplicationControlData::NacpSize, icon_size) != icon_size) {
+    if (icon_size != 0 && read_icon(buffer + APPLICATION_CONTROL_DATA_NACP_SIZE, icon_size) != icon_size) {
         return LoaderResultStatus::ErrorNoIcon;
     }
-    std::memcpy(buffer, nacp.data(), ApplicationControlData::NacpSize);
+    std::memcpy(buffer, nacp.data(), APPLICATION_CONTROL_DATA_NACP_SIZE);
     actual_size = size;
     return LoaderResultStatus::Success;
 }
@@ -894,7 +894,7 @@ LoaderResultStatus Systemloader::GetPMControlData(uint64_t program_id, uint8_t *
     {
         return LoaderResultStatus::ErrorNoControl;
     }
-    static_assert(sizeof(FileSys::RawNACP) == ApplicationControlData::NacpSize);
+    static_assert(sizeof(FileSys::RawNACP) == APPLICATION_CONTROL_DATA_NACP_SIZE);
     const std::vector<uint8_t> nacp = metadata.first->GetRawBytes();
     const FileSys::VirtualFile & icon = metadata.second;
     return ReadApplicationControlData(nacp, icon != nullptr ? icon->GetSize() : 0,

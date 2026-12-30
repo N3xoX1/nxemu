@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "common/scope_exit.h"
 #include "module_common/log.h"
 #include "video_settings.h"
 #include "yuzu_video_core/host_shaders/blit_color_float_frag_spv.h"
@@ -124,12 +125,16 @@ Display::~Display() {
 }
 
 Frame* Display::Present(Frame* frame, const WindowSystemInfo& window, bool* presented) {
+    interface_resizing.wait(true);
     std::scoped_lock lock{present_mutex};
     window_info = window;
 
     Frame* reusable = frame;
     if (interface_attached) {
-        reusable = std::exchange(game_frame, frame);
+        {
+            std::scoped_lock interface_lock{interface_mutex};
+            reusable = std::exchange(game_frame, frame);
+        }
         if (reusable != nullptr) {
             // Presents that came without a frame of the game may still read it.
             WaitFrameReaders(reusable);
@@ -145,7 +150,10 @@ Frame* Display::Present(Frame* frame, const WindowSystemInfo& window, bool* pres
     if (presented) {
         *presented = success;
     }
-    last_game_present = std::chrono::steady_clock::now();
+    {
+        std::scoped_lock interface_lock{interface_mutex};
+        last_game_present = std::chrono::steady_clock::now();
+    }
     return reusable;
 }
 
@@ -153,6 +161,7 @@ void Display::ReleaseFrame() {
     std::scoped_lock lock{present_mutex};
     if (game_frame != nullptr) {
         WaitFrameReaders(game_frame);
+        std::scoped_lock interface_lock{interface_mutex};
         game_frame = nullptr;
     }
 }
@@ -171,6 +180,11 @@ VkCommandBuffer Display::BeginInterfaceFrame(uint32_t width, uint32_t height, Vk
     WaitInterfaceIdle();
 
     if (interface_extent.width != width || interface_extent.height != height) {
+        interface_resizing = true;
+        SCOPE_EXIT {
+            interface_resizing = false;
+            interface_resizing.notify_all();
+        };
         std::scoped_lock lock{present_mutex};
         CreateInterfaceTargets(width, height);
     }
@@ -228,7 +242,7 @@ void Display::EndInterfaceFrame(const DisplayArea* area) {
 
     // Presents recorded from here on read the frame just submitted, and the
     // queue runs them after it.
-    std::unique_lock lock{present_mutex};
+    std::unique_lock interface_lock{interface_mutex};
     interface_back = 1 - interface_back;
     interface_ready = true;
     game_visible = area != nullptr;
@@ -238,11 +252,18 @@ void Display::EndInterfaceFrame(const DisplayArea* area) {
     const uint64_t serial = ++interface_serial;
 
     if (GameIsPresenting() &&
-        interface_presented.wait_for(lock, InterfaceFrameTimeout,
+        interface_presented.wait_for(interface_lock, InterfaceFrameTimeout,
                                      [this, serial] { return presented_serial >= serial; })) {
         return;
     }
-    PresentLocked(game_frame, false);
+    interface_lock.unlock();
+
+    // A present is running: the next one shows this frame. Waiting here would
+    // freeze the window and the controllers, which this thread reads.
+    std::unique_lock lock{present_mutex, std::try_to_lock};
+    if (lock.owns_lock()) {
+        PresentLocked(game_frame, false);
+    }
 }
 
 bool Display::GameIsPresenting() const {
@@ -395,6 +416,10 @@ bool Display::PresentImage(Frame* frame, bool fresh, bool* submitted) {
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
         .pInheritanceInfo = nullptr,
     });
+    // The interface may draw into the target read here as soon as it has shown
+    // the other one, so it has to wait until this present is submitted.
+    std::unique_lock interface_lock{interface_mutex};
+    const uint64_t shown_serial = interface_serial;
     bool reads_game = false;
     if (composite) {
         reads_game = RecordComposite(cmdbuf, frame, swapchain.CurrentImage());
@@ -468,9 +493,11 @@ bool Display::PresentImage(Frame* frame, bool fresh, bool* submitted) {
             break;
         }
     }
+    interface_lock.unlock();
     const bool presented = swapchain.Present(render_semaphore);
 
-    presented_serial = interface_serial;
+    interface_lock.lock();
+    presented_serial = shown_serial;
     interface_presented.notify_all();
     return presented;
 }
@@ -726,8 +753,11 @@ void Display::CreateInterfaceTargets(uint32_t width, uint32_t height) {
         std::scoped_lock lock{device.QueueMutex()};
         void(logical.WaitIdle());
     }
-    interface_ready = false;
-    interface_back = 0;
+    {
+        std::scoped_lock lock{interface_mutex};
+        interface_ready = false;
+        interface_back = 0;
+    }
     interface_extent = VkExtent2D{.width = width, .height = height};
 
     for (InterfaceTarget& target : interface_targets) {

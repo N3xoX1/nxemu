@@ -54,7 +54,7 @@ void CheckOrder() {
         StaticPipelines one;
         one.shaders = found.shaders;
         one.pipelines = {pipeline};
-        const uint64_t hash = StaticRecipes(one).at(0).shader_hashes[1];
+        const uint64_t hash = StaticRecipes(one).at(0).recipe.shader_hashes[1];
         names[hash] = name;
         return hash;
     };
@@ -66,7 +66,7 @@ void CheckOrder() {
     const auto order = [&](const StaticOrderOptions & options) {
         std::string result;
         size_t foreground{};
-        for (const Recipe & recipe : StaticRecipes(found, options, &foreground)) result += names.at(recipe.shader_hashes[1]);
+        for (const Recipe & recipe : OrderRecipes(StaticRecipes(found), options, &foreground)) result += names.at(recipe.shader_hashes[1]);
         return result.insert(foreground, 1, '|');
     };
     Require(order({}) == "cbe|ad" || order({}) == "ceb|ad" || order({}) == "cbe|da" || order({}) == "ceb|da", "unlikely sets wait for play");
@@ -79,14 +79,14 @@ void CheckHugeProgram() {
     LooseFiles files;
     files.romfs.push_back({"/game.bin", bytes.size(), [&](uint64_t offset, uint64_t size) { return bytes.substr(static_cast<size_t>(offset), static_cast<size_t>(size)); }});
     StaticPipelines found = MakeStaticPipelines(HarvestPrograms(files));
-    Require(StaticRecipes(found).size() == 1, "a program of a common size is made ready");
+    Require(OrderRecipes(StaticRecipes(found)).size() == 1, "a program of a common size is made ready");
     StaticShader & shader = found.shaders.begin()->second;
     std::string code = *shader.code;
     code.resize(MaxPreparedProgram + 1024);
     shader.environment["guest_read_highest"] = shader.environment["guest_read_lowest"].asUInt64() + code.size() - 8;
     shader.code = std::make_shared<const std::string>(std::move(code));
     size_t foreground{1};
-    Require(StaticRecipes(found, {}, &foreground).empty() && foreground == 0, "a huge program is left to the game");
+    Require(OrderRecipes(StaticRecipes(found), {}, &foreground).empty() && foreground == 0, "a huge program is left to the game");
 }
 
 // A fetch from a 1D texture is taken as one from a buffer, which is what games use it for.
@@ -120,6 +120,7 @@ struct OpenFile final : IVirtualFile {
         return length;
     }
     uint64_t WriteBytes(const uint8_t *, uint64_t, uint64_t) override { return 0; }
+    bool Flush() override { return true; }
     IVirtualDirectory * ExtractRomFS() override { return nullptr; }
     IVirtualDirectory * GetContainingDirectory() const override { return nullptr; }
     IVirtualFile * Duplicate() override { return new OpenFile(bytes); }
