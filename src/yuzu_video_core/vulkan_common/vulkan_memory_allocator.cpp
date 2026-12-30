@@ -368,6 +368,63 @@ vk::Buffer MemoryAllocator::TryCreateMappedBuffer(const VkBufferCreateInfo& ci) 
     return buffer;
 }
 
+static constexpr VmaAllocationCreateInfo TEMPORARY_ALLOCATION{
+    .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT | VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT,
+    .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+    .requiredFlags = 0,
+    .preferredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+    .memoryTypeBits = 0,
+    .pool = VK_NULL_HANDLE,
+    .pUserData = nullptr,
+    .priority = 0.f,
+};
+
+vk::Image MemoryAllocator::CreateTemporaryImage(const VkImageCreateInfo& ci,
+                                                uint64_t& counted_bytes) const {
+    const VmaAllocator image_allocator = device.GetImageAllocator();
+    VkImage handle{};
+    VmaAllocation allocation{};
+    VmaAllocationInfo alloc_info{};
+    vk::Check(vmaCreateImage(image_allocator, &ci, &TEMPORARY_ALLOCATION, &handle, &allocation,
+                             &alloc_info));
+    counted_bytes += CountedBytes(alloc_info.memoryType, alloc_info.size);
+    return vk::Image(handle, *device.GetLogical(), image_allocator, allocation,
+                     device.GetDispatchLoader());
+}
+
+vk::Buffer MemoryAllocator::CreateTemporaryBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
+                                                  uint64_t& counted_bytes) const {
+    const VkBufferCreateInfo ci{
+        .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .pNext = nullptr,
+        .flags = 0,
+        .size = size,
+        .usage = usage,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+        .queueFamilyIndexCount = 0,
+        .pQueueFamilyIndices = nullptr,
+    };
+    VkBuffer handle{};
+    VmaAllocation allocation{};
+    VmaAllocationInfo alloc_info{};
+    vk::Check(vmaCreateBuffer(allocator, &ci, &TEMPORARY_ALLOCATION, &handle, &allocation,
+                              &alloc_info));
+    counted_bytes += CountedBytes(alloc_info.memoryType, alloc_info.size);
+    return vk::Buffer(handle, *device.GetLogical(), allocator, allocation, std::span<uint8_t>{},
+                      false, device.GetDispatchLoader());
+}
+
+uint64_t MemoryAllocator::CountedBytes(uint32_t memory_type, VkDeviceSize size) const {
+    const uint32_t heap = properties.memoryTypes[memory_type].heapIndex;
+    // Drivers count whole pages
+    return device.CountsMemoryHeap(heap) ? Common::AlignUp(size, 4096) : 0;
+}
+
+uint64_t MemoryAllocator::GetLastingMemoryUsage() const {
+    const uint64_t usage = device.GetDeviceMemoryUsage();
+    return usage - std::min(usage, temporary_memory);
+}
+
 VkResult MemoryAllocator::AllocateBuffer(const VkBufferCreateInfo& ci, MemoryUsage usage,
                                          vk::Buffer& buffer, VkFlags extra_flags,
                                          VkMemoryPropertyFlags required_flags) const {

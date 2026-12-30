@@ -113,6 +113,22 @@ public:
     /// CreateBuffer, but a null buffer instead of an exception when there is no memory for it.
     vk::Buffer TryCreateBuffer(const VkBufferCreateInfo& ci, MemoryUsage usage) const;
 
+    /// Creates an image for short use in device memory of its own, so that the memory in use that
+    /// the driver reports rises and falls by exactly its size. Adds that size to counted_bytes
+    vk::Image CreateTemporaryImage(const VkImageCreateInfo& ci, uint64_t& counted_bytes) const;
+
+    /// The same for a buffer
+    vk::Buffer CreateTemporaryBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
+                                     uint64_t& counted_bytes) const;
+
+    /// Sets the counted bytes of all temporary images and buffers that exist now
+    void SetTemporaryMemory(uint64_t bytes) {
+        temporary_memory = bytes;
+    }
+
+    /// Memory in use as the driver reports it, without the temporary images and buffers
+    uint64_t GetLastingMemoryUsage() const;
+
     /**
      * Commits a memory with the specified requirements.
      *
@@ -134,6 +150,9 @@ private:
                             VkFlags extra_flags = 0,
                             VkMemoryPropertyFlags required_flags = 0) const;
 
+    /// Bytes of an allocation if the device's memory usage counts its heap, else 0
+    uint64_t CountedBytes(uint32_t memory_type, VkDeviceSize size) const;
+
     /// Tries to allocate a chunk of memory.
     bool TryAllocMemory(VkMemoryPropertyFlags flags, uint32_t type_mask, uint64_t size);
 
@@ -153,6 +172,7 @@ private:
     const Device& device;                                       ///< Device handle.
     VmaAllocator allocator;                                     ///< Vma allocator.
     const VkPhysicalDeviceMemoryProperties properties;          ///< Physical device properties.
+    uint64_t temporary_memory = 0; ///< Bytes that GetLastingMemoryUsage leaves out
     std::vector<std::unique_ptr<MemoryAllocation>> allocations; ///< Current allocations.
     VkDeviceSize buffer_image_granularity; // The granularity for adjacent offsets between buffers
                                            // and optimal images

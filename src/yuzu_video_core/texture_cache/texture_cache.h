@@ -4218,6 +4218,11 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
     if (UploadInChunks(image)) {
         return;
     }
+    if (True(image.flags & ImageFlagBits::AcceleratedUpload) &&
+        !runtime.CanAccelerateImageUpload(image)) {
+        // The GPU has no memory for it: the CPU converts this image from now on
+        image.flags &= ~ImageFlagBits::AcceleratedUpload;
+    }
     AsyncBuffer staging = runtime.UploadStagingBuffer(MapSizeBytes(image));
     UploadImageContents(image, staging);
     runtime.InsertUploadMemoryBarrier();

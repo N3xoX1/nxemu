@@ -728,7 +728,7 @@ uint64_t BufferCacheRuntime::GetDeviceLocalMemory() const {
 }
 
 uint64_t BufferCacheRuntime::GetDeviceMemoryUsage() const {
-    return device.GetDeviceMemoryUsage();
+    return memory_allocator.GetLastingMemoryUsage();
 }
 
 bool BufferCacheRuntime::CanReportMemoryUsage() const {

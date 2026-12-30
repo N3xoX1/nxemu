@@ -412,6 +412,7 @@ uint64_t TranscodedAstcSize(uint64_t base_size, PixelFormat format) {
     case AstcRecompression::Bc1:
         return uncompressed_size / 8;
     case AstcRecompression::Bc3:
+    case AstcRecompression::Bc7:
         return uncompressed_size / 4;
     default:
         return uncompressed_size;

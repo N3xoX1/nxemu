@@ -1678,6 +1678,14 @@ msgid "Less memory."
 msgstr "メモリが少なくなっています。"
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "BC7 (high quality)"
+msgstr "BC7 (高品質)"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "As much memory as BC3, with a picture closer to the original."
+msgstr "メモリ消費量はBC3と同じで、元の画質により近くなります。"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "Conservative"
 msgstr "慎重です"
 

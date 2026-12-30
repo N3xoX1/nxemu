@@ -410,7 +410,7 @@ static bool Compress(uint8_t* dest, const uint8_t* src, size_t pitch) {
 
 using BCNCompressor = void(uint8_t* block_output, const uint8_t* block_input, bool any_alpha);
 
-template <uint32_t BytesPerBlock, bool ThresholdAlpha = false>
+template <uint32_t BytesPerBlock, bool ThresholdAlpha = false, bool Bc7 = false>
 void CompressBCN(std::span<const uint8_t> data, uint32_t width, uint32_t height, uint32_t depth,
                  std::span<uint8_t> output, BCNCompressor f) {
     constexpr uint8_t alpha_threshold = 128;
@@ -432,7 +432,7 @@ void CompressBCN(std::span<const uint8_t> data, uint32_t width, uint32_t height,
                                                   (y / 4) * bytes_per_row +
                                                   (x / 4) * BytesPerBlock;
 #ifdef ARCHITECTURE_x86_64
-                    if (fast_row && width - x >= 4) {
+                    if (!Bc7 && fast_row && width - x >= 4) {
                         const size_t coord = (z * plane_dim + y * width + x) * bytes_per_px;
                         if (FastBC::Compress<ThresholdAlpha>(block_output, &data[coord],
                                                              size_t{width} * bytes_per_px)) {
@@ -446,10 +446,12 @@ void CompressBCN(std::span<const uint8_t> data, uint32_t width, uint32_t height,
 
                     for (uint32_t j = 0; j < 4; j++) {
                         for (uint32_t i = 0; i < 4; i++) {
-                            const size_t coord =
-                                (z * plane_dim + (y + j) * width + (x + i)) * bytes_per_px;
+                            // Texels outside of the image: its last row and column for BC7, or zeros
+                            const uint32_t px = Bc7 ? std::min(x + i, width - 1) : x + i;
+                            const uint32_t py = Bc7 ? std::min(y + j, height - 1) : y + j;
+                            const size_t coord = (z * plane_dim + py * width + px) * bytes_per_px;
 
-                            if ((x + i < width) && (y + j < height)) {
+                            if (px < width && py < height) {
                                 if constexpr (ThresholdAlpha) {
                                     if (data[coord + 3] >= alpha_threshold) {
                                         input_colors[j][i][0] = data[coord + 0];
@@ -493,6 +495,129 @@ void CompressBC3(std::span<const uint8_t> data, uint32_t width, uint32_t height,
                            [](uint8_t* block_output, const uint8_t* block_input, bool any_alpha) {
                                stb_compress_bc3_block(block_output, block_input, STB_DXT_NORMAL);
                            });
+}
+
+/// 2 bit indices of the texels on the line between two end points, for the channels from first to
+/// last. The highest bit of the first index is not stored: the end points are swapped if it is set.
+static uint64_t MakeBC7Indices(const uint8_t* block_input, int32_t* end0, int32_t* end1, uint32_t first, uint32_t last) {
+    int32_t length = 0;
+    for (uint32_t c = first; c <= last; ++c) {
+        length += (end1[c] - end0[c]) * (end1[c] - end0[c]);
+    }
+    uint32_t indices = 0;
+    for (uint32_t i = 0; i < 16 && length != 0; ++i) {
+        int32_t position = 0;
+        for (uint32_t c = first; c <= last; ++c) {
+            position += (block_input[i * 4 + c] - end0[c]) * (end1[c] - end0[c]);
+        }
+        const int32_t entry = std::clamp((position * 3 + length / 2) / length, 0, 3);
+        indices |= static_cast<uint32_t>(entry) << (2 * i);
+    }
+    if ((indices & 2) != 0) {
+        indices = ~indices;
+        std::swap_ranges(end0 + first, end0 + last + 1, end1 + first);
+    }
+    return (indices >> 1) | (indices & 1);
+}
+
+/// Mode 5 of BC7: the alpha has end points and indices of its own, so that 0 and 255 are exact
+static void CompressBC7Mode5(uint8_t* block_output, const uint8_t* block_input, const uint8_t* texel0,
+                             const uint8_t* texel1) {
+    int32_t end0[4]{0, 0, 0, 255};
+    int32_t end1[4]{0, 0, 0, 0};
+    for (uint32_t c = 0; c < 3; ++c) {
+        end0[c] = (texel0[c] & 0xFE) | (texel0[c] >> 7);
+        end1[c] = (texel1[c] & 0xFE) | (texel1[c] >> 7);
+    }
+    for (uint32_t i = 0; i < 16; ++i) {
+        end0[3] = std::min(end0[3], static_cast<int32_t>(block_input[i * 4 + 3]));
+        end1[3] = std::max(end1[3], static_cast<int32_t>(block_input[i * 4 + 3]));
+    }
+    const uint64_t color_indices = MakeBC7Indices(block_input, end0, end1, 0, 2);
+    const uint64_t alpha_indices = MakeBC7Indices(block_input, end0, end1, 3, 3);
+    uint64_t low = 0x20 | (static_cast<uint64_t>(end0[3]) << 50) | (static_cast<uint64_t>(end1[3]) << 58);
+    for (uint32_t c = 0; c < 3; ++c) {
+        low |= static_cast<uint64_t>(end0[c] >> 1) << (8 + 14 * c);
+        low |= static_cast<uint64_t>(end1[c] >> 1) << (15 + 14 * c);
+    }
+    const uint64_t high =
+        (static_cast<uint64_t>(end1[3]) >> 6) | (color_indices << 2) | (alpha_indices << 33);
+    memcpy(block_output, &low, sizeof(low));
+    memcpy(block_output + sizeof(low), &high, sizeof(high));
+}
+
+/// BC7 for textures that the GPU has no memory for, without a search. Mode 6 has 16 entries on one
+/// line through the RGBA colours, and its ends are two texels far apart
+static void CompressBC7Block(uint8_t* block_output, const uint8_t* block_input) {
+    const auto farthest = [block_input](const uint8_t* from, uint32_t channels) {
+        const uint8_t* result = from;
+        int32_t longest = 0;
+        for (uint32_t i = 0; i < 16; ++i) {
+            const uint8_t* const texel = block_input + i * 4;
+            int32_t distance = 0;
+            for (uint32_t c = 0; c < channels; ++c) {
+                distance += (texel[c] - from[c]) * (texel[c] - from[c]);
+            }
+            if (distance > longest) {
+                longest = distance;
+                result = texel;
+            }
+        }
+        return result;
+    };
+    const uint8_t* const texel1 = farthest(block_input, 4);
+    const uint8_t* const texel0 = farthest(texel1, 4);
+
+    // 7 bits for each channel and one lowest bit for all four, which keeps opaque texels opaque
+    int32_t end0[4];
+    int32_t end1[4];
+    int32_t length = 0;
+    for (uint32_t c = 0; c < 4; ++c) {
+        end0[c] = (texel0[c] & 0xFE) | (texel0[3] != 0 ? 1 : 0);
+        end1[c] = (texel1[c] & 0xFE) | (texel1[3] != 0 ? 1 : 0);
+        length += (end1[c] - end0[c]) * (end1[c] - end0[c]);
+    }
+    bool keeps_alpha = true;
+    uint64_t indices = 0;
+    for (uint32_t i = 0; i < 16 && length != 0; ++i) {
+        int32_t position = 0;
+        for (uint32_t c = 0; c < 4; ++c) {
+            position += (block_input[i * 4 + c] - end0[c]) * (end1[c] - end0[c]);
+        }
+        const int32_t entry = std::clamp((position * 15 + length / 2) / length, 0, 15);
+        indices |= static_cast<uint64_t>(entry) << (4 * i);
+        const int32_t weight = (entry * 64 + 7) / 15;
+        const int32_t decoded = ((64 - weight) * end0[3] + weight * end1[3] + 32) >> 6;
+        const int32_t alpha = block_input[i * 4 + 3];
+        keeps_alpha &= decoded == alpha || (alpha != 0 && alpha != 255);
+    }
+    if (!keeps_alpha) {
+        // Opaque or fully transparent texels would not stay so
+        const uint8_t* const color1 = farthest(block_input, 3);
+        CompressBC7Mode5(block_output, block_input, farthest(color1, 3), color1);
+        return;
+    }
+    // The first index has no highest bit
+    if ((indices & 8) != 0) {
+        indices = ~indices;
+        std::swap(end0, end1);
+    }
+    uint64_t low = 0x40 | (static_cast<uint64_t>(end0[0] & 1) << 63);
+    for (uint32_t c = 0; c < 4; ++c) {
+        low |= static_cast<uint64_t>(end0[c] >> 1) << (7 + 14 * c);
+        low |= static_cast<uint64_t>(end1[c] >> 1) << (14 + 14 * c);
+    }
+    const uint64_t high = (indices & ~0xFULL) | ((indices & 7) << 1) | static_cast<uint64_t>(end1[0] & 1);
+    memcpy(block_output, &low, sizeof(low));
+    memcpy(block_output + sizeof(low), &high, sizeof(high));
+}
+
+void CompressBC7(std::span<const uint8_t> data, uint32_t width, uint32_t height, uint32_t depth,
+                 std::span<uint8_t> output) {
+    CompressBCN<16, false, true>(data, width, height, depth, output,
+                                 [](uint8_t* block_output, const uint8_t* block_input, bool any_alpha) {
+                                     CompressBC7Block(block_output, block_input);
+                                 });
 }
 
 } // namespace Tegra::Texture::BCN
