@@ -99,9 +99,16 @@ public:
 
     /// Dedicated images bypass the allocator's shared memory blocks.
     vk::Image CreateImage(const VkImageCreateInfo& ci, bool dedicated = false) const;
+
+    /// CreateImage, but a null image instead of an exception when there is no memory for it.
+    vk::Image TryCreateImage(const VkImageCreateInfo& ci) const;
+
     vk::Image CreateTransientImage(const VkImageCreateInfo& ci) const;
 
     vk::Buffer CreateBuffer(const VkBufferCreateInfo& ci, MemoryUsage usage) const;
+
+    /// Device memory of an integrated GPU, mapped so that the host can read it in place
+    vk::Buffer TryCreateMappedBuffer(const VkBufferCreateInfo& ci) const;
 
     /// CreateBuffer, but a null buffer instead of an exception when there is no memory for it.
     vk::Buffer TryCreateBuffer(const VkBufferCreateInfo& ci, MemoryUsage usage) const;
@@ -121,8 +128,11 @@ public:
 
 private:
     /// CreateBuffer's body; the buffer is left null when the result is an error.
-    VkResult AllocateBuffer(const VkBufferCreateInfo& ci, MemoryUsage usage,
-                            vk::Buffer& buffer) const;
+    VkResult AllocateImage(const VkImageCreateInfo& ci, bool dedicated, vk::Image& image) const;
+
+    VkResult AllocateBuffer(const VkBufferCreateInfo& ci, MemoryUsage usage, vk::Buffer& buffer,
+                            VkFlags extra_flags = 0,
+                            VkMemoryPropertyFlags required_flags = 0) const;
 
     /// Tries to allocate a chunk of memory.
     bool TryAllocMemory(VkMemoryPropertyFlags flags, uint32_t type_mask, uint64_t size);

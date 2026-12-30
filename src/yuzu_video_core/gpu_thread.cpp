@@ -17,6 +17,7 @@
 #include "common/thread.h"
 #include "yuzu_video_core/control/scheduler.h"
 #include "yuzu_video_core/dma_pusher.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/gpu_thread.h"
 #include "yuzu_video_core/lock_order.h"
@@ -398,7 +399,11 @@ static void RunDrawThread(std::stop_token stop_token, Tegra::GPU& gpu,
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
         adpf.ReportCompletedFrames();
 #endif
-        if (!state.back.PopWait(batch, stop_token, state.composite_ready, state.service_ready)) {
+        const auto wait_for_work = [&] {
+            const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Game};
+            return state.back.PopWait(batch, stop_token, state.composite_ready, state.service_ready);
+        };
+        if (!wait_for_work()) {
             continue;
         }
         const uint64_t count = batch.size();
@@ -448,6 +453,7 @@ static void RunDecodeThread(std::stop_token stop_token, Tegra::GPU& gpu,
             break;
         }
         std::scoped_lock decode_lock{state.decode_mutex};
+        const VideoCommon::FrameLog::DecodeWork decode_work;
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
         DecodeWorkTimer work_timer{state};
 #endif
@@ -502,10 +508,14 @@ static void RunThread(std::stop_token stop_token, Tegra::GPU & gpu, VideoCore::R
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
         adpf.ReportCompletedFrames();
 #endif
-        const bool has_command = state.queue.PopWait(next, stop_token, [&] {
-            return state.composite_ready.load(std::memory_order_acquire) ||
-                   state.service_ready.load(std::memory_order_acquire);
-        });
+        const auto wait_for_command = [&] {
+            const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Game};
+            return state.queue.PopWait(next, stop_token, [&] {
+                return state.composite_ready.load(std::memory_order_acquire) ||
+                       state.service_ready.load(std::memory_order_acquire);
+            });
+        };
+        const bool has_command = wait_for_command();
         if (!has_command && !stop_token.stop_requested()) {
             {
                 std::scoped_lock execution_lock{state.execution_mutex};

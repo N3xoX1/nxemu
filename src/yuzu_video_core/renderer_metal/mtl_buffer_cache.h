@@ -288,7 +288,10 @@ public:
 
     /// True when @p buffer can be read directly on CPU after waiting on its last GPU tick,
     /// avoiding a staging allocation, render-pass break, and Shared->Shared GPU DMA copy.
-    [[nodiscard]] bool CanDirectDownload(const Buffer& buffer) const noexcept;
+    [[nodiscard]] bool CanDirectDownload(const Buffer& buffer, uint64_t size) const noexcept;
+
+    /// The tick to wait for before the CPU reads @p buffer, 0 when it is not known.
+    [[nodiscard]] uint64_t DirectDownloadTick(const Buffer& buffer) const noexcept;
 
     void WaitForTick(uint64_t tick);
 

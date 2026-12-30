@@ -70,6 +70,9 @@ struct Runtime {
         ++submission;
         ++finishes;
     }
+    void FinishMidDraw() {
+        Finish();
+    }
     uint32_t finishes{};
     uint64_t CurrentTick() const {
         return submission;

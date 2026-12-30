@@ -254,6 +254,31 @@ void ReleaseMemoryKeepsUnrecordedInput() {
     }
 }
 
+void WaitMidDrawKeepsTheInputs() {
+    Vulkan::Device device;
+    device.is_integrated = true;
+    Vulkan::MemoryAllocator allocator;
+    Scheduler scheduler;
+    ResetWorld(scheduler);
+    {
+        StagingBufferPool pool(device, allocator, scheduler);
+        const StagingBufferRef old = Take(pool, 60_MiB, MemoryUsage::Upload);
+        Record(scheduler, old);
+        scheduler.Flush();
+        const StagingBufferRef input = Take(pool, 60_MiB, MemoryUsage::Upload);
+        const size_t before = world.staging_bytes;
+        pool.FinishMidDraw();
+        Check(scheduler.IsFree(world.last_use_tick[old.buffer]), "FinishMidDraw did not wait");
+        Check(world.staging_bytes == before, "FinishMidDraw is not out of memory");
+        // Same size: the pool must hand out the idle one, not the draw's input
+        const StagingBufferRef next = Take(pool, 60_MiB, MemoryUsage::Upload);
+        Check(next.buffer == old.buffer, "an idle buffer is reused after the wait");
+        Record(scheduler, next);
+        Record(scheduler, input);
+        Drain(scheduler);
+    }
+}
+
 void MissPathRefreshReusesCompletedStagingBuffer() {
     Vulkan::Device device;
     Vulkan::MemoryAllocator allocator;
@@ -326,6 +351,7 @@ int main() {
     IntegratedLoadKeepsDeferredBuffers();
     DiscreteLoadIsUnchanged();
     ReleaseMemoryKeepsUnrecordedInput();
+    WaitMidDrawKeepsTheInputs();
     MissPathRefreshReusesCompletedStagingBuffer();
     if (world.failures != 0) {
         std::fprintf(stderr, "%d failures\n", world.failures);

@@ -7,6 +7,7 @@
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_compute_pipeline.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/shader_notify.h"
 
 namespace Metal {
@@ -69,6 +70,8 @@ void ComputePipeline::WaitBuilt() const {
     if (is_built.load(std::memory_order::acquire)) {
         return;
     }
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Shaders};
+    const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
     std::unique_lock lock{build_mutex};
     build_condvar.wait(lock, [this] { return is_built.load(std::memory_order::acquire); });
 }

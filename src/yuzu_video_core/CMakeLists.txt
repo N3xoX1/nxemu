@@ -175,6 +175,7 @@ add_library(video_core STATIC
     control/scheduler.h
     dirty_flags.cpp
     dirty_flags.h
+    display_pace.h
     dma_pusher.cpp
     dma_pusher.h
     engines/sw_blitter/blitter.cpp
@@ -250,6 +251,9 @@ add_library(video_core STATIC
     differential_memory_copy.h
     fence_manager.h
     fence_profile.h
+    frame_journal.h
+    frame_log.cpp
+    frame_log.h
     gpu.cpp
     gpu.h
     gpu_ticks.h
@@ -369,6 +373,8 @@ add_library(video_core STATIC
     renderer_vulkan/vk_pipeline_cache.h
     renderer_vulkan/vk_present_manager.cpp
     renderer_vulkan/vk_present_manager.h
+    renderer_vulkan/vk_present_timer.cpp
+    renderer_vulkan/vk_present_timer.h
     renderer_vulkan/vk_query_cache.cpp
     renderer_vulkan/vk_query_cache.h
     renderer_vulkan/vk_query_copy.h

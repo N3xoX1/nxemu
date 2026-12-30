@@ -37,6 +37,7 @@ struct MemoryObject
 {
     uint64_t size;
     uint32_t type;
+    float priority{-1.0f}; ///< Negative without the extension
 };
 
 // A driver that hands out handles and keeps no memory. The integrated GPU has the Intel UHD's
@@ -44,6 +45,7 @@ struct MemoryObject
 struct FakeDriver
 {
     bool integrated{};
+    bool out_of_memory{};
     VkPhysicalDeviceMemoryProperties properties{};
     uint64_t next_handle{1};
     std::map<uint64_t, uint64_t> resource_sizes;
@@ -178,8 +180,22 @@ void VKAPI_PTR GetPhysicalDeviceMemoryProperties2(VkPhysicalDevice,
 VkResult VKAPI_PTR AllocateMemory(VkDevice, const VkMemoryAllocateInfo * info,
                                   const VkAllocationCallbacks *, VkDeviceMemory * memory)
 {
+    if (driver.out_of_memory)
+    {
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    }
     *memory = NewHandle<VkDeviceMemory>();
-    driver.memory[Key(*memory)] = MemoryObject{info->allocationSize, info->memoryTypeIndex};
+    MemoryObject object{info->allocationSize, info->memoryTypeIndex};
+    for (const VkBaseInStructure * next = static_cast<const VkBaseInStructure *>(info->pNext);
+         next != nullptr; next = next->pNext)
+    {
+        if (next->sType == VK_STRUCTURE_TYPE_MEMORY_PRIORITY_ALLOCATE_INFO_EXT)
+        {
+            object.priority =
+                reinterpret_cast<const VkMemoryPriorityAllocateInfoEXT *>(next)->priority;
+        }
+    }
+    driver.memory[Key(*memory)] = object;
     return VK_SUCCESS;
 }
 
@@ -363,6 +379,7 @@ void Check(VkResult result)
 class Image
 {
 public:
+    Image() = default;
     Image(VkImage handle_, VkDevice, VmaAllocator allocator_, VmaAllocation allocation_,
           const DeviceDispatch &) :
         handle{handle_},
@@ -376,7 +393,13 @@ public:
         allocation{rhs.allocation}
     {
     }
-    Image & operator=(Image && rhs) = delete;
+    Image & operator=(Image && rhs) noexcept
+    {
+        std::swap(handle, rhs.handle);
+        std::swap(allocator, rhs.allocator);
+        std::swap(allocation, rhs.allocation);
+        return *this;
+    }
     ~Image()
     {
         if (handle != nullptr)
@@ -385,9 +408,9 @@ public:
         }
     }
 
-    VkImage handle;
-    VmaAllocator allocator;
-    VmaAllocation allocation;
+    VkImage handle{};
+    VmaAllocator allocator{};
+    VmaAllocation allocation{};
 };
 
 class Buffer
@@ -395,16 +418,18 @@ class Buffer
 public:
     Buffer() = default;
     Buffer(VkBuffer handle_, VkDevice, VmaAllocator allocator_, VmaAllocation allocation_,
-           std::span<uint8_t>, bool, const DeviceDispatch &) :
+           std::span<uint8_t> mapped_, bool, const DeviceDispatch &) :
         handle{handle_},
         allocator{allocator_},
-        allocation{allocation_}
+        allocation{allocation_},
+        mapped{!mapped_.empty()}
     {
     }
     Buffer(Buffer && rhs) noexcept :
         handle{std::exchange(rhs.handle, nullptr)},
         allocator{rhs.allocator},
-        allocation{rhs.allocation}
+        allocation{rhs.allocation},
+        mapped{rhs.mapped}
     {
     }
     Buffer & operator=(Buffer && rhs) noexcept
@@ -412,6 +437,7 @@ public:
         std::swap(handle, rhs.handle);
         std::swap(allocator, rhs.allocator);
         std::swap(allocation, rhs.allocation);
+        std::swap(mapped, rhs.mapped);
         return *this;
     }
     ~Buffer()
@@ -425,6 +451,7 @@ public:
     VkBuffer handle{};
     VmaAllocator allocator{};
     VmaAllocation allocation{};
+    bool mapped{};
 };
 
 } // namespace vk
@@ -448,10 +475,10 @@ struct FakeLogicalDevice
 class Device
 {
 public:
-    explicit Device(bool integrated) :
+    explicit Device(bool integrated, bool memory_priority = false, bool resizable_bar = true) :
         instance{reinterpret_cast<VkInstance>(&dispatchable_handle)},
         physical{reinterpret_cast<VkPhysicalDevice>(&dispatchable_handle)},
-        is_integrated{integrated}
+        is_integrated{integrated}, extensions{memory_priority}
     {
         if (integrated)
         {
@@ -460,6 +487,10 @@ public:
         else
         {
             MakeDiscreteGpu();
+        }
+        if (!resizable_bar)
+        {
+            --driver.properties.memoryTypeCount;
         }
         VmaVulkanFunctions functions{};
         functions.vkGetInstanceProcAddr = &GetInstanceProcAddr;
@@ -499,6 +530,10 @@ private:
     FakeLogicalDevice logical;
     vk::DeviceDispatch dld;
     bool is_integrated;
+    struct
+    {
+        bool memory_priority;
+    } extensions;
     VmaAllocator allocator{};
 };
 
@@ -517,11 +552,15 @@ public:
     }
 
     vk::Image CreateImage(const VkImageCreateInfo & ci, bool dedicated = false) const;
+    vk::Image TryCreateImage(const VkImageCreateInfo & ci) const;
     vk::Buffer CreateBuffer(const VkBufferCreateInfo & ci, MemoryUsage usage) const;
+    vk::Buffer TryCreateMappedBuffer(const VkBufferCreateInfo & ci) const;
 
 private:
+    VkResult AllocateImage(const VkImageCreateInfo & ci, bool dedicated, vk::Image & image) const;
     VkResult AllocateBuffer(const VkBufferCreateInfo & ci, MemoryUsage usage,
-                            vk::Buffer & buffer) const;
+                            vk::Buffer & buffer, VkFlags extra_flags = 0,
+                            VkMemoryPropertyFlags required_flags = 0) const;
 
     const Device & device;
     VmaAllocator allocator;
@@ -668,14 +707,87 @@ void DiscreteGpusFillBlocksBeforeDedicatedMemory()
             "a discrete GPU places a render target in free block space before dedicated memory");
 }
 
+float Priority(const Vulkan::Device & device, VmaAllocation allocation)
+{
+    return driver.memory.at(Key(AllocationInfo(device, allocation).allocationInfo.deviceMemory))
+        .priority;
+}
+
+void WhatTheGpuWritesKeepsItsMemoryLongest()
+{
+    Vulkan::Device device{false, true};
+    const MemoryAllocator allocator{device};
+    const Vulkan::vk::Image target = allocator.CreateImage(RenderTarget(1920, 1080), true);
+    const Vulkan::vk::Image texture = allocator.CreateImage(Texture(2048), true);
+    const Vulkan::vk::Image small = allocator.CreateImage(Texture(64));
+    Require(Priority(device, target.allocation) > Priority(device, texture.allocation),
+            "a full video memory lets go of textures before render targets");
+    Require(Priority(device, small.allocation) == 0.5f,
+            "the shared blocks have the default priority");
+}
+
+void NoPriorityWithoutTheExtension()
+{
+    Vulkan::Device device{false};
+    const MemoryAllocator allocator{device};
+    const Vulkan::vk::Image target = allocator.CreateImage(RenderTarget(1920, 1080), true);
+    Require(Priority(device, target.allocation) < 0.0f,
+            "a device without memory priorities is not given any");
+}
+
+void ReportsImagesWithoutMemory()
+{
+    for (const bool integrated : {true, false})
+    {
+        Vulkan::Device device{integrated};
+        const MemoryAllocator allocator{device};
+        driver.out_of_memory = true;
+        Require(allocator.TryCreateImage(Texture(512)).handle == nullptr,
+                "an image without memory is null, so that the caller can free some and retry");
+        driver.out_of_memory = false;
+        Require(allocator.TryCreateImage(Texture(512)).handle != nullptr,
+                "the retry succeeds once there is memory");
+    }
+}
+
+void MapsGuestBuffersOfIntegratedGpus()
+{
+    Vulkan::Device device{true};
+    const MemoryAllocator allocator{device};
+    const Vulkan::vk::Buffer buffer = allocator.TryCreateMappedBuffer(BufferInfo(1_MiB));
+    const uint32_t type = AllocationInfo(device, buffer.allocation).allocationInfo.memoryType;
+    const VkMemoryPropertyFlags flags = driver.properties.memoryTypes[type].propertyFlags;
+    Require(buffer.mapped && (flags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0 &&
+                (flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0,
+            "the host can read a guest buffer of an integrated GPU");
+    Require((flags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) == 0,
+            "a guest buffer stays out of memory that slows the GPU down");
+    Require((flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0,
+            "the host reads a guest buffer without asking for its memory first");
+}
+
+void KeepsGuestBuffersInDeviceMemory()
+{
+    // Here the host only reaches memory that the GPU reads slowly
+    Vulkan::Device device{false, false, false};
+    const MemoryAllocator allocator{device};
+    const Vulkan::vk::Buffer buffer = allocator.TryCreateMappedBuffer(BufferInfo(1_MiB));
+    Require(buffer.handle == nullptr, "a guest buffer does not go to slow memory to be readable");
+}
+
 } // Anonymous namespace
 
 int main()
 {
+    ReportsImagesWithoutMemory();
+    MapsGuestBuffersOfIntegratedGpus();
+    KeepsGuestBuffersInDeviceMemory();
     GivesFreedSceneMemoryBack();
     KeepsImagesOutOfStagingMemory();
     DiscreteGpusKeepLargeBlocks();
     DiscreteGpusFillBlocksBeforeDedicatedMemory();
+    WhatTheGpuWritesKeepsItsMemoryLongest();
+    NoPriorityWithoutTheExtension();
     if (failures != 0)
     {
         return 1;

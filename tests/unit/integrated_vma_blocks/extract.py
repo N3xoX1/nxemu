@@ -27,8 +27,14 @@ allocator = (vulkan_common / 'vulkan_memory_allocator.cpp').read_text()
 (output / 'memory_usage.inc').write_text(''.join(function(allocator, name) for name in (
     'MemoryUsagePreferredVmaFlags(MemoryUsage usage)',
     'MemoryUsageVmaFlags(MemoryUsage usage)',
-    'MemoryUsageVma(MemoryUsage usage)')))
+    'MemoryUsageVma(MemoryUsage usage)'))
+    + '\n'.join(re.findall(r'^constexpr float PRIORITY_\w+ = [^;]+;', allocator, re.MULTILINE)) + '\n'
+    + ''.join(function(allocator, name) for name in (
+        'ImagePriority(VkImageUsageFlags usage)', 'BufferPriority(MemoryUsage usage)')))
 (output / 'memory_allocator.inc').write_text(''.join(function(allocator, name) for name in (
-    'MemoryAllocator::CreateImage(',
-    'MemoryAllocator::CreateBuffer(',
-    'MemoryAllocator::AllocateBuffer(')))
+    'vk::Image MemoryAllocator::CreateImage(',
+    'vk::Image MemoryAllocator::TryCreateImage(',
+    'VkResult MemoryAllocator::AllocateImage(',
+    'vk::Buffer MemoryAllocator::CreateBuffer(',
+    'vk::Buffer MemoryAllocator::TryCreateMappedBuffer(',
+    'VkResult MemoryAllocator::AllocateBuffer(')))

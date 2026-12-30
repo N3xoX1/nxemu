@@ -10,6 +10,7 @@
 #include "common/thread.h"
 #include <cstdint>
 #include "frontend/emu_window.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/renderer_vulkan/vk_display.h"
 #include "yuzu_video_core/renderer_vulkan/vk_present_manager.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
@@ -84,6 +85,7 @@ PresentManager::~PresentManager() {
 }
 
 Frame* PresentManager::GetRenderFrame() {
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Display};
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
     const Common::Android::PerformanceHintWait hint_wait;
 #endif

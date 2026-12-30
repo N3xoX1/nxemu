@@ -1,4 +1,5 @@
 #include "yuzu_video_core/address_types.h"
+#include "yuzu_video_core/display_pace.h"
 #include "yuzu_video_core/host1x/ffmpeg/device_cache.h"
 #include "render_window.h"
 #include "video_manager.h"
@@ -1013,6 +1014,11 @@ void VideoManager::ContinueShadersInBackground()
     {
         impl->m_gpuCore->ShaderNotify().RequestBackgroundWarmup();
     }
+}
+
+uint32_t VideoManager::DisplayStretchPpm()
+{
+    return VideoCore::display_pace.StretchPpm();
 }
 
 void VideoManager::BackgroundShaderProgress(uint32_t & done, uint32_t & total)

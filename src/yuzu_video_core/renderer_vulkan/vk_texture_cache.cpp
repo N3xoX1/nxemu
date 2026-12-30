@@ -203,7 +203,8 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
 }
 
 [[nodiscard]] vk::Image MakeImage(const Device& device, const MemoryAllocator& allocator,
-                                  const ImageInfo& info, std::span<const VkFormat> view_formats) {
+                                  StagingBufferPool& staging_pool, const ImageInfo& info,
+                                  std::span<const VkFormat> view_formats) {
     if (info.type == ImageType::Buffer) {
         return vk::Image{};
     }
@@ -223,6 +224,17 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
             image_ci.pNext = &image_format_list;
         }
     }
+    if (vk::Image image = allocator.TryCreateImage(image_ci)) {
+        return image;
+    }
+    // As for the guest buffers: the staging pool holds most of the memory that can be freed now
+    static uint32_t logged{};
+    if (logged++ < 32) {
+        LOG_WARNING(Render_Vulkan,
+                    "No memory for a {}x{} image; freeing staging buffers and retrying",
+                    image_ci.extent.width, image_ci.extent.height);
+    }
+    staging_pool.ReleaseMemory();
     return allocator.CreateImage(image_ci);
 }
 
@@ -1911,7 +1923,8 @@ void TextureCacheRuntime::TickFrame() {
 Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu_addr_,
              DAddr cpu_addr_)
     : VideoCommon::ImageBase(info_, gpu_addr_, cpu_addr_), scheduler{&runtime_.scheduler},
-      runtime{&runtime_}, original_image(MakeImage(runtime_.device, runtime_.memory_allocator, info,
+      runtime{&runtime_}, original_image(MakeImage(runtime_.device, runtime_.memory_allocator,
+                                                   runtime_.staging_pool, info,
                                                    runtime->ViewFormats(info.format))),
       aspect_mask(ImageAspectMask(info.format)) {
     if (IsPixelFormatASTC(info.format) && !runtime->device.IsOptimalAstcSupported()) {
@@ -2303,7 +2316,7 @@ bool Image::ScaleUp(bool ignore) {
     flags |= ImageFlagBits::Rescaled;
     has_scaled = true;
     if (!scaled_image) {
-        scaled_image = MakeImage(runtime->device, runtime->memory_allocator,
+        scaled_image = MakeImage(runtime->device, runtime->memory_allocator, runtime->staging_pool,
                                  VideoCommon::ScaledImageInfo(info, resolution),
                                  runtime->ViewFormats(info.format));
         // The scale helper renders into the new image through a render pass that loads it

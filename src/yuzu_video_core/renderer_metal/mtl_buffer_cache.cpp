@@ -622,8 +622,14 @@ bool BufferCacheRuntime::CanDirectUpload(const Buffer& buffer) const noexcept {
     return true;
 }
 
-bool BufferCacheRuntime::CanDirectDownload(const Buffer& buffer) const noexcept {
+bool BufferCacheRuntime::CanDirectDownload(const Buffer& buffer, uint64_t) const noexcept {
     return memory_allocator.PrefersDirectUpload() && buffer.Mapped() != nullptr;
+}
+
+uint64_t BufferCacheRuntime::DirectDownloadTick(const Buffer& buffer) const noexcept {
+    // The same margin of one tick as CanDirectUpload
+    const uint64_t tick = std::max(buffer.LastUsageTick(), buffer.LastGpuCopyTick());
+    return tick != 0 ? std::min(tick + 1, scheduler.CurrentTick()) : 0;
 }
 
 void BufferCacheRuntime::WaitForTick(uint64_t tick) {

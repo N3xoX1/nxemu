@@ -61,6 +61,7 @@ public:
     uint32_t ShadersBuilding() override;
     void ContinueShadersInBackground() override;
     void BackgroundShaderProgress(uint32_t & done, uint32_t & total) override;
+    uint32_t DisplayStretchPpm() override;
     const char * RendererName() override;
     VideoPresentationState GetPresentationState() override;
     void MeasureGpuTime(bool measure) override;

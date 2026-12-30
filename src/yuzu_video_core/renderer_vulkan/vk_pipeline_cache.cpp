@@ -19,6 +19,7 @@
 #endif
 #include "common/scope_exit.h"
 #include "yuzu_video_core/address_types.h"
+#include "yuzu_video_core/frame_log.h"
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -1202,6 +1203,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
     if (!is_new) {
         return recorded(pipeline.get());
     }
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Shaders};
     pipeline = CreateComputePipeline(command, key, shader.get());
     return recorded(pipeline.get());
 }
@@ -2839,6 +2841,7 @@ PipelineCache::PendingGraphicsState PipelineCache::CheckPendingGraphics(
 }
 
 GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Shaders};
     if (const PendingGraphicsMap::iterator it = pending_graphics.find(graphics_key); it != pending_graphics.end()) {
         std::shared_ptr<PendingGraphicsPipeline> job = it->second;
         switch (CheckPendingGraphics(job)) {

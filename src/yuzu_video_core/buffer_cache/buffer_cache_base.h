@@ -256,6 +256,13 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
     using Runtime = typename P::Runtime;
     using Buffer = typename P::Buffer;
     using Async_Buffer = typename P::Async_Buffer;
+    /// Unified memory: the host can read a buffer once its last GPU use completes
+    static constexpr bool READS_IN_PLACE = requires(Runtime& runtime, const Buffer& buffer) {
+        { runtime.CanDirectDownload(buffer, uint64_t{}) } -> std::convertible_to<bool>;
+        { buffer.Mapped() } -> std::convertible_to<const uint8_t*>;
+        { runtime.DirectDownloadTick(buffer) } -> std::convertible_to<uint64_t>;
+        runtime.WaitForTick(uint64_t{});
+    };
     using MemoryTracker = typename P::MemoryTracker;
 
     struct OverlapResult {
@@ -870,6 +877,34 @@ private:
 
     uint64_t RunGarbageCollector();
 
+    /// A buffer the collector evicts once the GPU has copied its data to the host
+    struct EvictionReadback {
+        BufferId id; ///< Null once the buffer is gone
+        uint64_t tick;
+        uint64_t last_use_tick;
+        uint64_t lru_tick;
+        uint64_t size_bytes;
+        Async_Buffer staging;
+        boost::container::small_vector<BufferCopy, 4> copies;
+    };
+
+    /// Deletes a buffer, after writing its GPU data to guest memory. Returns the bytes it freed.
+    uint64_t EvictBuffer(BufferId buffer_id);
+
+    [[nodiscard]] bool IsEvictionQueued(BufferId buffer_id) const;
+
+    /// Starts the readback of a buffer to evict. False when it can be evicted right now.
+    [[nodiscard]] bool QueueEvictionReadback(BufferId buffer_id);
+
+    /// The buffer is going away: its slot can be used again, the copy must not be written back
+    void CancelEvictionReadback(BufferId buffer_id);
+
+    /// Evicts the buffers whose readback is done and that nothing used since. Never waits.
+    uint64_t FinishEvictionReadbacks();
+
+    /// False when the buffer is in use again and has to stay
+    [[nodiscard]] bool WriteEvictedData(const EvictionReadback& readback);
+
     void BindHostIndexBuffer();
 
     void BindHostVertexBuffers();
@@ -1024,6 +1059,20 @@ private:
     /// Records the copies of an upload, ahead of the open pass when nothing recorded uses their
     /// destination. Otherwise it marks them used, so later uploads stay behind this one.
     void RecordUpload(Buffer& buffer, Async_Buffer& staging, std::span<const BufferCopy> copies);
+
+    /// Whether the host can read the buffer itself, without a copy
+    [[nodiscard]] bool CanReadInPlace(const Buffer& buffer, uint64_t size) const;
+
+    /// Tick of the last commands that used the buffer
+    [[nodiscard]] static uint64_t LastUseTick(const Buffer& buffer);
+
+    /// Tells the texture cache which guest bytes a readback replaced
+    void RecordDownload(DAddr device_addr, uint64_t size);
+
+    /// Calls func(address, size) for whole pages with GPU data, except those the guest has
+    /// written since
+    template <typename Func>
+    void ForEachReadbackPages(DAddr device_addr, uint64_t size, Func&& func);
 
     void DownloadBufferMemory(Buffer& buffer_id);
 
@@ -1289,6 +1338,10 @@ private:
     std::optional<Async_Buffer> current_buffer;
 
     std::deque<Async_Buffer> async_buffers_death_ring;
+
+    static constexpr uint64_t MAX_EVICTION_READBACK_BYTES = 64_MiB;
+    std::deque<EvictionReadback> eviction_readbacks;
+    uint64_t eviction_readback_bytes = 0;
 
     Common::ScratchBuffer<uint8_t> host_uint8_indices;
     Common::ScratchBuffer<uint8_t> host_quad_indices;

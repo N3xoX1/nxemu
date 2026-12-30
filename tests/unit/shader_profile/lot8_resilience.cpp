@@ -346,6 +346,41 @@ void TestUnifiedDeviceLimit() {
     Require(MemoryBudget::UnifiedDeviceLimit(32 * GiB, 1, true, true) == 9 * GiB);
 }
 
+void TestDiscreteDeviceLimit() {
+    using VideoCommon::MemoryBudget;
+    constexpr uint64_t GiB = uint64_t{1} << 30;
+    for (uint64_t card = 2 * GiB; card <= 48 * GiB; card += GiB / 2) {
+        const uint64_t available = card - std::min(card / 8, GiB);
+        uint64_t previous = 0;
+        for (uint64_t scale : {uint64_t{1}, uint64_t{2}, uint64_t{4}}) {
+            const uint64_t limit = MemoryBudget::DiscreteDeviceLimit(card, scale, false);
+            Require(limit <= available && limit >= previous);
+            // Never less than the fixed cap it replaces
+            Require(limit >= std::min(available, (6 + scale) * GiB));
+            Require(MemoryBudget::DiscreteDeviceLimit(card, scale, true) == available);
+            previous = limit;
+        }
+    }
+    Require(MemoryBudget::DiscreteDeviceLimit(8 * GiB, 1, false) == 7 * GiB);
+    Require(MemoryBudget::DiscreteDeviceLimit(12 * GiB, 1, false) == 7 * GiB);
+    Require(MemoryBudget::DiscreteDeviceLimit(24 * GiB, 1, false) == 11 * GiB + GiB / 2);
+}
+
+void TestReadbackWaits() {
+    using VideoCommon::MemoryBudget;
+    constexpr uint64_t MiB = uint64_t{1} << 20;
+    for (uint64_t budget = 1024 * MiB; budget <= 48 * 1024 * MiB; budget += 256 * MiB) {
+        const MemoryBudget levels =
+            MemoryBudget::From(budget, {.expected = 512 * MiB, .critical = 1024 * MiB});
+        Require(!levels.MayWaitForReadback(levels.critical - 1, true));
+        Require(!levels.MayWaitForReadback(levels.critical - 1, false));
+        Require(levels.MayWaitForReadback(levels.critical, false));
+        Require(levels.MayWaitForReadback(levels.emergency, true));
+        Require(levels.critical == levels.emergency ||
+                !levels.MayWaitForReadback(levels.emergency - 1, true));
+    }
+}
+
 void TestMemoryUsageAccount() {
     using VideoCommon::MemoryBudget;
     using VideoCommon::MemoryUsageAccount;
@@ -667,6 +702,8 @@ int main(int argc, char** argv) try {
     TestRotation(store);
     TestPressureThreshold();
     TestUnifiedDeviceLimit();
+    TestDiscreteDeviceLimit();
+    TestReadbackWaits();
     TestMemoryUsageAccount();
     TestEvictionReuploadCounter();
     TestWarmupUnderPressure();

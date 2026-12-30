@@ -498,6 +498,15 @@
     <ClInclude Include="fence_profile.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="display_pace.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="frame_journal.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="frame_log.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="rare_readbacks.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -676,6 +685,9 @@
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_present_manager.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\vk_present_timer.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_query_cache.h">
@@ -1124,6 +1136,9 @@
     <ClCompile Include="lock_order.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="frame_log.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="renderer_base.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -1200,6 +1215,9 @@
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_present_manager.cpp">
+      <Filter>Source Files\renderer_vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="renderer_vulkan\vk_present_timer.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_query_cache.cpp">

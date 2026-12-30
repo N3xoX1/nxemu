@@ -7,6 +7,7 @@
 #include "common/polyfill_ranges.h"
 #include "module_common/log.h"
 #include "video_settings.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/renderer_vulkan/vk_stall_profile.h"
 #include "yuzu_video_core/vulkan_common/vk_enum_string_helper.h"
@@ -95,6 +96,7 @@ void MasterSemaphore::Wait(uint64_t tick) {
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
         const Common::Android::PerformanceHintWait hint_wait;
 #endif
+        const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Gpu};
         std::unique_lock lk{free_mutex};
         free_cv.wait(lk, [&] { return gpu_tick.load(std::memory_order_relaxed) >= tick; });
         return;
@@ -113,6 +115,7 @@ void MasterSemaphore::Wait(uint64_t tick) {
     }
 
     // If none of the above is hit, fallback to a regular wait
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Gpu};
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
     const Common::Android::PerformanceHintWait hint_wait;
 #endif

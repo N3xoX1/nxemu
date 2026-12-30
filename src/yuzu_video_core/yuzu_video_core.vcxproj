@@ -179,6 +179,9 @@
     <ClInclude Include="engines\sw_blitter\converter.h" />
     <ClInclude Include="fence_manager.h" />
     <ClInclude Include="fence_profile.h" />
+    <ClInclude Include="display_pace.h" />
+    <ClInclude Include="frame_journal.h" />
+    <ClInclude Include="frame_log.h" />
     <ClInclude Include="framebuffer_config.h" />
     <ClInclude Include="frontend\emu_window.h" />
     <ClInclude Include="frontend\framebuffer_layout.h" />
@@ -277,6 +280,7 @@
     <ClInclude Include="renderer_vulkan\vk_master_semaphore.h" />
     <ClInclude Include="renderer_vulkan\vk_pipeline_cache.h" />
     <ClInclude Include="renderer_vulkan\vk_present_manager.h" />
+    <ClInclude Include="renderer_vulkan\vk_present_timer.h" />
     <ClInclude Include="renderer_vulkan\vk_query_cache.h" />
     <ClInclude Include="renderer_vulkan\vk_query_copy.h" />
     <ClInclude Include="renderer_vulkan\vk_rasterizer.h" />
@@ -402,6 +406,7 @@
     <ClCompile Include="macro\macro_interpreter.cpp" />
     <ClCompile Include="macro\macro_jit_x64.cpp" />
     <ClCompile Include="memory_manager.cpp" />
+    <ClCompile Include="frame_log.cpp" />
     <ClCompile Include="lock_order.cpp" />
     <ClCompile Include="multi_level_page_table.cpp" />
     <ClCompile Include="pointer_windows.cpp" />
@@ -453,6 +458,7 @@
     <ClCompile Include="renderer_vulkan\vk_master_semaphore.cpp" />
     <ClCompile Include="renderer_vulkan\vk_pipeline_cache.cpp" />
     <ClCompile Include="renderer_vulkan\vk_present_manager.cpp" />
+    <ClCompile Include="renderer_vulkan\vk_present_timer.cpp" />
     <ClCompile Include="renderer_vulkan\vk_query_cache.cpp" />
     <ClCompile Include="renderer_vulkan\vk_rasterizer.cpp" />
     <ClCompile Include="renderer_vulkan\vk_render_pass_cache.cpp" />

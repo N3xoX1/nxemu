@@ -458,12 +458,12 @@ target_include_directories(test_memory_tracker PRIVATE "${CMAKE_SOURCE_DIR}/src"
 target_link_libraries(test_memory_tracker PRIVATE common)
 nxemu_unit_test(test_memory_tracker LINUX)
 
-add_executable(test_query_fences query_fences/fences.cpp
+add_executable(test_query_fences query_fences/fences.cpp frame_journal/disabled.cpp
     "${CMAKE_SOURCE_DIR}/src/common/spin_lock.cpp")
 target_include_directories(test_query_fences BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/query_fences/stubs" "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_link_libraries(test_query_fences PRIVATE nxemu_test_support Threads::Threads)
+target_link_libraries(test_query_fences PRIVATE nxemu_test_support fmt::fmt Threads::Threads)
 target_compile_options(test_query_fences PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
 nxemu_unit_test(test_query_fences)
@@ -472,6 +472,15 @@ add_executable(test_fence_profile query_fences/profile.cpp)
 target_include_directories(test_fence_profile PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_fence_profile PRIVATE fmt::fmt)
 nxemu_unit_test(test_fence_profile LINUX)
+
+add_executable(test_display_pace display_pace/main.cpp)
+target_include_directories(test_display_pace PRIVATE "${CMAKE_SOURCE_DIR}/src")
+nxemu_unit_test(test_display_pace LINUX)
+
+add_executable(test_frame_journal frame_journal/main.cpp)
+target_include_directories(test_frame_journal PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_frame_journal PRIVATE fmt::fmt)
+nxemu_unit_test(test_frame_journal LINUX)
 
 add_executable(test_transfer_profile query_fences/transfers.cpp)
 target_include_directories(test_transfer_profile PRIVATE "${CMAKE_SOURCE_DIR}/src")
@@ -1214,11 +1223,11 @@ add_custom_command(OUTPUT "${_buffer_replacement_inc}"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/buffer_cache/buffer_cache.h"
     VERBATIM)
 add_executable(test_buffer_replacement buffer_replacement/buffer_replacement.cpp
-    "${_buffer_replacement_inc}")
+    frame_journal/disabled.cpp "${_buffer_replacement_inc}")
 target_include_directories(test_buffer_replacement PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}/buffer_replacement" "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_link_libraries(test_buffer_replacement PRIVATE nxemu_test_support)
+target_link_libraries(test_buffer_replacement PRIVATE nxemu_test_support fmt::fmt)
 nxemu_unit_test(test_buffer_replacement LINUX)
 
 add_executable(test_gpu_modified_protection gpu_modified_ranges/protection.cpp)
