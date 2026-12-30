@@ -23,6 +23,7 @@
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/lock_order.h"
+#include "yuzu_video_core/loading_detector.h"
 #include "yuzu_video_core/mapping_changes.h"
 
 namespace Tegra {
@@ -299,6 +300,10 @@ private:
     Tegra::GPU & gpu;
     const bool is_async;
     VideoCore::RasterizerInterface* rasterizer = nullptr;
+    std::mutex loading_mutex;
+    /// Told when the game loads. Null while the thread is stopped.
+    VideoCore::RendererBase* loading_listener = nullptr;
+    LoadingDetector loading_detector;
 
     std::shared_ptr<SynchState> state{std::make_shared<SynchState>()};
     Common::StackThread thread;

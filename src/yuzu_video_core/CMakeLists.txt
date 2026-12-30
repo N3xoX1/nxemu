@@ -273,6 +273,7 @@ add_library(video_core STATIC
     lock_order.h
     lru_cache.h
     memory_budget.h
+    loading_detector.h
     mapping_changes.cpp
     mapping_changes.h
     memory_manager.cpp
@@ -371,6 +372,8 @@ add_library(video_core STATIC
     renderer_vulkan/vk_draw_state.h
     renderer_vulkan/vk_draw_verify.cpp
     renderer_vulkan/vk_fence_manager.h
+    renderer_vulkan/vk_clock_waker.cpp
+    renderer_vulkan/vk_clock_waker.h
     renderer_vulkan/vk_gpu_timer.cpp
     renderer_vulkan/vk_gpu_timer.h
     renderer_vulkan/vk_pass_counters.h

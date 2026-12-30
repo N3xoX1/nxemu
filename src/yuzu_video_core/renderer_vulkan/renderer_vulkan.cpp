@@ -142,6 +142,10 @@ try :
         turbo_mode.emplace(display.GetInstance(), display.GetDispatch());
         scheduler.RegisterOnSubmit([this] { turbo_mode->QueueSubmitted(); });
     }
+    else if (device.ShouldBoostClocks() && !device.IsIntegrated())
+    {
+        clock_waker.emplace(device, memory_allocator);
+    }
     InitializeWatermark();
     Report();
 }
@@ -153,6 +157,7 @@ catch (const vk::Exception & exception)
 
 RendererVulkan::~RendererVulkan()
 {
+    clock_waker.reset();
     scheduler.RegisterOnSubmit([] {});
     rasterizer.WaitForShaderBuilds();
     scheduler.Finish();
@@ -161,6 +166,14 @@ RendererVulkan::~RendererVulkan()
         void(device.GetLogical().WaitIdle());
     }
     CleanupWatermark();
+}
+
+void RendererVulkan::OnGameLoading()
+{
+    if (clock_waker)
+    {
+        clock_waker->Wake();
+    }
 }
 
 void RendererVulkan::Composite(std::span<const Tegra::FramebufferConfig> framebuffers)
