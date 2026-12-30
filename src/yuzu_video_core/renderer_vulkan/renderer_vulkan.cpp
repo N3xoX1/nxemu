@@ -124,7 +124,7 @@ try :
     RendererBase(emu_window),
     device_memory(device_memory_), gpu(gpu_), display(display_), device(display.GetDevice()),
     memory_allocator(display.GetAllocator()), swapchain(display.GetSwapchain()), state_tracker(),
-    scheduler(device, state_tracker),
+    scheduler(device, state_tracker, gpu_.PerformanceCaptureState()),
     present_manager(render_window, device, memory_allocator, scheduler, display),
     blit_swapchain(device_memory, device, memory_allocator, present_manager, scheduler,
                    PresentFiltersForDisplay),
@@ -142,6 +142,11 @@ try :
         turbo_mode.emplace(display.GetInstance(), display.GetDispatch());
         scheduler.RegisterOnSubmit([this] { turbo_mode->QueueSubmitted(); });
     }
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    const std::string model{device.GetModelName()};
+    const std::string driver = device.GetDriverName() + " " + std::to_string(device.GetDriverVersion());
+    gpu.SetPerformanceCaptureDevice(model.c_str(), driver.c_str());
+#endif
     InitializeWatermark();
     Report();
 }
@@ -180,6 +185,7 @@ void RendererVulkan::Composite(std::span<const Tegra::FramebufferConfig> framebu
 
     if (!render_window.IsShown())
     {
+        PERF_CAPTURE_INVALIDATE(gpu.PerformanceCaptureState(), PerformanceInvalidation::Hidden);
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_ADPF)
         // No frame deadline while hidden: let the worker's performance hint session close.
         scheduler.Flush(nullptr, nullptr, std::chrono::nanoseconds{});

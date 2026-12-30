@@ -95,9 +95,12 @@ Frame* PresentManager::GetRenderFrame() {
         // The display hands every frame back, even dropped ones and after a
         // device loss, so only a failed present thread can leave this empty.
         std::unique_lock lock{free_mutex};
-        free_cv.wait(lock, [this] {
-            return !free_queue.empty() || present_failed.load(std::memory_order_acquire);
-        });
+        if (free_queue.empty()) {
+            PERF_CAPTURE_SCOPE(scheduler.PerformanceCaptureState(), present_free_queue_wait);
+            free_cv.wait(lock, [this] {
+                return !free_queue.empty() || present_failed.load(std::memory_order_acquire);
+            });
+        }
         RethrowPresentError();
         frame = free_queue.front();
         free_queue.pop();
@@ -105,15 +108,18 @@ Frame* PresentManager::GetRenderFrame() {
     // Waiting for the GPU must not hold the free-queue mutex: the present
     // thread needs it to return other frames. The wait is sliced so that a
     // present thread that failed before submitting cannot block us forever.
-    while (!present_failed.load(std::memory_order_acquire) && !device.IsLost()) {
-        const VkResult result = frame->present_done.Wait(10'000'000ULL);
-        if (result == VK_TIMEOUT) {
-            continue;
+    {
+        PERF_CAPTURE_SCOPE(scheduler.PerformanceCaptureState(), present_fence_wait_call);
+        while (!present_failed.load(std::memory_order_acquire) && !device.IsLost()) {
+            const VkResult result = frame->present_done.Wait(10'000'000ULL);
+            if (result == VK_TIMEOUT) {
+                continue;
+            }
+            if (result == VK_ERROR_DEVICE_LOST) {
+                device.ReportLoss();
+            }
+            break;
         }
-        if (result == VK_ERROR_DEVICE_LOST) {
-            device.ReportLoss();
-        }
-        break;
     }
     RethrowPresentError();
     // The fence is reset just before the next submission that signals it. A
@@ -132,6 +138,7 @@ void PresentManager::Present(Frame* frame) {
     scheduler.Record([this, frame](vk::CommandBuffer) {
         std::unique_lock lock{queue_mutex};
         present_queue.push(frame);
+        PERF_CAPTURE_MAX(scheduler.PerformanceCaptureState(), present_queue_depth_max, present_queue.size());
         // WaitPresent waits on the same condition variable.
         frame_cv.notify_all();
     });
@@ -291,6 +298,7 @@ void PresentManager::CopyToSwapchain(Frame* frame) {
     const Core::Frontend::EmuWindow::WindowSystemInfo window = render_window.GetWindowInfo();
     bool presented = false;
     Frame* const reusable = display.Present(frame, window, &presented);
+    PERF_CAPTURE_ADD(scheduler.PerformanceCaptureState(), swapchain_recreations, display.TakeSwapchainRecreations());
     if (presented) {
         render_window.OnFramePresented(window.render_surface, frame->frame_interval_ns);
     }

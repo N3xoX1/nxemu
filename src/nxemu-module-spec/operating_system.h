@@ -1,6 +1,7 @@
 #pragma once
 #include "base.h"
 #include "input.h"
+#include "performance_capture.h"
 #include <stdint.h>
 
 nxinterface IKernelProcess;
@@ -477,6 +478,12 @@ nxinterface IOperatingSystem
     virtual IEmulatedController & GetEmulatedController(NpadIdType index) = 0;
     virtual NpadStyleSet GetSupportedStyleTag() const = 0;
     virtual PerfStatsResults GetAndResetPerfStats() = 0;
+    virtual PerformanceCaptureSharedState& GetPerformanceCaptureSharedState() = 0;
+    virtual void SetPerformanceCaptureDevice(const char * model, const char * driver) = 0;
+    virtual bool IsPerformanceCaptureActive() const = 0;
+    virtual bool StartPerformanceCapture(const PerformanceCaptureConfig & config) = 0;
+    virtual bool StopPerformanceCapture(char * output_path, uint32_t output_path_size) = 0;
+    virtual void InvalidatePerformanceCapture(PerformanceInvalidation reason) = 0;
     virtual void MeasureGameFrames(bool measure) = 0;
     virtual uint32_t GameFrameTimes(float * times, uint32_t maxCount) = 0;
     virtual void SetEmulationPaused(bool paused) = 0;
@@ -494,6 +501,7 @@ nxinterface IOperatingSystem
     virtual void RegisterExitCallback(ExitCallback callback, void * userData) = 0;
     virtual void ExportUserChannel(UserChannelEntryCallback callback, void * userData) = 0;
     virtual void PushUserChannelEntry(const uint8_t * data, uint32_t size) = 0;
+    virtual void DumpKernelState() = 0;
     virtual void SetFrameStepAddress(uint64_t address) = 0;
     // Publish CPU writes without announcing a new GPU submission.
     virtual void GatherGPUDirtyMemoryForReadback(ICacheInvalidator * invalidator) = 0;

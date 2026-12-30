@@ -663,6 +663,7 @@ bool Display::RecordComposite(vk::CommandBuffer cmdbuf, Frame* frame, VkImage im
 }
 
 void Display::RecreateSwapchain(uint32_t width, uint32_t height, VkSurfaceKHR replacement_surface) {
+    swapchain_recreations.fetch_add(1, std::memory_order_relaxed);
     if (swapchain.IsCreated()) {
         // Old acquire/render semaphores and swapchain views can still be in
         // flight even when the game-only path has no framebuffers of its own.

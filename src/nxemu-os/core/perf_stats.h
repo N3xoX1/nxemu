@@ -23,7 +23,7 @@ class PerfStats {
 public:
     using Clock = std::chrono::steady_clock;
 
-    explicit PerfStats(uint64_t title_id_ = 0);
+    explicit PerfStats(PerformanceCaptureSharedState& capture_, uint64_t title_id_ = 0);
     ~PerfStats();
     void BeginSystemFrame();
     void EndSystemFrame();
@@ -46,6 +46,7 @@ public:
     double GetLastFrameTimeScale() const;
 
 private:
+    PerformanceCaptureSharedState& capture;
     const uint64_t title_id;
     mutable std::mutex object_mutex;
 
@@ -82,6 +83,9 @@ private:
     Clock::duration previous_frame_length = Clock::duration::zero();
     /// Previously computed fps
     double previous_fps = 0;
+
+    /// Process-memory sampling is intentionally low-frequency to keep capture overhead negligible.
+    Clock::time_point next_process_memory_sample{};
 };
 
 class SpeedLimiter {

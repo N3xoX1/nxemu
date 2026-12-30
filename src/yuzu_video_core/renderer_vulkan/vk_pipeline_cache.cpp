@@ -1195,8 +1195,15 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
     if (!is_new) {
         return recorded(pipeline.get());
     }
-    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Shaders};
-    pipeline = CreateComputePipeline(command, key, shader.get());
+    PERF_CAPTURE_ADD(scheduler.PerformanceCaptureState(), compute_pipeline_requests, 1);
+    {
+        PERF_CAPTURE_SCOPE(scheduler.PerformanceCaptureState(), pipeline_prepare);
+        const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Shaders};
+        pipeline = CreateComputePipeline(command, key, shader.get());
+    }
+    if (!pipeline) {
+        PERF_CAPTURE_ADD(scheduler.PerformanceCaptureState(), pipeline_prepare_failures, 1);
+    }
     return recorded(pipeline.get());
 }
 
@@ -2918,6 +2925,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
             }
         }
         if (!pipeline) {
+            PERF_CAPTURE_ADD(scheduler.PerformanceCaptureState(), graphics_pipeline_requests, 1);
             if (use_asynchronous_shaders && !ShouldWaitForAsyncPipeline() &&
                 graphics_key.state.app_stage != Source::Host &&
                 QueueGraphicsPipeline(graphics_key)) {
@@ -2926,7 +2934,11 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
             }
             // A draw that cannot be skipped waits for its pipeline, which goes
             // before every pipeline already queued.
+            PERF_CAPTURE_SCOPE(scheduler.PerformanceCaptureState(), pipeline_prepare);
             pipeline = CreateGraphicsPipeline(use_asynchronous_shaders && ShouldWaitForAsyncPipeline());
+            if (!pipeline) {
+                PERF_CAPTURE_ADD(scheduler.PerformanceCaptureState(), pipeline_prepare_failures, 1);
+            }
         }
     }
     if (!pipeline) {
@@ -3575,7 +3587,8 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     LOG_DEBUG(Render_Vulkan, "Queued compute pipeline {:016x}", key.Hash());
     std::unique_ptr<ComputePipeline> pipeline{std::make_unique<ComputePipeline>(
         device, driver_cache ? *driver_cache : vulkan_pipeline_cache, descriptor_pool, guest_descriptor_queue, thread_worker,
-        statistics, &shader_notify, program.info, std::move(spv_module), staging_pool, driver_cache ? SerialBuildLimit() : nullptr)};
+        statistics, &shader_notify, program.info, std::move(spv_module), staging_pool,
+        scheduler.PerformanceCaptureState(), driver_cache ? SerialBuildLimit() : nullptr)};
     if (pipeline && pipeline->HasNumericTypeBindings()) {
         if (is_numeric_variant) {
             pipeline->MarkNumericVariant();

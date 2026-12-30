@@ -54,8 +54,8 @@ void Scheduler::CommandChunk::ExecuteAll(vk::CommandBuffer cmdbuf,
     frame_budget.reset();
 }
 
-Scheduler::Scheduler(const Device& device_, StateTracker& state_tracker_)
-    : device{device_}, state_tracker{state_tracker_},
+Scheduler::Scheduler(const Device& device_, StateTracker& state_tracker_, PerformanceCaptureSharedState& capture_)
+    : device{device_}, state_tracker{state_tracker_}, capture{capture_},
       master_semaphore{std::make_unique<MasterSemaphore>(device)},
       command_pool{std::make_unique<CommandPool>(*master_semaphore, device)},
       gpu_timer{std::make_unique<GpuTimer>(device, *master_semaphore)},
@@ -71,6 +71,7 @@ Scheduler::~Scheduler() = default;
 
 uint64_t Scheduler::Flush(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
                      std::optional<std::chrono::nanoseconds> frame_budget) {
+    PERF_CAPTURE_ADD(capture, scheduler_flushes, 1);
     // When flushing, we only send data to the worker thread; no waiting is necessary.
     const uint64_t signal_value = SubmitExecution(signal_semaphore, wait_semaphore, frame_budget);
     AllocateNewContext();
@@ -79,6 +80,7 @@ uint64_t Scheduler::Flush(VkSemaphore signal_semaphore, VkSemaphore wait_semapho
 
 void Scheduler::Finish(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore) {
     const StallProfile profile{"finish", CurrentTick()};
+    PERF_CAPTURE_ADD(capture, scheduler_finishes, 1);
     // When finishing, we need to wait for the submission to have executed on the device.
     const uint64_t presubmit_tick = CurrentTick();
     SubmitExecution(signal_semaphore, wait_semaphore);
@@ -90,6 +92,7 @@ void Scheduler::Finish(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore)
 
 void Scheduler::WaitWorker() {
     const StallProfile profile{"worker_wait", CurrentTick()};
+    PERF_CAPTURE_SCOPE(capture, scheduler_worker_wait_call);
     const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Recorder};
     DispatchWork();
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
@@ -457,6 +460,7 @@ void Scheduler::OpenWorkerUploadBuffer() {
 
 uint64_t Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
                                std::optional<std::chrono::nanoseconds> frame_budget) {
+    PERF_CAPTURE_ADD(capture, scheduler_submissions, 1);
     if (has_pending_compute) {
         FlushPendingComputeBarrier();
     }

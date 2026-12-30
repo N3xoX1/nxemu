@@ -35,8 +35,9 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
                                  PipelineStatistics* pipeline_statistics,
                                  VideoCore::ShaderNotify* shader_notify, const Shader::Info& info_,
                                  vk::ShaderModule spv_module_, StagingBufferPool& staging_pool_,
+                                 PerformanceCaptureSharedState& capture_,
                                  NativePipelineBuildQueue* inline_limit)
-    : device{device_},
+    : device{device_}, capture{capture_},
       pipeline_cache(pipeline_cache_), guest_descriptor_queue{guest_descriptor_queue_}, info{info_},
       build_info{std::make_unique<Shader::Info>(info_)}, staging_pool{staging_pool_},
       spv_module(std::move(spv_module_)) {
@@ -73,8 +74,11 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
     std::copy_n(build_info->constant_buffer_used_sizes.begin(), uniform_buffer_sizes.size(),
                 uniform_buffer_sizes.begin());
 
-    auto func{[this, &descriptor_pool, shader_notify, pipeline_statistics, runtime_event=VideoCommon::ShaderProfile::Runtime::current] {
+    const PerformanceCaptureStamp queued = PERF_CAPTURE_STAMP(capture);
+    auto func{[this, &descriptor_pool, shader_notify, pipeline_statistics, queued, runtime_event=VideoCommon::ShaderProfile::Runtime::current] {
         VideoCommon::ShaderProfile::Runtime::Span runtime_timer(runtime_event,VideoCommon::ShaderProfile::Runtime::Work::Native);
+        PERF_CAPTURE_STAMP_END(queued, capture);
+        PERF_CAPTURE_BUILD(capture);
         try {
             const Shader::Info& stage_info{*build_info};
             DescriptorLayoutBuilder builder{device};
@@ -423,6 +427,7 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
     if (!is_built.load(std::memory_order::relaxed)) {
         // Wait for the pipeline to be built
         scheduler.RecordNonExecuting([this](vk::CommandBuffer) {
+            PERF_CAPTURE_SCOPE(capture, pipeline_consumer_wait);
             const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
             if (build_queue) {
                 build_queue->RunNow(queued_build);

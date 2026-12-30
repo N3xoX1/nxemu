@@ -9,6 +9,7 @@
 #include "yuzu_video_core/android/performance_hint.h"
 #endif
 
+#include "common/performance_capture.h"
 #include "common/asserts.h"
 #include "common/scope_exit.h"
 #include "module_common/log.h"
@@ -714,6 +715,7 @@ uint64_t ThreadManager::PushCommand(CommandData && command_data, bool block)
 
     if (block)
     {
+        PERF_CAPTURE_SCOPE(gpu.PerformanceCaptureState(), gpu_command_wait);
         state->cv.wait(lk, [this, fence] {
             return state->stopping || fence <= state->signaled_fence.load(std::memory_order_relaxed);
         });

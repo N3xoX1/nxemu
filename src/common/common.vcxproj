@@ -64,6 +64,7 @@
     <ClInclude Include="parent_of_member.h" />
     <ClInclude Include="path.h" />
     <ClInclude Include="path_finder.h" />
+    <ClInclude Include="performance_capture.h" />
     <ClInclude Include="process_barrier.h" />
     <ClInclude Include="polyfill_ranges.h" />
     <ClInclude Include="polyfill_thread.h" />

@@ -50,6 +50,7 @@ public:
     void SignalInterrupt(IKernelThread * thread) override;
 
     void Release() override;
+    bool GetRunDiagnostics(CpuRunDiagnostics & out) const override;
     CpuBackend GetBackend() const override;
 
 #if defined(_M_X64) || defined(__x86_64__)
@@ -144,4 +145,9 @@ private:
     } m_run_stats;
 #endif
     bool m_track_guest_clock{};
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    std::atomic<uint64_t> m_diagnostic_interrupt_ns{};
+    uint64_t m_diagnostic_guest_ticks{};
+    bool m_diagnostic_jit_ran{};
+#endif
 };

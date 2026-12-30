@@ -397,6 +397,7 @@
     <ClCompile Include="core\heap_tracker.cpp" />
     <ClCompile Include="core\host_memory.cpp" />
     <ClCompile Include="core\perf_stats.cpp" />
+    <ClCompile Include="core\performance_capture.cpp" />
     <ClCompile Include="default_profile_image.cpp" />
     <ClCompile Include="emu_thread.cpp" />
     <ClCompile Include="host_time_zone.cpp" />

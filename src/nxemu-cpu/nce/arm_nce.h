@@ -61,6 +61,7 @@ public:
     }
 
     void Release() override;
+    bool GetRunDiagnostics(CpuRunDiagnostics &) const override { return false; }
     CpuBackend GetBackend() const override { return CpuBackend::Nce; }
     const void * InstructionCacheIdentity() const override { return this; }
 

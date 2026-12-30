@@ -8,6 +8,7 @@
 
 #include "module_common/log.h"
 #include "video_settings.h"
+#include "common/performance_capture.h"
 #include "common/cityhash.h"
 #include "yuzu_video_core/address_types.h"
 #include <array>
@@ -328,6 +329,11 @@ bool DmaPusher::Step()
         }
         if (use_safe)
         {
+            if (auto w = PERF_CAPTURE_WRITE(gpu.PerformanceCaptureState())) {
+                w.Add(PerformanceCounter::dma_safe_reads);
+                w.Add(PerformanceCounter::dma_safe_read_requested_bytes,
+                      static_cast<uint64_t>(header.size) * sizeof(Tegra::CommandHeader));
+            }
             Tegra::Memory::GpuGuestMemory<Tegra::CommandHeader, GuestMemoryFlags::SafeRead> headers(
                 memory_manager, dma_state.dma_get, header.size, &command_headers);
             ProcessCommands(headers);

@@ -729,6 +729,17 @@ Result KThread::SetCoreMask(int32_t core_id, uint64_t v_affinity_mask) {
                     // quiescent; waiting for its scheduler to run would block the sole CPU thread.
                     std::unique_lock context_lock{m_context_guard, std::try_to_lock};
                     retry_update = !context_lock.owns_lock();
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+                    if (!retry_update)
+                    {
+                        this->RecordDiagnosticEvent({DiagnosticNowNs(), 9,
+                            {GetCurrentThread(m_kernel).GetThreadId(), static_cast<uint64_t>(thread_core),
+                             m_kernel.CurrentPhysicalCoreIndex(), p_affinity_mask}});
+                        LOG_INFO(Kernel, "BootTrace SC quiescent migration caller={} target={} old_core={} cpu_core={} affinity={:#x}",
+                                 GetCurrentThread(m_kernel).GetThreadId(), this->GetThreadId(),
+                                 thread_core, m_kernel.CurrentPhysicalCoreIndex(), p_affinity_mask);
+                    }
+#endif
                 } else {
                     // If the thread isn't pinned, release the scheduler lock and retry until it's
                     // not current.

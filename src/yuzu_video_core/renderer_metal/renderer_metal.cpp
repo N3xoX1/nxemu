@@ -17,6 +17,7 @@
 #include "yuzu_common/fs/path_util.h"
 #include "video_settings.h"
 #include "frontend/emu_window.h"
+#include "common/performance_capture.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/capture.h"
 #include "yuzu_video_core/framebuffer_config.h"
@@ -155,6 +156,7 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
     const FrameEnd frame_end{m_gpu, render_window, m_rasterizer};
 
     if (!render_window.IsShown()) {
+        PERF_CAPTURE_INVALIDATE(m_gpu.PerformanceCaptureState(), PerformanceInvalidation::Hidden);
         return;
     }
 

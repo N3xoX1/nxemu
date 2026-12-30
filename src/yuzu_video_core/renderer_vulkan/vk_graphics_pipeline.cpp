@@ -818,8 +818,11 @@ GraphicsPipeline::GraphicsPipeline(
     } else {
         configure_func = ConfigureFunc(spv_modules, *build_stage_infos);
     }
-    auto func{[this, shader_notify, &render_pass_cache, &descriptor_pool, pipeline_statistics, runtime_event=VideoCommon::ShaderProfile::Runtime::current] {
+    const PerformanceCaptureStamp queued = PERF_CAPTURE_STAMP(scheduler.PerformanceCaptureState());
+    auto func{[this, shader_notify, &render_pass_cache, &descriptor_pool, pipeline_statistics, queued, runtime_event=VideoCommon::ShaderProfile::Runtime::current] {
         VideoCommon::ShaderProfile::Runtime::Span runtime_timer(runtime_event,VideoCommon::ShaderProfile::Runtime::Work::Native);
+        PERF_CAPTURE_STAMP_END(queued, scheduler.PerformanceCaptureState());
+        PERF_CAPTURE_BUILD(scheduler.PerformanceCaptureState());
         bool success{};
         try {
             DescriptorLayoutBuilder builder{MakeBuilder(
@@ -2714,6 +2717,7 @@ GraphicsPipeline* GraphicsPipeline::ConfigureVtg(bool is_indexed, bool is_indire
 
     if (runs && !build_complete.load(std::memory_order_acquire)) {
         scheduler.Record([this](vk::CommandBuffer) {
+            PERF_CAPTURE_SCOPE(scheduler.PerformanceCaptureState(), pipeline_consumer_wait);
             const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
             BuildIfQueued();
             std::unique_lock lock{build_mutex};
@@ -3266,6 +3270,7 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
     if (!build_complete.load(std::memory_order_acquire)) {
         // Completion includes failure, so a failed build cannot strand this worker.
         scheduler.Record([this](vk::CommandBuffer) {
+            PERF_CAPTURE_SCOPE(scheduler.PerformanceCaptureState(), pipeline_consumer_wait);
             const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
             BuildIfQueued();
             std::unique_lock lock{build_mutex};

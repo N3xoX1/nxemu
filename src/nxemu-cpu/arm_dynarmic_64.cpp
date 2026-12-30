@@ -210,6 +210,15 @@ public:
     void InstructionCacheOperationRaised(Dynarmic::A64::InstructionCacheOperation op, uint64_t value) override
     {
         const HostFloatMode float_mode(m_parent.m_host_mxcsr);
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+        // Bound the trace per core; cache maintenance may occur in guest loops.
+        if (m_diagnostic_cache_operations++ < 32)
+        {
+            LOG_INFO(Core_ARM, "BootTrace ICache core={} op={} address={:#x} pc={:#x}",
+                     m_parent.m_coreIndex, static_cast<uint32_t>(op), value,
+                     m_parent.m_jit->GetPC());
+        }
+#endif
         InvalidateCodePageCache();
         switch (op)
         {
@@ -288,6 +297,9 @@ public:
 
     void AddTicks(uint64_t ticks) override
     {
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+        m_parent.m_diagnostic_guest_ticks += ticks;
+#endif
         ASSERT_MSG(!m_parent.m_uses_wall_clock, "Dynarmic ticking disabled");
 
         uint64_t amortized_ticks = ticks / Hardware::NUM_CPU_CORES;
@@ -356,6 +368,9 @@ public:
     std::array<uint32_t, CODE_PAGE_SIZE / sizeof(uint32_t)> m_cached_code_page{};
     uint64_t m_last_code_page = INVALID_CODE_PAGE;
     uint64_t m_code_epoch = 0;
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    uint64_t m_diagnostic_cache_operations{};
+#endif
 
     ArmDynarmic64 & m_parent;
     IMemory & m_memory;
@@ -592,6 +607,10 @@ static uint64_t NXEMU_AOT_CALLBACK ReadAotClock(NxCpu::Aot::AotGuestState* state
 
 CpuHaltReason ArmDynarmic64::RunThread(IKernelThread * thread)
 {
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    m_diagnostic_guest_ticks = 0;
+    m_diagnostic_jit_ran = false;
+#endif
     ScopedJitExecution sj(thread->GetOwnerProcess());
     m_host_mxcsr = HostFloatMode::Current();
 
@@ -826,6 +845,9 @@ aot_entry:
         }
     }
     EnsureJitOwnsState();
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    m_diagnostic_jit_ran = true;
+#endif
     // At an AOT entry the Dynarmic block may be a stub, which would send the core straight back
     // here: the AOT code could not run (FPCR, removed function, or it exited at once with an
     // unsupported operation). A single step runs the real first instruction, then Dynarmic goes on.
@@ -886,6 +908,22 @@ aot_entry:
     return result;
 }
 
+bool ArmDynarmic64::GetRunDiagnostics(CpuRunDiagnostics & out) const
+{
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION && (defined(_M_X64) || defined(__x86_64__))
+    // Precompiled code alone served the run: Dynarmic still holds the counters of an older one
+    const Dynarmic::A64::RunDiagnostics stats =
+        m_diagnostic_jit_ran ? m_jit->GetRunDiagnostics() : Dynarmic::A64::RunDiagnostics{.guest_entered = 1};
+    out = {stats.compile_ns, stats.translate_ns, stats.optimize_ns, stats.emit_ns,
+           stats.compiled_blocks, m_diagnostic_interrupt_ns.load(std::memory_order_relaxed),
+           stats.halt_before_lookup, stats.halt_before_entry, m_diagnostic_guest_ticks,
+           static_cast<uint32_t>(!m_uses_wall_clock), stats.guest_entered};
+    return true;
+#else
+    (void)out;
+    return false;
+#endif
+}
 
 #if defined(_M_X64) || defined(__x86_64__)
 void ArmDynarmic64::LogHandovers(const char * why) const
@@ -925,6 +963,10 @@ void ArmDynarmic64::EnsureJitOwnsState()
 
 CpuHaltReason ArmDynarmic64::StepThread(IKernelThread * thread)
 {
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    m_diagnostic_guest_ticks = 0;
+    m_diagnostic_jit_ran = true;
+#endif
     ScopedJitExecution sj(thread->GetOwnerProcess());
     m_host_mxcsr = HostFloatMode::Current();
 
@@ -1101,6 +1143,10 @@ void ArmDynarmic64::SetWatchpointArray(const CpuDebugWatchpoint * watchpoints, u
 
 void ArmDynarmic64::SignalInterrupt(IKernelThread * /*thread*/)
 {
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    m_diagnostic_interrupt_ns.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
+#endif
 #if defined(_M_X64) || defined(__x86_64__)
     std::atomic_ref<uint32_t>(m_aot_state->halt).store(NxCpu::Aot::kAotHalt, std::memory_order_release);
 #endif

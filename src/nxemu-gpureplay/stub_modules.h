@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <common/performance_capture.h>
 #include <cstdlib>
 #include <nxemu-module-spec/base.h>
 #include <nxemu-module-spec/cpu.h>
@@ -33,6 +34,12 @@ struct StubOperatingSystem : public IOperatingSystem
     IEmulatedController & GetEmulatedController(NpadIdType index) override { std::abort(); }
     NpadStyleSet GetSupportedStyleTag() const override { return {}; }
     PerfStatsResults GetAndResetPerfStats() override { return {}; }
+    PerformanceCaptureSharedState & GetPerformanceCaptureSharedState() override { return performanceCapture; }
+    void SetPerformanceCaptureDevice(const char * model, const char * driver) override {}
+    bool IsPerformanceCaptureActive() const override { return {}; }
+    bool StartPerformanceCapture(const PerformanceCaptureConfig & config) override { return {}; }
+    bool StopPerformanceCapture(char * output_path, uint32_t output_path_size) override { return {}; }
+    void InvalidatePerformanceCapture(PerformanceInvalidation reason) override {}
     void MeasureGameFrames(bool measure) override {}
     uint32_t GameFrameTimes(float * times, uint32_t maxCount) override { return {}; }
     void SetEmulationPaused(bool paused) override {}
@@ -50,12 +57,15 @@ struct StubOperatingSystem : public IOperatingSystem
     void RegisterExitCallback(ExitCallback callback, void * userData) override {}
     void ExportUserChannel(UserChannelEntryCallback callback, void * userData) override {}
     void PushUserChannelEntry(const uint8_t * data, uint32_t size) override {}
+    void DumpKernelState() override {}
     void SetFrameStepAddress(uint64_t address) override {}
     void GatherGPUDirtyMemoryForReadback(ICacheInvalidator * invalidator) override {}
     uint64_t DuplicateResidentMemory() override { return {}; }
     bool LoadCheats(uint64_t process_id, const uint8_t build_id[32], uint64_t main_address, uint64_t main_size, const CheatFileText * files, uint32_t count, bool reload) override { return {}; }
     void VisitCheats(CheatEntryVisitor visitor, void * context) override {}
     bool SetCheatEnabled(uint32_t id, bool enabled) override { return {}; }
+
+    PerformanceCaptureSharedState performanceCapture;
 };
 
 struct StubSystemLoader : public ISystemloader

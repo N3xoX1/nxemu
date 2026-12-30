@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "common/alignment.h"
+#include "common/performance_capture.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/frame_log.h"
 #include <cstdint>
@@ -648,6 +649,22 @@ private:
     void FlushCaches(DAddr addr, uint64_t size, CacheType which, bool native_read) {
         if (addr == 0 || size == 0) {
             return;
+        }
+        PERF_CAPTURE_SCOPE(Self().Gpu().PerformanceCaptureState(), flush_region_call);
+        if (auto w = PERF_CAPTURE_WRITE(Self().Gpu().PerformanceCaptureState())) {
+            w.Add(PerformanceCounter::flush_region_requests);
+            w.Add(PerformanceCounter::flush_region_requested_bytes, size);
+            if (True(which & CacheType::BufferCache)) {
+                w.Add(PerformanceCounter::buffer_download_requests);
+                w.Add(PerformanceCounter::buffer_download_requested_bytes, size);
+            }
+            if (True(which & CacheType::TextureCache)) {
+                w.Add(PerformanceCounter::texture_download_requests);
+                w.Add(PerformanceCounter::texture_download_requested_bytes, size);
+            }
+            if (True(which & CacheType::QueryCache)) {
+                w.Add(PerformanceCounter::query_flush_requests);
+            }
         }
         // Pages no cache registered are skipped without taking any lock.
         which = Self().DeviceMemory().FilterFlushCaches(addr, size, which);
