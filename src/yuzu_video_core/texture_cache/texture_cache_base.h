@@ -63,6 +63,8 @@ struct DrawBlocks;
 
 namespace VideoCommon {
 
+class CpuReadTextures;
+
 using Tegra::Texture::TICEntry;
 using Tegra::Texture::TSCEntry;
 using VideoCore::Surface::PixelFormat;
@@ -224,6 +226,17 @@ public:
     [[nodiscard]] EvictionReuploadCounter::Stats EvictionStats() const noexcept {
         return eviction_reuploads.GetStats();
     }
+
+    /// Set once, before the GPU thread starts.
+    void SetCpuReadTextures(CpuReadTextures* textures) noexcept {
+        cpu_read_textures = textures;
+    }
+
+    [[nodiscard]] bool ReadsBackForCpu() const noexcept {
+        return cpu_read_textures != nullptr;
+    }
+
+    void QueueDownloadsForCpu();
 
     void TickFrame();
 
@@ -941,6 +954,8 @@ private:
                           uint32_t width = 0);
     /// Queue a preemptive readback once per batch for CPU-observed images.
     void QueuePreemptiveDownload(ImageBase& image, ImageId image_id);
+    void QueueDownload(ImageBase& image, ImageId image_id);
+    void AwaitReadback(ImageBase& image, ImageId image_id, const SubresourceRange* write = nullptr);
     void MarkUnpublishedRead(ImageBase& image);
     void RefreshUnpublishedRead(DAddr addr, size_t size);
     void UpdateNativeReadTracking(ImageBase& image, ImageId image_id);
@@ -1156,6 +1171,8 @@ private:
     Common::SlotVector<Framebuffer> slot_framebuffers;
 
     std::vector<PendingDownload> uncommitted_downloads;
+    std::vector<ImageId> images_awaiting_readback;
+    ReadbackBudget readback_budget;
     std::deque<std::vector<PendingDownload>> committed_downloads;
     // Per committed download list: the pages kept unreadable (or tracked for store ordering)
     // until publication, or whether the CPU may read them before it
@@ -1182,6 +1199,7 @@ private:
     TimelineDestructionQueue<Image, TICKS_TO_DESTROY> sentenced_images;
     TimelineDestructionQueue<ImageView, TICKS_TO_DESTROY> sentenced_image_view;
     TimelineDestructionQueue<Framebuffer, TICKS_TO_DESTROY> sentenced_framebuffers;
+    CpuReadTextures* cpu_read_textures = nullptr;
     Coherence::Manager* coherence_manager = nullptr;
     Coherence::ManagerMode coherence_mode = Coherence::ManagerMode::Off;
 

@@ -80,7 +80,7 @@ const char * ActiveRendererName()
     return active_renderer_name.load();
 }
 
-std::unique_ptr<Tegra::GPU> CreateGPU(ISystemModules & modules, Core::Frontend::EmuWindow& emu_window, Tegra::Host1x::Host1x & host1x, Vulkan::Display * display)
+std::unique_ptr<Tegra::GPU> CreateGPU(ISystemModules & modules, Core::Frontend::EmuWindow& emu_window, Tegra::Host1x::Host1x & host1x, Vulkan::Display * display, std::shared_ptr<VideoCommon::CpuReadTextures> cpu_read_textures)
 {
     Settings::UpdateRescalingInfo();
 
@@ -88,7 +88,7 @@ std::unique_ptr<Tegra::GPU> CreateGPU(ISystemModules & modules, Core::Frontend::
     const bool use_nvdec = nvdec_value != NvdecEmulation::Off;
     const bool use_async = videoSettings.use_asynchronous_gpu_emulation;
     LOG_INFO(Render, "GPU emulation: {}", use_async ? "asynchronous" : "synchronous");
-    std::unique_ptr<Tegra::GPU> gpu = std::make_unique<Tegra::GPU>(modules, host1x, use_async, use_nvdec);
+    std::unique_ptr<Tegra::GPU> gpu = std::make_unique<Tegra::GPU>(modules, host1x, use_async, use_nvdec, std::move(cpu_read_textures));
     try {
         std::unique_ptr<RendererBase> renderer = CreateRenderer(host1x, emu_window, *gpu, display);
         gpu->BindRenderer(std::move(renderer));

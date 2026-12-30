@@ -431,6 +431,8 @@ add_library(video_core STATIC
     texture_cache/format_lookup_table.cpp
     texture_cache/format_lookup_table.h
     texture_cache/hash.h
+    texture_cache/cpu_read_textures.cpp
+    texture_cache/cpu_read_textures.h
     texture_cache/image_base.cpp
     texture_cache/image_base.h
     texture_cache/image_info.cpp
@@ -440,6 +442,7 @@ add_library(video_core STATIC
     texture_cache/image_view_base.h
     texture_cache/image_view_info.cpp
     texture_cache/image_view_info.h
+    texture_cache/readback_schedule.h
     texture_cache/render_targets.h
     texture_cache/samples_helper.h
     texture_cache/texture_cache.cpp
