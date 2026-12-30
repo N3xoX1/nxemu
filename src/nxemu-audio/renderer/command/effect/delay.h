@@ -42,7 +42,8 @@ struct DelayLine
     void Write(const Common::FixedPoint<50, 14> value)
     {
         buffer[buffer_pos] = value;
-        buffer_pos = static_cast<uint32_t>((buffer_pos + 1) % buffer.size());
+        const uint32_t next = buffer_pos + 1;
+        buffer_pos = next < buffer.size() ? next : 0;
     }
 
     int32_t sample_count_max{};

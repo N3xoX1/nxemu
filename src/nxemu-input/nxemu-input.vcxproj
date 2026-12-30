@@ -109,6 +109,7 @@
     <ClInclude Include="motion_input.h" />
     <ClInclude Include="switch_hid_types.h" />
     <ClInclude Include="threadsafe_queue.h" />
+    <ClInclude Include="vibration_filter.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\external\libusb.vcxproj">
