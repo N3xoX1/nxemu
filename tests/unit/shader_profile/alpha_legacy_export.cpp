@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
         regs->alpha_test_enabled = 1;
         regs->alpha_test_func = op;
         regs->alpha_test_ref = 0.5f;
-        const auto guest = VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
+        const VideoCommon::GuestPipelineState guest = VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
             VideoCommon::IR::DrawParameterSource::Guest);
         auto old_state = guest.Project({});
         old_state.alpha_test_ref = 0x3f000000U; // A key from before inactive-alpha normalization.
@@ -65,7 +65,7 @@ int main(int argc, char** argv) {
     // recorded record of the same key replaces it.
     for (const bool with_recorded : {false, true}) {
         regs->alpha_test_enabled = 0;
-        const auto guest = VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
+        const VideoCommon::GuestPipelineState guest = VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
             VideoCommon::IR::DrawParameterSource::Guest);
         const auto state = guest.Project({});
         Model model;

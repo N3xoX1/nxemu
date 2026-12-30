@@ -319,7 +319,7 @@ int main() try {
         struct AllLoads { bool Generic(size_t) const { return true; } } loads;
         for(bool hle:{false,true})for(bool xfb:{false,true}) {
             Initialise(*regs);regs->transform_feedback_enabled=xfb;
-            const auto hint=hle?VideoCommon::IR::DrawParameterSource::Host:VideoCommon::IR::DrawParameterSource::Guest;
+            const VideoCommon::IR::DrawParameterSource hint=hle?VideoCommon::IR::DrawParameterSource::Host:VideoCommon::IR::DrawParameterSource::Guest;
             const auto capture=[&]{return VideoCommon::CaptureRegisters(*regs,VideoCommon::IR::Topology::Triangles,hint);};
             const auto base=capture();
             for(size_t i=4;i<Maxwell::NumVertexAttributes;++i) {
@@ -429,8 +429,8 @@ int main() try {
             regs->transform_feedback_enabled=step%7==0;
             regs->transform_feedback.controls[0].stride=step*4;
             regs->stream_out_layout[0][0].attribute0.Assign(step);
-            const auto topology=static_cast<VideoCommon::IR::Topology>(step%15);
-            const auto hint=step%2 ? VideoCommon::IR::DrawParameterSource::Host : VideoCommon::IR::DrawParameterSource::Guest;
+            const VideoCommon::IR::Topology topology=static_cast<VideoCommon::IR::Topology>(step%15);
+            const VideoCommon::IR::DrawParameterSource hint=step%2 ? VideoCommon::IR::DrawParameterSource::Host : VideoCommon::IR::DrawParameterSource::Guest;
             FixedPipelineState::RefreshFlags a{dirty_input, dirty_viewport, dirty_blend, dirty_blend};
             auto b=a;
             VideoCommon::RefreshFromRegisters(local, *regs, topology, hint, features, a);
@@ -443,7 +443,7 @@ int main() try {
             Check(std::memcmp(&local, &reference, sizeof(local))==0, "refactor differs from frozen legacy state");
             Check(a.vertex_input==b.vertex_input && a.viewport_swizzles==b.viewport_swizzles &&
                   a.blending==b.blending && a.blend_enable==b.blend_enable, "dirty-bit transitions differ");
-            const auto guest=VideoCommon::CaptureRegisters(*regs, topology, hint);
+            const VideoCommon::GuestPipelineState guest=VideoCommon::CaptureRegisters(*regs, topology, hint);
             const auto projected=guest.Project(features);
             const auto decoded=GuestPipelineState::FromWords(guest.Words());
             Check(decoded.has_value() && decoded->Words()==guest.Words() &&
@@ -471,7 +471,7 @@ int main() try {
     for (unsigned bits=0; bits<128; ++bits) {
         regs->zeta_enable=0;
         regs->zeta.format=static_cast<Tegra::DepthFormat>(20);
-        auto disabled=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
+        VideoCommon::GuestPipelineState disabled=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
             VideoCommon::IR::DrawParameterSource::Guest);
         auto old_words=disabled.Words();
         old_words[2] |= 20U << 6; // Existing v2 profiles retain this inactive field.
@@ -483,24 +483,24 @@ int main() try {
         old_cache.NormalizeInactiveFields();
         Check(old_cache.depth_format==0, "legacy local cache format was not normalized");
         regs->zeta_enable=1;
-        auto enabled=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
+        VideoCommon::GuestPipelineState enabled=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
             VideoCommon::IR::DrawParameterSource::Guest);
         regs->zeta.format=static_cast<Tegra::DepthFormat>(21);
-        auto different=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
+        VideoCommon::GuestPipelineState different=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
             VideoCommon::IR::DrawParameterSource::Guest);
         Check(enabled.Project(Features(bits))!=different.Project(Features(bits)),
               "active depth format variants were merged");
     }
     regs->zeta_enable=0;
     regs->blend.enable[0]=1;
-    auto first=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles, VideoCommon::IR::DrawParameterSource::Guest);
+    VideoCommon::GuestPipelineState first=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles, VideoCommon::IR::DrawParameterSource::Guest);
     regs->vertex_attrib_format[0].offset.Assign(64);
-    auto layout=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles, VideoCommon::IR::DrawParameterSource::Guest);
+    VideoCommon::GuestPipelineState layout=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles, VideoCommon::IR::DrawParameterSource::Guest);
     Check(first.Words()!=layout.Words(), "vertex layout combinations merged");
     Check(first.Project(Features(63))==layout.Project(Features(63)), "test requires same dynamic host key");
     Check(first.Project(Features(0))!=layout.Project(Features(0)), "static target lost vertex layout combination");
     regs->color_mask[0].R.Assign(1);
-    auto blend=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles, VideoCommon::IR::DrawParameterSource::Guest);
+    VideoCommon::GuestPipelineState blend=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles, VideoCommon::IR::DrawParameterSource::Guest);
     Check(blend.Words()!=layout.Words(), "blend combinations merged");
     Check(blend.Project(Features(63))==layout.Project(Features(63)), "dynamic blend should share local key");
     Check(blend.Project(Features(0))!=layout.Project(Features(0)), "static target lost blend combination");
@@ -514,8 +514,8 @@ int main() try {
     Check(!GuestPipelineState::FromWords(invalid), "out-of-range narrow field accepted");
     // What earlier draws left behind stays out of a static key, and comes back when a draw needs it.
     {
-        const auto hint = VideoCommon::IR::DrawParameterSource::Guest;
-        const auto topology = VideoCommon::IR::Topology::Triangles;
+        const VideoCommon::IR::DrawParameterSource hint = VideoCommon::IR::DrawParameterSource::Guest;
+        const VideoCommon::IR::Topology topology = VideoCommon::IR::Topology::Triangles;
         const auto features = Features(1 | 2 | 64);
         const uint64_t first_two = 0xF;
         auto leftovers = std::make_unique<Maxwell>();
@@ -533,7 +533,7 @@ int main() try {
         leftovers->color_mask[1].G.Assign(1);
         leftovers->blend.enable[1] = 1;
         const auto key_of = [&](uint64_t declared) {
-            auto state = VideoCommon::CaptureRegisters(*leftovers, topology, hint).Project(features);
+            VideoCommon::FixedPipelineState state = VideoCommon::CaptureRegisters(*leftovers, topology, hint).Project(features);
             state.MaskUnusedState(declared);
             return state;
         };
@@ -602,7 +602,7 @@ int main() try {
         leftovers->rt[1].format = Tegra::RenderTargetFormat::NONE;
 
         // Dynamic features keep their own rules.
-        auto dynamic = VideoCommon::CaptureRegisters(*leftovers, topology, hint).Project(Features(63));
+        VideoCommon::FixedPipelineState dynamic = VideoCommon::CaptureRegisters(*leftovers, topology, hint).Project(Features(63));
         dynamic.MaskUnusedState(first_two);
         Check(dynamic.DynamicAttributeType(0) != 0 && dynamic.DynamicAttributeType(2) == 0, "dynamic attribute types were not masked");
     }

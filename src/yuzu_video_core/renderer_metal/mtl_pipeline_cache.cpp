@@ -44,7 +44,7 @@
 #include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/shader_environment.h"
 #include "yuzu_video_core/pipeline_cache_store.h"
-#include "yuzu_video_core/ir/maxwell_lowering.h"
+#include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
 #include "yuzu_video_core/renderer_metal/maxwell_to_mtl.h"
 #include "yuzu_video_core/guest_pipeline_recorder.h"

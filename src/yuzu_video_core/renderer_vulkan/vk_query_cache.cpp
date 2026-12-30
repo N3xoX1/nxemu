@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "common/bit_util.h"
-#include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include <array>

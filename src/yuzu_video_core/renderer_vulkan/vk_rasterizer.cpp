@@ -7,7 +7,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
-#include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_trace.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_capture.h"
 #include <optional>

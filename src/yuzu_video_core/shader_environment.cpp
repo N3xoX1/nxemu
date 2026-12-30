@@ -726,7 +726,7 @@ uint32_t GraphicsEnvironment::ReadCbufValue(uint32_t cbuf_index, uint32_t cbuf_o
                         sizeof(value));
         }
     } else {
-        const auto& const_buffers = graphics->constant_buffers[stage_index];
+        const VideoCommon::IR::StageConstantBuffers& const_buffers = graphics->constant_buffers[stage_index];
         if (cbuf_index >= const_buffers.size()) {
             throw Shader::LogicError("Shader requested invalid constant buffer {}", cbuf_index);
         }
@@ -763,7 +763,7 @@ std::optional<Shader::ReplaceConstant> GraphicsEnvironment::GetReplaceConstBuffe
         if (recording_queries) cbuf_replacements.emplace(key, it->second);
         return it->second;
     }
-    const auto* it = graphics->draw_parameters.find(key);
+    const VideoCommon::IR::DrawParameterTable::value_type* it = graphics->draw_parameters.find(key);
     if (it == graphics->draw_parameters.end()) {
         return std::nullopt;
     }

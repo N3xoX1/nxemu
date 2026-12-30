@@ -92,10 +92,10 @@ public:
 
     /// Both sides at once: a real frontend queues the words between them
     std::size_t Draw(const DrawArgs& args) {
-        const auto build = static_cast<KindMask>(changed & AllKinds);
+        const KindMask build = static_cast<KindMask>(changed & AllKinds);
         words.resize(BlockSender::MaxWords(build));
         const std::uint32_t* const end = sender.Send(Source{*this}, build, changed, words.data());
-        const auto count = static_cast<std::uint32_t>(end - words.data());
+        const std::uint32_t count = static_cast<std::uint32_t>(end - words.data());
         changed = 0;
         if (count != 0) {
             state.Apply(words.data(), count);
@@ -196,7 +196,8 @@ private:
             return changed;
         }
 
-        bool StaysOff(const auto&) const {
+        template <typename Block>
+        bool StaysOff(const Block&) const {
             return false;
         }
     };
@@ -226,7 +227,7 @@ void CheckBlocks(ApiFrontend& api, const DrawBlocks& blocks) {
 }
 
 void TestDraw() {
-    const auto state = std::make_unique<GraphicsState>();
+    const std::unique_ptr<GraphicsState> state = std::make_unique<GraphicsState>();
     ApiFrontend api{*state};
     const ProgramSource vertex{0x10000, 0x10100};
     const ProgramSource fragment{0x20000, 0x20800};
@@ -272,7 +273,7 @@ void TestDraw() {
 }
 
 void TestBindings() {
-    const auto state = std::make_unique<GraphicsState>();
+    const std::unique_ptr<GraphicsState> state = std::make_unique<GraphicsState>();
     state->dirty.pipeline_key_changed = false;
     state->BindConstantBuffer(0, 3, {.address = 0x5000, .size = 256, .enabled = true});
     Check(state->dirty.pipeline_key_changed && state->constant_buffers[0][3].address == 0x5000,
@@ -285,7 +286,7 @@ void TestBindings() {
 
 /// Random calls: what was sent bit by bit is always the whole state, and every change is told
 void TestRandomCalls() {
-    const auto state = std::make_unique<GraphicsState>();
+    const std::unique_ptr<GraphicsState> state = std::make_unique<GraphicsState>();
     ApiFrontend api{*state};
     std::mt19937 random{0x5EED};
     TargetsBlock targets{};

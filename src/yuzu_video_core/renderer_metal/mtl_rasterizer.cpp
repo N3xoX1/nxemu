@@ -34,7 +34,7 @@
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/renderer_metal/mtl_rasterizer.h"
-#include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/renderer_metal/mtl_draw_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_bindings.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"

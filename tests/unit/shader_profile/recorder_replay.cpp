@@ -22,9 +22,9 @@ int main(int argc,char** argv)try {
                 // changes and channel switches must all retain their recipes.
                 regs->vertex_attrib_format[0].offset.Assign((i/3)%4*16);
                 regs->point_size=float((i/7)%3+1);
-                const auto hint=i%5?VideoCommon::IR::DrawParameterSource::Guest:VideoCommon::IR::DrawParameterSource::Host;
-                const auto topology=VideoCommon::IR::Topology::Triangles;
-                const auto guest=VideoCommon::CaptureRegisters(*regs,topology,hint);
+                const VideoCommon::IR::DrawParameterSource hint=i%5?VideoCommon::IR::DrawParameterSource::Guest:VideoCommon::IR::DrawParameterSource::Host;
+                const VideoCommon::IR::Topology topology=VideoCommon::IR::Topology::Triangles;
+                const VideoCommon::GuestPipelineState guest=VideoCommon::CaptureRegisters(*regs,topology,hint);
                 GraphicsPipelineCacheKey key;key.prefix[0]=uint32_t((i/11)%3);key.state=guest.Project(features);
                 Journal::Entry entry{};entry[0]=bits;const auto words=LegacyWords(guest);
                 std::copy(words.begin(),words.end(),entry.begin()+1);std::copy(key.prefix.begin(),key.prefix.end(),entry.begin()+279);
@@ -107,8 +107,8 @@ int main(int argc,char** argv)try {
     auto regs=RecorderRegisters();
     DrawBlocksFixture draws;
     const DynamicFeatures features{};
-    const auto topology=VideoCommon::IR::Topology::Triangles;
-    const auto hint=VideoCommon::IR::DrawParameterSource::Guest;
+    const VideoCommon::IR::Topology topology=VideoCommon::IR::Topology::Triangles;
+    const VideoCommon::IR::DrawParameterSource hint=VideoCommon::IR::DrawParameterSource::Guest;
     GraphicsPipelineCacheKey key;key.state=VideoCommon::CaptureRegisters(*regs,topology,hint).Project(features);
     Common::ThreadWorker writer(1,"flush test");
     {

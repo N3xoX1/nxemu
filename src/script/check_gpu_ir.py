@@ -26,7 +26,8 @@ SHADER_FRONTEND = {"stage_translation.cpp", "stage_translation.h", "shader_memor
 DESCRIPTOR_USERS = {"texture_cache/sampler_info.cpp", "texture_cache/sampler_info.h",
                     "texture_cache/texture_cache.h", "texture_cache/texture_cache_base.h"}
 ENGINE_HEADERS = {"maxwell_3d.h", "kepler_compute.h", "maxwell_dma.h", "fermi_2d.h",
-                  "draw_manager.h"}
+                  "draw_manager.h", "maxwell_frontend.h", "maxwell_lowering.h", "maxwell_checks.h",
+                  "guest_pipeline_registers.h"}
 CONSUMERS = {"renderer_metal", "renderer_vulkan", "texture_cache", "buffer_cache", "query_cache"}
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)')
 READ = re.compile(r'\b(?:maxwell_?3d|kepler_compute|engine)\s*(?:->|\.)\s*regs\b', re.I)
@@ -41,7 +42,7 @@ def check(name, source):
     # A file of the root is a consumer too, unless it feeds the engines
     consumer = group in CONSUMERS or re.match(
         r"(?:shader_|guest_pipeline_|stage_|dirty_flags|transform_feedback|pointer_windows"
-        r"|cbuf_size)", name) is not None
+        r"|cbuf_size|rasterizer_core)", name) is not None
     for number, line in enumerate(source.splitlines(), 1):
         code = line.partition("//")[0]
         match = INCLUDE.match(line)

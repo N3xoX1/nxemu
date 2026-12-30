@@ -255,7 +255,7 @@ void RefreshReference(const Maxwell& regs, VideoCommon::IR::Topology topology_, 
         dual_source_blend.Assign(VideoCommon::RegisterNumbers::UsesDualSourceBlend(regs));
     }
     if (xfb_enabled) {
-        for (size_t i=0;i<xfb_state.layouts.size();++i) { const auto& c=regs.transform_feedback.controls[i]; xfb_state.layouts[i]={c.stream,c.varying_count,c.stride}; } static_assert(sizeof(xfb_state.varyings)==sizeof(regs.stream_out_layout)); std::memcpy(&xfb_state.varyings,&regs.stream_out_layout,sizeof(xfb_state.varyings));
+        for (size_t i=0;i<xfb_state.layouts.size();++i) { const Tegra::Engines::Maxwell3D::Regs::TransformFeedback::Control& c=regs.transform_feedback.controls[i]; xfb_state.layouts[i]={c.stream,c.varying_count,c.stride}; } static_assert(sizeof(xfb_state.varyings)==sizeof(regs.stream_out_layout)); std::memcpy(&xfb_state.varyings,&regs.stream_out_layout,sizeof(xfb_state.varyings));
     }
 }
 
