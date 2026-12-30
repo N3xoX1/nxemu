@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <optional>
 #include <vector>
 
 #include <cstdint>
@@ -42,6 +43,12 @@ public:
     bool NeedsFramebufferUpdate(uint64_t display_id);
     bool DisplayHasLayers(uint64_t display_id);
     void WaitForComposite();
+
+    /// The frame that the display shows, when the next one can be shown before it is acquired
+    std::optional<ShownFrame> GetShownFrame(uint64_t display_id);
+    bool HasEarlyFrame(uint64_t display_id, int32_t depth);
+    bool IsNextFrameShown(uint64_t display_id);
+    void ShowEarly(uint64_t display_id, int32_t depth);
 
     void CreateLayer(int32_t consumer_binder_id);
     void DestroyLayer(int32_t consumer_binder_id);

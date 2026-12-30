@@ -2094,6 +2094,9 @@
     <ClInclude Include="core\hle\service\filesystem\fsp\save_data_transfer_prohibiter.h">
       <Filter>Header Files\core\hle\service\filesystem\fsp</Filter>
     </ClInclude>
+    <ClInclude Include="core\frame_lead.h">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
     <ClInclude Include="core\frame_step.h">
       <Filter>Header Files\core</Filter>
     </ClInclude>

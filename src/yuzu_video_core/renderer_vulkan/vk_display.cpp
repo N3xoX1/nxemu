@@ -27,7 +27,6 @@ namespace {
 constexpr VkFormat InterfaceFormat = VK_FORMAT_R8G8B8A8_UNORM;
 
 constexpr std::chrono::milliseconds GameFrameTimeout{100};
-constexpr std::chrono::milliseconds InterfaceFrameTimeout{50};
 
 constexpr VkImageSubresourceRange ColorRange{
     .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
@@ -250,17 +249,14 @@ void Display::EndInterfaceFrame(const DisplayArea* area) {
     if (area != nullptr) {
         game_area = *area;
     }
-    const uint64_t serial = ++interface_serial;
-
-    if (GameIsPresenting() &&
-        interface_presented.wait_for(interface_lock, InterfaceFrameTimeout,
-                                     [this, serial] { return presented_serial >= serial; })) {
+    // The next frame of the game shows this one. Waiting for it here would hold
+    // back the keys and the controllers, which this thread reads.
+    if (GameIsPresenting()) {
         return;
     }
     interface_lock.unlock();
 
-    // A present is running: the next one shows this frame. Waiting here would
-    // freeze the window and the controllers, which this thread reads.
+    // A present is running: the same goes for it.
     std::unique_lock lock{present_mutex, std::try_to_lock};
     if (lock.owns_lock()) {
         PresentLocked(game_frame, false);
@@ -420,7 +416,6 @@ bool Display::PresentImage(Frame* frame, bool fresh, bool* submitted) {
     // The interface may draw into the target read here as soon as it has shown
     // the other one, so it has to wait until this present is submitted.
     std::unique_lock interface_lock{interface_mutex};
-    const uint64_t shown_serial = interface_serial;
     bool reads_game = false;
     if (composite) {
         reads_game = RecordComposite(cmdbuf, frame, swapchain.CurrentImage());
@@ -438,16 +433,32 @@ bool Display::PresentImage(Frame* frame, bool fresh, bool* submitted) {
         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
         VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
     };
+    // Only the frames of the game come at the pace of the emulated display
+    const bool timed = fresh && swapchain.CanTimePresents();
+    const uint64_t present_id = timed ? ++last_present_id : 0;
+    const std::array signal_semaphores{render_semaphore, present_timer.ReadySemaphore()};
+    const bool signal_ready = timed && signal_semaphores[1] != VkSemaphore{};
+    // The binary semaphores ignore their values
+    const std::array<uint64_t, 2> wait_values{};
+    const std::array<uint64_t, 2> signal_values{0, present_id};
+    const VkTimelineSemaphoreSubmitInfo timeline_info{
+        .sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
+        .pNext = nullptr,
+        .waitSemaphoreValueCount = 2,
+        .pWaitSemaphoreValues = wait_values.data(),
+        .signalSemaphoreValueCount = 2,
+        .pSignalSemaphoreValues = signal_values.data(),
+    };
     const VkSubmitInfo submit_info{
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .pNext = nullptr,
+        .pNext = signal_ready ? &timeline_info : nullptr,
         .waitSemaphoreCount = fresh ? 2U : 1U,
         .pWaitSemaphores = wait_semaphores.data(),
         .pWaitDstStageMask = wait_stage_masks.data(),
         .commandBufferCount = 1,
         .pCommandBuffers = cmdbuf.address(),
-        .signalSemaphoreCount = 1U,
-        .pSignalSemaphores = &render_semaphore,
+        .signalSemaphoreCount = signal_ready ? 2U : 1U,
+        .pSignalSemaphores = signal_semaphores.data(),
     };
     {
         std::scoped_lock submit_lock{device.QueueMutex()};
@@ -495,18 +506,13 @@ bool Display::PresentImage(Frame* frame, bool fresh, bool* submitted) {
         }
     }
     interface_lock.unlock();
-    // Only the frames of the game come at the pace of the emulated display
-    const bool timed = fresh && swapchain.CanTimePresents();
-    const bool presented = swapchain.Present(render_semaphore, timed ? ++last_present_id : 0);
+    const bool presented = swapchain.Present(render_semaphore, present_id);
     if (timed && presented) {
-        present_timer.Presented(last_present_id);
+        present_timer.Presented(present_id);
     } else if (fresh) {
         VideoCore::display_pace.Stop();
     }
 
-    interface_lock.lock();
-    presented_serial = shown_serial;
-    interface_presented.notify_all();
     return presented;
 }
 

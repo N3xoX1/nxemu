@@ -44,6 +44,7 @@ public:
     void * DisplayConnection() const override;
     RenderWindowSystem WindowSystem() const override;
     float PixelRatio() const override;
+    float RefreshRate() const override { return 0.0f; }
     void OnFramePresented(void *, uint32_t) override {}
 
 private:

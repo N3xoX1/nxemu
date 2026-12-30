@@ -7,6 +7,7 @@
 #include <mutex>
 #include <optional>
 
+#include "core/hle/service/nvnflinger/hardware_composer.h"
 #include "core/hle/service/vi/conductor.h"
 #include "core/hle/service/vi/display_list.h"
 #include "core/hle/service/vi/layer_list.h"
@@ -76,6 +77,10 @@ private:
 
 public:
     bool ComposeOnDisplay(int32_t* out_swap_interval, float* out_compose_speed_scale, uint64_t display_id);
+    /// Shows one of the next `depth` frames of a display before the refresh that acquires it.
+    /// Returns whether there was one.
+    bool ShowEarlyOnDisplay(uint64_t display_id, int32_t depth);
+    std::optional<Nvnflinger::ShownFrame> GetShownFrame(uint64_t display_id);
 
 private:
     std::mutex m_lock{};

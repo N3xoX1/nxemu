@@ -357,6 +357,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::SystemBackgroundGpuReadbacks, "video", "background_gpu_readbacks", &videoSettings.global_background_gpu_readbacks, true},
     {NXVideoSetting::SystemSkipReadbackWait, "video", "skip_readback_wait", &videoSettings.global_skip_readback_wait, kDefaultSkipReadbackWait},
     {NXVideoSetting::SystemVSyncMode, "video", "vsync_mode", &videoSettings.global_vsync_mode, VSyncMode::Fifo},
+    {NXVideoSetting::SystemInputLagMode, "video", "input_lag_mode", &videoSettings.global_input_lag_mode, static_cast<int32_t>(InputLagMode::Balanced), 0, static_cast<int32_t>(InputLagMode::Minimal)},
     {NXVideoSetting::SystemNvdecEmulation, "video", "nvdec_emulation", &videoSettings.global_nvdec_emulation, NvdecEmulation::Gpu, true},
 #ifdef _WIN32
     {NXVideoSetting::FullscreenMode, "video", "fullscreen_mode", &videoSettings.fullscreen_mode, FullscreenMode::Borderless},
@@ -395,6 +396,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::GameBackgroundGpuReadbacks, "video", "background_gpu_readbacks", &videoSettings.background_gpu_readbacks, NXVideoSetting::SystemBackgroundGpuReadbacks},
     {NXVideoSetting::GameSkipReadbackWait, "video", "skip_readback_wait", &videoSettings.skip_readback_wait, NXVideoSetting::SystemSkipReadbackWait},
     {NXVideoSetting::GameVSyncMode, "video", "vsync_mode", &videoSettings.vsync_mode, NXVideoSetting::SystemVSyncMode},
+    {NXVideoSetting::GameInputLagMode, "video", "input_lag_mode", &videoSettings.input_lag_mode, NXVideoSetting::SystemInputLagMode},
     {NXVideoSetting::GameNvdecEmulation, "video", "nvdec_emulation", &videoSettings.nvdec_emulation, NXVideoSetting::SystemNvdecEmulation},
     {NXVideoSetting::GameAspectRatio, "video", "aspect_ratio", &videoSettings.aspect_ratio, NXVideoSetting::SystemAspectRatio},
     {NXVideoSetting::GameResolutionSetup, "video", "resolution_setup", &videoSettings.resolution_setup, NXVideoSetting::SystemResolutionSetup},

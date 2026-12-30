@@ -4,6 +4,9 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
+#include <array>
+
 #include <boost/container/small_vector.hpp>
 
 #include "core/hle/service/nvdrv/devices/nvdisp_disp0.h"
@@ -37,6 +40,23 @@ int32_t NormalizeSwapInterval(float* out_speed_scale, int32_t swap_interval) {
     }
 
     return swap_interval;
+}
+
+HwcLayer MakeHwcLayer(const Layer& layer, const android::BufferItem& item) {
+    const auto& igbp_buffer = *item.graphic_buffer;
+    return HwcLayer{
+        .buffer_handle = igbp_buffer.BufferId(),
+        .offset = igbp_buffer.Offset(),
+        .format = igbp_buffer.ExternalFormat(),
+        .width = igbp_buffer.Width(),
+        .height = igbp_buffer.Height(),
+        .stride = igbp_buffer.Stride(),
+        .z_index = layer.z_index,
+        .blending = layer.blending,
+        .transform = static_cast<android::BufferTransformFlags>(item.transform),
+        .crop_rect = item.crop,
+        .acquire_fence = item.fence,
+    };
 }
 
 } // namespace
@@ -74,22 +94,12 @@ uint32_t HardwareComposer::ComposeLocked(float* out_speed_scale, Display& displa
 
         const auto& buffer = m_framebuffers[consumer_id];
         has_pending_frame |= buffer.needs_present;
+        if (result == CacheStatus::BufferAcquired && !buffer.needs_present) {
+            nvdisp.OnEarlyFrameAcquired();
+        }
         const auto& item = buffer.item;
         if (allow_framebuffer_update && layer->visible) {
-            const auto& igbp_buffer = *item.graphic_buffer;
-            composition_stack.emplace_back(HwcLayer{
-                .buffer_handle = igbp_buffer.BufferId(),
-                .offset = igbp_buffer.Offset(),
-                .format = igbp_buffer.ExternalFormat(),
-                .width = igbp_buffer.Width(),
-                .height = igbp_buffer.Height(),
-                .stride = igbp_buffer.Stride(),
-                .z_index = layer->z_index,
-                .blending = layer->blending,
-                .transform = static_cast<android::BufferTransformFlags>(item.transform),
-                .crop_rect = item.crop,
-                .acquire_fence = item.fence,
-            });
+            composition_stack.emplace_back(MakeHwcLayer(*layer, item));
         }
 
         const int32_t item_swap_interval = NormalizeSwapInterval(out_speed_scale, item.swap_interval);
@@ -147,6 +157,67 @@ bool HardwareComposer::NeedsFramebufferUpdate(Display& display) const {
     return false;
 }
 
+std::optional<ShownFrame> HardwareComposer::GetShownFrame(const Display& display) const {
+    if (display.stack.layers.size() != 1 || !display.stack.layers.front()->visible) {
+        return std::nullopt;
+    }
+    const auto it = m_framebuffers.find(display.stack.layers.front()->consumer_id);
+    if (it == m_framebuffers.end() || it->second.needs_present) {
+        return std::nullopt;
+    }
+    return ShownFrame{it->first, it->second.item.frame_number};
+}
+
+std::optional<android::BufferItem> HardwareComposer::PeekEarlyFrame(const Display& display,
+                                                                    int32_t depth) const {
+    const auto shown = this->GetShownFrame(display);
+    if (!shown) {
+        return std::nullopt;
+    }
+    // The next refresh has to be the one that acquires it
+    const auto& framebuffer = m_framebuffers.at(shown->consumer_id);
+    android::BufferItem item{};
+    if (!framebuffer.is_acquired || framebuffer.release_frame_number > m_frame_number ||
+        !display.stack.layers.front()->buffer_item_consumer->PeekBuffer(&item, depth) ||
+        item.is_droppable) {
+        return std::nullopt;
+    }
+    return item;
+}
+
+bool HardwareComposer::HasEarlyFrame(const Display& display, int32_t depth) const {
+    const auto item = this->PeekEarlyFrame(display, depth);
+    return item && item->frame_number >
+                       m_framebuffers.at(display.stack.layers.front()->consumer_id).early_frame;
+}
+
+bool HardwareComposer::IsNextFrameShown(const Display& display) const {
+    if (!m_has_early_frame) {
+        return false;
+    }
+    const auto item = this->PeekEarlyFrame(display, 1);
+    return item && item->frame_number <=
+                       m_framebuffers.at(display.stack.layers.front()->consumer_id).early_frame;
+}
+
+void HardwareComposer::ShowEarlyLocked(Display& display, Nvidia::Devices::nvdisp_disp0& nvdisp,
+                                       int32_t depth) {
+    if (!this->HasEarlyFrame(display, depth)) {
+        return;
+    }
+    const auto item = this->PeekEarlyFrame(display, depth);
+    float speed_scale = 1.0f;
+    const int32_t swap_interval = NormalizeSwapInterval(&speed_scale, item->swap_interval);
+    if (speed_scale != 1.0f) {
+        return;
+    }
+    const auto& layer = *display.stack.layers.front();
+    const std::array stack{MakeHwcLayer(layer, *item)};
+    nvdisp.Composite(stack, swap_interval, speed_scale, true);
+    m_framebuffers.at(layer.consumer_id).early_frame = item->frame_number;
+    m_has_early_frame = true;
+}
+
 void HardwareComposer::RemoveLayerLocked(Display& display, ConsumerId consumer_id,
                                          Nvidia::Devices::nvdisp_disp0& nvdisp) {
     const auto layer = display.stack.FindLayer(consumer_id);
@@ -165,6 +236,8 @@ void HardwareComposer::RemoveLayerLocked(Display& display, ConsumerId consumer_i
     }
 
     m_framebuffers.erase(it);
+    m_has_early_frame = std::any_of(m_framebuffers.begin(), m_framebuffers.end(),
+                                    [](const auto& entry) { return entry.second.early_frame != 0; });
 }
 
 bool HardwareComposer::TryAcquireFramebufferLocked(Layer& layer, Framebuffer& framebuffer) {
@@ -177,7 +250,12 @@ bool HardwareComposer::TryAcquireFramebufferLocked(Layer& layer, Framebuffer& fr
     framebuffer.release_frame_number = m_frame_number + swap_interval;
     framebuffer.is_acquired = true;
     framebuffer.waiting_for_replacement = false;
-    framebuffer.needs_present = true;
+    framebuffer.needs_present = framebuffer.item.frame_number > framebuffer.early_frame;
+    if (framebuffer.item.frame_number >= framebuffer.early_frame) {
+        framebuffer.early_frame = 0;
+        m_has_early_frame = std::any_of(m_framebuffers.begin(), m_framebuffers.end(),
+                                        [](const auto& entry) { return entry.second.early_frame != 0; });
+    }
     return true;
 }
 

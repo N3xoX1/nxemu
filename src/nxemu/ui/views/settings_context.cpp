@@ -71,6 +71,7 @@ constexpr GameSetting kGameSettings[] = {
     {NXVideoSetting::SystemSkipUntrackedStoreReadback, NXVideoSetting::GameSkipUntrackedStoreReadback, "untracked-writes", true},
     {NXVideoSetting::SystemCopyBackCpuReadTextures, NXVideoSetting::GameCopyBackCpuReadTextures, "copy-back-textures", true},
     {NXVideoSetting::SystemVSyncMode, NXVideoSetting::GameVSyncMode, "vsync", false},
+    {NXVideoSetting::SystemInputLagMode, NXVideoSetting::GameInputLagMode, "input-lag", false},
     {NXVideoSetting::SystemNvdecEmulation, NXVideoSetting::GameNvdecEmulation, "nvdec", false},
     {NXVideoSetting::SystemAspectRatio, NXVideoSetting::GameAspectRatio, "aspect", false},
     {NXVideoSetting::SystemResolutionSetup, NXVideoSetting::GameResolutionSetup, "resolution", false},

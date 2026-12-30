@@ -219,6 +219,30 @@ msgid "Performance"
 msgstr "Leistung"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Input lag"
+msgstr "Eingabeverzögerung"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "When the pictures are shown. Nothing changes when the speed is not limited."
+msgstr "Wann die Bilder gezeigt werden. Ohne Geschwindigkeitsbegrenzung ändert sich nichts."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Minimal"
+msgstr "Minimal"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "No picture in reserve: when one is more than half a frame late, the one before it is shown again."
+msgstr "Kein Bild in Reserve: Kommt eines mehr als ein halbes Bild zu spät, wird das vorherige noch einmal gezeigt."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "One picture in reserve, so that one up to a frame late is not seen. A little more lag than Minimal."
+msgstr "Ein Bild in Reserve: Eine Verspätung von bis zu einem Bild ist nicht zu sehen. Etwas mehr Verzögerung als Minimal."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The most in reserve, for games that are often late, and the most lag."
+msgstr "Die größte Reserve, für Spiele, die oft zu spät sind, und die größte Verzögerung."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Keep the graphics device busy"
 msgstr "Grafikgerät beschäftigt halten"
 

@@ -34,9 +34,11 @@ public:
     void OnOpen(NvCore::SessionId session_id, DeviceFD fd) override;
     void OnClose(DeviceFD fd) override;
 
-    /// Performs a screen flip, compositing each buffer.
+    /// Performs a screen flip, compositing each buffer. An early one comes before the refresh that
+    /// acquires its buffer, which then calls OnEarlyFrameAcquired.
     void Composite(std::span<const Nvnflinger::HwcLayer> sorted_layers,
-                   uint32_t swap_interval, float compose_speed_scale);
+                   uint32_t swap_interval, float compose_speed_scale, bool early = false);
+    void OnEarlyFrameAcquired();
     void WaitForComposite();
     void CancelPendingComposite();
 

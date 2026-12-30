@@ -2,6 +2,7 @@
 #include "ui_presenter.h"
 #include "ui_renderer.h"
 #include <SDL3/SDL.h>
+#include <atomic>
 #include <filesystem>
 #include <future>
 #include <memory>
@@ -46,6 +47,12 @@ public:
     // Returns false when nothing could be drawn.
     bool Render(const PixelRect * gameArea);
     void PaceFrame();
+    // How long until PaceFrame returns at once, in milliseconds
+    int FrameDelay() const;
+    // Waits up to `timeoutMs` for an OS/input event without spinning the SDL joystick poll loop.
+    // Returns true if an OS event woke the wait.
+    bool WaitEvents(int timeoutMs) const;
+    void MarkFrame();
     void SyncNativeState();
 
     SDL_Window * Handle() const { return m_window; }
@@ -82,6 +89,7 @@ public:
     void * DisplayConnection() const override;
     RenderWindowSystem WindowSystem() const override;
     float PixelRatio() const override;
+    float RefreshRate() const override;
     void OnFramePresented(void *, uint32_t) override {}
 
 private:
@@ -133,6 +141,7 @@ private:
     SDL_Point m_dragAreaPoint{};
     uint64_t m_lastFrame = 0;
     uint64_t m_frameInterval = 0;
+    std::atomic<float> m_refreshRate = 0.0f;
     bool m_sdlInitialised = false;
     bool m_rmlInitialised = false;
     std::string m_error;

@@ -117,6 +117,7 @@ namespace Core {
 class CpuManager;
 class Debugger;
 class DeviceMemory;
+class FrameLead;
 class FrameStep;
 class GPUDirtyMemoryManager;
 class PerfStats;
@@ -307,6 +308,9 @@ public:
 
     /// Provides a constant reference to the speed limiter
     [[nodiscard]] const Core::SpeedLimiter & SpeedLimiter() const;
+
+    /// How early the frames can be shown (core/frame_lead.h)
+    [[nodiscard]] Core::FrameLead & FrameLead();
 
     /// The frame step patch sets read (core/frame_step.h)
     [[nodiscard]] Core::FrameStep & FrameStep();

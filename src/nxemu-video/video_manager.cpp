@@ -1016,9 +1016,20 @@ void VideoManager::ContinueShadersInBackground()
     }
 }
 
-uint32_t VideoManager::DisplayStretchPpm()
+int32_t VideoManager::DisplayStretchPpm()
 {
+    // Asked for at each emulated refresh: the window may have gone to another display
+    if (impl != nullptr)
+    {
+        VideoCore::display_pace.SetDisplayRate(impl->m_window.RefreshRate());
+    }
+    VideoCore::display_pace.KeepOneMore(videoSettings.input_lag_mode == static_cast<int32_t>(InputLagMode::Normal));
     return VideoCore::display_pace.StretchPpm();
+}
+
+bool VideoManager::DisplayIsPaced()
+{
+    return VideoCore::display_pace.IsPaced();
 }
 
 void VideoManager::BackgroundShaderProgress(uint32_t & done, uint32_t & total)

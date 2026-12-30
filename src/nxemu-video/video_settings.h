@@ -147,6 +147,8 @@ struct VideoSettings
     bool enable_compute_pipelines;
     bool use_video_framerate;
     bool global_use_video_framerate;
+    int32_t input_lag_mode;
+    int32_t global_input_lag_mode;
     bool barrier_feedback_loops;
     bool global_barrier_feedback_loops;
     bool fast_shader_math;

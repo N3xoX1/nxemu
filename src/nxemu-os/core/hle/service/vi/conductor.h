@@ -42,8 +42,12 @@ public:
 private:
     void ProcessVsync();
     void VsyncThread(std::stop_token token);
-    int64_t ScheduleNextFrame();
-    int64_t GetNextTicks() const;
+    int64_t ScheduleNextFrame(bool* out_normal_speed = nullptr);
+    int64_t GetNextTicks(bool* out_normal_speed = nullptr) const;
+
+    /// Finds when the next frame can be shown, before the refresh that acquires it
+    void ScheduleEarlyFrame();
+    void ShowEarlyFrame();
 
 private:
     Core::System& m_system;
@@ -57,6 +61,17 @@ private:
 private:
     std::atomic<int32_t> m_swap_interval{1};
     std::atomic<float> m_compose_speed_scale{1.0f};
+
+private:
+    std::shared_ptr<Core::Timing::EventType> m_early_event;
+    std::atomic<bool> m_refresh_due{};
+    std::atomic<bool> m_early_due{};
+    int32_t m_early_depth{1};
+    /// The last refresh in the time of CoreTiming and of the host, and how long it lasts. No
+    /// duration when the frames cannot be shown early.
+    std::atomic<int64_t> m_refresh_time{};
+    std::atomic<int64_t> m_refresh_host_time{};
+    std::atomic<int64_t> m_refresh_duration{};
 };
 
 } // namespace Service::VI

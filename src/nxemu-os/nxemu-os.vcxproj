@@ -1339,6 +1339,7 @@
     <ClInclude Include="core\memory\nce_cheat_instruction.h" />
     <ClInclude Include="core\memory\cheat_text_parser.h" />
     <ClInclude Include="core\memory\dmnt_cheat_types.h" />
+    <ClInclude Include="core\frame_lead.h" />
     <ClInclude Include="core\frame_step.h" />
     <ClInclude Include="core\perf_stats.h" />
     <ClInclude Include="default_profile_image.h" />

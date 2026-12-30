@@ -219,6 +219,30 @@ msgid "Performance"
 msgstr "성능"
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Input lag"
+msgstr "입력 지연"
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "When the pictures are shown. Nothing changes when the speed is not limited."
+msgstr "화면을 표시하는 시점입니다. 속도 제한이 없으면 아무것도 달라지지 않습니다."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Minimal"
+msgstr "최소"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "No picture in reserve: when one is more than half a frame late, the one before it is shown again."
+msgstr "예비 화면이 없습니다. 반 프레임 넘게 늦으면 이전 화면이 한 번 더 표시됩니다."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "One picture in reserve, so that one up to a frame late is not seen. A little more lag than Minimal."
+msgstr "예비 화면이 한 장 있어 한 프레임까지 늦어도 보이지 않습니다. 지연이 '최소'보다 조금 큽니다."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The most in reserve, for games that are often late, and the most lag."
+msgstr "예비가 가장 많아 자주 늦는 게임에 맞지만, 지연도 가장 큽니다."
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "Keep the graphics device busy"
 msgstr "그래픽 장치를 계속 사용 중으로 유지"
 

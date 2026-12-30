@@ -499,6 +499,14 @@ add_executable(test_display_pace display_pace/main.cpp)
 target_include_directories(test_display_pace PRIVATE "${CMAKE_SOURCE_DIR}/src")
 nxemu_unit_test(test_display_pace LINUX)
 
+add_executable(test_early_frames display_pace/early_frames.cpp)
+target_include_directories(test_early_frames PRIVATE "${CMAKE_SOURCE_DIR}/src")
+nxemu_unit_test(test_early_frames LINUX)
+
+add_executable(test_frame_lead frame_lead/main.cpp)
+target_include_directories(test_frame_lead PRIVATE "${CMAKE_SOURCE_DIR}/src")
+nxemu_unit_test(test_frame_lead LINUX)
+
 add_executable(test_frame_journal frame_journal/main.cpp)
 target_include_directories(test_frame_journal PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_frame_journal PRIVATE fmt::fmt)

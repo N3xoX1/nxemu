@@ -24,6 +24,15 @@ std::pair<bool, bool> BufferQueueConsumer::GetBufferQueueHints() const {
             core->producers_waiting_for_slot.load(std::memory_order_relaxed) != 0};
 }
 
+bool BufferQueueConsumer::PeekBuffer(BufferItem* out_buffer, std::size_t depth) const {
+    std::scoped_lock lock{core->mutex};
+    if (core->queue.empty()) {
+        return false;
+    }
+    *out_buffer = core->queue[std::min(depth, core->queue.size()) - 1];
+    return true;
+}
+
 Status BufferQueueConsumer::ReleaseBufferIfNeeded(int32_t slot, uint64_t frame_number,
                                                  const Fence& release_fence,
                                                  bool& has_pending_buffer) {

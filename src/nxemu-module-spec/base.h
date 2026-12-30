@@ -26,7 +26,7 @@
 enum
 {
     MODULE_LOADER_SPECS_VERSION = 0x0145,
-    MODULE_VIDEO_SPECS_VERSION = 0x013C,
+    MODULE_VIDEO_SPECS_VERSION = 0x013D,
     MODULE_CPU_SPECS_VERSION = 0x012D,
     MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0138,
     MODULE_INPUT_SPECS_VERSION = 0x0105,
@@ -260,6 +260,8 @@ nxinterface IRenderWindow
     virtual void * DisplayConnection(void) const = 0;
     virtual RenderWindowSystem WindowSystem(void) const = 0;
     virtual float PixelRatio(void) const = 0;
+    // Of the display the window is on, in Hz; 0 when it is unknown. Called from any thread.
+    virtual float RefreshRate(void) const = 0;
     // Native submission, not scanout. surface identifies the submitted native window.
     virtual void OnFramePresented(void * surface, uint32_t frame_interval_ns) = 0;
 };

@@ -34,6 +34,14 @@ enum class VSyncMode : uint32_t
     FifoRelaxed,
 };
 
+// How long the pictures wait before they are shown
+enum class InputLagMode : uint32_t
+{
+    Normal = 0, // at the refresh of the console, with one more picture ready behind it
+    Balanced,   // one picture is kept ready for the moments when the game or the host is late
+    Minimal,    // as soon as the pictures are ready
+};
+
 enum class VramUsageMode : uint32_t
 {
     Conservative = 0,
@@ -323,9 +331,11 @@ nxinterface IVideo
     virtual bool IsSyncpointCompleted(uint32_t fence_id, uint32_t target_value) = 0;
     // Runs once the GPU thread has recorded the work up to target_value, which the host GPU may still be running
     virtual void SyncpointRegisterGuestAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) = 0;
-    // How much longer than 1/60 s the emulated display refresh must last to stay with the host
-    // display, in parts per million; 0 when it need not
-    virtual uint32_t DisplayStretchPpm() = 0;
+    // How much longer (or shorter, when negative) than 1/60 s the emulated display refresh must
+    // last to stay with the host display, in parts per million; 0 when it need not
+    virtual int32_t DisplayStretchPpm() = 0;
+    // True while the host display is actively pacing frames to a regular ~60 Hz FIFO refresh
+    virtual bool DisplayIsPaced() = 0;
 };
 
 EXPORT IVideo * CALL CreateVideo(IRenderWindow & renderWindow, ISystemModules & modules);
