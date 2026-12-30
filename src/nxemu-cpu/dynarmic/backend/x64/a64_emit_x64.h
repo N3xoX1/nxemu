@@ -140,6 +140,7 @@ protected:
     const void* terminal_handler_fast_dispatch_miss = nullptr;
     FastDispatchEntry& (*fast_dispatch_table_lookup)(u64, FastDispatchEntry*) = nullptr;
     void EmitCalculateLocationDescriptor();
+    void EmitReturnIfInterrupted();
     template<typename MissTarget>
     void EmitPopRSBLookup(const MissTarget& miss);
     template<typename MissTarget>

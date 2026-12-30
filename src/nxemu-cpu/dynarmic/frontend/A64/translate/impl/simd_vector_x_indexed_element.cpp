@@ -190,6 +190,26 @@ bool MultiplyLong(TranslatorVisitor& v, bool Q, Imm<2> size, Imm<1> L, Imm<1> M,
     v.V(2 * datasize, Vd, result);
     return true;
 }
+
+bool SaturatingMultiplyAccumulateLong(TranslatorVisitor& v, bool Q, Imm<2> size, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd, ExtraBehavior extra_behavior) {
+    if (size == 0b00 || size == 0b11) {
+        return v.ReservedValue();
+    }
+
+    const size_t part = Q ? 1 : 0;
+    const size_t idxsize = H == 1 ? 128 : 64;
+    const size_t esize = 8 << size.ZeroExtend();
+    const auto [index, Vm] = Combine(size, H, L, M, Vmlo);
+
+    const IR::U128 operand1 = v.Vpart(64, Vn, part);
+    const IR::U128 index_vector = v.ir.VectorBroadcastElement(esize, v.V(idxsize, Vm), index);
+    const IR::U128 product = v.ir.VectorSignedSaturatedDoublingMultiplyLong(esize, operand1, index_vector);
+
+    const IR::U128 accumulator = v.V(128, Vd);
+    v.V(128, Vd, extra_behavior == ExtraBehavior::Subtract ? v.ir.VectorSignedSaturatedSub(2 * esize, accumulator, product)
+                                                           : v.ir.VectorSignedSaturatedAdd(2 * esize, accumulator, product));
+    return true;
+}
 }  // Anonymous namespace
 
 bool TranslatorVisitor::MLA_elt(bool Q, Imm<2> size, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd) {
@@ -328,21 +348,11 @@ bool TranslatorVisitor::SMULL_elt(bool Q, Imm<2> size, Imm<1> L, Imm<1> M, Imm<4
 }
 
 bool TranslatorVisitor::SQDMLAL_elt_2(bool Q, Imm<2> size, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd) {
-    if (size == 0b00 || size == 0b11) {
-        return ReservedValue();
-    }
+    return SaturatingMultiplyAccumulateLong(*this, Q, size, L, M, Vmlo, H, Vn, Vd, ExtraBehavior::Accumulate);
+}
 
-    const size_t part = Q ? 1 : 0;
-    const size_t idxsize = H == 1 ? 128 : 64;
-    const size_t esize = 8 << size.ZeroExtend();
-    const auto [index, Vm] = Combine(size, H, L, M, Vmlo);
-
-    const IR::U128 operand1 = Vpart(64, Vn, part);
-    const IR::U128 index_vector = ir.VectorBroadcastElement(esize, V(idxsize, Vm), index);
-    const IR::U128 product = ir.VectorSignedSaturatedDoublingMultiplyLong(esize, operand1, index_vector);
-
-    V(128, Vd, ir.VectorSignedSaturatedAdd(2 * esize, V(128, Vd), product));
-    return true;
+bool TranslatorVisitor::SQDMLSL_elt_2(bool Q, Imm<2> size, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd) {
+    return SaturatingMultiplyAccumulateLong(*this, Q, size, L, M, Vmlo, H, Vn, Vd, ExtraBehavior::Subtract);
 }
 
 bool TranslatorVisitor::SQDMULL_elt_2(bool Q, Imm<2> size, Imm<1> L, Imm<1> M, Imm<4> Vmlo, Imm<1> H, Vec Vn, Vec Vd) {

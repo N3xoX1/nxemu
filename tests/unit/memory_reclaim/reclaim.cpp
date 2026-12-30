@@ -4,6 +4,10 @@
 #include <stdexcept>
 #include <utility>
 
+#if defined(__linux__)
+#include <unistd.h>
+#endif
+
 #include "core/hle/kernel/k_page_heap.h"
 #include "nxemu-os/core/host_memory.h"
 
@@ -48,6 +52,44 @@ void CheckSplit(bool random) {
     Check(heap.GetNumFreeGranules() == Granules && heap.GetFreeSize() == Size, "free after split");
     Check(heap.GranuleReleaseState(first) == 0, "freshly freed page reclaimed too soon");
 }
+
+#if defined(__linux__)
+// write() refuses memory it can not read, without a signal
+bool IsReadable(const uint8_t* address) {
+    int ends[2];
+    Check(pipe(ends) == 0, "no pipe");
+    const bool readable = write(ends[1], address, 1) == 1;
+    close(ends[0]);
+    close(ends[1]);
+    return readable;
+}
+
+// The guest must fault on what it never mapped, whatever was unmapped or protected before
+void CheckUnmappedAccess() {
+    constexpr size_t Page = 0x1000;
+    Common::HostMemory buffer(16 * Page, 64 * Page);
+    const uint8_t* const base = buffer.VirtualBasePointer();
+    Check(base != nullptr, "no address space");
+    Check(!IsReadable(base) && !IsReadable(base + 63 * Page), "memory never mapped is accessible");
+
+    buffer.Map(8 * Page, 0, 2 * Page, Common::MemoryPermission::ReadWrite, false);
+    buffer.Map(12 * Page, 4 * Page, 2 * Page, Common::MemoryPermission::ReadWrite, false);
+    buffer.Protect(6 * Page, 10 * Page, Common::MemoryPermission::Read);
+    for (size_t page = 0; page < 20; ++page) {
+        const bool mapped = page == 8 || page == 9 || page == 12 || page == 13;
+        Check(IsReadable(base + page * Page) == mapped, "a protection opened memory never mapped");
+    }
+    buffer.Protect(8 * Page, 2 * Page, Common::MemoryPermission{});
+    Check(!IsReadable(base + 8 * Page) && IsReadable(base + 12 * Page), "wrong range protected");
+    buffer.Protect(8 * Page, 2 * Page, Common::MemoryPermission::ReadWrite);
+    Check(IsReadable(base + 8 * Page), "protection not restored");
+
+    buffer.Unmap(8 * Page, 2 * Page, false);
+    buffer.Protect(8 * Page, 6 * Page, Common::MemoryPermission::ReadWrite);
+    Check(!IsReadable(base + 8 * Page) && IsReadable(base + 12 * Page),
+          "a protection opened unmapped memory");
+}
+#endif
 
 void CheckBacking() {
     constexpr size_t Granule = 1 << 16;
@@ -142,4 +184,7 @@ int main() {
     CheckSplit(false);
     CheckSplit(true);
     CheckBacking();
+#if defined(__linux__)
+    CheckUnmappedAccess();
+#endif
 }

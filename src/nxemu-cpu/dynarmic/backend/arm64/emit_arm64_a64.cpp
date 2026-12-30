@@ -109,6 +109,15 @@ void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Po
 
         code.CMP(X0, Xscratch0);
         code.B(NE, fail);
+        // Returns can form a loop: a halt or the end of the time slice has to get out of it.
+        if (ctx.conf.enable_cycle_counting) {
+            code.CMP(Xticks, 0);
+            code.B(LE, fail);
+        } else {
+            // The dispatcher reads it again, so this one needs no ordering.
+            code.LDR(Wscratch0, Xhalt);
+            code.CBNZ(Wscratch0, fail);
+        }
         code.BR(Xscratch1);
 
         code.l(fail);
