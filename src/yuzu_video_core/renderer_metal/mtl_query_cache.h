@@ -19,9 +19,6 @@
 
 namespace Tegra {
 class MemoryManager;
-namespace Engines {
-class Maxwell3D;
-}
 } // namespace Tegra
 
 namespace VideoCore {
@@ -80,7 +77,7 @@ public:
 
     VideoCommon::StreamerInterface* GetStreamerInterface(VideoCommon::QueryType query_type);
 
-    void Bind3DEngine(Tegra::Engines::Maxwell3D* maxwell3d);
+    void BindGraphicsState(VideoCommon::IR::GraphicsState* graphics);
     void SetCurrentPredicate(const VideoCommon::IR::Predicate& predicate) noexcept;
 
     void SetXfbCallbacks(XfbReadCallback read_cb, XfbResetCallback reset_cb);

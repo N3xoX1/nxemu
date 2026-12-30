@@ -9,7 +9,7 @@
 #include <initializer_list>
 
 #include <cstdint>
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/ir/state_changes.h"
 
 namespace VideoCommon::Dirty {
@@ -47,7 +47,7 @@ enum : uint8_t {
 
 /// Flags each state group of the GPU IR sets
 using GroupFlags =
-    std::array<Tegra::Engines::Maxwell3D::DirtyState::Flags, IR::NumStateGroups>;
+    std::array<IR::DirtyState::Flags, IR::NumStateGroups>;
 
 void SetGroupFlags(GroupFlags& table, IR::StateGroup group, std::initializer_list<int> flags);
 
@@ -66,16 +66,14 @@ constexpr IR::GroupMask NotInPipelineKey =
 
 /// Sets the flags of what changed in the blocks.
 /// @param dynamic_groups Groups of the pipeline key that are dynamic state on this device
-inline void AddChanges(Tegra::Engines::Maxwell3D& maxwell3d, const IR::StateChanges& changes,
+inline void AddChanges(IR::DirtyState& dirty, const IR::StateChanges& changes,
                        const GroupFlags& group_flags, IR::GroupMask dynamic_groups) {
-    using Tegra::Engines::Maxwell3D;
-    Maxwell3D::DirtyState& dirty = maxwell3d.dirty;
     if (changes.groups == IR::GroupBit(IR::StateGroup::IndexBuffer)) [[likely]] {
         dirty.flags[IndexBuffer] = true;
         return;
     }
-    Maxwell3D::DirtyState::Flags added =
-        Maxwell3D::DirtyState::Flags{changes.vertex_buffers} << VertexBuffer0;
+    IR::DirtyState::Flags added =
+        IR::DirtyState::Flags{changes.vertex_buffers} << VertexBuffer0;
     for (IR::GroupMask groups = changes.groups; groups != 0; groups &= groups - 1) {
         added |= group_flags[static_cast<std::size_t>(std::countr_zero(groups))];
     }

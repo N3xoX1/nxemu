@@ -14,7 +14,7 @@
 #include <vector>
 
 #include "common/bit_util.h"
-#include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include <array>
@@ -37,8 +37,6 @@
 #include "video_settings.h"
 
 namespace Vulkan {
-
-using Tegra::Engines::Maxwell3D;
 using VideoCommon::QueryType;
 
 namespace {
@@ -878,7 +876,7 @@ public:
         return std::nullopt;
     }
 
-    Maxwell3D::Regs::PrimitiveTopology GetOutputTopology() const {
+    VideoCommon::IR::Topology GetOutputTopology() const {
         return out_topology;
     }
 
@@ -1147,7 +1145,7 @@ private:
     std::array<size_t, NUM_STREAMS> resume_slots{};
     std::array<DAddr, NUM_STREAMS> last_queries;
     std::array<size_t, NUM_STREAMS> last_queries_stride;
-    Maxwell3D::Regs::PrimitiveTopology out_topology;
+    VideoCommon::IR::Topology out_topology;
     uint64_t streams_mask;
 };
 
@@ -1167,7 +1165,7 @@ public:
 
     uint64_t stride{};
     DAddr dependant_address{};
-    Maxwell3D::Regs::PrimitiveTopology topology{Maxwell3D::Regs::PrimitiveTopology::Points};
+    VideoCommon::IR::Topology topology{VideoCommon::IR::Topology::Points};
     size_t dependant_index{};
     bool dependant_manage{};
 };
@@ -1278,25 +1276,25 @@ public:
             }
             query->value = [&]() -> uint64_t {
                 switch (query->topology) {
-                case Maxwell3D::Regs::PrimitiveTopology::Points:
+                case VideoCommon::IR::Topology::Points:
                     return num_vertices;
-                case Maxwell3D::Regs::PrimitiveTopology::Lines:
+                case VideoCommon::IR::Topology::Lines:
                     return num_vertices / 2;
-                case Maxwell3D::Regs::PrimitiveTopology::LineLoop:
+                case VideoCommon::IR::Topology::LineLoop:
                     return (num_vertices / 2) + 1;
-                case Maxwell3D::Regs::PrimitiveTopology::LineStrip:
+                case VideoCommon::IR::Topology::LineStrip:
                     return num_vertices - 1;
-                case Maxwell3D::Regs::PrimitiveTopology::Patches:
-                case Maxwell3D::Regs::PrimitiveTopology::Triangles:
-                case Maxwell3D::Regs::PrimitiveTopology::TrianglesAdjacency:
+                case VideoCommon::IR::Topology::Patches:
+                case VideoCommon::IR::Topology::Triangles:
+                case VideoCommon::IR::Topology::TrianglesAdjacency:
                     return num_vertices / 3;
-                case Maxwell3D::Regs::PrimitiveTopology::TriangleFan:
-                case Maxwell3D::Regs::PrimitiveTopology::TriangleStrip:
-                case Maxwell3D::Regs::PrimitiveTopology::TriangleStripAdjacency:
+                case VideoCommon::IR::Topology::TriangleFan:
+                case VideoCommon::IR::Topology::TriangleStrip:
+                case VideoCommon::IR::Topology::TriangleStripAdjacency:
                     return num_vertices - 2;
-                case Maxwell3D::Regs::PrimitiveTopology::Quads:
+                case VideoCommon::IR::Topology::Quads:
                     return num_vertices / 4;
-                case Maxwell3D::Regs::PrimitiveTopology::Polygon:
+                case VideoCommon::IR::Topology::Polygon:
                     return 1U;
                 default:
                     return num_vertices;
@@ -1344,7 +1342,7 @@ struct QueryCacheRuntimeImpl {
               device_memory_),
           primitives_needed_minus_succeeded_streamer(
               static_cast<size_t>(QueryType::StreamingPrimitivesNeededMinusSucceeded), runtime, 0u),
-          hcr_setup{}, hcr_is_set{}, is_hcr_running{}, is_hcr_recorded{}, maxwell3d{} {
+          hcr_setup{}, hcr_is_set{}, is_hcr_running{}, is_hcr_recorded{}, graphics{} {
 
         hcr_setup.sType = VK_STRUCTURE_TYPE_CONDITIONAL_RENDERING_BEGIN_INFO_EXT;
         hcr_setup.pNext = nullptr;
@@ -1403,8 +1401,8 @@ struct QueryCacheRuntimeImpl {
     // A recorded predicate always begins and ends in one render pass instance.
     bool is_hcr_recorded;
 
-    // maxwell3d
-    Maxwell3D* maxwell3d;
+    // graphics
+    VideoCommon::IR::GraphicsState* graphics;
 };
 
 QueryCacheRuntime::QueryCacheRuntime(VideoCore::RasterizerInterface* rasterizer,
@@ -1419,23 +1417,23 @@ QueryCacheRuntime::QueryCacheRuntime(VideoCore::RasterizerInterface* rasterizer,
         staging_pool_, compute_pass_descriptor_queue, descriptor_pool);
 }
 
-void QueryCacheRuntime::Bind3DEngine(Maxwell3D* maxwell3d) {
-    impl->maxwell3d = maxwell3d;
+void QueryCacheRuntime::BindGraphicsState(VideoCommon::IR::GraphicsState* graphics) {
+    impl->graphics = graphics;
 }
 
 bool QueryCacheRuntime::IsTransformFeedbackEnabled() const noexcept {
-    return impl->maxwell3d && impl->maxwell3d->CurrentFeedback().enabled != 0;
+    return impl->graphics && impl->graphics->feedback.enabled != 0;
 }
 
-Maxwell3D::Regs::PrimitiveTopology QueryCacheRuntime::DrawTopology() const {
-    return static_cast<Maxwell3D::Regs::PrimitiveTopology>(
-        impl->maxwell3d->IrFrontend().Blocks().command.args.topology);
+VideoCommon::IR::Topology QueryCacheRuntime::DrawTopology() const {
+    return static_cast<VideoCommon::IR::Topology>(
+        impl->graphics->Blocks().command.args.topology);
 }
 
 template <typename Func>
 void QueryCacheRuntime::ViewFeedback(Func&& func) {
-    if (impl->maxwell3d) {
-        func(impl->maxwell3d->CurrentFeedback());
+    if (impl->graphics) {
+        func(impl->graphics->feedback);
     }
 }
 

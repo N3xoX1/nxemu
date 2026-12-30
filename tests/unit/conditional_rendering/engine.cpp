@@ -85,7 +85,7 @@ struct Fixture {
  std::array<VideoCommon::IR::RegisterUse,1> ir_use_values{};
  VideoCommon::IR::RegisterUseTable ir_uses{ir_use_indices.data(),ir_use_values.data()};
  VideoCommon::IR::RegisterUse ir_dirty{};
- VideoCommon::IR::Predicate predicate{};
+ struct { VideoCommon::IR::Predicate predicate{}; } graphics;
  bool verify_registers{},stream_writes_anywhere{},stream_writes_memory{};
  std::array<uint32_t,0x80> macro_positions{};
  struct DecodeSyncpoints { void IncrementHostAtDecode(uint32_t){} } *decode_syncpoints{};
@@ -154,7 +154,7 @@ int main(){
   Fixture f; Dma d;d.subchannels[0]=&f;
   bool active=false;unsigned flushes=0;bool pending=false;bool old_cpu=false,old_host=false;
   f.draw.on_flush=[&]{++flushes;if(pending){Check(f.execute_on==old_cpu&&active==old_host,"deferred draw changed predicate");pending=false;}};
-  f.raster.accelerate=[&]{Check(!pending,"predicate changed before deferred flush");active=host&&f.predicate.mode==VideoCommon::IR::Predicate::Mode::Conditional;return active;};
+  f.raster.accelerate=[&]{Check(!pending,"predicate changed before deferred flush");active=host&&f.graphics.predicate.mode==VideoCommon::IR::Predicate::Mode::Conditional;return active;};
   auto write=[&](uint32_t m,uint32_t v){d.dma_state.method=m;d.CallMethod(v);};
   auto mode=[&](Regs::RenderEnable::Mode m){write(MAXWELL3D_REG_INDEX(render_enable.mode),uint32_t(m));};
   auto over=[&](Regs::RenderEnable::Override o){write(MAXWELL3D_REG_INDEX(render_enable_override),uint32_t(o));};

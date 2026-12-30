@@ -15,10 +15,12 @@
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
-#include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/ir_types.h"
+#include "yuzu_video_core/ir/program_table.h"
+#include "yuzu_video_core/ir/state_changes.h"
 #include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/memory_budget.h"
@@ -486,7 +488,7 @@ public:
             Self().Buffers().BindToChannel(channel_id);
         }
         Self().Pipelines().BindToChannel(channel_id);
-        SetDrawBlocks(&channel.maxwell_3d->IrFrontend().Blocks());
+        SetDrawBlocks(&channel.Graphics().Blocks());
         Self().OnChannelBound(channel);
     }
 

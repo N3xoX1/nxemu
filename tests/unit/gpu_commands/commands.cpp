@@ -48,7 +48,11 @@ struct Memory {
     std::memcpy(p, &values[a], n);
   }
 };
-struct IrFrontend {
+/// What the engine tells the GPU thread, see ir/graphics_state.h
+struct IrState {
+  VideoCommon::Bindings::Signal undeclared_effects;
+  VideoCommon::Bindings::UniformSignals uniform_signals;
+  VideoCommon::IR::FeedbackState feedback{};
   std::vector<VideoCommon::IR::DrawArgs> draws;
   std::vector<uint8_t> indices;
   void Apply(const uint32_t *, size_t) {}
@@ -94,8 +98,6 @@ using Engines::ReadCommand;
 constexpr uint32_t InstanceMaskRegister = 0xD1B;
 #include "stream.inc"
 struct Fixture : Engines::EngineInterface {
-  VideoCommon::Bindings::Signal undeclared_effects;
-  VideoCommon::Bindings::UniformSignals uniform_signals;
   std::vector<std::array<uint32_t, 4>> effects;
   std::vector<std::array<uint32_t, Regs::NUM_REGS>> observed;
   using Regs = Maxwell3D::Regs;
@@ -109,8 +111,7 @@ struct Fixture : Engines::EngineInterface {
     std::vector<uint32_t> increments;
     void IncrementHostAtDecode(uint32_t id) { increments.push_back(id); }
   } *decode_syncpoints{};
-  IrFrontend ir;
-  IrFrontend *ir_frontend = &ir;
+  IrState graphics;
   Macro macro;
   Macro *macro_engine = &macro;
   Upload::Registers upload_regs{};
@@ -170,7 +171,7 @@ struct Fixture : Engines::EngineInterface {
   std::array<VideoCommon::IR::RegisterUse, 4> ir_use_values{};
   VideoCommon::IR::RegisterUseTable ir_uses{ir_use_indices.data(), ir_use_values.data()};
   VideoCommon::IR::RegisterUse ir_dirty{};
-  VideoCommon::IR::FeedbackState front_feedback{}, feedback{};
+  VideoCommon::IR::FeedbackState front_feedback{};
   std::vector<VideoCommon::IR::QueryCommand> queries;
   std::vector<VideoCommon::IR::Predicate> conditions;
   struct Bind {
@@ -499,9 +500,9 @@ void MacroStreamTests() {
     const uint32_t stage = 2, index = 5;
     const std::array<uint32_t, 8> prefetch{StreamPrefetch | ((stage | (index << 3)) << 8), 0x1000, 0, 0x100,
                                       0, StreamPrefetchReset, 0, 0};
-    const VideoCommon::Bindings::UniformSignals::Versions before = f.uniform_signals.Binding();
+    const VideoCommon::Bindings::UniformSignals::Versions before = f.graphics.uniform_signals.Binding();
     f.RunWords(prefetch.data(), 5, f.hle_calls);
-    const VideoCommon::Bindings::UniformSignals::Versions& after = f.uniform_signals.Binding();
+    const VideoCommon::Bindings::UniformSignals::Versions& after = f.graphics.uniform_signals.Binding();
     Check(after[stage][index] == before[stage][index] + 1 && after[0][0] == before[0][0],
           "a uniform prefetch kept the published binding of its slot");
     f.RunWords(prefetch.data() + 5, 3, f.hle_calls);
@@ -593,16 +594,16 @@ void IrBlockTests() {
   f.FrontDraw(args, indices);
   Check(f.ir_emits.size() == 2, "a changed register kept the old IR block");
   f.DrainStream();
-  Check(f.ir.draws.size() == 3 && f.ir.draws[0].count == 3 && f.ir.draws[0].indexed == 0 &&
-            f.ir.draws[2].indexed == 1 && f.ir.indices.size() == sizeof(indices) &&
-            std::memcmp(f.ir.indices.data(), indices.data(), sizeof(indices)) == 0,
+  Check(f.graphics.draws.size() == 3 && f.graphics.draws[0].count == 3 && f.graphics.draws[0].indexed == 0 &&
+            f.graphics.draws[2].indexed == 1 && f.graphics.indices.size() == sizeof(indices) &&
+            std::memcmp(f.graphics.indices.data(), indices.data(), sizeof(indices)) == 0,
         "a draw lost its arguments or its indices");
   Check(f.raster.lock_releases == 0, "a draw gave back the locks draws keep");
   f.execute_on = false;
   f.FrontDraw(args);
   f.FrontClear(1);
   f.DrainStream();
-  Check(f.ir.draws.size() == 3 && f.raster.clears.empty(), "a skipped draw or clear ran");
+  Check(f.graphics.draws.size() == 3 && f.raster.clears.empty(), "a skipped draw or clear ran");
 }
 
 // What the methods with effects queue
@@ -683,8 +684,8 @@ void CommandTests() {
   write(MAXWELL3D_REG_INDEX(transform_feedback.controls) + 2, 16);
   query(Report::Operation::Release, true);
   f.DrainStream();
-  const uint32_t session = f.feedback.session;
-  Check(f.feedback.enabled == 1 && f.feedback.buffers[0].stride == 16, "transform feedback state");
+  const uint32_t session = f.graphics.feedback.session;
+  Check(f.graphics.feedback.enabled == 1 && f.graphics.feedback.buffers[0].stride == 16, "transform feedback state");
   query(Report::Operation::Release, true);
   const size_t only_query = f.stream.Size();
   f.DrainStream();
@@ -693,7 +694,7 @@ void CommandTests() {
   write(enable, 1);
   f.FrontDraw({});
   f.DrainStream();
-  Check(f.feedback.enabled == 1 && f.feedback.session != session, "a new session was lost");
+  Check(f.graphics.feedback.enabled == 1 && f.graphics.feedback.session != session, "a new session was lost");
 
   // Syncpoints
   write(MAXWELL3D_REG_INDEX(sync_info), 9);

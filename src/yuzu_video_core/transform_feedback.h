@@ -8,7 +8,6 @@
 
 #include <cstdint>
 #include "yuzu_shader_recompiler/runtime_info.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/ir_types.h"
 
 namespace VideoCommon {
@@ -19,10 +18,11 @@ struct TransformFeedbackState {
         uint32_t varying_count;
         uint32_t stride;
     };
-    std::array<Layout, Tegra::Engines::Maxwell3D::Regs::NumTransformFeedbackBuffers> layouts;
-    std::array<std::array<Tegra::Engines::Maxwell3D::Regs::StreamOutLayout, 32>,
-               Tegra::Engines::Maxwell3D::Regs::NumTransformFeedbackBuffers>
-        varyings;
+    /// The shader output that each word of a vertex comes from
+    using Varyings = std::array<uint8_t, 128>;
+
+    std::array<Layout, IR::TransformFeedbackBlock::Count> layouts;
+    std::array<Varyings, IR::TransformFeedbackBlock::Count> varyings;
 };
 
 /// Fills the state from the GPU IR

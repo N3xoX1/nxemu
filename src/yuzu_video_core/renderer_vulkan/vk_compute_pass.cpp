@@ -602,15 +602,15 @@ QuadIndexedPass::QuadIndexedPass(const Device& device_, Scheduler& scheduler_,
 QuadIndexedPass::~QuadIndexedPass() = default;
 
 std::pair<VkBuffer, VkDeviceSize> QuadIndexedPass::Assemble(
-    Tegra::Engines::Maxwell3D::Regs::IndexFormat index_format, uint32_t num_vertices, uint32_t first_index,
+    VideoCommon::IR::IndexFormat index_format, uint32_t num_vertices, uint32_t first_index,
     VkBuffer src_buffer, uint32_t src_offset, uint32_t src_size, bool is_strip, bool provoking_last) {
     const uint32_t index_shift = [index_format] {
         switch (index_format) {
-        case Tegra::Engines::Maxwell3D::Regs::IndexFormat::UnsignedByte:
+        case VideoCommon::IR::IndexFormat::U8:
             return 0;
-        case Tegra::Engines::Maxwell3D::Regs::IndexFormat::UnsignedShort:
+        case VideoCommon::IR::IndexFormat::U16:
             return 1;
-        case Tegra::Engines::Maxwell3D::Regs::IndexFormat::UnsignedInt:
+        case VideoCommon::IR::IndexFormat::U32:
             return 2;
         }
         ASSERT(false);

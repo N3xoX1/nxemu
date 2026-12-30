@@ -39,7 +39,7 @@
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/coherence/manager.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/memory_manager.h"
@@ -250,8 +250,6 @@ class BufferCache : public VideoCommon::ChannelSetupCaches<BufferCacheChannelInf
     }
 
     static constexpr MemoryBudget::Floor MEMORY_FLOOR{.expected = 512_MiB, .critical = 1_GiB};
-
-    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
     using Runtime = typename P::Runtime;
     using Buffer = typename P::Buffer;
@@ -949,8 +947,8 @@ private:
         uint32_t first;
         uint32_t count;
         uint32_t index_bytes;
-        Tegra::Engines::Maxwell3D::Regs::IndexFormat format;
-        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology;
+        VideoCommon::IR::IndexFormat format;
+        VideoCommon::IR::Topology topology;
         /// Indices the guest wrote in its command list, not in a buffer
         std::span<const uint8_t> inline_indices;
     };
@@ -958,7 +956,7 @@ private:
 
     /// Vertices of the current draw, when it has no index buffer
     struct VertexRange {
-        Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology;
+        VideoCommon::IR::Topology topology;
         uint32_t first;
         uint32_t count;
     };
@@ -1242,8 +1240,8 @@ private:
     uint64_t vertex_touch_binding = 0;
     uint64_t vertex_touch_dirty = 0;
     /// The dirty flags of the vertex buffers
-    const Tegra::Engines::Maxwell3D::DirtyState::Flags vertex_dirty_mask = [] {
-        Tegra::Engines::Maxwell3D::DirtyState::Flags mask;
+    const VideoCommon::IR::DirtyState::Flags vertex_dirty_mask = [] {
+        VideoCommon::IR::DirtyState::Flags mask;
         for (uint32_t index = 0; index < NUM_VERTEX_BUFFERS; ++index) {
             mask[Dirty::VertexBuffer0 + index] = true;
         }

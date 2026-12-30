@@ -8,14 +8,8 @@
 
 #include <cstdint>
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/ir/state_changes.h"
-
-namespace Tegra {
-namespace Control {
-struct ChannelState;
-}
-} // namespace Tegra
 
 namespace VideoCommon {
 struct DynamicFeatures;
@@ -73,7 +67,6 @@ static_assert(Last <= std::numeric_limits<uint8_t>::max());
 using VideoCommon::DynamicFeatures;
 
 class StateTracker {
-    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
 public:
     explicit StateTracker();
@@ -259,7 +252,7 @@ public:
         return Exchange(Dirty::LogicOp, false);
     }
 
-    bool ChangePrimitiveTopology(Maxwell::PrimitiveTopology new_topology) {
+    bool ChangePrimitiveTopology(VideoCommon::IR::Topology new_topology) {
         const bool has_changed = current_topology != new_topology;
         current_topology = new_topology;
         return has_changed;
@@ -282,7 +275,7 @@ public:
     static VideoCommon::IR::GroupMask DynamicGroups(const DynamicFeatures& features);
 
     /// Adds the state that changed to what the command buffer lacks. Register writes mark nothing.
-    static void AddChanges(Tegra::Engines::Maxwell3D& maxwell3d,
+    static void AddChanges(VideoCommon::IR::DirtyState& dirty,
                            const VideoCommon::IR::StateChanges& changes,
                            VideoCommon::IR::GroupMask dynamic_groups);
 
@@ -292,12 +285,12 @@ public:
         return (*flags & dynamic_flags).any();
     }
 
-    void ChangeChannel(Tegra::Control::ChannelState& channel_state);
+    void ChangeChannel(VideoCommon::IR::GraphicsState& graphics);
 
     void InvalidateState();
 
 private:
-    static constexpr Maxwell::PrimitiveTopology INVALID_TOPOLOGY = static_cast<Maxwell::PrimitiveTopology>(~0u);
+    static constexpr VideoCommon::IR::Topology INVALID_TOPOLOGY = static_cast<VideoCommon::IR::Topology>(~0u);
     static constexpr uint8_t UNKNOWN_BOOL = 2;
 
     bool Exchange(std::size_t id, bool new_value) const noexcept {
@@ -312,11 +305,11 @@ private:
         uint32_t compare_mask = 0;
     };
 
-    Tegra::Engines::Maxwell3D::DirtyState::Flags* flags;
-    Tegra::Engines::Maxwell3D::DirtyState::Flags default_flags;
-    Tegra::Engines::Maxwell3D::DirtyState::Flags invalidation_flags;
-    Tegra::Engines::Maxwell3D::DirtyState::Flags dynamic_flags;
-    Maxwell::PrimitiveTopology current_topology = INVALID_TOPOLOGY;
+    VideoCommon::IR::DirtyState::Flags* flags;
+    VideoCommon::IR::DirtyState::Flags default_flags;
+    VideoCommon::IR::DirtyState::Flags invalidation_flags;
+    VideoCommon::IR::DirtyState::Flags dynamic_flags;
+    VideoCommon::IR::Topology current_topology = INVALID_TOPOLOGY;
     StencilProperties front{};
     StencilProperties back{};
     bool stencil_reset = false;

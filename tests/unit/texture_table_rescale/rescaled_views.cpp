@@ -131,8 +131,8 @@ struct Fixture {
         targets.depth_samples = 1;
         targets.render_width = WIDTH;
         targets.render_height = TARGET_HEIGHT;
-        channel.maxwell_3d->dirty.flags[VideoCommon::Dirty::RenderTargets] = true;
-        channel.maxwell_3d->dirty.flags[VideoCommon::Dirty::RenderTargetControl] = true;
+        channel.maxwell_3d->graphics.dirty.flags[VideoCommon::Dirty::RenderTargets] = true;
+        channel.maxwell_3d->graphics.dirty.flags[VideoCommon::Dirty::RenderTargetControl] = true;
         cache->UpdateRenderTargets(false);
     }
 

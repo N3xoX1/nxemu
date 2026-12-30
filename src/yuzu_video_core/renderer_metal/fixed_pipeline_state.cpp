@@ -87,9 +87,7 @@ FixedPipelineState BuildFixedPipelineState(bool supports_d24s8, const PipelineBl
     // OpenGL numbers, which the pipelines on disk have. The reference is normalized for Always
     // and Never so stale values do not mint duplicate pipelines.
     const IR::CompareOp alpha_compare = blocks.blend.alpha_compare;
-    state.alpha_test_func =
-        static_cast<uint32_t>(Tegra::Engines::Maxwell3D::Regs::ComparisonOp::Never_GL) +
-        static_cast<uint32_t>(alpha_compare);
+    state.SetAlphaTestFunc(alpha_compare);
     const bool alpha_uses_ref =
         alpha_compare != IR::CompareOp::Always && alpha_compare != IR::CompareOp::Never;
     state.alpha_test_ref = alpha_uses_ref ? std::bit_cast<uint32_t>(blocks.blend.alpha_reference) : 0u;

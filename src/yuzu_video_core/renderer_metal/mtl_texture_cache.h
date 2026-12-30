@@ -522,7 +522,7 @@ private:
 
 class Sampler {
 public:
-    explicit Sampler(TextureCacheRuntime&, const Tegra::Texture::TSCEntry&);
+    explicit Sampler(TextureCacheRuntime&, const VideoCommon::SamplerInfo&);
     Sampler(Sampler&&) noexcept = default;
     Sampler& operator=(Sampler&&) noexcept = default;
 

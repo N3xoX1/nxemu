@@ -57,6 +57,10 @@
     <ClInclude Include="ir\compute_command.h" />
     <ClInclude Include="ir\control_command.h" />
     <ClInclude Include="ir\ir_types.h" />
+    <ClInclude Include="ir\block_sender.h" />
+    <ClInclude Include="ir\graphics_state.h" />
+    <ClInclude Include="ir\ir_stats.h" />
+    <ClInclude Include="ir\maxwell_checks.h" />
     <ClInclude Include="ir\maxwell_frontend.h" />
     <ClInclude Include="ir\maxwell_lowering.h" />
     <ClInclude Include="ir\state_changes.h" />
@@ -163,7 +167,6 @@
     <ClInclude Include="dirty_flags.h" />
     <ClInclude Include="dma_pusher.h" />
     <ClInclude Include="engines\algorithm.h" />
-    <ClInclude Include="engines\const_buffer_info.h" />
     <ClInclude Include="engines\draw_manager.h" />
     <ClInclude Include="engines\engine_interface.h" />
     <ClInclude Include="engines\fast_copy.h" />
@@ -237,6 +240,7 @@
     <ClInclude Include="renderer_null\null_rasterizer.h" />
     <ClInclude Include="renderer_null\renderer_null.h" />
     <ClInclude Include="renderer_vulkan\blit_image.h" />
+    <ClInclude Include="guest_pipeline_registers.h" />
     <ClInclude Include="guest_pipeline_state.h" />
     <ClInclude Include="renderer_vulkan\ir_to_vk.h" />
     <ClInclude Include="renderer_vulkan\maxwell_to_vk.h" />
@@ -321,6 +325,7 @@
     <ClInclude Include="texture_cache\hash.h" />
     <ClInclude Include="texture_cache\cpu_read_textures.h" />
     <ClInclude Include="texture_cache\image_base.h" />
+    <ClInclude Include="texture_cache\sampler_info.h" />
     <ClInclude Include="texture_cache\readback_schedule.h" />
     <ClInclude Include="texture_cache\image_info.h" />
     <ClInclude Include="texture_cache\expand_format.h" />
@@ -392,6 +397,8 @@
     <ClCompile Include="coherence\manager.cpp" />
     <ClCompile Include="coherence\physical_dependencies.cpp" />
     <ClCompile Include="lifetime\resource_lifetime.cpp" />
+    <ClCompile Include="ir\graphics_state.cpp" />
+    <ClCompile Include="ir\maxwell_checks.cpp" />
     <ClCompile Include="ir\maxwell_frontend.cpp" />
     <ClCompile Include="ir\maxwell_lowering.cpp" />
     <ClCompile Include="ir\state_changes.cpp" />
@@ -417,7 +424,9 @@
     <ClCompile Include="renderer_vulkan\blit_image.cpp">
       <ObjectFileName>$(IntDir)/renderer_vulkan/blit_image.cpp.obj</ObjectFileName>
     </ClCompile>
+    <ClCompile Include="guest_pipeline_registers.cpp" />
     <ClCompile Include="guest_pipeline_state.cpp" />
+    <ClCompile Include="renderer_vulkan\ir_to_vk.cpp" />
     <ClCompile Include="renderer_vulkan\maxwell_to_vk.cpp" />
     <ClCompile Include="renderer_vulkan\pipeline_statistics.cpp" />
     <ClCompile Include="renderer_vulkan\present\filters.cpp" />
@@ -521,6 +530,7 @@
     <ClCompile Include="texture_cache\format_lookup_table.cpp" />
     <ClCompile Include="texture_cache\cpu_read_textures.cpp" />
     <ClCompile Include="texture_cache\image_base.cpp" />
+    <ClCompile Include="texture_cache\sampler_info.cpp" />
     <ClCompile Include="texture_cache\image_info.cpp" />
     <ClCompile Include="texture_cache\image_view_base.cpp" />
     <ClCompile Include="texture_cache\image_view_info.cpp" />

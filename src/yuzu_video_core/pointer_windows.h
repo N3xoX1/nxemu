@@ -13,9 +13,6 @@
 
 namespace Tegra {
 class MemoryManager;
-namespace Engines {
-class Maxwell3D;
-}
 } // namespace Tegra
 
 namespace VideoCommon {
@@ -41,7 +38,7 @@ public:
 
     /// Every window is aligned down to `alignment` and covers one device-contiguous range, so
     /// the backends bind exactly the range the words describe
-    void Build(const Tegra::MemoryManager& gpu_memory, const Tegra::Engines::Maxwell3D& maxwell3d,
+    void Build(const Tegra::MemoryManager& gpu_memory, const VideoCommon::IR::GraphicsState& graphics,
                const StageTables& tables, uint32_t alignment, PointerWindows& out);
 
 private:

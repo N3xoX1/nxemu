@@ -41,6 +41,7 @@ nxemu_unit_test(test_physical_dependencies LINUX)
 
 add_executable(test_gpu_ir gpu_ir/gpu_ir.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/physical_dependencies.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/graphics_state.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_frontend.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/state_changes.cpp"
@@ -50,6 +51,17 @@ target_include_directories(test_gpu_ir PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost")
 target_link_libraries(test_gpu_ir PRIVATE nxemu_test_support Threads::Threads)
 nxemu_unit_test(test_gpu_ir LINUX)
+
+# A frontend that is not Maxwell over the same GPU IR
+add_executable(test_gpu_frontend gpu_frontend/api_frontend.cpp)
+target_include_directories(test_gpu_frontend PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/fmt/include"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+add_dependencies(test_gpu_frontend video_core yuzu_common common)
+target_link_libraries(test_gpu_frontend PRIVATE nxemu_test_support
+    $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common>
+    fmt bc_decoder stb_dxt)
+nxemu_unit_test(test_gpu_frontend)
 
 # Bindings of a draw: signals, write journal, Compare and an invalidation fuzzer.
 add_executable(test_draw_bindings draw_bindings/bindings.cpp)

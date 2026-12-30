@@ -9,7 +9,7 @@
 
 #include "yuzu_shader_recompiler/runtime_info.h"
 #include "yuzu_shader_recompiler/vtg_as_compute.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 
 namespace Shader::IR {
 struct Program;
@@ -17,18 +17,17 @@ struct Program;
 
 namespace VideoCommon {
 
-using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
-[[nodiscard]] Shader::CompareFunction ToCompareFunction(Maxwell::ComparisonOp comparison);
+[[nodiscard]] Shader::CompareFunction ToCompareFunction(VideoCommon::IR::CompareOp comparison);
 
 /// What one geometry shader invocation reads
-[[nodiscard]] Shader::InputTopology ToInputTopology(Maxwell::PrimitiveTopology topology);
+[[nodiscard]] Shader::InputTopology ToInputTopology(VideoCommon::IR::Topology topology);
 
 /// Null for patches, which the stages run as compute do not take
-[[nodiscard]] std::optional<Shader::VtgTopology> ToVtgTopology(Maxwell::PrimitiveTopology topology);
+[[nodiscard]] std::optional<Shader::VtgTopology> ToVtgTopology(VideoCommon::IR::Topology topology);
 
-[[nodiscard]] Shader::TessPrimitive ToTessPrimitive(Maxwell::Tessellation::DomainType domain);
-[[nodiscard]] Shader::TessSpacing ToTessSpacing(Maxwell::Tessellation::Spacing spacing);
+[[nodiscard]] Shader::TessPrimitive ToTessPrimitive(VideoCommon::IR::TessPrimitive domain);
+[[nodiscard]] Shader::TessSpacing ToTessSpacing(VideoCommon::IR::TessSpacing spacing);
 
 /// What the stage before left for this one to read. Without one, everything may be there.
 void SetPreviousStage(Shader::RuntimeInfo& info, const Shader::IR::Program* previous_program);

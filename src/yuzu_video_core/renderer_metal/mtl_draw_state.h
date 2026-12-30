@@ -14,7 +14,7 @@
 #include "module_common/log.h"
 #include "yuzu_shader_recompiler/program_header.h"
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
@@ -40,13 +40,6 @@ enum : uint8_t {
     Viewports,                                           ///< and scissors
 };
 } // namespace Dirty
-
-/// The shared buffer cache and its runtimes name topologies as the guest does, with the same
-/// numbers
-[[nodiscard]] inline Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology
-GuestTopology(IR::Topology topology) {
-    return static_cast<Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology>(topology);
-}
 
 /// What a geometry stage sends to the rasterizer
 [[nodiscard]] IR::Topology GeometryTopology(Shader::OutputTopology topology);

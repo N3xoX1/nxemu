@@ -612,27 +612,12 @@ bool TransformFeedback::GatherVtg(StagingBufferPool& staging_pool,
         if (layout.stream != 0 || layout.stride == 0 || layout.varying_count == 0) {
             continue;
         }
-        const std::array<Tegra::Engines::Maxwell3D::Regs::StreamOutLayout, 32>& locations = xfb_state.varyings[buffer_index];
+        const VideoCommon::TransformFeedbackState::Varyings& locations = xfb_state.varyings[buffer_index];
         const uint32_t word_count = std::min<uint32_t>({layout.varying_count, layout.stride / 4u,
-                                              static_cast<uint32_t>(locations.size() * 4u)});
+                                              static_cast<uint32_t>(locations.size())});
         boost::container::small_vector<GatherEntry, 32>& entries = per_buffer_entries[buffer_index];
         for (uint32_t word = 0; word < word_count; ++word) {
-            const Tegra::Engines::Maxwell3D::Regs::StreamOutLayout& loc = locations[word / 4u];
-            uint32_t attribute = 0;
-            switch (word % 4u) {
-            case 0:
-                attribute = loc.attribute0.Value();
-                break;
-            case 1:
-                attribute = loc.attribute1.Value();
-                break;
-            case 2:
-                attribute = loc.attribute2.Value();
-                break;
-            case 3:
-                attribute = loc.attribute3.Value();
-                break;
-            }
+            const uint32_t attribute = locations[word];
             const std::optional<uint32_t> src_word =
                 geometry_layout.Offset(static_cast<Shader::IR::Attribute>(attribute));
             if (!src_word) {

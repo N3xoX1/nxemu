@@ -7,7 +7,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
-#include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_trace.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_capture.h"
 #include <optional>
@@ -25,8 +25,7 @@
 #include "yuzu_video_core/buffer_cache/buffer_cache.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/engines/fast_copy.h"
-#include "yuzu_video_core/engines/draw_manager.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
@@ -54,7 +53,6 @@
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace Vulkan {
-using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 using VideoCommon::ImageViewId;
 using VideoCommon::ImageViewType;
 
@@ -195,7 +193,7 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
         }
     };
     // update engine as channel may be different.
-    pipeline->SetEngine(maxwell3d, gpu_memory);
+    pipeline->SetEngine(graphics, gpu_memory);
     pipeline->SetVtgInstanceCount(std::exchange(vtg_instance_count, 0));
     pipeline->SetVtgIndirect(std::exchange(vtg_indirect, false), vtg_indirect_instance_mask);
     pipeline->SetBlocks(blocks);
@@ -270,7 +268,7 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
                 save(input.view, "input", input.slot);
             }
         }
-        for (unsigned slot = 0; slot < Maxwell::NumRenderTargets; ++slot) {
+        for (unsigned slot = 0; slot < VideoCommon::IR::TargetsBlock::MaxColors; ++slot) {
             const VideoCommon::ImageViewId id = texture_cache.ColorBufferViewId(slot);
             if (!id || !(color_mask & (1U << slot))) {
                 continue;
@@ -296,8 +294,8 @@ void RasterizerVulkan::DrawVtgAsCompute(const GraphicsPipeline* pipeline) {
     const bool dynamic_restart{device.IsExtExtendedDynamicState2Supported()};
     if (dynamic_restart) {
         // The guest state is restored by the next draw
-        maxwell3d->dirty.flags[Dirty::PrimitiveRestartEnable] = true;
-        maxwell3d->dirty.flags[Dirty::StateEnable] = true;
+        graphics->dirty.flags[Dirty::PrimitiveRestartEnable] = true;
+        graphics->dirty.flags[Dirty::StateEnable] = true;
     }
     scheduler.InvalidateIndexBinding();
     scheduler.Record([pipeline, index_buffer = index_buffer, index_offset = index_offset,
@@ -320,9 +318,8 @@ void RasterizerVulkan::DrawVtgAsCompute(const GraphicsPipeline* pipeline) {
 }
 
 void RasterizerVulkan::TakeBlockChanges() {
-    VideoCommon::IR::MaxwellFrontend& frontend = maxwell3d->IrFrontend();
-    if (frontend.HasChanges()) {
-        StateTracker::AddChanges(*maxwell3d, frontend.TakeChanges(),
+    if (graphics->HasChanges()) {
+        StateTracker::AddChanges(graphics->dirty, graphics->TakeChanges(),
                                  pipeline_cache.DynamicGroups());
     }
 }
@@ -331,7 +328,7 @@ void RasterizerVulkan::Draw([[maybe_unused]] bool is_indexed, uint32_t instance_
     vtg_instance_count = instance_count;
     TakeBlockChanges();
     if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
-        VerifyDraw(*maxwell3d, *ir_draw);
+        VerifyDraw(*graphics, *ir_draw);
     }
     PrepareDraw(DrawArguments::Direct, [this](const GraphicsPipeline* pipeline) {
         if (pipeline->IsVtgAsCompute()) {
@@ -380,7 +377,7 @@ bool RasterizerVulkan::SupportsNativeIndexedIndirect() const {
 bool RasterizerVulkan::DrawIndirect() {
     TakeBlockChanges();
     if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) [[unlikely]] {
-        VerifyDraw(*maxwell3d, *ir_draw);
+        VerifyDraw(*graphics, *ir_draw);
     }
     const VideoCommon::IR::IndirectArgs& params = ir_draw->command.indirect;
     if (params.is_byte_count && !device.IsExtTransformFeedbackSupported()) {
@@ -717,7 +714,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
         if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
             for (uint32_t layer = 0; layer < clear_rect.layerCount; ++layer) {
                 const Framebuffer* clear_framebuffer = texture_cache.GetClearFramebuffer(
-                    Maxwell::NumRenderTargets, clear_rect.baseArrayLayer + layer);
+                    VideoCommon::IR::TargetsBlock::MaxColors, clear_rect.baseArrayLayer + layer);
                 blit_image.ClearDepthStencil(clear_framebuffer, use_depth, command.depth_value,
                                              static_cast<uint8_t>(stencil.write_mask),
                                              command.stencil_value, stencil.compare_mask,
@@ -740,7 +737,7 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
             clear_bits |= RenderPassKey::CLEAR_STENCIL;
         }
         if (clears_whole_pass &&
-            scheduler.RequestClearingRenderpass(framebuffer, clear_bits, Maxwell::NumRenderTargets,
+            scheduler.RequestClearingRenderpass(framebuffer, clear_bits, VideoCommon::IR::TargetsBlock::MaxColors,
                                                 clear_value)) {
             return;
         }
@@ -1185,7 +1182,7 @@ void RasterizerVulkan::OnCpuWriteOutsideBuffers(DAddr addr, uint64_t size) {
 
 void RasterizerVulkan::OnChannelBound(Tegra::Control::ChannelState& channel) {
     query_cache.BindToChannel(channel.bind_id);
-    state_tracker.ChangeChannel(channel);
+    state_tracker.ChangeChannel(channel.Graphics());
     state_tracker.InvalidateState();
 }
 
@@ -1220,8 +1217,8 @@ void RasterizerVulkan::FlushCommands() {
 }
 
 bool RasterizerVulkan::AccelerateConditionalRendering() {
-    if (coherence_manager.DependenciesEnabled() && maxwell3d && gpu_memory) [[unlikely]] {
-        RecordPredicateAccess(maxwell3d->CurrentPredicate());
+    if (coherence_manager.DependenciesEnabled() && graphics && gpu_memory) [[unlikely]] {
+        RecordPredicateAccess(graphics->predicate);
     }
     gpu_memory->FlushCaching();
     if (scheduler.HasPendingComputeBarrier()) [[unlikely]] {

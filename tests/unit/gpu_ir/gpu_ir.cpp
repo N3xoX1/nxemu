@@ -22,12 +22,21 @@
 #include "yuzu_video_core/ir/buffer_transfer_batch.h"
 #include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/ir/block_delta.h"
+#include "yuzu_video_core/ir/graphics_state.h"
+#include "yuzu_video_core/ir/maxwell_checks.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
 #include "yuzu_video_core/ir/program_table.h"
 #include "yuzu_video_core/ir/state_changes.h"
 
 VideoSettings videoSettings{}; // surface.cpp reads it
+
+namespace VideoCommon::IR {
+/// Only verify mode calls it. The real one needs the texture cache.
+KindMask CompareWithRegisters(const MaxwellRegs&, const BlockTypes&, const ProgramTable&) {
+    return 0;
+}
+} // namespace VideoCommon::IR
 
 namespace {
 
@@ -1031,7 +1040,7 @@ void TestFrontendFuzz() {
     gpu_regs->zeta.format = Tegra::DepthFormat::Z32_FLOAT;
     front_regs->zeta.format = Tegra::DepthFormat::Z32_FLOAT;
 
-    MaxwellFrontend frontend{*gpu_regs};
+    GraphicsState frontend;
     DecodeFrontend decode{frontend.Programs()};
     Tegra::Engines::WordStream stream;
     stream.Grow(4096);
@@ -1187,9 +1196,9 @@ void TestFrontendFuzz() {
 void TestInlineIndicesAndMultiChannel() {
     std::unique_ptr<Regs> regs = EmptyRegs();
     regs->zeta.format = Tegra::DepthFormat::Z32_FLOAT;
-    MaxwellFrontend ch_a{*regs};
-    MaxwellFrontend ch_b{*regs};
-    for (MaxwellFrontend* const channel : {&ch_a, &ch_b}) {
+    GraphicsState ch_a;
+    GraphicsState ch_b;
+    for (GraphicsState* const channel : {&ch_a, &ch_b}) {
         DecodeFrontend decode{channel->Programs()};
         Tegra::Engines::WordStream stream;
         decode.Emit(*regs, AllKinds, AllUses, stream);
