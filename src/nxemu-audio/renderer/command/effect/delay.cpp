@@ -1,11 +1,30 @@
 // SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <cstring>
 
 #include "module_common/log.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/effect/delay.h"
+
+namespace
+{
+constexpr uint32_t DELAY_BLOCK_SAMPLES = 256;
+
+inline void ScaleDelayInput(const int32_t * in, int64_t * out_in_gained, int64_t * out_dry,
+                            uint32_t count, int32_t in_gain_raw, int32_t dry_gain_raw) noexcept
+{
+    const int64_t ig = in_gain_raw;
+    const int64_t dg = dry_gain_raw;
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const int64_t s = static_cast<int32_t>(static_cast<uint32_t>(in[i]) << 6);
+        out_in_gained[i] = s * ig;
+        out_dry[i] = s * dg;
+    }
+}
+} // namespace
 
 static void SetDelayEffectParameter(const DelayParameterVersion1 & params, DelayState & state)
 {
@@ -56,71 +75,132 @@ static void InitializeDelayEffect(const DelayParameterVersion1 & params, DelaySt
 template <uint32_t NumChannels>
 static void ApplyDelay(const DelayParameterVersion1 & params, DelayState & state, std::span<std::span<const int32_t>> inputs, std::span<std::span<int32_t>> outputs, const uint32_t sample_count)
 {
-    for (uint32_t sample_index = 0; sample_index < sample_count; sample_index++)
+    const Common::FixedPoint<18, 14> in_gain{params.in_gain};
+    const Common::FixedPoint<18, 14> dry_gain{params.dry_gain};
+    const Common::FixedPoint<18, 14> wet_gain{params.wet_gain};
+    const Common::FixedPoint<18, 14> feedback_gain{state.feedback_gain};
+    const Common::FixedPoint<18, 14> delay_fb_gain{state.delay_feedback_gain};
+    const Common::FixedPoint<18, 14> delay_cross_gain{state.delay_feedback_cross_gain};
+    const Common::FixedPoint<18, 14> lp_gain{state.lowpass_gain};
+    const Common::FixedPoint<18, 14> lp_fb_gain{state.lowpass_feedback_gain};
+    const Common::FixedPoint<18, 14> lfe_fb_gain{params.feedback_gain};
+
+    const int32_t in_gain_raw = in_gain.to_raw();
+    const int32_t dry_gain_raw = dry_gain.to_raw();
+
+    std::array<const int32_t *, NumChannels> in_ptrs{};
+    std::array<int32_t *, NumChannels> out_ptrs{};
+    std::array<Common::FixedPoint<50, 14> *, NumChannels> buf_ptrs{};
+    std::array<uint32_t, NumChannels> buf_lens{};
+    std::array<uint32_t, NumChannels> buf_pos{};
+    std::array<Common::FixedPoint<50, 14>, NumChannels> lp_z{};
+    for (uint32_t ch = 0; ch < NumChannels; ++ch)
     {
-        std::array<Common::FixedPoint<50, 14>, NumChannels> input_samples{};
-        for (uint32_t channel = 0; channel < NumChannels; channel++)
+        in_ptrs[ch] = inputs[ch].data();
+        out_ptrs[ch] = outputs[ch].data();
+        buf_ptrs[ch] = state.delay_lines[ch].buffer.data();
+        buf_lens[ch] = static_cast<uint32_t>(state.delay_lines[ch].buffer.size());
+        buf_pos[ch] = state.delay_lines[ch].buffer_pos;
+        lp_z[ch] = state.lowpass_z[ch];
+    }
+
+    std::array<std::array<int64_t, DELAY_BLOCK_SAMPLES>, NumChannels> in_gained_blk{};
+    std::array<std::array<int64_t, DELAY_BLOCK_SAMPLES>, NumChannels> dry_blk{};
+
+    for (uint32_t block_start = 0; block_start < sample_count; block_start += DELAY_BLOCK_SAMPLES)
+    {
+        const uint32_t block_len = (std::min)(DELAY_BLOCK_SAMPLES, sample_count - block_start);
+        for (uint32_t ch = 0; ch < NumChannels; ++ch)
         {
-            input_samples[channel] = inputs[channel][sample_index] * 64;
+            ScaleDelayInput(in_ptrs[ch] + block_start, in_gained_blk[ch].data(), dry_blk[ch].data(),
+                            block_len, in_gain_raw, dry_gain_raw);
         }
 
-        std::array<Common::FixedPoint<50, 14>, NumChannels> delay_samples{};
-        for (uint32_t channel = 0; channel < NumChannels; channel++)
+        for (uint32_t i = 0; i < block_len; ++i)
         {
-            delay_samples[channel] = state.delay_lines[channel].Read();
-        }
-
-        // clang-format off
-        std::array<std::array<Common::FixedPoint<18, 14>, NumChannels>, NumChannels> matrix{};
-        if constexpr (NumChannels == 1) {
-            matrix = {{
-                {state.feedback_gain},
-            }};
-        } else if constexpr (NumChannels == 2) {
-            matrix = {{
-                {state.delay_feedback_gain, state.delay_feedback_cross_gain},
-                {state.delay_feedback_cross_gain, state.delay_feedback_gain},
-            }};
-        } else if constexpr (NumChannels == 4) {
-            matrix = {{
-                {state.delay_feedback_gain, state.delay_feedback_cross_gain, state.delay_feedback_cross_gain, 0.0f},
-                {state.delay_feedback_cross_gain, state.delay_feedback_gain, 0.0f, state.delay_feedback_cross_gain},
-                {state.delay_feedback_cross_gain, 0.0f, state.delay_feedback_gain, state.delay_feedback_cross_gain},
-                {0.0f, state.delay_feedback_cross_gain, state.delay_feedback_cross_gain, state.delay_feedback_gain},
-            }};
-        } else if constexpr (NumChannels == 6) {
-            matrix = {{
-                {state.delay_feedback_gain, 0.0f, state.delay_feedback_cross_gain, 0.0f, state.delay_feedback_cross_gain, 0.0f},
-                {0.0f, state.delay_feedback_gain, state.delay_feedback_cross_gain, 0.0f, 0.0f, state.delay_feedback_cross_gain},
-                {state.delay_feedback_cross_gain, state.delay_feedback_cross_gain, state.delay_feedback_gain, 0.0f, 0.0f, 0.0f},
-                {0.0f, 0.0f, 0.0f, params.feedback_gain, 0.0f, 0.0f},
-                {state.delay_feedback_cross_gain, 0.0f, 0.0f, 0.0f, state.delay_feedback_gain, state.delay_feedback_cross_gain},
-                {0.0f, state.delay_feedback_cross_gain, 0.0f, 0.0f, state.delay_feedback_cross_gain, state.delay_feedback_gain},
-            }};
-        }
-        // clang-format on
-
-        std::array<Common::FixedPoint<50, 14>, NumChannels> gained_samples{};
-        for (uint32_t channel = 0; channel < NumChannels; channel++)
-        {
-            Common::FixedPoint<50, 14> delay{};
-            for (uint32_t j = 0; j < NumChannels; j++)
+            std::array<Common::FixedPoint<50, 14>, NumChannels> delay_samples{};
+            for (uint32_t ch = 0; ch < NumChannels; ++ch)
             {
-                delay += delay_samples[j] * matrix[j][channel];
+                delay_samples[ch] = buf_ptrs[ch][buf_pos[ch]];
             }
-            gained_samples[channel] = input_samples[channel] * params.in_gain + delay;
-        }
 
-        for (uint32_t channel = 0; channel < NumChannels; channel++)
-        {
-            state.lowpass_z[channel] = gained_samples[channel] * state.lowpass_gain + state.lowpass_z[channel] * state.lowpass_feedback_gain;
-            state.delay_lines[channel].Write(state.lowpass_z[channel]);
-        }
+            // Sparse feedback matrix multiplication (hoisted & zero-elided)
+            std::array<Common::FixedPoint<50, 14>, NumChannels> gained_samples{};
+            if constexpr (NumChannels == 1)
+            {
+                gained_samples[0] = Common::FixedPoint<50, 14>::from_base(in_gained_blk[0][i]) +
+                                    delay_samples[0] * feedback_gain;
+            }
+            else if constexpr (NumChannels == 2)
+            {
+                gained_samples[0] = Common::FixedPoint<50, 14>::from_base(in_gained_blk[0][i]) +
+                                    delay_samples[0] * delay_fb_gain + delay_samples[1] * delay_cross_gain;
+                gained_samples[1] = Common::FixedPoint<50, 14>::from_base(in_gained_blk[1][i]) +
+                                    delay_samples[0] * delay_cross_gain + delay_samples[1] * delay_fb_gain;
+            }
+            else if constexpr (NumChannels == 4)
+            {
+                gained_samples[0] = Common::FixedPoint<50, 14>::from_base(in_gained_blk[0][i]) +
+                                    delay_samples[0] * delay_fb_gain +
+                                    delay_samples[1] * delay_cross_gain +
+                                    delay_samples[2] * delay_cross_gain;
+                gained_samples[1] = Common::FixedPoint<50, 14>::from_base(in_gained_blk[1][i]) +
+                                    delay_samples[0] * delay_cross_gain +
+                                    delay_samples[1] * delay_fb_gain +
+                                    delay_samples[3] * delay_cross_gain;
+                gained_samples[2] = Common::FixedPoint<50, 14>::from_base(in_gained_blk[2][i]) +
+                                    delay_samples[0] * delay_cross_gain +
+                                    delay_samples[2] * delay_fb_gain +
+                                    delay_samples[3] * delay_cross_gain;
+                gained_samples[3] = Common::FixedPoint<50, 14>::from_base(in_gained_blk[3][i]) +
+                                    delay_samples[1] * delay_cross_gain +
+                                    delay_samples[2] * delay_cross_gain +
+                                    delay_samples[3] * delay_fb_gain;
+            }
+            else if constexpr (NumChannels == 6)
+            {
+                gained_samples[0] = Common::FixedPoint<50, 14>::from_base(in_gained_blk[0][i]) +
+                                    delay_samples[0] * delay_fb_gain +
+                                    delay_samples[2] * delay_cross_gain +
+                                    delay_samples[4] * delay_cross_gain;
+                gained_samples[1] = Common::FixedPoint<50, 14>::from_base(in_gained_blk[1][i]) +
+                                    delay_samples[1] * delay_fb_gain +
+                                    delay_samples[2] * delay_cross_gain +
+                                    delay_samples[5] * delay_cross_gain;
+                gained_samples[2] = Common::FixedPoint<50, 14>::from_base(in_gained_blk[2][i]) +
+                                    delay_samples[0] * delay_cross_gain +
+                                    delay_samples[1] * delay_cross_gain +
+                                    delay_samples[2] * delay_fb_gain;
+                gained_samples[3] = Common::FixedPoint<50, 14>::from_base(in_gained_blk[3][i]) +
+                                    delay_samples[3] * lfe_fb_gain;
+                gained_samples[4] = Common::FixedPoint<50, 14>::from_base(in_gained_blk[4][i]) +
+                                    delay_samples[0] * delay_cross_gain +
+                                    delay_samples[4] * delay_fb_gain +
+                                    delay_samples[5] * delay_cross_gain;
+                gained_samples[5] = Common::FixedPoint<50, 14>::from_base(in_gained_blk[5][i]) +
+                                    delay_samples[1] * delay_cross_gain +
+                                    delay_samples[4] * delay_cross_gain +
+                                    delay_samples[5] * delay_fb_gain;
+            }
 
-        for (uint32_t channel = 0; channel < NumChannels; channel++)
-        {
-            outputs[channel][sample_index] = (input_samples[channel] * params.dry_gain + delay_samples[channel] * params.wet_gain).to_int_floor() / 64;
+            const uint32_t sample_index = block_start + i;
+            for (uint32_t ch = 0; ch < NumChannels; ++ch)
+            {
+                lp_z[ch] = gained_samples[ch] * lp_gain + lp_z[ch] * lp_fb_gain;
+                buf_ptrs[ch][buf_pos[ch]] = lp_z[ch];
+                const uint32_t next_pos = buf_pos[ch] + 1;
+                buf_pos[ch] = next_pos < buf_lens[ch] ? next_pos : 0;
+                const Common::FixedPoint<50, 14> mixed =
+                    Common::FixedPoint<50, 14>::from_base(dry_blk[ch][i]) + delay_samples[ch] * wet_gain;
+                out_ptrs[ch][sample_index] = mixed.to_int_floor() / 64;
+            }
         }
+    }
+
+    for (uint32_t ch = 0; ch < NumChannels; ++ch)
+    {
+        state.delay_lines[ch].buffer_pos = buf_pos[ch];
+        state.lowpass_z[ch] = lp_z[ch];
     }
 }
 

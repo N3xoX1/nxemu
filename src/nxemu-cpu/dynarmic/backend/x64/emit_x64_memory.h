@@ -246,7 +246,6 @@ void EmitWriteTrack(BlockOfCode& code, EmitContext& ctx, Xbyak::Reg64 vaddr, Xby
         code.jae(*marked, code.T_NEAR);
     }
     if (map) {
-        code.mov(*map, map_address);
         code.cmp(code.byte[*map + page], 0);
     } else {
         code.cmp(code.byte[page + low_base], 0);
@@ -265,12 +264,71 @@ void EmitWriteTrack(BlockOfCode& code, EmitContext& ctx, Xbyak::Reg64 vaddr, Xby
     });
 }
 
+// The mark thunk clobbers only page. Materialize a high map address once
+// for both endpoints, even if the first page takes the slow path.
+template<typename EmitContext>
+void EmitWriteTrackRange(BlockOfCode& code, EmitContext& ctx, Xbyak::Reg64 vaddr, Xbyak::Reg64 page,
+                         std::optional<Xbyak::Reg64> map, s32 first, s32 last, bool check_range) {
+    if (map) {
+        code.mov(*map, reinterpret_cast<u64>(ctx.conf.write_track_map));
+    }
+    EmitWriteTrack(code, ctx, vaddr, page, map, first, check_range);
+    if (first == last) {
+        return;
+    }
+    // If [first, last] falls inside a single power-of-two block of size align <= 16 (every
+    // naturally aligned 16/32/64/128-bit store and 16B-aligned STP pair), an aligned vaddr
+    // cannot cross a 4 KiB page boundary. Check alignment with 1 macro-fused TEST+JNZ instead
+    // of a second L1 load + shift + compare + branch on the hot path.
+    u8 align_mask = 0;
+    for (unsigned shift = 1; shift <= 4; ++shift) {
+        if ((first >> shift) == (last >> shift)) {
+            align_mask = static_cast<u8>((1u << shift) - 1u);
+            break;
+        }
+    }
+    if (align_mask == 0) {
+        EmitWriteTrack(code, ctx, vaddr, page, map, last, check_range);
+        return;
+    }
+    const u32 l2_offset = ctx.conf.write_track_l2_offset;
+    const u32 l1_offset = ctx.conf.write_track_l1_offset;
+    const u64 map_address = reinterpret_cast<u64>(ctx.conf.write_track_map);
+    const u32 low_base = map ? 0 : static_cast<u32>(map_address);
+    SharedLabel cross_page = GenSharedLabel(), done = GenSharedLabel();
+    code.test(vaddr.cvt8(), align_mask);
+    code.jnz(*cross_page, code.T_NEAR);
+    code.L(*done);
+    ctx.deferred_emits.emplace_back([=, &code] {
+        code.L(*cross_page);
+        if (last != 0) {
+            code.lea(page, code.ptr[vaddr + last]);
+        } else {
+            code.mov(page, vaddr);
+        }
+        code.shr(page, page_bits);
+        if (check_range) {
+            code.cmp(page, l2_offset);
+            code.jae(*done, code.T_NEAR);
+        }
+        if (map) {
+            code.cmp(code.byte[*map + page], 0);
+        } else {
+            code.cmp(code.byte[page + low_base], 0);
+        }
+        code.jne(*done, code.T_NEAR);
+        if (const void* thunk = code.write_mark_thunks[page.getIdx()][map ? map->getIdx() : BlockOfCode::NoMapRegister]) {
+            code.call(thunk);
+        } else {
+            EmitWriteMark(code, page, map, low_base, l2_offset, l1_offset);
+        }
+        code.jmp(*done, code.T_NEAR);
+    });
+}
+
 template<std::size_t bitsize, typename EmitContext>
 void EmitWriteTrackAccess(BlockOfCode& code, EmitContext& ctx, Xbyak::Reg64 vaddr, Xbyak::Reg64 page, std::optional<Xbyak::Reg64> map, s32 disp = 0) {
-    EmitWriteTrack(code, ctx, vaddr, page, map, disp, false);
-    if constexpr (bitsize > 8) {
-        EmitWriteTrack(code, ctx, vaddr, page, map, disp + static_cast<s32>(bitsize / 8 - 1), false);
-    }
+    EmitWriteTrackRange(code, ctx, vaddr, page, map, disp, disp + static_cast<s32>(bitsize / 8 - 1), false);
 }
 
 template<std::size_t bitsize>

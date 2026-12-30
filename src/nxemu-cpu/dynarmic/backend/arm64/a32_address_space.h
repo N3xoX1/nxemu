@@ -26,6 +26,7 @@ protected:
 
     void EmitPrelude();
     EmitConfig GetEmitConfig() override;
+    void ClearBlockRanges() override { block_ranges.ClearCache(); }
     void RegisterNewBasicBlock(const IR::Block& block, const EmittedBlockInfo& block_info) override;
 
     const A32::UserConfig conf;

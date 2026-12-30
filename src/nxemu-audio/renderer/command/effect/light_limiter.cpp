@@ -42,32 +42,45 @@ static void ApplyLightLimiterEffect(const LightLimiterParameterVersion2 & params
             }
         }
 
-        for (uint32_t sample_index = 0; sample_index < sample_count; sample_index++)
+        for (uint32_t channel = 0; channel < params.channel_count; channel++)
         {
-            for (uint32_t channel = 0; channel < params.channel_count; channel++)
-            {
-                const float sample{static_cast<float>(inputs[channel][sample_index]) / 32768.0f * params.input_gain};
-                const float abs_sample{std::abs(sample)};
+            const int32_t * const input{inputs[channel].data()};
+            int32_t * const output{outputs[channel].data()};
+            float * const look_ahead{state.look_ahead_sample_buffers[channel].data()};
+            int32_t offset{state.look_ahead_sample_offsets[channel]};
+            float average{state.samples_average[channel]};
+            float gain{state.compression_gain[channel]};
+            float max_sample{0.0f};
+            float min_gain{1.0f};
 
-                float & average{state.samples_average[channel]};
+            for (uint32_t sample_index = 0; sample_index < sample_count; sample_index++)
+            {
+                const float sample{static_cast<float>(input[sample_index]) / 32768.0f * params.input_gain};
+                const float abs_sample{std::abs(sample)};
                 average += (abs_sample - average) * (abs_sample > average ? params.attack_coeff : params.release_coeff);
 
                 const float attenuation{average > params.threshold ? params.threshold / average : 1.0f};
-                float & gain{state.compression_gain[channel]};
                 gain += (attenuation - gain) * (attenuation < gain ? params.attack_coeff : params.release_coeff);
 
-                int32_t & offset{state.look_ahead_sample_offsets[channel]};
-                const float lookahead_sample{state.look_ahead_sample_buffers[channel][offset]};
-                state.look_ahead_sample_buffers[channel][offset] = sample;
-                offset = (offset + 1) % params.look_ahead_samples_min;
-
-                outputs[channel][sample_index] = static_cast<int32_t>(std::clamp(static_cast<int64_t>(lookahead_sample * gain * params.output_gain * 32768.0f), min, max));
-
-                if (statistics)
+                const float lookahead_sample{look_ahead[offset]};
+                look_ahead[offset] = sample;
+                if (++offset >= params.look_ahead_samples_min)
                 {
-                    statistics->channel_max_sample[channel] = std::max(statistics->channel_max_sample[channel], abs_sample);
-                    statistics->channel_compression_gain_min[channel] = std::min(statistics->channel_compression_gain_min[channel], gain);
+                    offset = 0;
                 }
+
+                output[sample_index] = static_cast<int32_t>(std::clamp(static_cast<int64_t>(lookahead_sample * gain * params.output_gain * 32768.0f), min, max));
+                max_sample = std::max(max_sample, abs_sample);
+                min_gain = std::min(min_gain, gain);
+            }
+
+            state.samples_average[channel] = average;
+            state.compression_gain[channel] = gain;
+            state.look_ahead_sample_offsets[channel] = offset;
+            if (statistics)
+            {
+                statistics->channel_max_sample[channel] = std::max(statistics->channel_max_sample[channel], max_sample);
+                statistics->channel_compression_gain_min[channel] = std::min(statistics->channel_compression_gain_min[channel], min_gain);
             }
         }
     }

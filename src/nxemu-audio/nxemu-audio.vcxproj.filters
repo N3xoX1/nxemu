@@ -338,6 +338,9 @@
     <ClInclude Include="renderer\command\mix\depop_prepare.h">
       <Filter>Header Files\renderer\command\mix</Filter>
     </ClInclude>
+    <ClInclude Include="renderer\command\mix\gain.h">
+      <Filter>Header Files\renderer\command\mix</Filter>
+    </ClInclude>
     <ClInclude Include="renderer\command\mix\mix.h">
       <Filter>Header Files\renderer\command\mix</Filter>
     </ClInclude>
