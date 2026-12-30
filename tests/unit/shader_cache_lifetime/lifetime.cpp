@@ -4,9 +4,9 @@
 #include "yuzu_shader_recompiler/program_header.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/shader_cache.h"
 
 #include <array>
@@ -77,9 +77,9 @@ public:
     explicit TestShaderCache(Tegra::MaxwellDeviceMemoryManager& device_memory_)
         : VideoCommon::ShaderCache(device_memory_) {}
 
-    void Bind(Tegra::Engines::Maxwell3D& engine, Tegra::MemoryManager& memory,
+    void Bind(VideoCommon::IR::GraphicsState& state, Tegra::MemoryManager& memory,
               const VideoCommon::IR::DrawBlocks& draw) {
-        maxwell3d = &engine;
+        graphics = &state;
         gpu_memory = &memory;
         ir_draw = &draw;
     }
@@ -101,9 +101,9 @@ struct Fixture {
     Tegra::MaxwellDeviceMemoryManager device{physical};
     Tegra::MemoryManager gpu{device, 32, 1ULL << 32};
     // On the heap: it is large
-    std::unique_ptr<Tegra::Engines::Maxwell3D> maxwell3d_storage =
-        std::make_unique<Tegra::Engines::Maxwell3D>(gpu);
-    Tegra::Engines::Maxwell3D& maxwell3d = *maxwell3d_storage;
+    std::unique_ptr<VideoCommon::IR::GraphicsState> graphics_storage =
+        std::make_unique<VideoCommon::IR::GraphicsState>();
+    VideoCommon::IR::GraphicsState& graphics = *graphics_storage;
     TestShaderCache cache{device};
 
     VideoCommon::IR::TargetsBlock targets{};
@@ -139,8 +139,8 @@ struct Fixture {
         draw.program_table = &program_table;
 
         programs.programs[1] = program_table.Handle({ShaderGpuBase, ShaderGpuBase + VertexOffset});
-        cache.Bind(maxwell3d, gpu, draw);
-        maxwell3d.dirty.flags[VideoCommon::Dirty::Shaders] = true;
+        cache.Bind(graphics, gpu, draw);
+        graphics.dirty.flags[VideoCommon::Dirty::Shaders] = true;
     }
 
     void WriteProgram(uint32_t offset, const std::vector<uint64_t>& words) {

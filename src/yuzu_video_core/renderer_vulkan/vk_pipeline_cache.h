@@ -21,7 +21,7 @@
 #include "yuzu_shader_recompiler/frontend/ir/value.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
 #include "yuzu_shader_recompiler/profile.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/cbuf_size_dependencies.h"
 #include "yuzu_video_core/completed_keys.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
@@ -60,8 +60,6 @@ namespace Vulkan {
 
 using VideoCommon::DynamicFeatures;
 using VideoCommon::FixedPipelineState;
-
-using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
 struct ComputePipelineCacheKey {
     uint64_t unique_hash;
@@ -287,13 +285,13 @@ private:
     GraphicsPipeline* current_pipeline{};
     // State of the last full lookup, valid while no register of the key changes
     GraphicsPipeline* fast_lookup_pipeline{};
-    const Tegra::Engines::Maxwell3D* fast_lookup_engine{};
+    const VideoCommon::IR::GraphicsState* fast_lookup_engine{};
     VideoCommon::IR::Topology fast_lookup_topology{};
     bool fast_lookup_host_draw_parameters{};
     uint64_t fast_lookup_revision{};
     // Channel and draw inputs of the last FixedPipelineState refresh, to skip rebuilding it when
     // only shaders changed
-    const Tegra::Engines::Maxwell3D* fixed_state_engine{};
+    const VideoCommon::IR::GraphicsState* fixed_state_engine{};
     VideoCommon::IR::Topology fixed_state_topology{};
     bool fixed_state_host_draw_parameters{};
     CbufSizeDependencies cbuf_size_dependencies;

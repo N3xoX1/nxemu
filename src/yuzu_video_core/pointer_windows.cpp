@@ -7,7 +7,7 @@
 #include "common/alignment.h"
 #include "module_common/log.h"
 #include "yuzu_video_core/address_types.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/pointer_windows.h"
 
@@ -25,14 +25,12 @@ namespace {
 /// range lies in the GPU address space
 template <typename Visit>
 void ForEachTable(const Tegra::MemoryManager& gpu_memory,
-                  const Tegra::Engines::Maxwell3D& maxwell3d,
+                  const VideoCommon::IR::GraphicsState& graphics,
                   const PointerWindowBuilder::StageTables& tables, Visit&& visit) {
     for (size_t stage = 0; stage < tables.size(); ++stage) {
-        const std::array<Tegra::Engines::ConstBufferInfo,
-                         Tegra::Engines::Maxwell3D::Regs::MaxConstBuffers>& cbufs{
-            maxwell3d.state.shader_stages[stage].const_buffers};
+        const VideoCommon::IR::StageConstantBuffers& cbufs{graphics.constant_buffers[stage]};
         for (const Shader::PointerTableDescriptor& table : tables[stage]) {
-            const Tegra::Engines::ConstBufferInfo& cbuf{cbufs[table.cbuf_index]};
+            const VideoCommon::IR::ConstantBuffer& cbuf{cbufs[table.cbuf_index]};
             if (!cbuf.enabled) {
                 continue;
             }
@@ -60,7 +58,7 @@ void ForEachTable(const Tegra::MemoryManager& gpu_memory,
 } // Anonymous namespace
 
 void PointerWindowBuilder::Build(const Tegra::MemoryManager& gpu_memory,
-                                 const Tegra::Engines::Maxwell3D& maxwell3d,
+                                 const VideoCommon::IR::GraphicsState& graphics,
                                  const StageTables& tables, uint32_t alignment, PointerWindows& out) {
     const uint64_t generation{gpu_memory.MappingGeneration()};
     // A draw whose tables and mappings match the previous build reuses its windows. The tables
@@ -69,7 +67,7 @@ void PointerWindowBuilder::Build(const Tegra::MemoryManager& gpu_memory,
         last_alignment == alignment) {
         size_t cursor{};
         bool same{true};
-        ForEachTable(gpu_memory, maxwell3d, tables, [&](GPUVAddr table_addr, size_t num_entries) {
+        ForEachTable(gpu_memory, graphics, tables, [&](GPUVAddr table_addr, size_t num_entries) {
             if (!same) {
                 return;
             }
@@ -91,7 +89,7 @@ void PointerWindowBuilder::Build(const Tegra::MemoryManager& gpu_memory,
     }
     // The raw tables, each after its address and entry count
     raw.clear();
-    ForEachTable(gpu_memory, maxwell3d, tables, [&](GPUVAddr table_addr, size_t num_entries) {
+    ForEachTable(gpu_memory, graphics, tables, [&](GPUVAddr table_addr, size_t num_entries) {
         const size_t begin{raw.size()};
         raw.resize(begin + 2 + num_entries);
         raw[begin] = table_addr;

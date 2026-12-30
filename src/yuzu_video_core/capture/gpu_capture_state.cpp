@@ -101,7 +101,7 @@ void StateAccess::SaveChannel(Tegra::Control::ChannelState& channel, std::vector
     Tegra::Engines::Maxwell3D& m3d = *channel.maxwell_3d;
     w.Block(m3d.front_regs);
     w.Block(m3d.shadow_state);
-    w.Block(m3d.state);
+    w.Block(m3d.graphics.constant_buffers);
     w.Block(m3d.macro_positions);
     w.Value(static_cast<uint8_t>(m3d.execute_on ? 1 : 0));
     const std::unordered_map<uint32_t, std::vector<uint32_t>>& macro_code =
@@ -139,7 +139,7 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
     Tegra::Engines::Maxwell3D& m3d = *channel.maxwell_3d;
     r.Block(m3d.regs);
     r.Block(m3d.shadow_state);
-    r.Block(m3d.state);
+    r.Block(m3d.graphics.constant_buffers);
     r.Block(m3d.macro_positions);
     uint8_t execute_on = 1;
     r.Value(execute_on);
@@ -165,25 +165,23 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
     // Both IR sides start again from the restored registers
     m3d.ir_dirty = VideoCommon::IR::AllUses;
     m3d.ir_decode->Reset();
-    m3d.IrFrontend().Reset();
+    m3d.graphics.Reset();
     m3d.front_feedback = {};
-    m3d.feedback = {};
-    m3d.predicate = VideoCommon::IR::LowerPredicate(m3d.front_regs);
+    m3d.graphics.feedback = {};
+    m3d.graphics.predicate = VideoCommon::IR::LowerPredicate(m3d.front_regs);
     m3d.upload_regs = m3d.front_regs.upload;
     for (size_t stage = 0; stage < m3d.front_uniforms.size(); ++stage) {
         for (size_t index = 0; index < m3d.front_uniforms[stage].size(); ++index) {
-            const Tegra::Engines::ConstBufferInfo& buffer =
-                m3d.state.shader_stages[stage].const_buffers[index];
+            const VideoCommon::IR::ConstantBuffer& buffer =
+                m3d.graphics.constant_buffers[stage][index];
             m3d.front_uniforms[stage][index] =
                 buffer.enabled ? Tegra::Engines::Maxwell3D::FrontUniform{buffer.address, buffer.size}
                                : Tegra::Engines::Maxwell3D::FrontUniform{};
         }
     }
     // Everything changed for the rasterizer
-    m3d.dirty.flags.set();
-    m3d.dirty.pipeline_key_changed = true;
-    m3d.dirty.recipe_changes = ~VideoCommon::IR::GroupMask{};
-    m3d.InvalidateBindingSignals();
+    m3d.graphics.dirty.SetAll();
+    m3d.graphics.InvalidateBindingSignals();
 
     r.Block(channel.fermi_2d->regs);
     r.Block(channel.kepler_compute->regs);

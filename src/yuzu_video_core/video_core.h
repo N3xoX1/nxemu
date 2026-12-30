@@ -19,6 +19,10 @@ namespace Tegra {
 class GPU;
 }
 
+namespace VideoCommon {
+class CpuReadTextures;
+}
+
 namespace Vulkan {
 class Display;
 }
@@ -32,7 +36,7 @@ class RendererBase;
 /// Name of the renderer the running GPU was created with ("Metal", "Vulkan", ...), empty before.
 const char * ActiveRendererName();
 
-std::unique_ptr<Tegra::GPU> CreateGPU(ISystemModules & modules, Core::Frontend::EmuWindow & emu_window, Tegra::Host1x::Host1x & host1x, Vulkan::Display * display);
+std::unique_ptr<Tegra::GPU> CreateGPU(ISystemModules & modules, Core::Frontend::EmuWindow & emu_window, Tegra::Host1x::Host1x & host1x, Vulkan::Display * display, std::shared_ptr<VideoCommon::CpuReadTextures> cpu_read_textures);
 
 struct DisplayDeleter {
     void operator()(Vulkan::Display * display) const;

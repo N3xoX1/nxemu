@@ -43,6 +43,7 @@ bool IsGpuCommandSynchronizationEnabled();
 bool IsGpuThreadSplit();
 bool IsStrictComputeOrderingEnabled();
 bool IsUntrackedStoreReadbackSkipped();
+bool AreCpuReadTexturesCopiedBack();
 bool IsGpuReadbackExact();
 bool IsReadbackWaitSkipped();
 bool IsLegacyFsrEnabled();
@@ -123,6 +124,8 @@ struct VideoSettings
     bool global_skip_untracked_store_readback;
     bool ignore_d24_depth_bias; // Only where 24-bit depth is kept in a float buffer
     bool global_ignore_d24_depth_bias;
+    bool copy_back_cpu_read_textures;
+    bool global_copy_back_cpu_read_textures;
 
     bool check_modified_textures;
     bool wait_for_async_flush;

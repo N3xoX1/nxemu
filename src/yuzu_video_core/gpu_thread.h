@@ -125,6 +125,12 @@ public:
                                 pushed_spin.load(std::memory_order_relaxed);
     }
 
+    /// Decode thread: the GPU thread sleeps, or runs the last work it has
+    bool IsRunningOut() const {
+        return pushed_spin.load(std::memory_order_relaxed) -
+                   run_spin.load(std::memory_order_relaxed) <= 1;
+    }
+
     /// Decode thread: runs `func` on the GPU thread and waits for completion.
     template <typename Func>
     void RunExclusive(Func&& func) {

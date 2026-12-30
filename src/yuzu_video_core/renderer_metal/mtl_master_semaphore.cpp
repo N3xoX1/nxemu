@@ -15,6 +15,7 @@
 #include <cstdint>
 #include "module_common/log.h"
 #include "video_settings.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_master_semaphore.h"
 #include "yuzu_video_core/renderer_metal/mtl_index_pass.h"
@@ -142,6 +143,7 @@ void MasterSemaphore::Wait(uint64_t tick) {
         return;
     }
 
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Gpu};
     // Sliced only so a hung GPU is diagnosable. The wait itself never times out.
     for (uint32_t slice = 0;; ++slice) {
         if (event->waitUntilSignaledValue(tick, WAIT_SLICE_MS)) {

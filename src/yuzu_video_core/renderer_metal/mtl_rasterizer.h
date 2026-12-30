@@ -533,7 +533,7 @@ private:
     /// Gathers the captured varyings into the guest's feedback buffers. The
     /// draw still renders after.
     bool RecordXfbCapture(GraphicsPipeline& pipeline, const GeometryEmulation& xfb,
-                          Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology,
+                          VideoCommon::IR::Topology topology,
                           bool is_indexed, uint32_t count, uint32_t first_index, uint32_t base_vertex,
                           uint32_t num_instances,
                           const std::array<StageResources, NUM_PIPELINE_STAGES>& stages,

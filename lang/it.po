@@ -4916,3 +4916,30 @@ msgstr ""
 "Il rapporto resta su questo computer. Può aiutare a risolvere il problema se lo invii con il registro, ma può contenere dati personali come il tuo nome utente.\n"
 "\n"
 "Aprire la sua cartella?"
+
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr "Ctrl + Maiusc + G · Cattura GPU"
+
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr "GPU · Riavvia NXEmu per una nuova cattura"
+
+msgid "GPU · Resume the game before capturing"
+msgstr "GPU · Riprendi il gioco prima della cattura"
+
+msgid "GPU · Capture unavailable"
+msgstr "GPU · Cattura non disponibile"
+
+msgid "GPU · Cannot start capture"
+msgstr "GPU · Impossibile avviare la cattura"
+
+msgid "GPU · Recording… Keep playing"
+msgstr "GPU · Registrazione in corso… Continua a giocare"
+
+msgid "GPU · Capture interrupted, check the log"
+msgstr "GPU · Cattura interrotta, controlla il registro"
+
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr "GPU · Fotogrammi salvati in NxEmu Captures GPU (%1)"
+
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr "Impossibile creare la cartella delle catture GPU nella tua cartella personale."

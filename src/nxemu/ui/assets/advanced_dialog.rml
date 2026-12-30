@@ -381,6 +381,15 @@
                   </div>
                   <div class="row">
                     <div class="row-texts">
+                      <div class="row-label">Copy back textures the game reads</div>
+                      <div class="row-text">Fixes games whose CPU reads textures the GPU drew, such as missing grass.</div>
+                    </div>
+                    <div id="copy-back-textures" class="switch" data-command="toggle:copy-back-textures" title="Needs Vulkan. Does nothing while reactive flushing is on. Takes effect when a game starts.">
+                      <div class="switch-knob" />
+                    </div>
+                  </div>
+                  <div class="row">
+                    <div class="row-texts">
                       <div class="row-label">Driver pipeline cache</div>
                       <div class="row-text">Shaders load faster with some drivers.</div>
                     </div>

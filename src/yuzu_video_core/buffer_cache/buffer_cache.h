@@ -14,6 +14,7 @@
 #include "common/range_sets.inc"
 #include "module_common/assert_format.h"
 #include "yuzu_video_core/address_types.h"
+#include "yuzu_video_core/frame_log.h"
 #include <cstdint>
 #include "common/scope_exit.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
@@ -65,6 +66,7 @@ BufferCache<P>::BufferCache(Tegra::MaxwellDeviceMemoryManager& device_memory_, R
     } else {
         memory_levels.expected = MEMORY_FLOOR.expected;
         memory_levels.critical = MEMORY_FLOOR.critical;
+        memory_levels.emergency = MEMORY_FLOOR.critical;
     }
 }
 
@@ -75,27 +77,176 @@ BufferCache<P>::~BufferCache() {
 
 template <class P>
 uint64_t BufferCache<P>::RunGarbageCollector() {
+    const FrameLog::Part frame_part{FrameTime::Memory};
     const bool aggressive_gc = total_used_memory >= memory_levels.critical;
     const uint64_t ticks_to_destroy = aggressive_gc ? 60 : 120;
     int num_iterations = aggressive_gc ? 64 : 32;
-    uint64_t evicted_bytes = 0;
+    uint64_t evicted_bytes = FinishEvictionReadbacks();
+    const size_t queued_before = eviction_readbacks.size();
     const auto clean_up = [this, &num_iterations, &evicted_bytes](BufferId buffer_id) {
         if (num_iterations == 0) {
             return true;
         }
-        --num_iterations;
-        Buffer& buffer = slot_buffers[buffer_id];
-        const uint64_t size = buffer.SizeBytes();
-        evicted_bytes += Common::AlignUp(size, 1024);
-        if (IsMemoryProfileEnabled()) {
-            eviction_reuploads.RecordEviction(buffer.CpuAddr(), size);
+        if (IsEvictionQueued(buffer_id)) {
+            return false;
         }
-        DownloadBufferMemory(buffer);
-        DeleteBuffer(buffer_id);
+        --num_iterations;
+        if (!QueueEvictionReadback(buffer_id)) {
+            evicted_bytes += EvictBuffer(buffer_id);
+        }
         return false;
     };
     lru_cache.ForEachItemBelow(frame_tick - ticks_to_destroy, clean_up);
+    if (eviction_readbacks.size() > queued_before) {
+        // Whatever uses these buffers next then has a later tick than their copy
+        runtime.Flush();
+    }
     return evicted_bytes;
+}
+
+template <class P>
+uint64_t BufferCache<P>::EvictBuffer(BufferId buffer_id) {
+    Buffer& buffer = slot_buffers[buffer_id];
+    const uint64_t size = buffer.SizeBytes();
+    if (IsMemoryProfileEnabled()) {
+        eviction_reuploads.RecordEviction(buffer.CpuAddr(), size);
+    }
+    DownloadBufferMemory(buffer);
+    DeleteBuffer(buffer_id);
+    return Common::AlignUp(size, 1024);
+}
+
+template <class P>
+bool BufferCache<P>::IsEvictionQueued(BufferId buffer_id) const {
+    return std::ranges::any_of(eviction_readbacks, [buffer_id](const EvictionReadback& readback) {
+        return readback.id == buffer_id;
+    });
+}
+
+template <class P>
+bool BufferCache<P>::QueueEvictionReadback(BufferId buffer_id) {
+    Buffer& buffer = slot_buffers[buffer_id];
+    boost::container::small_vector<BufferCopy, 4> copies;
+    uint64_t total_size_bytes = 0;
+    ForEachReadbackPages(buffer.CpuAddr(), buffer.SizeBytes(), [&](DAddr pages, uint64_t size) {
+        ForEachGpuModifiedInRange(pages, size, [&](DAddr start, DAddr end) {
+            copies.push_back(BufferCopy{
+                .src_offset = start - buffer.CpuAddr(),
+                .dst_offset = total_size_bytes,
+                .size = end - start,
+            });
+            total_size_bytes += Common::AlignUp(end - start, 64ULL);
+        });
+    });
+    if (copies.empty() || CanReadInPlace(buffer, total_size_bytes)) {
+        // Nothing to read, or its last use is long over: evicting it now does not wait
+        return false;
+    }
+    if (total_size_bytes > MAX_EVICTION_READBACK_BYTES) {
+        // Too large for the queue: only worth a wait once memory is nearly full
+        return !memory_levels.MayWaitForReadback(total_used_memory, false);
+    }
+    if (eviction_readback_bytes + total_size_bytes > MAX_EVICTION_READBACK_BYTES) {
+        // The queue empties within a few frames
+        return !memory_levels.MayWaitForReadback(total_used_memory, true);
+    }
+    transfers.Add(TransferUse::Readback, total_size_bytes);
+    Async_Buffer staging = runtime.DownloadStagingBuffer(total_size_bytes, true);
+    for (BufferCopy& copy : copies) {
+        copy.dst_offset += staging.offset;
+        buffer.MarkUsage(copy.src_offset, copy.size);
+    }
+    runtime.CopyBuffer(staging.buffer, buffer, copies, true);
+    eviction_readback_bytes += total_size_bytes;
+    eviction_readbacks.push_back(EvictionReadback{
+        .id = buffer_id,
+        .tick = runtime.CurrentTick(),
+        .last_use_tick = LastUseTick(buffer),
+        .lru_tick = buffer.LRUTick(),
+        .size_bytes = total_size_bytes,
+        .staging = staging,
+        .copies = std::move(copies),
+    });
+    return true;
+}
+
+template <class P>
+void BufferCache<P>::CancelEvictionReadback(BufferId buffer_id) {
+    for (EvictionReadback& readback : eviction_readbacks) {
+        if (readback.id == buffer_id) {
+            readback.id = BufferId{};
+        }
+    }
+}
+
+template <class P>
+uint64_t BufferCache<P>::FinishEvictionReadbacks() {
+    uint64_t evicted_bytes = 0;
+    while (!eviction_readbacks.empty() && runtime.IsFree(eviction_readbacks.front().tick)) {
+        EvictionReadback& readback = eviction_readbacks.front();
+        if (readback.id && WriteEvictedData(readback)) {
+            // What the guest wrote since is all that can be left, and it is not read back
+            evicted_bytes += EvictBuffer(std::exchange(readback.id, BufferId{}));
+        }
+        runtime.FreeDeferredStagingBuffer(readback.staging);
+        eviction_readback_bytes -= readback.size_bytes;
+        eviction_readbacks.pop_front();
+    }
+    return evicted_bytes;
+}
+
+template <class P>
+bool BufferCache<P>::WriteEvictedData(const EvictionReadback& readback) {
+    Buffer& buffer = slot_buffers[readback.id];
+    if (LastUseTick(buffer) != readback.last_use_tick || buffer.LRUTick() != readback.lru_tick) {
+        return false; // In use again
+    }
+    const DAddr buffer_addr = buffer.CpuAddr();
+    struct HostCopy {
+        DAddr address;
+        uint64_t offset;
+        uint64_t size;
+    };
+    // The guest may have read or written some of it since: only what is still newer on the GPU
+    boost::container::small_vector<std::pair<DAddr, uint64_t>, 4> page_ranges;
+    boost::container::small_vector<HostCopy, 4> host_copies;
+    bool copied = true;
+    // Both the copies and the ranges go up in the buffer
+    boost::container::small_vector<BufferCopy, 4>::const_iterator copy = readback.copies.begin();
+    ForEachReadbackPages(buffer_addr, buffer.SizeBytes(), [&](DAddr pages, uint64_t size) {
+        page_ranges.emplace_back(pages, size);
+        ForEachGpuModifiedInRange(pages, size, [&](DAddr start, DAddr end) {
+            const uint64_t offset = start - buffer_addr;
+            while (copy != readback.copies.end() && copy->src_offset + copy->size <= offset) {
+                ++copy;
+            }
+            if (copy == readback.copies.end() || offset < copy->src_offset ||
+                end - buffer_addr > copy->src_offset + copy->size) {
+                copied = false;
+                return;
+            }
+            host_copies.push_back(HostCopy{
+                .address = start,
+                .offset = copy->dst_offset - readback.staging.offset + (offset - copy->src_offset),
+                .size = end - start,
+            });
+        });
+    });
+    if (!copied) {
+        return false;
+    }
+    for (const auto& [pages, size] : page_ranges) {
+        ClearDownload(pages, size);
+        coherence_manager.SubtractBufferGpuModifiedRangeDeferred(pages, size);
+    }
+    for (const HostCopy& copy : host_copies) {
+        device_memory.WriteBlockUnsafe(
+            copy.address, readback.staging.mapped_span.data() + copy.offset, copy.size);
+        RecordDownload(copy.address, copy.size);
+    }
+    // Other threads skip the cache mutex on these pages from here
+    coherence_manager.SyncBufferGpuModifiedDevicePages(buffer_addr, buffer.SizeBytes());
+    return true;
 }
 
 template <class P>
@@ -163,6 +314,9 @@ void BufferCache<P>::TickFrame() {
                 total_used_memory = memory_usage->SetBufferBytes(tracked_buffer_bytes);
             }
         }
+    } else {
+        // Readbacks already queued end even when memory is no longer short
+        (void)FinishEvictionReadbacks();
     }
     ++frame_tick;
     RemoveUnusedSparseBuffers();
@@ -786,8 +940,8 @@ void BufferCache<P>::BindHostGeometryBuffers(bool is_indexed) {
         BindHostIndexBuffer();
     } else if (current_draw_indirect == nullptr) {
         const VertexRange vertices = CurrentVertexRange();
-        if (vertices.topology == Maxwell::PrimitiveTopology::Quads ||
-            vertices.topology == Maxwell::PrimitiveTopology::QuadStrip) {
+        if (vertices.topology == VideoCommon::IR::Topology::Quads ||
+            vertices.topology == VideoCommon::IR::Topology::QuadStrip) {
             runtime.BindQuadIndexBuffer(vertices.topology, vertices.first, vertices.count);
         }
     }
@@ -1116,8 +1270,8 @@ void BufferCache<P>::BindGraphicsStorageBuffer(size_t stage, size_t ssbo_index,
     channel_state->untracked_storage_buffers[stage] |=
         (SkipsWriteTracking(desc.untracked_writes_only) ? 1U : 0U) << ssbo_index;
 
-    const Tegra::Engines::Maxwell3D::State::ShaderStageInfo& cbufs = maxwell3d->state.shader_stages[stage];
-    const GPUVAddr ssbo_addr = cbufs.const_buffers[desc.cbuf_index].address + desc.cbuf_offset;
+    const VideoCommon::IR::StageConstantBuffers& cbufs = graphics->constant_buffers[stage];
+    const GPUVAddr ssbo_addr = cbufs[desc.cbuf_index].address + desc.cbuf_offset;
     channel_state->storage_buffers[stage][ssbo_index] = StorageBufferBinding(ssbo_addr, desc);
 }
 
@@ -1744,8 +1898,8 @@ typename BufferCache<P>::IndexRange BufferCache<P>::CurrentIndexRange() const {
         .first = args.first,
         .count = args.count,
         .index_bytes = VideoCommon::IR::IndexBytes(args.index_format),
-        .format = static_cast<Maxwell::IndexFormat>(args.index_format),
-        .topology = static_cast<Maxwell::PrimitiveTopology>(args.topology),
+        .format = args.index_format,
+        .topology = args.topology,
         .inline_indices = ir_draw->command.inline_indices,
     };
 }
@@ -1753,7 +1907,7 @@ typename BufferCache<P>::IndexRange BufferCache<P>::CurrentIndexRange() const {
 template <class P>
 typename BufferCache<P>::VertexRange BufferCache<P>::CurrentVertexRange() const {
     const VideoCommon::IR::DrawArgs& args = ir_draw->command.args;
-    return {static_cast<Maxwell::PrimitiveTopology>(args.topology), args.first, args.count};
+    return {args.topology, args.first, args.count};
 }
 
 template <class P>
@@ -1796,9 +1950,9 @@ void BufferCache<P>::BindHostIndexBuffer() {
     const Bindings::GeometryStamp& stamp = geometry_stamp;
     const uint64_t cur_dirty = cpu_dirty_signal.Value();
     if (indices.inline_indices.empty() &&
-        indices.topology != Maxwell::PrimitiveTopology::Quads &&
-        indices.topology != Maxwell::PrimitiveTopology::QuadStrip &&
-        indices.format != Maxwell::IndexFormat::UnsignedByte &&
+        indices.topology != VideoCommon::IR::Topology::Quads &&
+        indices.topology != VideoCommon::IR::Topology::QuadStrip &&
+        indices.format != VideoCommon::IR::IndexFormat::U8 &&
         stamp.channel == index_sync_stamp.channel &&
         stamp.frame == index_sync_stamp.frame && stamp.tick == index_sync_stamp.tick &&
         stamp.buffer_binding == index_sync_stamp.buffer_binding &&
@@ -1815,7 +1969,7 @@ void BufferCache<P>::BindHostIndexBuffer() {
     }
     TouchBuffer(buffer, channel_state->index_buffer.buffer_id);
     if constexpr (requires {
-                      runtime.BindHostQuadIndexBuffer(std::span<const uint8_t>{}, Maxwell::IndexFormat{},
+                      runtime.BindHostQuadIndexBuffer(std::span<const uint8_t>{}, VideoCommon::IR::IndexFormat{},
                                                       uint32_t{}, bool{});
                   }) {
         // Quads need their indices rewritten into triangles. The conversion pass ends the
@@ -1823,8 +1977,8 @@ void BufferCache<P>::BindHostIndexBuffer() {
         // (Fast RMX) issue ~150 such draws a frame. Expand indices only the CPU wrote on the
         // host instead.
         constexpr uint64_t HOST_QUAD_LIMIT = static_cast<uint64_t>(256_KiB);
-        const bool is_quads = indices.topology == Maxwell::PrimitiveTopology::Quads;
-        const bool is_strip = indices.topology == Maxwell::PrimitiveTopology::QuadStrip;
+        const bool is_quads = indices.topology == VideoCommon::IR::Topology::Quads;
+        const bool is_strip = indices.topology == VideoCommon::IR::Topology::QuadStrip;
         const uint32_t count = indices.count;
         const uint64_t quad_bytes_64 = uint64_t{count} * uint64_t{indices.index_bytes};
         const uint64_t quad_skip = uint64_t{indices.first} * uint64_t{indices.index_bytes};
@@ -1853,9 +2007,9 @@ void BufferCache<P>::BindHostIndexBuffer() {
         const DAddr address = channel_state->index_buffer.device_addr + skip;
         const uint32_t widen_size =
             current_draw_indirect ? size : std::min(indices.count, size - skip);
-        if (indices.format == Maxwell::IndexFormat::UnsignedByte &&
-            indices.topology != Maxwell::PrimitiveTopology::Quads &&
-            indices.topology != Maxwell::PrimitiveTopology::QuadStrip &&
+        if (indices.format == VideoCommon::IR::IndexFormat::U8 &&
+            indices.topology != VideoCommon::IR::Topology::Quads &&
+            indices.topology != VideoCommon::IR::Topology::QuadStrip &&
             indices.inline_indices.empty() && widen_size != 0 &&
             widen_size <= HOST_WIDEN_LIMIT && size <= HOST_WIDEN_MAX_BINDING &&
             runtime.WidensUint8IndicesOnHost() &&
@@ -1925,8 +2079,8 @@ void BufferCache<P>::BindHostIndexBuffer() {
 
 template <class P>
 void BufferCache<P>::BindHostVertexBuffers() {
-    using Flags = Tegra::Engines::Maxwell3D::DirtyState::Flags;
-    Flags& flags = maxwell3d->dirty.flags;
+    using Flags = VideoCommon::IR::DirtyState::Flags;
+    Flags& flags = graphics->dirty.flags;
     // Set when the command buffer state was invalidated, also by a submission during a sync below
     const auto flagged_mask = [&flags]() -> uint32_t {
         if (!flags[Dirty::VertexBuffers]) [[likely]] {
@@ -2360,7 +2514,7 @@ template <class P>
 void BufferCache<P>::UpdateIndexBuffer() {
     // We have to check for the dirty flags and index count
     // The index count is currently changed without updating the dirty flags
-    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
+    VideoCommon::IR::DirtyState::Flags& flags = graphics->dirty.flags;
     if (!flags[Dirty::IndexBuffer]) {
         return;
     }
@@ -2446,13 +2600,13 @@ void BufferCache<P>::UpdateIndexBuffer() {
 
 template <class P>
 void BufferCache<P>::UpdateVertexBuffers() {
-    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
-    if (!maxwell3d->dirty.flags[Dirty::VertexBuffers]) {
+    VideoCommon::IR::DirtyState::Flags& flags = graphics->dirty.flags;
+    if (!graphics->dirty.flags[Dirty::VertexBuffers]) {
         return;
     }
     flags[Dirty::VertexBuffers] = false;
 
-    using Flags = Tegra::Engines::Maxwell3D::DirtyState::Flags;
+    using Flags = VideoCommon::IR::DirtyState::Flags;
     const Flags buffers = (flags >> Dirty::VertexBuffer0) & Flags{(uint64_t{1} << NUM_VERTEX_BUFFERS) - 1};
     const uint32_t mask = static_cast<uint32_t>(buffers.to_ullong());
     channel_state->dirty_vertex_buffers_mask |= mask;
@@ -2463,24 +2617,11 @@ void BufferCache<P>::UpdateVertexBuffers() {
 
 template <class P>
 void BufferCache<P>::UpdateVertexBuffer(uint32_t index) {
-    if (!maxwell3d->dirty.flags[Dirty::VertexBuffer0 + index]) {
+    if (!graphics->dirty.flags[Dirty::VertexBuffer0 + index]) {
         return;
     }
     const VideoCommon::IR::VertexBuffersBlock::Buffer& range =
         ir_draw->vertex_buffers->buffers[index];
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify) {
-        // A stream enabled at address 0 is no buffer either way
-        const Maxwell::VertexStream& array = maxwell3d->regs.vertex_streams[index];
-        const GPUVAddr reg_begin = array.Address();
-        const GPUVAddr reg_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
-        const bool reg_enabled = array.enable != 0;
-        if (range.stride != array.stride ||
-            (range.address != 0 && (!reg_enabled || range.address != reg_begin ||
-                                    range.address + range.size != reg_end)) ||
-            (range.address == 0 && reg_enabled && reg_begin != 0)) {
-            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::VertexBuffers);
-        }
-    }
     const uint32_t stride = range.stride;
     const bool enabled = range.address != 0;
     const GPUVAddr gpu_addr_begin = range.address;
@@ -2488,14 +2629,14 @@ void BufferCache<P>::UpdateVertexBuffer(uint32_t index) {
     // Rebasing a vertex buffer does not change its input layout. On Vulkan devices
     // without extended dynamic state, only a changed stride requires a refresh.
     if (runtime.NeedsVertexInputStrideTracking()) {
-        runtime.NotifyVertexBufferStride(index, stride, maxwell3d->dirty.flags);
+        runtime.NotifyVertexBufferStride(index, stride, graphics->dirty.flags);
     }
     if (!enabled) {
         channel_state->vertex_buffers[index] = NULL_BINDING;
         channel_state->active_vertex_buffers_mask &= ~(1U << index);
         channel_state->dirty_vertex_buffers_mask &= ~(1U << index);
         channel_state->vertex_sources[index] = {};
-        maxwell3d->dirty.flags[Dirty::VertexBuffer0 + index] = false;
+        graphics->dirty.flags[Dirty::VertexBuffer0 + index] = false;
         return;
     }
     const uint32_t address_size = static_cast<uint32_t>(gpu_addr_end - gpu_addr_begin);
@@ -2914,6 +3055,7 @@ void BufferCache<P>::JoinOverlap(BufferId new_buffer_id, BufferId overlap_id,
 
 template <class P>
 BufferId BufferCache<P>::CreateBuffer(DAddr device_addr, uint32_t wanted_size) {
+    const FrameLog::Part frame_part{FrameTime::Buffers};
     DAddr device_addr_end = Common::AlignUp(device_addr + wanted_size, CACHING_PAGESIZE);
     device_addr = Common::AlignDown(device_addr, CACHING_PAGESIZE);
     wanted_size = static_cast<uint32_t>(device_addr_end - device_addr);
@@ -3351,6 +3493,53 @@ void BufferCache<P>::InlineMemoryImplementation(DAddr dest_address, size_t copy_
 }
 
 template <class P>
+bool BufferCache<P>::CanReadInPlace(const Buffer& buffer, uint64_t size) const {
+    if constexpr (READS_IN_PLACE) {
+        return runtime.CanDirectDownload(buffer, size);
+    } else {
+        return false;
+    }
+}
+
+template <class P>
+uint64_t BufferCache<P>::LastUseTick(const Buffer& buffer) {
+    if constexpr (requires { buffer.LastGpuCopyTick(); }) {
+        return std::max<uint64_t>(buffer.LastUsageTick(), buffer.LastGpuCopyTick());
+    } else {
+        return buffer.LastUsageTick();
+    }
+}
+
+template <class P>
+void BufferCache<P>::RecordDownload(DAddr device_addr, uint64_t size) {
+    coherence_manager.Readbacks().Record(device_addr, size);
+    if (CoherenceGranulesActive()) [[unlikely]] {
+        coherence_manager.OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::GuestDownload,
+                                        device_addr, size);
+    }
+}
+
+template <class P>
+template <typename Func>
+void BufferCache<P>::ForEachReadbackPages(DAddr device_addr, uint64_t size, Func&& func) {
+    boost::container::small_vector<std::pair<DAddr, DAddr>, 4> pages;
+    const DAddr first_page = Common::AlignDown(device_addr, BYTES_PER_PAGE);
+    const DAddr last_page = Common::AlignUp(device_addr + size, BYTES_PER_PAGE);
+    ForEachGpuModifiedInRange(first_page, last_page - first_page, [&](DAddr start, DAddr end) {
+        start = Common::AlignDown(start, BYTES_PER_PAGE);
+        end = Common::AlignUp(end, BYTES_PER_PAGE);
+        if (!pages.empty() && start <= pages.back().second) {
+            pages.back().second = std::max(pages.back().second, end);
+        } else {
+            pages.emplace_back(start, end);
+        }
+    });
+    for (const auto& [begin, end] : pages) {
+        memory_tracker.ForEachTrackedRange(begin, end - begin, func);
+    }
+}
+
+template <class P>
 void BufferCache<P>::DownloadBufferMemory(Buffer& buffer) {
     DownloadBufferMemory(buffer, buffer.CpuAddr(), buffer.SizeBytes());
 }
@@ -3388,26 +3577,11 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, uin
         constexpr uint64_t mask = ~(align - 1ULL);
         total_size_bytes += (new_size + align - 1) & mask;
     };
-    // Whole pages with GPU data, except those the guest has written since
-    boost::container::small_vector<std::pair<DAddr, DAddr>, 4> pages;
-    const DAddr first_page = Common::AlignDown(device_addr, BYTES_PER_PAGE);
-    const DAddr last_page = Common::AlignUp(device_addr + size, BYTES_PER_PAGE);
-    ForEachGpuModifiedInRange(first_page, last_page - first_page, [&](DAddr start, DAddr end) {
-        start = Common::AlignDown(start, BYTES_PER_PAGE);
-        end = Common::AlignUp(end, BYTES_PER_PAGE);
-        if (!pages.empty() && start <= pages.back().second) {
-            pages.back().second = std::max(pages.back().second, end);
-        } else {
-            pages.emplace_back(start, end);
-        }
+    ForEachReadbackPages(device_addr, size, [&](DAddr start, uint64_t pages_size) {
+        ForEachGpuModifiedInRange(start, pages_size, add_download);
+        ClearDownload(start, pages_size);
+        coherence_manager.SubtractBufferGpuModifiedRangeDeferred(start, pages_size);
     });
-    for (const auto& [begin, end] : pages) {
-        memory_tracker.ForEachTrackedRange(begin, end - begin, [&](DAddr start, uint64_t pages_size) {
-            ForEachGpuModifiedInRange(start, pages_size, add_download);
-            ClearDownload(start, pages_size);
-            coherence_manager.SubtractBufferGpuModifiedRangeDeferred(start, pages_size);
-        });
-    }
     if (total_size_bytes == 0) {
         return;
     }
@@ -3426,22 +3600,9 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, uin
         }
     };
 
-    const auto record_download = [&](DAddr addr, uint64_t bytes) {
-        coherence_manager.Readbacks().Record(addr, bytes);
-        if (CoherenceGranulesActive()) [[unlikely]] {
-            coherence_manager.OnDeviceRange(device_memory, Coherence::Manager::RangeEvent::GuestDownload,
-                                            addr, bytes);
-        }
-    };
     // Unified memory: the buffer can be read in place once its last GPU use completes.
-    if constexpr (requires(Runtime& r, const Buffer& b) {
-                      { r.CanDirectDownload(b) } -> std::convertible_to<bool>;
-                      { b.Mapped() } -> std::convertible_to<uint8_t*>;
-                      { b.LastUsageTick() } -> std::convertible_to<uint64_t>;
-                      { b.LastGpuCopyTick() } -> std::convertible_to<uint64_t>;
-                      r.WaitForTick(uint64_t{});
-                  }) {
-        if (runtime.CanDirectDownload(buffer)) {
+    if constexpr (READS_IN_PLACE) {
+        if (CanReadInPlace(buffer, total_size_bytes)) {
             const uint64_t buf_size = buffer.SizeBytes();
             bool in_bounds = true;
             for (const BufferCopy& copy : copies) {
@@ -3451,11 +3612,8 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, uin
                 }
             }
             if (in_bounds) {
-                const uint64_t raw_tick =
-                    std::max(buffer.LastUsageTick(), buffer.LastGpuCopyTick());
-                if (raw_tick != 0) {
-                    const uint64_t sync_tick = std::min(raw_tick + 1, runtime.CurrentTick());
-                    runtime.WaitForTick(sync_tick);
+                if (const uint64_t tick = runtime.DirectDownloadTick(buffer); tick != 0) {
+                    runtime.WaitForTick(tick);
                 } else {
                     runtime.Finish();
                 }
@@ -3464,7 +3622,7 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, uin
                     const DAddr copy_device_addr = buffer.CpuAddr() + copy.src_offset;
                     device_memory.WriteBlockForGpuReadback(
                         copy_device_addr, src_base + copy.src_offset, copy.size);
-                    record_download(copy_device_addr, copy.size);
+                    RecordDownload(copy_device_addr, copy.size);
                 }
                 downloaded = true;
                 return;
@@ -3487,7 +3645,7 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, uin
             const uint64_t dst_offset = copy.dst_offset - download_staging.offset;
             device_memory.WriteBlockUnsafe(copy_device_addr, mapped_memory + dst_offset,
                                            copy.size);
-            record_download(copy_device_addr, copy.size);
+            RecordDownload(copy_device_addr, copy.size);
         }
     } else {
         static constexpr uint64_t SLICE_BYTES = 8_MiB;
@@ -3513,7 +3671,7 @@ void BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, uin
                     device_memory.WriteBlockUnsafe(
                         copy.address, slice.staging->mapped_span.data() + copy.offset,
                         copy.size);
-                    record_download(copy.address, copy.size);
+                    RecordDownload(copy.address, copy.size);
                 }
                 // Only after the host copy: the pool can reuse a freed slice.
                 runtime.FreeDeferredStagingBuffer(*slice.staging);
@@ -3584,7 +3742,7 @@ void BufferCache<P>::UnbindDeletedBuffers(IsDeleted&& is_deleted) {
     const auto replace = [&scalar_replace](std::span<Binding> bindings) {
         std::ranges::for_each(bindings, scalar_replace);
     };
-    Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
+    VideoCommon::IR::DirtyState::Flags& flags = graphics->dirty.flags;
 
     if (is_deleted(channel_state->index_buffer.buffer_id)) {
         channel_state->index_buffer.buffer_id = BufferId{};
@@ -3618,6 +3776,7 @@ void BufferCache<P>::UnbindDeletedBuffers(IsDeleted&& is_deleted) {
 
 template <class P>
 void BufferCache<P>::RetireBuffer(BufferId buffer_id) {
+    CancelEvictionReadback(buffer_id);
     Buffer& buffer = slot_buffers[buffer_id];
     const uint64_t size = buffer.SizeBytes();
     if (coherence_manager.DependenciesEnabled()) [[unlikely]] {

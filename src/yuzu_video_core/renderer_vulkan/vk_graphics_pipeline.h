@@ -26,7 +26,7 @@
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_shader_recompiler/vtg_as_compute.h"
 #include "yuzu_video_core/descriptor_lookup.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/numeric_type_variants.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
@@ -42,7 +42,6 @@ class ShaderNotify;
 
 namespace Vulkan {
 
-using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 using VideoCommon::CollectNumericTypeBindings;
 using VideoCommon::DynamicFeatures;
 using VideoCommon::FixedPipelineState;
@@ -164,7 +163,7 @@ struct VtgPipelineInfo {
 };
 
 class GraphicsPipeline {
-    static constexpr size_t NUM_STAGES = Tegra::Engines::Maxwell3D::Regs::MaxShaderStage;
+    static constexpr size_t NUM_STAGES = VideoCommon::IR::MaxShaderStages;
 
 public:
     explicit GraphicsPipeline(
@@ -331,8 +330,8 @@ public:
     [[nodiscard]] std::optional<std::pair<VkBuffer, VkDeviceSize>> VtgIndirectDraw()
         const noexcept;
 
-    void SetEngine(Tegra::Engines::Maxwell3D* maxwell3d_, Tegra::MemoryManager* gpu_memory_) {
-        maxwell3d = maxwell3d_;
+    void SetEngine(VideoCommon::IR::GraphicsState* graphics_, Tegra::MemoryManager* gpu_memory_) {
+        graphics = graphics_;
         gpu_memory = gpu_memory_;
     }
 
@@ -362,7 +361,7 @@ private:
     [[nodiscard]] bool HasLinkedSamplers() const;
     [[nodiscard]] bool HasLowerLeftOrigin() const;
     [[nodiscard]] VkExtent2D GuestRenderArea() const;
-    [[nodiscard]] Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology DrawTopology() const;
+    [[nodiscard]] VideoCommon::IR::Topology DrawTopology() const;
     /// Viewport 0 when it only moves and scales, so clip space x and y are the screen ones
     [[nodiscard]] std::optional<VkViewport> PlainViewport() const;
 
@@ -549,7 +548,7 @@ private:
     // One memo per key this pipeline matches, each tied to that key's words.
     uint64_t key_recipe_prefix{};
     uint64_t shared_recipe_prefix{};
-    Tegra::Engines::Maxwell3D* maxwell3d{};
+    VideoCommon::IR::GraphicsState* graphics{};
     const VideoCommon::IR::DrawBlocks* ir_draw{};
     Tegra::MemoryManager* gpu_memory{};
     /// Allocated by the first draw that publishes
@@ -672,7 +671,7 @@ private:
     /// The ranges bound for this draw and the words the shaders read
     VideoCommon::PointerWindows pointer_windows{};
     VideoCommon::PointerWindowBuilder pointer_window_builder;
-    std::array<uint8_t, Maxwell::NumVertexAttributes> vertex_attribute_components{};
+    std::array<uint8_t, VideoCommon::IR::VertexInputBlock::Count> vertex_attribute_components{};
     VertexInputMapping vertex_input_mapping;
 
     std::array<vk::ShaderModule, NUM_STAGES> spv_modules;

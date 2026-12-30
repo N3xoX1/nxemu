@@ -114,6 +114,13 @@ static bool IsHostFlagNeutral(const IR::Inst& inst, bool vector_moves) {
 }
 
 namespace {
+// Bytes of padding before an instruction of opcode_size bytes so that the field after the opcode
+// is aligned on `alignment`.
+size_t LinkPadding(const void* site, size_t opcode_size, size_t alignment) {
+    const uintptr_t field = reinterpret_cast<uintptr_t>(site) + opcode_size;
+    return (alignment - field % alignment) % alignment;
+}
+
 s64 PlainWriteBytes(IR::Opcode op) {
     switch (op) {
     case IR::Opcode::A64WriteMemory8:
@@ -193,7 +200,11 @@ std::pair<const IR::Inst*, s64> SplitAddress(const IR::Value& address) {
     const IR::Opcode op = inst->GetOpcode();
     if ((op == IR::Opcode::Add64 || op == IR::Opcode::Sub64) && HasRegisterAndImmediateOperands(*inst)) {
         const s64 imm = static_cast<s64>(inst->GetArg(1).GetU64());
-        return {inst->GetArg(0).GetInstRecursive(), op == IR::Opcode::Add64 ? imm : -imm};
+        // Keep negation, endpoint sums and span comparisons in range even
+        // for guest constants close to INT64_MIN or INT64_MAX.
+        if (imm >= INT32_MIN && imm <= INT32_MAX) {
+            return {inst->GetArg(0).GetInstRecursive(), op == IR::Opcode::Add64 ? imm : -imm};
+        }
     }
     return {inst, 0};
 }
@@ -405,7 +416,7 @@ void A64EmitX64::EmitStoreNZCVFromHostFlags() {
     code.mov(dword[r15 + offsetof(A64JitState, cpsr_nzcv)], eax);
 }
 
-// Writes off one base that span less than a page touch at most two pages: in a group of three
+// Writes off one base that span less than a page touch at most two pages: in a group of two
 // or more, only the last write marks the map, for the group's first and last byte.
 void A64EmitX64::PlanWriteTracking(A64EmitContext& ctx) const {
     if (!conf.write_track_map || !conf.fastmem_pointer || conf.check_halt_on_memory_access) {
@@ -415,7 +426,7 @@ void A64EmitX64::PlanWriteTracking(A64EmitContext& ctx) const {
     const IR::Inst* base = nullptr;
     s64 first = 0, last = 0;
     const auto close = [&] {
-        if (group.size() >= 3) {
+        if (group.size() >= 2) {
             const s64 offset = group.back().second;
             for (size_t i = 0; i + 1 < group.size(); ++i) {
                 ctx.write_track_skip.insert(group[i].first);
@@ -429,7 +440,10 @@ void A64EmitX64::PlanWriteTracking(A64EmitContext& ctx) const {
         const IR::Opcode op = inst.GetOpcode();
         if (const s64 bytes = PlainWriteBytes(op); bytes != 0) {
             const auto [write_base, offset] = SplitAddress(inst.GetArg(1));
-            if (write_base == nullptr || !ShouldFastmem(ctx, &inst)) {
+            const IR::AccType acc = inst.GetArg(3).GetAccType();
+            const bool plain = acc == IR::AccType::NORMAL || acc == IR::AccType::VEC ||
+                               acc == IR::AccType::STREAM || acc == IR::AccType::VECSTREAM;
+            if (!plain || write_base == nullptr || !ShouldFastmem(ctx, &inst)) {
                 close();
                 continue;
             }
@@ -498,6 +512,8 @@ A64EmitX64::BlockDescriptor A64EmitX64::Emit(IR::Block& block, A64BlockLog* log)
     const IR::Terminal terminal = block.GetTerminal();
     ctx.check_bit_exit_on_flags = flags_to_block_end && !conf.enable_cycle_counting && boost::get<IR::Term::CheckBit>(&terminal) != nullptr;
     terminal_check_bit_in_zf = false;
+    terminal_pc.reset();
+    block_sets_fpcr = false;
     PlanWriteTracking(ctx);
     PlanFoldedAddresses(ctx);
 
@@ -613,8 +629,12 @@ A64EmitX64::BlockDescriptor A64EmitX64::Emit(IR::Block& block, A64BlockLog* log)
     if (flags_to_block_end && !conf.enable_cycle_counting && ctx.host_flags_are_cpsr && boost::get<IR::Term::If>(&terminal) != nullptr) {
         terminal_flags = ctx.host_flags_fcmp ? TerminalFlags::FCompare : TerminalFlags::Guest;
     }
+    if (!boost::get<IR::Term::FastDispatchHint>(&terminal) && !boost::get<IR::Term::PopRSBHint>(&terminal)) {
+        terminal_pc.reset();
+    }
     EmitX64::EmitTerminal(terminal, ctx.Location().SetSingleStepping(false), ctx.IsSingleStep());
     terminal_flags.reset();
+    terminal_pc.reset();
     code.int3();
     const size_t size = static_cast<size_t>(code.getCurr() - entrypoint);
     if (log) {
@@ -681,17 +701,42 @@ void A64EmitX64::RemoveFastDispatchTable(FastDispatchTable* table) {
     std::erase(fast_dispatch_tables, table);
 }
 
-// PC ends up in rbp, location_descriptor ends up in rbx
-void A64EmitX64::EmitCalculateLocationDescriptor() {
-    // This calculation has to match up with A64::LocationDescriptor::UniqueHash
-    // TODO: Optimization is available here based on known state of fpcr.
-    code.mov(rbp, qword[r15 + offsetof(A64JitState, pc)]);
-    code.mov(rcx, A64::LocationDescriptor::pc_mask);
-    code.and_(rcx, rbp);
-    code.mov(ebx, dword[r15 + offsetof(A64JitState, fpcr)]);
-    code.and_(ebx, A64::LocationDescriptor::fpcr_mask);
-    code.shl(rbx, A64::LocationDescriptor::fpcr_shift);
-    code.or_(rbx, rcx);
+// The FPCR bits of the descriptor are known to be zero when the block was entered with none and
+// does not write FPCR itself.
+bool A64EmitX64::ExitFpcrIsZero(IR::LocationDescriptor entry) const {
+    return !block_sets_fpcr && A64::LocationDescriptor{entry}.FPCR().Value() == 0;
+}
+
+// The descriptor must match A64JitState::GetUniqueHash, including after MSR FPCR.
+void A64EmitX64::EmitCalculateLocationDescriptor(bool zero_fpcr) {
+    code.mov(rbx, A64::LocationDescriptor::pc_mask);
+    if (terminal_pc) {
+        code.and_(rbx, *terminal_pc);
+    } else {
+        code.and_(rbx, qword[r15 + offsetof(A64JitState, pc)]);
+    }
+    if (zero_fpcr) {
+        return;
+    }
+    code.or_(rbx, qword[r15 + offsetof(A64JitState, fpcr_descriptor)]);
+}
+
+// Lookups, insertion and invalidation must all select the same per-core slot.
+void A64EmitX64::EmitFastDispatchIndex(Xbyak::Reg64 index, Xbyak::Reg64 descriptor) {
+    ASSERT(index != descriptor);
+    if (code.HasHostFeature(HostFeature::SSE42)) {
+        // CRC32 reads only 32 bits of its accumulator. Put the full descriptor
+        // in the source so PCs 4 GiB apart and different FPCR modes participate.
+        code.xor_(index.cvt32(), index.cvt32());
+        code.crc32(index, descriptor);
+    } else {
+        code.mov(index, descriptor);
+        code.shr(index, 32);
+        code.xor_(index.cvt32(), descriptor.cvt32());
+        code.imul(index.cvt32(), index.cvt32(), 0x9e3779b1);
+        code.shr(index.cvt32(), 8);
+    }
+    code.and_(index.cvt32(), fast_dispatch_table_mask);
 }
 
 // Returns and indirect branches can form a loop: a halt or the end of the time slice has to get out of it.
@@ -714,23 +759,17 @@ void A64EmitX64::EmitPopRSBLookup(const MissTarget& miss) {
     code.cmp(rbx, qword[r15 + offsetof(A64JitState, rsb_location_descriptors) + rax * sizeof(u64)]);
     code.jne(miss);
     EmitReturnIfInterrupted();
-    code.mov(rax, qword[r15 + offsetof(A64JitState, rsb_codeptrs) + rax * sizeof(u64)]);
-    code.jmp(rax);
+    code.jmp(ptr[r15 + offsetof(A64JitState, rsb_codeptrs) + rax * sizeof(u64)]);
 }
 
 template<typename MissTarget>
 void A64EmitX64::EmitFastDispatchLookup(const MissTarget& miss) {
     EmitReturnIfInterrupted();
     code.mov(r12, qword[r15 + offsetof(A64JitState, core_fast_dispatch_table)]);
-    code.mov(rbp, rbx);
-    if (code.HasHostFeature(HostFeature::SSE42)) {
-        code.crc32(rbp, r12);
-    }
-    code.and_(ebp, fast_dispatch_table_mask);
-    code.lea(rbp, ptr[r12 + rbp]);
-    code.cmp(rbx, qword[rbp + offsetof(FastDispatchEntry, location_descriptor)]);
+    EmitFastDispatchIndex(rbp, rbx);
+    code.cmp(rbx, qword[r12 + rbp + offsetof(FastDispatchEntry, location_descriptor)]);
     code.jne(miss);
-    code.jmp(ptr[rbp + offsetof(FastDispatchEntry, code_ptr)]);
+    code.jmp(ptr[r12 + rbp + offsetof(FastDispatchEntry, code_ptr)]);
 }
 
 void A64EmitX64::GenTerminalHandlers() {
@@ -756,6 +795,8 @@ void A64EmitX64::GenTerminalHandlers() {
         EmitFastDispatchLookup(fast_dispatch_cache_miss);
         code.L(fast_dispatch_cache_miss);
         terminal_handler_fast_dispatch_miss = code.getCurr<const void*>();
+        // Only a miss needs to preserve the slot pointer across the lookup callback.
+        code.lea(rbp, ptr[r12 + rbp]);
         code.mov(qword[rbp + offsetof(FastDispatchEntry, location_descriptor)], rbx);
         code.LookupBlock();
         code.mov(ptr[rbp + offsetof(FastDispatchEntry, code_ptr)], rax);
@@ -764,11 +805,8 @@ void A64EmitX64::GenTerminalHandlers() {
 
         code.align();
         fast_dispatch_table_lookup = code.getCurr<FastDispatchEntry& (*)(u64, FastDispatchEntry*)>();
-        if (code.HasHostFeature(HostFeature::SSE42)) {
-            code.crc32(code.ABI_PARAM1, code.ABI_PARAM2);
-        }
-        code.and_(code.ABI_PARAM1.cvt32(), fast_dispatch_table_mask);
-        code.lea(code.ABI_RETURN, code.ptr[code.ABI_PARAM2 + code.ABI_PARAM1]);
+        EmitFastDispatchIndex(code.ABI_RETURN, code.ABI_PARAM1);
+        code.lea(code.ABI_RETURN, code.ptr[code.ABI_PARAM2 + code.ABI_RETURN]);
         code.ret();
         PerfMapRegister(fast_dispatch_table_lookup, code.getCurr(), "a64_fast_dispatch_table_lookup");
     }
@@ -1062,6 +1100,7 @@ static void SetFPCRImpl(A64JitState* jit_state, u32 value) {
 }
 
 void A64EmitX64::EmitA64SetFPCR(A64EmitContext& ctx, IR::Inst* inst) {
+    block_sets_fpcr = true;
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
     ctx.reg_alloc.HostCall(nullptr, {}, args[0]);
     code.mov(code.ABI_PARAM1, code.r15);
@@ -1318,6 +1357,12 @@ void A64EmitX64::EmitA64SetPC(A64EmitContext& ctx, IR::Inst* inst) {
     } else {
         const Xbyak::Reg64 to_store = ctx.reg_alloc.UseGpr(args[0]);
         code.mov(addr, to_store);
+        // Forward the target only when nothing between SetPC and the lookup
+        // can reuse its register. Misses still observe the architectural PC.
+        if (inst == &ctx.block.back() && !ctx.nzcv_pending && !conf.enable_cycle_counting &&
+            !conf.very_verbose_debugging_output && to_store != rbx) {
+            terminal_pc = to_store;
+        }
     }
 }
 
@@ -1474,6 +1519,11 @@ void A64EmitX64::EmitTerminalImpl(IR::Term::LinkBlock terminal, IR::LocationDesc
             EmitPatchJg(terminal.next);
         }
     } else {
+        if (!OldLinkPatching()) {
+            // Keep CMP and JZ adjacent for macro-fusion. The disp32 CMP takes
+            // eight bytes, then 0F 84 precedes the atomically patched rel32.
+            code.nop(LinkPadding(code.getCurr(), 8 + 2, 4));
+        }
         code.cmp(dword[r15 + offsetof(A64JitState, halt_reason)], 0);
 
         AddPatchSite(terminal.next, PatchKind::Jz, code.getCurr());
@@ -1505,7 +1555,7 @@ void A64EmitX64::EmitTerminalImpl(IR::Term::LinkBlockFast terminal, IR::Location
     }
 }
 
-void A64EmitX64::EmitTerminalImpl(IR::Term::PopRSBHint, IR::LocationDescriptor, bool is_single_step) {
+void A64EmitX64::EmitTerminalImpl(IR::Term::PopRSBHint, IR::LocationDescriptor initial_location, bool is_single_step) {
     if (!conf.HasOptimization(OptimizationFlag::ReturnStackBuffer) || is_single_step) {
         code.ReturnFromRunCode();
         return;
@@ -1516,11 +1566,11 @@ void A64EmitX64::EmitTerminalImpl(IR::Term::PopRSBHint, IR::LocationDescriptor, 
         return;
     }
     // A copy per block gives the host's indirect branch predictor one jump site per block
-    EmitCalculateLocationDescriptor();
+    EmitCalculateLocationDescriptor(ExitFpcrIsZero(initial_location));
     EmitPopRSBLookup(terminal_handler_rsb_miss);
 }
 
-void A64EmitX64::EmitTerminalImpl(IR::Term::FastDispatchHint, IR::LocationDescriptor, bool is_single_step) {
+void A64EmitX64::EmitTerminalImpl(IR::Term::FastDispatchHint, IR::LocationDescriptor initial_location, bool is_single_step) {
     if (!conf.HasOptimization(OptimizationFlag::FastDispatch) || is_single_step) {
         code.ReturnFromRunCode();
         return;
@@ -1530,7 +1580,7 @@ void A64EmitX64::EmitTerminalImpl(IR::Term::FastDispatchHint, IR::LocationDescri
         code.jmp(terminal_handler_fast_dispatch_hint);
         return;
     }
-    EmitCalculateLocationDescriptor();
+    EmitCalculateLocationDescriptor(ExitFpcrIsZero(initial_location));
     EmitFastDispatchLookup(terminal_handler_fast_dispatch_miss);
 }
 
@@ -1583,13 +1633,6 @@ void A64EmitX64::EmitTerminalImpl(IR::Term::CheckHalt terminal, IR::LocationDesc
 }
 
 namespace {
-// Bytes of padding before an instruction of opcode_size bytes so that the field after the opcode
-// is aligned on `alignment`.
-size_t LinkPadding(const void* site, size_t opcode_size, size_t alignment) {
-    const uintptr_t field = reinterpret_cast<uintptr_t>(site) + opcode_size;
-    return (alignment - field % alignment) % alignment;
-}
-
 void StoreRel32(u8* rel32, CodePtr target) {
     const s64 displacement = reinterpret_cast<const u8*>(target) - (rel32 + 4);
     ASSERT(displacement == static_cast<s32>(displacement));

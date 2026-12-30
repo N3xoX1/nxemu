@@ -37,6 +37,10 @@ void ChannelState::Init(GPU& gpu, uint64_t program_id_, bool signal_fences_at_de
     initialized = true;
 }
 
+VideoCommon::IR::GraphicsState& ChannelState::Graphics() const {
+    return maxwell_3d->graphics;
+}
+
 void ChannelState::BindRasterizer(VideoCore::RasterizerInterface* rasterizer) {
     dma_pusher->BindRasterizer(rasterizer);
     memory_manager->BindRasterizer(rasterizer);

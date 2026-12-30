@@ -87,17 +87,30 @@ void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Li
     EmitRelocation(code, ctx, LinkTarget::ReturnToDispatcher);
 }
 
-void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::PopRSBHint, IR::LocationDescriptor, bool is_single_step) {
+void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::PopRSBHint, IR::LocationDescriptor initial_location, bool is_single_step) {
     if (ctx.conf.HasOptimization(OptimizationFlag::ReturnStackBuffer) && !is_single_step) {
         oaknut::Label fail;
+        const bool zero_fpcr = !ctx.block_sets_fpcr &&
+                               (initial_location.Value() & ~A64::LocationDescriptor::pc_mask) == 0;
 
-        code.MOV(Wscratch0, A64::LocationDescriptor::fpcr_mask);
-        code.LDR(W0, Xstate, offsetof(A64JitState, fpcr));
-        code.LDR(X1, Xstate, offsetof(A64JitState, pc));
-        code.AND(W0, W0, Wscratch0);
-        code.AND(X1, X1, A64::LocationDescriptor::pc_mask);
-        code.LSL(X0, X0, A64::LocationDescriptor::fpcr_shift);
-        code.ORR(X0, X0, X1);
+        if (zero_fpcr) {
+            // RET preserves the entry FPCR (0 here), so skip loading fpcr_descriptor.
+            if (ctx.terminal_pc) {
+                code.AND(X0, *ctx.terminal_pc, A64::LocationDescriptor::pc_mask);
+            } else {
+                code.LDR(X0, Xstate, offsetof(A64JitState, pc));
+                code.AND(X0, X0, A64::LocationDescriptor::pc_mask);
+            }
+        } else {
+            if (ctx.terminal_pc) {
+                code.AND(X1, *ctx.terminal_pc, A64::LocationDescriptor::pc_mask);
+            } else {
+                code.LDR(X1, Xstate, offsetof(A64JitState, pc));
+                code.AND(X1, X1, A64::LocationDescriptor::pc_mask);
+            }
+            code.LDR(X0, Xstate, offsetof(A64JitState, fpcr_descriptor));
+            code.ORR(X0, X1, X0);
+        }
 
         code.LDR(Wscratch2, SP, offsetof(StackLayout, rsb_ptr));
         code.AND(Wscratch2, Wscratch2, RSBIndexMask);
@@ -127,9 +140,8 @@ void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::Po
 }
 
 void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::FastDispatchHint, IR::LocationDescriptor, bool) {
+    // The shared dispatcher probes the per-core table after halt and cycle checks.
     EmitRelocation(code, ctx, LinkTarget::ReturnToDispatcher);
-
-    // TODO: Implement FastDispatchHint optimization
 }
 
 void EmitA64Terminal(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Term::If terminal, IR::LocationDescriptor initial_location, bool is_single_step) {
@@ -389,11 +401,16 @@ void EmitIR<IR::Opcode::A64SetSP>(oaknut::CodeGenerator& code, EmitContext& ctx,
 
 template<>
 void EmitIR<IR::Opcode::A64SetFPCR>(oaknut::CodeGenerator& code, EmitContext& ctx, IR::Inst* inst) {
+    ctx.block_sets_fpcr = true;
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
     auto Wvalue = ctx.reg_alloc.ReadW(args[0]);
     RegAlloc::Realize(Wvalue);
     code.STR(Wvalue, Xstate, offsetof(A64JitState, fpcr));
     code.MSR(oaknut::SystemReg::FPCR, Wvalue->toX());
+    code.MOV(Wscratch0, A64::LocationDescriptor::fpcr_mask);
+    code.AND(Wscratch0, *Wvalue, Wscratch0);
+    code.LSL(Xscratch0, Xscratch0, A64::LocationDescriptor::fpcr_shift);
+    code.STR(Xscratch0, Xstate, offsetof(A64JitState, fpcr_descriptor));
 }
 
 template<>
@@ -458,6 +475,8 @@ void EmitIR<IR::Opcode::A64SetPC>(oaknut::CodeGenerator& code, EmitContext& ctx,
     auto Xvalue = ctx.reg_alloc.ReadX(args[0]);
     RegAlloc::Realize(Xvalue);
     code.STR(Xvalue, Xstate, offsetof(A64JitState, pc));
+    ctx.terminal_pc = *Xvalue;
+    ctx.terminal_pc_at = code.xptr<CodePtr>();
 }
 
 template<>

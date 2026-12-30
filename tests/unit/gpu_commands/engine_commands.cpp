@@ -63,7 +63,7 @@ struct Recorder : TestRasterizer {
     const Maxwell3D* engine{};
 
     void Draw(bool is_indexed, uint32_t instance_count) override {
-        const DrawBlocks& blocks = engine->IrFrontend().Blocks();
+        const DrawBlocks& blocks = engine->graphics.Blocks();
         const DrawCommand& command = blocks.command;
         Check(is_indexed == (command.args.indexed != 0) &&
                   instance_count == command.args.instance_count,

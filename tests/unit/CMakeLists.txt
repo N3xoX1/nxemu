@@ -41,6 +41,7 @@ nxemu_unit_test(test_physical_dependencies LINUX)
 
 add_executable(test_gpu_ir gpu_ir/gpu_ir.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/coherence/physical_dependencies.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/graphics_state.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_frontend.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/state_changes.cpp"
@@ -50,6 +51,17 @@ target_include_directories(test_gpu_ir PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost")
 target_link_libraries(test_gpu_ir PRIVATE nxemu_test_support Threads::Threads)
 nxemu_unit_test(test_gpu_ir LINUX)
+
+# A frontend that is not Maxwell over the same GPU IR
+add_executable(test_gpu_frontend gpu_frontend/api_frontend.cpp)
+target_include_directories(test_gpu_frontend PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/fmt/include"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+add_dependencies(test_gpu_frontend video_core yuzu_common common)
+target_link_libraries(test_gpu_frontend PRIVATE nxemu_test_support
+    $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common>
+    fmt bc_decoder stb_dxt)
+nxemu_unit_test(test_gpu_frontend)
 
 # Bindings of a draw: signals, write journal, Compare and an invalidation fuzzer.
 add_executable(test_draw_bindings draw_bindings/bindings.cpp)
@@ -97,6 +109,14 @@ target_include_directories(test_audio_compressor PRIVATE "${CMAKE_SOURCE_DIR}/sr
 target_link_libraries(test_audio_compressor PRIVATE fmt::fmt)
 nxemu_unit_test(test_audio_compressor LINUX)
 
+# The SIMD versions of the audio commands against plain code.
+add_executable(test_audio_kernels audio_kernels/kernels.cpp)
+target_include_directories(test_audio_kernels PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_audio_kernels PRIVATE nxemu_test_support common)
+nxemu_unit_test(test_audio_kernels LINUX)
+
 # Audio callbacks must not outlive their manager; circular sinks own no upsampler.
 add_executable(test_audio_manager_lifetime audio_lifetime/manager.cpp
     ${CMAKE_SOURCE_DIR}/src/nxemu-os/core/audio/audio_manager.cpp
@@ -120,7 +140,7 @@ add_executable(test_audio_renderer_bounds audio_renderer_bounds/bounds.cpp)
 target_include_directories(test_audio_renderer_bounds PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/boost"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_link_libraries(test_audio_renderer_bounds PRIVATE nxemu_test_support)
+target_link_libraries(test_audio_renderer_bounds PRIVATE nxemu_test_support common)
 if(NOT MSVC)
     target_compile_options(test_audio_renderer_bounds PRIVATE
         -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -148,13 +168,6 @@ if(ARCHITECTURE_x86_64)
     if(TARGET zstd::zstd)
         list(APPEND _cpu_x64_libs zstd::zstd)
     endif()
-    # Exercise the JIT objects shipped in the CPU module, including its Release flags.
-    add_executable(test_dynarmic_regalloc dynarmic_regalloc/jit.cpp
-        $<TARGET_OBJECTS:nxemu-cpu>)
-    target_include_directories(test_dynarmic_regalloc PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common module_common fmt merry::mcl ${_cpu_x64_libs})
-    nxemu_unit_test(test_dynarmic_regalloc LINUX)
-
     add_executable(test_dynarmic_ties_away dynarmic_ties_away/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_ties_away PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
@@ -194,6 +207,13 @@ if(ARCHITECTURE_x86_64)
 endif()
 
 if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
+    # Exercise the JIT objects shipped in the CPU module, including its Release flags.
+    add_executable(test_dynarmic_regalloc dynarmic_regalloc/jit.cpp
+        $<TARGET_OBJECTS:nxemu-cpu>)
+    target_include_directories(test_dynarmic_regalloc PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common module_common fmt merry::mcl ${_cpu_x64_libs})
+    nxemu_unit_test(test_dynarmic_regalloc LINUX)
+
     add_executable(test_dynarmic_side_exits dynarmic_side_exits/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_side_exits PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
@@ -458,12 +478,12 @@ target_include_directories(test_memory_tracker PRIVATE "${CMAKE_SOURCE_DIR}/src"
 target_link_libraries(test_memory_tracker PRIVATE common)
 nxemu_unit_test(test_memory_tracker LINUX)
 
-add_executable(test_query_fences query_fences/fences.cpp
+add_executable(test_query_fences query_fences/fences.cpp frame_journal/disabled.cpp
     "${CMAKE_SOURCE_DIR}/src/common/spin_lock.cpp")
 target_include_directories(test_query_fences BEFORE PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/query_fences/stubs" "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_link_libraries(test_query_fences PRIVATE nxemu_test_support Threads::Threads)
+target_link_libraries(test_query_fences PRIVATE nxemu_test_support fmt::fmt Threads::Threads)
 target_compile_options(test_query_fences PRIVATE
     $<$<CXX_COMPILER_ID:MSVC>:/UNDEBUG> $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-UNDEBUG>)
 nxemu_unit_test(test_query_fences)
@@ -472,6 +492,15 @@ add_executable(test_fence_profile query_fences/profile.cpp)
 target_include_directories(test_fence_profile PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_fence_profile PRIVATE fmt::fmt)
 nxemu_unit_test(test_fence_profile LINUX)
+
+add_executable(test_display_pace display_pace/main.cpp)
+target_include_directories(test_display_pace PRIVATE "${CMAKE_SOURCE_DIR}/src")
+nxemu_unit_test(test_display_pace LINUX)
+
+add_executable(test_frame_journal frame_journal/main.cpp)
+target_include_directories(test_frame_journal PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_frame_journal PRIVATE fmt::fmt)
+nxemu_unit_test(test_frame_journal LINUX)
 
 add_executable(test_transfer_profile query_fences/transfers.cpp)
 target_include_directories(test_transfer_profile PRIVATE "${CMAKE_SOURCE_DIR}/src")
@@ -1214,11 +1243,11 @@ add_custom_command(OUTPUT "${_buffer_replacement_inc}"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/buffer_cache/buffer_cache.h"
     VERBATIM)
 add_executable(test_buffer_replacement buffer_replacement/buffer_replacement.cpp
-    "${_buffer_replacement_inc}")
+    frame_journal/disabled.cpp "${_buffer_replacement_inc}")
 target_include_directories(test_buffer_replacement PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}/buffer_replacement" "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_link_libraries(test_buffer_replacement PRIVATE nxemu_test_support)
+target_link_libraries(test_buffer_replacement PRIVATE nxemu_test_support fmt::fmt)
 nxemu_unit_test(test_buffer_replacement LINUX)
 
 add_executable(test_gpu_modified_protection gpu_modified_ranges/protection.cpp)

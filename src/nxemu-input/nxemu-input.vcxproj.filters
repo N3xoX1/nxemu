@@ -91,6 +91,9 @@
     <ClInclude Include="switch_hid_types.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="vibration_filter.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="drivers\android.cpp">

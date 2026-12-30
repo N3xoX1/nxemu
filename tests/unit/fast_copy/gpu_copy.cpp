@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
     channel.maxwell_3d = std::make_unique<Tegra::Engines::Maxwell3D>(memory.gpu);
     channel.kepler_compute = std::make_unique<Tegra::Engines::KeplerCompute>(memory.gpu);
     Vulkan::StateTracker state;
-    state.ChangeChannel(channel);
+    state.ChangeChannel(channel.Graphics());
     Vulkan::Scheduler scheduler{device, state};
     Vulkan::MemoryAllocator allocator{device};
     Vulkan::StagingBufferPool staging{device, allocator, scheduler};

@@ -33,7 +33,7 @@ using Shader::Backend::SPIRV::NUM_TEXTURE_AND_IMAGE_SCALING_WORDS;
 
 // Returns the primitives that reach rasterization: the output of the last stage before it.
 inline Shader::OutputTopology GetRasterizationOutputTopology(
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology input, bool tessellation,
+    VideoCommon::IR::Topology input, bool tessellation,
     bool tessellation_isolines, std::optional<Shader::OutputTopology> geometry) {
     if (geometry) {
         return *geometry;
@@ -42,7 +42,7 @@ inline Shader::OutputTopology GetRasterizationOutputTopology(
         return tessellation_isolines ? Shader::OutputTopology::LineStrip
                                      : Shader::OutputTopology::TriangleStrip;
     }
-    using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
+    using Topology = VideoCommon::IR::Topology;
     switch (input) {
     case Topology::Points:
     case Topology::Patches:
@@ -60,10 +60,10 @@ inline Shader::OutputTopology GetRasterizationOutputTopology(
 
 // Triangles drawn with the line polygon mode are rasterized as lines too.
 inline bool RasterizesLines(Shader::OutputTopology output,
-                            Tegra::Engines::Maxwell3D::Regs::PolygonMode polygon_mode) {
+                            VideoCommon::IR::PolygonMode polygon_mode) {
     return output == Shader::OutputTopology::LineStrip ||
            (output == Shader::OutputTopology::TriangleStrip &&
-            polygon_mode == Tegra::Engines::Maxwell3D::Regs::PolygonMode::Line);
+            polygon_mode == VideoCommon::IR::PolygonMode::Line);
 }
 
 // Direct texture descriptors are bound through the texture table set instead.

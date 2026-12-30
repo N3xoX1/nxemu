@@ -4933,3 +4933,30 @@ msgstr ""
 "Отчёт остаётся на этом компьютере. Он поможет исправить проблему, если отправить его вместе с журналом, но может содержать личные данные, например имя пользователя.\n"
 "\n"
 "Открыть его папку?"
+
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr "Ctrl + Shift + G · Захват ГП"
+
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr "ГП · Перезапустите NXEmu для нового захвата"
+
+msgid "GPU · Resume the game before capturing"
+msgstr "ГП · Возобновите игру перед захватом"
+
+msgid "GPU · Capture unavailable"
+msgstr "ГП · Захват недоступен"
+
+msgid "GPU · Cannot start capture"
+msgstr "ГП · Не удалось начать захват"
+
+msgid "GPU · Recording… Keep playing"
+msgstr "ГП · Идёт запись… Продолжайте играть"
+
+msgid "GPU · Capture interrupted, check the log"
+msgstr "ГП · Захват прерван, проверьте журнал"
+
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr "ГП · Кадры сохранены в NxEmu Captures GPU (%1)"
+
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr "Не удалось создать папку для захватов ГП в вашей домашней папке."

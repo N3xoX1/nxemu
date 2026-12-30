@@ -15,6 +15,7 @@
 
 #include "module_common/log.h"
 #include "yuzu_video_core/fence_profile.h"
+#include "yuzu_video_core/frame_log.h"
 #include <cstdint>
 #include "yuzu_video_core/parallel_readback_copy.h"
 #include "common/scope_exit.h"
@@ -179,6 +180,10 @@ private:
         // readback even when no guest report was pending. Decide whether a real
         // GPU fence is needed only after that work has been materialized.
         query_cache.PrepareAsyncFlushes();
+        if (texture_cache.ReadsBackForCpu()) {
+            std::scoped_lock lock{texture_cache.mutex};
+            texture_cache.QueueDownloadsForCpu();
+        }
         const bool should_flush = ShouldFlush();
         CommitAsyncFlushes();
         // Read after the commit, which can leave a rare readback unprotected
@@ -321,6 +326,7 @@ private:
     }
 
     void PopAsyncFlushes() {
+        const FrameLog::Part frame_part{FrameTime::Readback};
         {
             std::scoped_lock lock{texture_cache.mutex};
             texture_cache.PopAsyncFlushes();

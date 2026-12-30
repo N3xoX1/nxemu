@@ -8,118 +8,110 @@
 
 namespace VideoCommon {
 
-Shader::CompareFunction ToCompareFunction(Maxwell::ComparisonOp comparison) {
+Shader::CompareFunction ToCompareFunction(VideoCommon::IR::CompareOp comparison) {
     switch (comparison) {
-    case Maxwell::ComparisonOp::Never_D3D:
-    case Maxwell::ComparisonOp::Never_GL:
+    case VideoCommon::IR::CompareOp::Never:
         return Shader::CompareFunction::Never;
-    case Maxwell::ComparisonOp::Less_D3D:
-    case Maxwell::ComparisonOp::Less_GL:
+    case VideoCommon::IR::CompareOp::Less:
         return Shader::CompareFunction::Less;
-    case Maxwell::ComparisonOp::Equal_D3D:
-    case Maxwell::ComparisonOp::Equal_GL:
+    case VideoCommon::IR::CompareOp::Equal:
         return Shader::CompareFunction::Equal;
-    case Maxwell::ComparisonOp::LessEqual_D3D:
-    case Maxwell::ComparisonOp::LessEqual_GL:
+    case VideoCommon::IR::CompareOp::LessEqual:
         return Shader::CompareFunction::LessThanEqual;
-    case Maxwell::ComparisonOp::Greater_D3D:
-    case Maxwell::ComparisonOp::Greater_GL:
+    case VideoCommon::IR::CompareOp::Greater:
         return Shader::CompareFunction::Greater;
-    case Maxwell::ComparisonOp::NotEqual_D3D:
-    case Maxwell::ComparisonOp::NotEqual_GL:
+    case VideoCommon::IR::CompareOp::NotEqual:
         return Shader::CompareFunction::NotEqual;
-    case Maxwell::ComparisonOp::GreaterEqual_D3D:
-    case Maxwell::ComparisonOp::GreaterEqual_GL:
+    case VideoCommon::IR::CompareOp::GreaterEqual:
         return Shader::CompareFunction::GreaterThanEqual;
-    case Maxwell::ComparisonOp::Always_D3D:
-    case Maxwell::ComparisonOp::Always_GL:
+    case VideoCommon::IR::CompareOp::Always:
         return Shader::CompareFunction::Always;
     }
     UNIMPLEMENTED_MSG("Unimplemented comparison op={}", comparison);
     return Shader::CompareFunction::Always;
 }
 
-Shader::InputTopology ToInputTopology(Maxwell::PrimitiveTopology topology) {
+Shader::InputTopology ToInputTopology(VideoCommon::IR::Topology topology) {
     switch (topology) {
-    case Maxwell::PrimitiveTopology::Points:
+    case VideoCommon::IR::Topology::Points:
         return Shader::InputTopology::Points;
-    case Maxwell::PrimitiveTopology::Lines:
-    case Maxwell::PrimitiveTopology::LineLoop:
-    case Maxwell::PrimitiveTopology::LineStrip:
+    case VideoCommon::IR::Topology::Lines:
+    case VideoCommon::IR::Topology::LineLoop:
+    case VideoCommon::IR::Topology::LineStrip:
         return Shader::InputTopology::Lines;
-    case Maxwell::PrimitiveTopology::Triangles:
-    case Maxwell::PrimitiveTopology::TriangleStrip:
-    case Maxwell::PrimitiveTopology::TriangleFan:
-    case Maxwell::PrimitiveTopology::Quads:
-    case Maxwell::PrimitiveTopology::QuadStrip:
-    case Maxwell::PrimitiveTopology::Polygon:
-    case Maxwell::PrimitiveTopology::Patches:
+    case VideoCommon::IR::Topology::Triangles:
+    case VideoCommon::IR::Topology::TriangleStrip:
+    case VideoCommon::IR::Topology::TriangleFan:
+    case VideoCommon::IR::Topology::Quads:
+    case VideoCommon::IR::Topology::QuadStrip:
+    case VideoCommon::IR::Topology::Polygon:
+    case VideoCommon::IR::Topology::Patches:
         return Shader::InputTopology::Triangles;
-    case Maxwell::PrimitiveTopology::LinesAdjacency:
-    case Maxwell::PrimitiveTopology::LineStripAdjacency:
+    case VideoCommon::IR::Topology::LinesAdjacency:
+    case VideoCommon::IR::Topology::LineStripAdjacency:
         return Shader::InputTopology::LinesAdjacency;
-    case Maxwell::PrimitiveTopology::TrianglesAdjacency:
-    case Maxwell::PrimitiveTopology::TriangleStripAdjacency:
+    case VideoCommon::IR::Topology::TrianglesAdjacency:
+    case VideoCommon::IR::Topology::TriangleStripAdjacency:
         return Shader::InputTopology::TrianglesAdjacency;
     }
     return Shader::InputTopology::Triangles;
 }
 
-std::optional<Shader::VtgTopology> ToVtgTopology(Maxwell::PrimitiveTopology topology) {
+std::optional<Shader::VtgTopology> ToVtgTopology(VideoCommon::IR::Topology topology) {
     switch (topology) {
-    case Maxwell::PrimitiveTopology::Points:
+    case VideoCommon::IR::Topology::Points:
         return Shader::VtgTopology::Points;
-    case Maxwell::PrimitiveTopology::Lines:
+    case VideoCommon::IR::Topology::Lines:
         return Shader::VtgTopology::Lines;
-    case Maxwell::PrimitiveTopology::LineLoop:
+    case VideoCommon::IR::Topology::LineLoop:
         return Shader::VtgTopology::LineLoop;
-    case Maxwell::PrimitiveTopology::LineStrip:
+    case VideoCommon::IR::Topology::LineStrip:
         return Shader::VtgTopology::LineStrip;
-    case Maxwell::PrimitiveTopology::Triangles:
+    case VideoCommon::IR::Topology::Triangles:
         return Shader::VtgTopology::Triangles;
-    case Maxwell::PrimitiveTopology::TriangleStrip:
+    case VideoCommon::IR::Topology::TriangleStrip:
         return Shader::VtgTopology::TriangleStrip;
-    case Maxwell::PrimitiveTopology::TriangleFan:
-    case Maxwell::PrimitiveTopology::Polygon:
+    case VideoCommon::IR::Topology::TriangleFan:
+    case VideoCommon::IR::Topology::Polygon:
         return Shader::VtgTopology::TriangleFan;
-    case Maxwell::PrimitiveTopology::Quads:
+    case VideoCommon::IR::Topology::Quads:
         return Shader::VtgTopology::Quads;
-    case Maxwell::PrimitiveTopology::QuadStrip:
+    case VideoCommon::IR::Topology::QuadStrip:
         return Shader::VtgTopology::QuadStrip;
-    case Maxwell::PrimitiveTopology::LinesAdjacency:
+    case VideoCommon::IR::Topology::LinesAdjacency:
         return Shader::VtgTopology::LinesAdjacency;
-    case Maxwell::PrimitiveTopology::LineStripAdjacency:
+    case VideoCommon::IR::Topology::LineStripAdjacency:
         return Shader::VtgTopology::LineStripAdjacency;
-    case Maxwell::PrimitiveTopology::TrianglesAdjacency:
+    case VideoCommon::IR::Topology::TrianglesAdjacency:
         return Shader::VtgTopology::TrianglesAdjacency;
-    case Maxwell::PrimitiveTopology::TriangleStripAdjacency:
+    case VideoCommon::IR::Topology::TriangleStripAdjacency:
         return Shader::VtgTopology::TriangleStripAdjacency;
-    case Maxwell::PrimitiveTopology::Patches:
+    case VideoCommon::IR::Topology::Patches:
         break;
     }
     return std::nullopt;
 }
 
-Shader::TessPrimitive ToTessPrimitive(Maxwell::Tessellation::DomainType domain) {
+Shader::TessPrimitive ToTessPrimitive(VideoCommon::IR::TessPrimitive domain) {
     switch (domain) {
-    case Maxwell::Tessellation::DomainType::Isolines:
+    case VideoCommon::IR::TessPrimitive::Isolines:
         return Shader::TessPrimitive::Isolines;
-    case Maxwell::Tessellation::DomainType::Triangles:
+    case VideoCommon::IR::TessPrimitive::Triangles:
         return Shader::TessPrimitive::Triangles;
-    case Maxwell::Tessellation::DomainType::Quads:
+    case VideoCommon::IR::TessPrimitive::Quads:
         return Shader::TessPrimitive::Quads;
     }
     ASSERT(false);
     return Shader::TessPrimitive::Triangles;
 }
 
-Shader::TessSpacing ToTessSpacing(Maxwell::Tessellation::Spacing spacing) {
+Shader::TessSpacing ToTessSpacing(VideoCommon::IR::TessSpacing spacing) {
     switch (spacing) {
-    case Maxwell::Tessellation::Spacing::Integer:
+    case VideoCommon::IR::TessSpacing::Equal:
         return Shader::TessSpacing::Equal;
-    case Maxwell::Tessellation::Spacing::FractionalOdd:
+    case VideoCommon::IR::TessSpacing::FractionalOdd:
         return Shader::TessSpacing::FractionalOdd;
-    case Maxwell::Tessellation::Spacing::FractionalEven:
+    case VideoCommon::IR::TessSpacing::FractionalEven:
         return Shader::TessSpacing::FractionalEven;
     }
     ASSERT(false);

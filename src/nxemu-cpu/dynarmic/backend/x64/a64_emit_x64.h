@@ -139,7 +139,12 @@ protected:
     const void* terminal_handler_rsb_miss = nullptr;
     const void* terminal_handler_fast_dispatch_miss = nullptr;
     FastDispatchEntry& (*fast_dispatch_table_lookup)(u64, FastDispatchEntry*) = nullptr;
-    void EmitCalculateLocationDescriptor();
+    std::optional<Xbyak::Reg64> terminal_pc;
+    /// The block being emitted contains an MSR FPCR
+    bool block_sets_fpcr = false;
+    bool ExitFpcrIsZero(IR::LocationDescriptor entry) const;
+    void EmitCalculateLocationDescriptor(bool zero_fpcr = false);
+    void EmitFastDispatchIndex(Xbyak::Reg64 index, Xbyak::Reg64 descriptor);
     void EmitReturnIfInterrupted();
     template<typename MissTarget>
     void EmitPopRSBLookup(const MissTarget& miss);

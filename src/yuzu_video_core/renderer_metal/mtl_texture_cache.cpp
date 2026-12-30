@@ -3541,7 +3541,7 @@ bool ImageView::IsRescaled() const noexcept {
 // Sampler
 // ---------------------------------------------------------------------------
 
-Sampler::Sampler(TextureCacheRuntime& runtime, const Tegra::Texture::TSCEntry& tsc) {
+Sampler::Sampler(TextureCacheRuntime& runtime, const VideoCommon::SamplerInfo& info) {
     runtime.BumpViewGeneration();
     ScopedAutoreleasePool pool;
 
@@ -3551,40 +3551,38 @@ Sampler::Sampler(TextureCacheRuntime& runtime, const Tegra::Texture::TSCEntry& t
     // shader samples through an invalid handle and reads black instead of
     // failing.
     descriptor->setSupportArgumentBuffers(true);
-    descriptor->setMinFilter(SamplerFilter(tsc.min_filter));
-    descriptor->setMagFilter(SamplerFilter(tsc.mag_filter));
-    descriptor->setMipFilter(SamplerMipFilter(tsc.mipmap_filter));
+    descriptor->setMinFilter(SamplerFilter(info.min_filter));
+    descriptor->setMagFilter(SamplerFilter(info.mag_filter));
+    descriptor->setMipFilter(SamplerMipFilter(info.mipmap_filter));
     // The MAGNIFICATION filter decides how WrapMode::Clamp resolves, matching
     // Vulkan. Passing the minification filter picks the wrong address mode for
     // any sampler whose two filters differ.
-    descriptor->setSAddressMode(WrapMode(runtime.device, tsc.wrap_u, tsc.mag_filter));
-    descriptor->setTAddressMode(WrapMode(runtime.device, tsc.wrap_v, tsc.mag_filter));
-    descriptor->setRAddressMode(WrapMode(runtime.device, tsc.wrap_p, tsc.mag_filter));
+    descriptor->setSAddressMode(WrapMode(runtime.device, info.wrap_u, info.mag_filter));
+    descriptor->setTAddressMode(WrapMode(runtime.device, info.wrap_v, info.mag_filter));
+    descriptor->setRAddressMode(WrapMode(runtime.device, info.wrap_p, info.mag_filter));
     // Only meaningful with ClampToBorderColor. Metal's default is transparent
     // black, which makes every out-of-bounds shadow lookup fully shadowed.
-    descriptor->setBorderColor(BorderColorFor(tsc.BorderColor()));
+    descriptor->setBorderColor(BorderColorFor(info.border_color));
     // With mipmapping off the guest still leaves its LOD clamps filled in, and
     // honouring them can pick a mip it never meant to sample. Pinned to
     // [0, 0.25] to match Vulkan.
-    const bool mipmapped =
-        tsc.mipmap_filter != Tegra::Texture::TextureMipmapFilter::None;
-    descriptor->setLodMinClamp(mipmapped ? tsc.MinLod() : 0.0f);
-    descriptor->setLodMaxClamp(mipmapped ? tsc.MaxLod() : 0.25f);
+    descriptor->setLodMinClamp(info.min_lod);
+    descriptor->setLodMaxClamp(info.max_lod);
     // Metal has no sampler LOD bias, MSL takes it as an argument to the sample
     // call instead, so a guest that biases mip selection doesn't get it.
-    if (tsc.LodBias() != 0.0f) {
+    if (info.lod_bias != 0.0f) {
         static std::atomic<uint32_t> reported{0};
         if (reported++ == 0) {
             LOG_DEBUG(Render_Metal,
                       "Sampler LOD bias {} ignored; Metal has no sampler-level bias",
-                      tsc.LodBias());
+                      info.lod_bias);
         }
     }
     // Redundant, already set above.
     descriptor->setSupportArgumentBuffers(true);
 
-    if (tsc.depth_compare_enabled != 0) {
-        descriptor->setCompareFunction(DepthCompareFunction(tsc.depth_compare_func));
+    if (info.depth_compare_enabled) {
+        descriptor->setCompareFunction(DepthCompareFunction(info.depth_compare_func));
     }
 
     // Maxwell can ask for the min or max of the footprint instead of a weighted
@@ -3601,7 +3599,7 @@ Sampler::Sampler(TextureCacheRuntime& runtime, const Tegra::Texture::TSCEntry& t
     // sampler was there before, and a shader sampling through a stale id page
     // faults, which discards the submission and its neighbours. Weighted average
     // is a small visual compromise, no sampler at all is not.
-    const Tegra::Texture::SamplerReduction reduction = tsc.reduction_filter.Value();
+    const Tegra::Texture::SamplerReduction reduction = info.reduction_filter;
     if (reduction != Tegra::Texture::SamplerReduction::WeightedAverage &&
         !runtime.device.SupportsSamplerReduction()) {
         static std::atomic<uint32_t> unsupported{0};
@@ -3612,7 +3610,7 @@ Sampler::Sampler(TextureCacheRuntime& runtime, const Tegra::Texture::TSCEntry& t
                         static_cast<uint32_t>(reduction));
         }
     } else if (reduction != Tegra::Texture::SamplerReduction::WeightedAverage) {
-        if (tsc.depth_compare_enabled == 0) {
+        if (!info.depth_compare_enabled) {
             descriptor->setReductionMode(SamplerReductionMode(reduction));
         } else {
             static std::atomic<uint32_t> reported{0};
@@ -3626,12 +3624,12 @@ Sampler::Sampler(TextureCacheRuntime& runtime, const Tegra::Texture::TSCEntry& t
     }
 
     const uint32_t max_anisotropy =
-        std::clamp(static_cast<uint32_t>(tsc.MaxAnisotropy()), 1U, 16U);
+        std::clamp(static_cast<uint32_t>(info.max_anisotropy), 1U, 16U);
     descriptor->setMaxAnisotropy(max_anisotropy);
 
-    has_linear_filtering = tsc.min_filter == Tegra::Texture::TextureFilter::Linear ||
-                           tsc.mag_filter == Tegra::Texture::TextureFilter::Linear;
-    has_depth_comparison = tsc.depth_compare_enabled != 0;
+    has_linear_filtering = info.min_filter == Tegra::Texture::TextureFilter::Linear ||
+                           info.mag_filter == Tegra::Texture::TextureFilter::Linear;
+    has_depth_comparison = info.depth_compare_enabled;
 
     sampler = Adopt(runtime.device.GetDevice()->newSamplerState(descriptor));
     if (!sampler) {
@@ -3652,7 +3650,7 @@ Sampler::Sampler(TextureCacheRuntime& runtime, const Tegra::Texture::TSCEntry& t
     // already folds the user's forced setting in, but on shadow maps and
     // single/dual-channel data textures that's a wrong result and not extra
     // quality. SamplerFor picks between the two per draw.
-    const uint32_t guest_anisotropy = std::clamp(1U << tsc.max_anisotropy, 1U, 16U);
+    const uint32_t guest_anisotropy = std::clamp(info.guest_anisotropy, 1U, 16U);
     if (max_anisotropy > guest_anisotropy) {
         descriptor->setMaxAnisotropy(guest_anisotropy);
         sampler_default_anisotropy =
@@ -3672,12 +3670,12 @@ Sampler::Sampler(TextureCacheRuntime& runtime, const Tegra::Texture::TSCEntry& t
         descriptor->setCompareFunction(MTL::CompareFunctionNever);
         descriptor->setMaxAnisotropy(1);
         sampler_nearest = Adopt(runtime.device.GetDevice()->newSamplerState(descriptor));
-        descriptor->setMinFilter(SamplerFilter(tsc.min_filter));
-        descriptor->setMagFilter(SamplerFilter(tsc.mag_filter));
-        descriptor->setMipFilter(SamplerMipFilter(tsc.mipmap_filter));
+        descriptor->setMinFilter(SamplerFilter(info.min_filter));
+        descriptor->setMagFilter(SamplerFilter(info.mag_filter));
+        descriptor->setMipFilter(SamplerMipFilter(info.mipmap_filter));
         descriptor->setMaxAnisotropy(max_anisotropy);
         if (has_depth_comparison) {
-            descriptor->setCompareFunction(DepthCompareFunction(tsc.depth_compare_func));
+            descriptor->setCompareFunction(DepthCompareFunction(info.depth_compare_func));
         }
     }
     if (has_depth_comparison) {

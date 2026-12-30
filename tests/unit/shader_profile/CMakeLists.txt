@@ -19,6 +19,7 @@ add_library(nxemu_shader_profile_test_sources STATIC
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_guest_state.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/texture_cache/format_lookup_table.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_nx.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/guest_pipeline_registers.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/guest_pipeline_state.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"

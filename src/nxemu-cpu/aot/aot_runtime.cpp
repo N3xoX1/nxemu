@@ -694,7 +694,10 @@ void AotBackgroundTier::IndexResumes(const PlacedCode& owner) {
     if (!(m_opts.cache_config.ir_options & IrOptResumeEntries)) return;
     for (const AotResumeSite& site : owner.entry->resume_sites) {
         const uint64_t pc = owner.module_base + site.guest_pc_offset;
-        if (!m_dispatch.Lookup(pc)) m_resumes.try_emplace(pc, ResumeCandidate{&owner, &site});
+        if (!m_dispatch.Lookup(pc)) {
+            m_resumes.try_emplace(pc, ResumeCandidate{&owner, &site});
+            m_resume_filter.Insert(pc);
+        }
     }
 }
 
@@ -733,6 +736,7 @@ bool AotBackgroundTier::BindResume(uint64_t guest_pc) {
 bool AotBackgroundTier::HasEntryOrResume(uint64_t guest_pc) {
     if (m_dispatch.Lookup(guest_pc)) return true;
     if (!(m_opts.cache_config.ir_options & IrOptResumeEntries)) return false;
+    if (!m_resume_filter.MayContain(guest_pc)) return false;
     std::lock_guard lock(m_placed_mutex);
     return BindResume(guest_pc);
 }
@@ -1409,6 +1413,7 @@ void AotBackgroundTier::ClearLocked() {
     m_live.clear();
     m_page_live.clear();
     m_resumes.clear();
+    m_resume_filter.Clear();
     m_summary_dependents.clear();
     m_summary_waiters.clear();
     m_summary_recompiles.clear();

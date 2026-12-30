@@ -1,0 +1,4 @@
+find_package(Threads REQUIRED)
+add_executable(test_scheduler_contention main.cpp)
+target_link_libraries(test_scheduler_contention PRIVATE yuzu_common Threads::Threads)
+nxemu_unit_test(test_scheduler_contention LINUX)

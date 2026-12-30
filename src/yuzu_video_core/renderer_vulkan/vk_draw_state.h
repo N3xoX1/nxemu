@@ -9,7 +9,7 @@
 #include <vulkan/vulkan_core.h>
 
 #include <cstdint>
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 
 namespace Vulkan {
@@ -47,11 +47,11 @@ using ScissorList = std::array<VkRect2D, VideoCommon::IR::ViewportsBlock::Count>
 // NXEMU_GPU_IR=verify: what comes from the blocks is compared with what the registers give, and
 // the differences are counted (vk_draw_verify.cpp)
 
-void VerifyDraw(const Tegra::Engines::Maxwell3D& maxwell3d,
+void VerifyDraw(const VideoCommon::IR::GraphicsState& graphics,
                 const VideoCommon::IR::DrawBlocks& blocks);
-void VerifyViewports(const Device& device, const Tegra::Engines::Maxwell3D::Regs& regs,
+void VerifyViewports(const Device& device, const VideoCommon::IR::GraphicsState& graphics,
                      const ViewportList& viewports, float scale, float depth_offset);
-void VerifyScissors(const Tegra::Engines::Maxwell3D::Regs& regs, const ScissorList& scissors,
+void VerifyScissors(const VideoCommon::IR::GraphicsState& graphics, const ScissorList& scissors,
                     uint32_t up_scale, uint32_t down_shift);
 
 } // namespace Vulkan

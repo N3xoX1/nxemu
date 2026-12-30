@@ -19,6 +19,7 @@
 #include "yuzu_video_core/bindings/bindless_slots.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/shader_notify.h"
 #include "yuzu_video_core/renderer_metal/mtl_graphics_pipeline.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
@@ -233,6 +234,8 @@ void GraphicsPipeline::WaitBuilt() const {
     if (is_built.load(std::memory_order::acquire)) {
         return;
     }
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Shaders};
+    const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
     std::unique_lock lock{build_mutex};
     build_condvar.wait(lock, [this] { return is_built.load(std::memory_order::acquire); });
 }
