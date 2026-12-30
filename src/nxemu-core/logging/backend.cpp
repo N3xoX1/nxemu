@@ -549,7 +549,7 @@ private:
 
     __declspec(noinline) static void LogDump(const CrashedThread & crashed)
     {
-        instance->WriteCrashEntry(crashed.dump != nullptr ? fmt::format("Crash dump: {}", UTF16ToUTF8(std::wstring_view{crashed.dump})) : std::string("No crash dump was written"));
+        instance->WriteCrashEntry(crashed.dump != nullptr ? fmt::format("Crash dump: {}", UTF16ToUTF8(std::wstring_view{crashed.dump})) : fmt::format("No crash dump was written, error {:#x}", Common::CrashDumpError()));
     }
 
     // The crashing thread may hold the queue or thread lock, or be the logger thread itself, so

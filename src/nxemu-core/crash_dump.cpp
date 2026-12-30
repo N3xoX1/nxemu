@@ -89,10 +89,37 @@ struct DumpWriter {
     DWORD thread_id = 0;
     EXCEPTION_POINTERS* exception = nullptr;
     bool written = false;
+    DWORD error = 0;
+    CONTEXT context;
 };
 DumpWriter writer;
 std::atomic_bool prepared{false};
 std::atomic_flag used = ATOMIC_FLAG_INIT;
+
+bool TryWriteDump(HANDLE file, MINIDUMP_TYPE type, EXCEPTION_POINTERS* exception) {
+    MINIDUMP_EXCEPTION_INFORMATION information{writer.thread_id, exception, FALSE};
+    __try {
+        if (writer.write(GetCurrentProcess(), GetCurrentProcessId(), file, type, &information,
+                         nullptr, nullptr) != FALSE) {
+            return true;
+        }
+        writer.error = GetLastError();
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        // The threads that wait for the dump have to be told.
+        writer.error = GetExceptionCode();
+    }
+    return false;
+}
+
+// Some machines refuse the full dump. The second one has the stacks and the main registers only.
+bool TryWriteSimpleDump(HANDLE file) {
+    constexpr DWORD ExtendedState = 0x40; // CONTEXT_XSTATE without the processor
+    writer.context = *writer.exception->ContextRecord;
+    writer.context.ContextFlags &= ~ExtendedState;
+    EXCEPTION_POINTERS exception{writer.exception->ExceptionRecord, &writer.context};
+    return SetFilePointer(file, 0, nullptr, FILE_BEGIN) == 0 && SetEndOfFile(file) &&
+           TryWriteDump(file, MiniDumpNormal, &exception);
+}
 
 // A thread of its own, started beforehand: the crashing one may have no stack left, or hold the
 // lock that starting a thread takes.
@@ -101,22 +128,17 @@ DWORD WINAPI WriteRequestedDump(void*) {
     const HANDLE file = CreateFileW(writer.path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                     FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file != INVALID_HANDLE_VALUE) {
-        MINIDUMP_EXCEPTION_INFORMATION information{writer.thread_id, writer.exception, FALSE};
         // Stacks and what they point to, not the whole memory: that would hold the game's.
         const MINIDUMP_TYPE type = static_cast<MINIDUMP_TYPE>(
             MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules |
             MiniDumpWithIndirectlyReferencedMemory);
-        __try {
-            writer.written = writer.write(GetCurrentProcess(), GetCurrentProcessId(), file, type,
-                                          &information, nullptr, nullptr) != FALSE;
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            // The threads that wait for the dump have to be told.
-            writer.written = false;
-        }
+        writer.written = TryWriteDump(file, type, writer.exception) || TryWriteSimpleDump(file);
         CloseHandle(file);
         if (!writer.written) {
             DeleteFileW(writer.path);
         }
+    } else {
+        writer.error = GetLastError();
     }
     SetEvent(writer.finished);
     return 0;
@@ -518,6 +540,10 @@ const wchar_t* WriteCrashDump(_EXCEPTION_POINTERS* exception) {
     }
     const bool finished = WaitForSingleObject(writer.finished, WriteTimeoutMs) == WAIT_OBJECT_0;
     return finished && writer.written ? writer.path : nullptr;
+}
+
+unsigned long CrashDumpError() {
+    return writer.error;
 }
 #elif defined(NXEMU_CRASH_SIGNALS)
 void PrepareCrashDumps(const std::filesystem::path& directory, const char* version) {
