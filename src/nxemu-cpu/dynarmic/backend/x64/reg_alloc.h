@@ -51,10 +51,13 @@ public:
     size_t GetMaxBitWidth() const;
 
     void AddValue(IR::Inst* inst);
+    void Relocate(HostLoc loc);
 
     void EmitVerboseDebuggingOutput(BlockOfCode& code, size_t host_loc_index) const;
 
 private:
+    void RetireValues();
+
     // Current instruction state
     size_t is_being_used_count = 0;
     bool is_scratch = false;
@@ -190,11 +193,9 @@ private:
     HostLoc FindFreeSpill() const;
 
     std::vector<HostLocInfo> hostloc_info;
-    // A superset of locations with state. Every mutable access marks the location;
-    // only EndOfAllocScope may clear it, after releasing all instruction state.
-    std::array<u64, (NonSpillHostLocCount + SpillCount + 63) / 64> occupied{};
-    mutable const IR::Inst* memo_inst = nullptr;
-    mutable size_t memo_loc = 0;
+    // Only locations touched by this instruction need ReleaseAll. All
+    // mutable accesses, including both ends of a move, go through LocInfo.
+    std::array<u64, (NonSpillHostLocCount + SpillCount + 63) / 64> touched{};
     HostLocInfo& LocInfo(HostLoc loc);
     const HostLocInfo& LocInfo(HostLoc loc) const;
 

@@ -12,6 +12,9 @@
 #include <exception>
 #include <ostream>
 #include <type_traits>
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#endif
 
 #include <common/concepts.h>
 
@@ -37,7 +40,7 @@ struct type_from_size
     static constexpr bool is_specialized = false;
 };
 
-#if defined(__GNUC__) && defined(__x86_64__) && !defined(__STRICT_ANSI__)
+#if defined(__SIZEOF_INT128__)
 template <>
 struct type_from_size<128>
 {
@@ -243,6 +246,30 @@ constexpr FixedPoint<I, F> multiply(
     using base_type = typename FixedPoint<I, F>::base_type;
 
     constexpr size_t fractional_bits = FixedPoint<I, F>::fractional_bits;
+#if defined(_MSC_VER) && !defined(__clang__) && (defined(_M_X64) || defined(_M_ARM64))
+    if constexpr (sizeof(base_type) == 8 && fractional_bits > 0 && fractional_bits < 64)
+    {
+        if (!std::is_constant_evaluated())
+        {
+            const int64_t a = lhs.to_raw();
+            const int64_t b = rhs.to_raw();
+#if defined(_M_X64)
+            int64_t hi = 0;
+            const int64_t lo = _mul128(a, b, &hi);
+            const uint64_t shifted = __shiftright128(static_cast<uint64_t>(lo),
+                                                     static_cast<uint64_t>(hi),
+                                                     static_cast<unsigned char>(fractional_bits));
+            return FixedPoint<I, F>::from_base(static_cast<int64_t>(shifted));
+#else
+            const int64_t hi = __mulh(a, b);
+            const uint64_t lo = static_cast<uint64_t>(a) * static_cast<uint64_t>(b);
+            const uint64_t shifted = (lo >> fractional_bits) |
+                                     (static_cast<uint64_t>(hi) << (64 - fractional_bits));
+            return FixedPoint<I, F>::from_base(static_cast<int64_t>(shifted));
+#endif
+        }
+    }
+#endif
     constexpr base_type integer_mask = FixedPoint<I, F>::integer_mask;
     constexpr base_type fractional_mask = FixedPoint<I, F>::fractional_mask;
 

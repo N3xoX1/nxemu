@@ -112,6 +112,25 @@ private:
     bool m_aot_state_owner{false};
     bool m_aot_config_compatible{false};
     uint32_t m_aot_pstate_low{0};
+    // Per-core cache of verified SVC-wrapper RET PCs: skips m_placed_mutex, profiler, and Read32
+    // on the ~350k/sec SVC returns. Invalidated on code invalidation or AOT generation change.
+    static constexpr size_t kRetPcCacheSize = 8;
+    // No instruction has this address, unlike 0, which a wild branch can reach
+    static constexpr uint64_t kNoRetPc = ~uint64_t{0};
+    std::array<uint64_t, kRetPcCacheSize> m_ret_pc_cache{};
+    uint64_t m_ret_pc_gen{~uint64_t{0}};
+    uint32_t m_ret_pc_next{0};
+    // Cached process-invariant AOT pointers (populated once on first AOT entry)
+    uint8_t * m_cached_fastmem{nullptr};
+    uint64_t m_cached_wt_map{0};
+    uint32_t m_cached_wt_l2{0};
+    uint32_t m_cached_wt_l1{0};
+    uint64_t * m_cached_excl_slots{nullptr};
+    uint64_t * m_cached_excl_own{nullptr};
+    volatile int * m_cached_excl_lock{nullptr};
+    uint64_t m_cached_mem_ctx{0};
+    uint64_t m_cached_svc_ctx{0};
+    bool m_aot_static_init{false};
     std::array<HandoverEvent, kHandoverEvents> m_handovers{};
     uint32_t m_handover_next{0};
 #endif
