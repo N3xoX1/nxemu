@@ -223,10 +223,9 @@ struct BackgroundTierOptions {
     size_t code_arena_bytes = 1024ull << 20;  // reserved, committed on demand
     uint32_t hot_threshold = 512;
     uint32_t chain_threshold = 2;
-    uint32_t max_tracked = 65536;
+    uint32_t max_tracked = 65536;  // functions not compiled yet
     uint32_t worker_threads = 2;
     size_t max_pending_jobs = 2048;
-    uint32_t late_threshold = 0;
     // Compile the functions of each module's recipe at load, after the hot ones (see aot_recipe.h)
     bool use_recipes = true;
 };
