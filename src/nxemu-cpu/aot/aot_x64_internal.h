@@ -10,6 +10,7 @@
 #define NOMINMAX
 #endif
 
+#include "aot_cache_format.h"
 #include "aot_cfg.h"
 #include <algorithm>
 #include <cassert>
@@ -166,6 +167,25 @@ constexpr int kNanBuf = 208;    // 4 x 16 operands for the NaN helper (208..271)
 constexpr int kScratch = 272;   // 8 bytes (272..279)
 constexpr int kColdSubZero = 280;    // from rsp%16==8 (zero-frame leaf) -> rsp%16==0
 constexpr int kColdSubFramed = 288;  // from rsp%16==0 (framed function) -> rsp%16==0
+constexpr int kEvexSave = 280;       // xmm16-23: 8 x 16 (280..407), only with kEvexSaveSize more bytes
+constexpr int kEvexSaveSize = 128;
+
+// xmm16-23 can hold guest registers. They are volatile in the Windows and the System V ABI.
+inline bool HostHasEvexXmm() {
+    // Match the exact CPU and OS state requirements recorded in the disk cache.
+    constexpr uint32_t required = IsaAvx512F | IsaAvx512VL | IsaAvx512DQ;
+    static const bool has = (DetectHostIsaFlags() & required) == required;
+    return has;
+}
+
+// 512-bit ZMM bulk loops without Intel-style turbo frequency downclocking (AMD Zen 4/5+).
+inline bool HostHasFastAvx512Zmm() {
+    static const bool has = [] {
+        const Xbyak::util::Cpu cpu;
+        return (DetectHostIsaFlags() & IsaAvx512F) && cpu.has(Xbyak::util::Cpu::tAMD);
+    }();
+    return has;
+}
 
 // Unified guest-to-host register ABI across all compiled guest functions:
 //   r15 = GuestState*, r14 = membase (permanent across all guest calls).
@@ -283,6 +303,7 @@ public:
     static constexpr const char* kOutOfRegisters = "out of registers";
     std::string Run(size_t& entry_offset, size_t& code_size, u32& traps, u32& calls);
     size_t fast_entry_offset = 0;
+    size_t hle_fast_entry_off = 0;
     HleKind hle_kind = HleKind::None;
     NxCpu::Aot::IrInterp::OsMutexInfo hle_os_mutex{};
     NxCpu::Aot::IrInterp::OsClockInfo hle_os_clock{};
@@ -982,12 +1003,17 @@ private:
             return t;
         }
         const int r = AllocXmm(static_cast<int>(v));
-        if (!xmm_class[v - base] && !(I(v).type & kU128)) {
+        if (I(v).type & kU128) {
+            c.vmovups(X(r), ptr[rsp + 16 * l.slot]);
+        } else {
+            // Scalar spills only need the low 64 bits. A full-width reload immediately
+            // before VSQRTSS can also leave its old input visible under Rosetta.
             c.vmovq(X(r), qword[rsp + 16 * l.slot]);
-            xmm_owner[r] = kScratchOwner;
-            return X(r);
+            if (!xmm_class[v - base]) {
+                xmm_owner[r] = kScratchOwner;
+                return X(r);
+            }
         }
-        c.vmovups(X(r), ptr[rsp + 16 * l.slot]);
         free_slots.push_back(l.slot);
         l.slot = -1;
         l.xmm = static_cast<s8>(r);
@@ -1286,6 +1312,20 @@ private:
         }
         return s;
     }
+    bool HasEvexPins() const {
+        return std::any_of(xmm_gpr_pins.begin(), xmm_gpr_pins.end(), [](const XmmGprPin& p) { return p.host_xmm >= 16; });
+    }
+    // `offset`: bytes pushed since the `sub rsp, ColdSub()`
+    void SaveEvexPins(int offset = 0) {
+        for (const XmmGprPin& p : xmm_gpr_pins) {
+            if (p.host_xmm >= 16) c.vmovups(ptr[rsp + offset + kEvexSave + 16 * (p.host_xmm - 16)], X(p.host_xmm));
+        }
+    }
+    void RestoreEvexPins(int offset = 0) {
+        for (const XmmGprPin& p : xmm_gpr_pins) {
+            if (p.host_xmm >= 16) c.vmovups(X(p.host_xmm), ptr[rsp + offset + kEvexSave + 16 * (p.host_xmm - 16)]);
+        }
+    }
     void Save(SaveSet s) {
         used_cpp_call = true;
         for (int k = 0; k < 7; ++k) {
@@ -1298,6 +1338,7 @@ private:
                 c.vmovups(ptr[rsp + kXmmSave + 16 * r], X(r));
             }
         }
+        SaveEvexPins();
     }
     void Restore(SaveSet s) {
         for (int k = 0; k < 7; ++k) {
@@ -1310,6 +1351,7 @@ private:
                 c.vmovups(X(r), ptr[rsp + kXmmSave + 16 * r]);
             }
         }
+        RestoreEvexPins();
     }
 
     // ---- guest state -------------------------------------------------------------------------------
@@ -1532,7 +1574,7 @@ private:
             }
         }
         for (const XmmGprPin& p : xmm_gpr_pins) {
-            const bool host_kept = eff && !(eff->host_xmm_clobbered & (1u << p.host_xmm));
+            const bool host_kept = p.host_xmm < 16 && eff && !(eff->host_xmm_clobbered & (1u << p.host_xmm));
             const bool skip_lo = host_kept && !(eff->gpr_read & (1u << p.g_lo)) && !(eff->gpr_written & (1u << p.g_lo));
             const bool skip_hi = host_kept && p.g_hi >= 0 && !(eff->gpr_read & (1u << p.g_hi)) && !(eff->gpr_written & (1u << p.g_hi));
             const bool want_lo = p.written_lo && ((mask >> p.g_lo) & 1u);
@@ -1582,7 +1624,7 @@ private:
             c.vmovups(X(hx), ptr[r15 + kStV + 16 * q_new]);
         }
         for (const XmmGprPin& p : xmm_gpr_pins) {
-            const bool host_kept = callee && callee->Valid() && !(callee->host_xmm_clobbered & (1u << p.host_xmm));
+            const bool host_kept = p.host_xmm < 16 && callee && callee->Valid() && !(callee->host_xmm_clobbered & (1u << p.host_xmm));
             const bool lo_kept = host_kept && !(callee->gpr_written & (1u << p.g_lo));
             const bool hi_kept = host_kept && p.g_hi >= 0 && !(callee->gpr_written & (1u << p.g_hi));
             const bool lo = ((p.written_lo && !CallLiveness()) || ((live_mask >> p.g_lo) & 1u)) && !lo_kept;
@@ -1698,7 +1740,7 @@ private:
             }
         }
         for (const XmmGprPin& p : xmm_gpr_pins) {
-            const bool host_kept = has_sum && !(callee->host_xmm_clobbered & (1u << p.host_xmm));
+            const bool host_kept = p.host_xmm < 16 && has_sum && !(callee->host_xmm_clobbered & (1u << p.host_xmm));
             const bool lo_kept = host_kept && !(callee->gpr_written & (1u << p.g_lo));
             const bool hi_kept = host_kept && p.g_hi >= 0 && !(callee->gpr_written & (1u << p.g_hi));
             const bool lo = ((p.written_lo && !CallLiveness()) || ((live_mask >> p.g_lo) & 1u)) && !lo_kept;
@@ -1771,7 +1813,7 @@ private:
             }
         }
         for (const XmmGprPin& p : xmm_gpr_pins) {
-            const bool host_kept = has_sum && !(callee->host_xmm_clobbered & (1u << p.host_xmm));
+            const bool host_kept = p.host_xmm < 16 && has_sum && !(callee->host_xmm_clobbered & (1u << p.host_xmm));
             const bool skip_lo = host_kept && can_skip && !(callee->gpr_read & (1u << p.g_lo)) && !(callee->gpr_written & (1u << p.g_lo));
             const bool skip_hi = host_kept && p.g_hi >= 0 && can_skip && !(callee->gpr_read & (1u << p.g_hi)) && !(callee->gpr_written & (1u << p.g_hi));
             const bool want_lo = p.written_lo && ((mask >> p.g_lo) & 1u);
@@ -1794,7 +1836,7 @@ private:
             }
         }
     }
-    int ColdSub() const { return zero_frame ? kColdSubZero : kColdSubFramed; }
+    int ColdSub() const { return (zero_frame ? kColdSubZero : kColdSubFramed) + (HasEvexPins() ? kEvexSaveSize : 0); }
     void SetExit(u32 reason) { c.mov(dword[r15 + kStExit], reason); }
 
     // ---- conditions ---------------------------------------------------------------------------------

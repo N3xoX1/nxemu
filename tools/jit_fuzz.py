@@ -40,9 +40,12 @@ have no indirect branches: test it with stress.
 Bit 262144 makes vector FADD, FSUB, FMUL, FDIV, FMAX and FMIN call the FP code for a NaN and vector
 compares flush denormals first (the code generation before).
 Bit 524288 uses SSE2 only, the code that hosts without AVX and the other extensions get.
+Bit 1048576 uses the C++ reference for vector CLZ32 and signed/unsigned rounded shifts.
+Bit 2097152 disables AVX-512 for those instructions, retaining AVX2 if available.
+Use JIT_FUZZ_FOCUS=CLZ_asimd,SRSHL_1,URSHL_1,SRSHL_2,URSHL_2 to exercise them.
 On an ARM64 host the JIT is the ARM64 backend, where only bits 64 and 65536 apply. Bit 65536
 makes every condition load NZCV from the guest state (the code generation before) instead of using
-the host flags that the flag-setting instruction right before left. Off Windows, use FASTMEM 0.
+the host flags that the flag-setting instruction right before left. Fastmem tests require Windows or macOS x86-64.
 With FASTMEM 1 or 2 each JIT also gets a write tracking map, and an arena page written without its
 mark is a failure.
 

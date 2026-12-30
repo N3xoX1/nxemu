@@ -125,6 +125,13 @@ struct Runtime {
     void CopyImageMSAA(Image&, Image&, std::span<const VideoCommon::ImageCopy>) {}
     template <typename Framebuffer, typename ImageView>
     void ConvertImage(Framebuffer*, ImageView&, ImageView&) {}
+    template <typename Framebuffer, typename ImageView>
+    void BlitImage(Framebuffer*, ImageView&, ImageView& src, const VideoCommon::Region2D&,
+                   const VideoCommon::Region2D&, VideoCommon::IR::BlitFilter,
+                   VideoCommon::IR::BlitOperation) {
+        blit_source = src.image_id;
+    }
+    VideoCommon::ImageId blit_source{};
     void BarrierFeedbackLoop() {}
     uint64_t AttachmentBarrierTick() const {
         return 0;
