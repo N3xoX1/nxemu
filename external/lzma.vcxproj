@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{9b41021f-e1a7-42b1-bfb1-241c9ca8f5ce}</ProjectGuid>
+    <RootNamespace>lzma</RootNamespace>
+  </PropertyGroup>
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>StaticLibrary</ConfigurationType>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(SolutionDir)property_sheets\platform.$(Configuration).props" />
+  </ImportGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <WarningLevel>Level3</WarningLevel>
+      <PreprocessorDefinitions>Z7_PPMD_SUPPORT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)lzma\C;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="lzma\C\7zAlloc.c" />
+    <ClCompile Include="lzma\C\7zArcIn.c" />
+    <ClCompile Include="lzma\C\7zBuf.c" />
+    <ClCompile Include="lzma\C\7zCrc.c" />
+    <ClCompile Include="lzma\C\7zCrcOpt.c" />
+    <ClCompile Include="lzma\C\7zDec.c" />
+    <ClCompile Include="lzma\C\7zStream.c" />
+    <ClCompile Include="lzma\C\Bcj2.c" />
+    <ClCompile Include="lzma\C\Bra.c" />
+    <ClCompile Include="lzma\C\Bra86.c" />
+    <ClCompile Include="lzma\C\BraIA64.c" />
+    <ClCompile Include="lzma\C\CpuArch.c" />
+    <ClCompile Include="lzma\C\Delta.c" />
+    <ClCompile Include="lzma\C\Lzma2Dec.c" />
+    <ClCompile Include="lzma\C\LzmaDec.c" />
+    <ClCompile Include="lzma\C\Ppmd7.c" />
+    <ClCompile Include="lzma\C\Ppmd7Dec.c" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="lzma\C\7z.h" />
+    <ClInclude Include="lzma\C\7zAlloc.h" />
+    <ClInclude Include="lzma\C\7zBuf.h" />
+    <ClInclude Include="lzma\C\7zCrc.h" />
+    <ClInclude Include="lzma\C\7zTypes.h" />
+    <ClInclude Include="lzma\C\7zWindows.h" />
+    <ClInclude Include="lzma\C\Bcj2.h" />
+    <ClInclude Include="lzma\C\Bra.h" />
+    <ClInclude Include="lzma\C\Compiler.h" />
+    <ClInclude Include="lzma\C\CpuArch.h" />
+    <ClInclude Include="lzma\C\Delta.h" />
+    <ClInclude Include="lzma\C\Lzma2Dec.h" />
+    <ClInclude Include="lzma\C\LzmaDec.h" />
+    <ClInclude Include="lzma\C\Ppmd.h" />
+    <ClInclude Include="lzma\C\Ppmd7.h" />
+    <ClInclude Include="lzma\C\Precomp.h" />
+    <ClInclude Include="lzma\C\RotateDefs.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include "about_dialog.h"
 #include "advanced_dialog.h"
 #include "controller_dialog.h"
@@ -8,6 +9,7 @@
 #include "shader_profile_dialog.h"
 #include "general_dialog.h"
 #include "game_details_panel.h"
+#include "mods_dialog.h"
 #include "hotkeys.h"
 #include "loading_screen.h"
 #include "menu_bar.h"
@@ -33,6 +35,7 @@
 #include <nxemu/ui/host/ui_window.h>
 #include <nxemu/ui/library/game_library.h>
 #include <nxemu/ui/library/game_directory_watcher.h>
+#include <nxemu/ui/library/nxdb_service.h>
 #include <nxemu/ui/host/discord_presence.h>
 #include <nxemu/ui/library/play_time.h>
 #include <string>
@@ -155,6 +158,7 @@ private:
         SpeedAccuracyHigh,
         ToggleBackgroundReadbacks,
         ToggleSkipReadbackWait,
+        SetAddOnParams,             // the add-on parameters chosen in the details panel (m_pendingAddOnParams)
         AntiAliasingFirst = 860,    // one per AntiAliasing value
         ProfileFirst = 880,         // one per profile, to play as it
         ResolutionScaleFirst = 900, // one per ResolutionSetup value
@@ -184,6 +188,13 @@ private:
     void OnShaderImportFinished(const std::string & error) override;
 
     void Post(Action action);
+    struct PendingAddOnParam
+    {
+        size_t index;
+        std::string name;
+        std::string value;
+    };
+    std::vector<PendingAddOnParam> m_pendingAddOnParams;
     void RunPendingWork();
     void Run(Action action);
     struct HotkeyAction
@@ -250,8 +261,15 @@ private:
     const GameEntry * SelectedGame() const;
     void RequestSelectedDetails();
     void RenderDetails();
+    NxdbView BuildNxdbView(const GameEntry & game);
+    ModsDialog::Snapshot BuildModsSnapshot(uint64_t filterProgramId) const;
+    // Marks the mods made for other game versions than the one that runs (their files, or NXDB, name the versions)
+    void MarkOtherVersionMods(const GameEntry & game);
+    void InstallFromNxdb(size_t index);
+    bool WaitForShaderPack();
     void ToggleAddOn(size_t index);
     void OpenGameFolder(Action action, uint64_t programId);
+    void SetAddOnParam(size_t index, const std::string & name, const std::string & value);
     void SyncPhase();
     void SyncInterfaceLanguage();
     void UpdateDiscord();
@@ -300,6 +318,7 @@ private:
     // The system's browser opens a page's file without the arguments after its '?'.
     SystemBrowser m_systemBrowser{[](const std::string & target, bool file, const std::string &) { QueueOpen(target, file); }};
     std::unique_ptr<GameDetailsPanel> m_detailsPanel;
+    std::unique_ptr<ModsDialog> m_modsDialog;
     GameDetails m_details;
     bool m_detailsDirty = false;
     bool m_detailsReload = false;
@@ -375,6 +394,12 @@ private:
     PixelRect m_gameArea{};
     PlayTime m_playTime;
     GameDirectoryWatcher m_watcher;
+    NxdbService m_nxdb;
+    // What each NXDB row of the details panel installs: (name, hosted by its author)
+    std::vector<std::pair<std::string, bool>> m_nxdbRows;
+    // The game whose shader pack the launch waits for, until m_shaderWaitEnd
+    std::string m_shaderWaitFor;
+    std::chrono::steady_clock::time_point m_shaderWaitEnd;
     DiscordPresence m_discord;
     uint64_t m_playingProgram = 0;
     EmulatorSession::Phase m_phase = EmulatorSession::Phase::Idle;

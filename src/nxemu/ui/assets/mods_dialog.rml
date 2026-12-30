@@ -1,0 +1,31 @@
+<rml>
+  <head>
+    <title>Mods &amp; cheats</title>
+    <link type="text/rcss" href="base.rcss" />
+    <link type="text/rcss" href="mods_dialog.rcss" />
+  </head>
+  <body class="dialog-backdrop">
+    <div class="dialog mods-dialog">
+      <div class="dialog-header mods-header">
+        <img src="images/layers.png" class="mods-header-icon" />
+        <div class="dialog-title">Mods &amp; cheats</div>
+        <div id="mods-game-filter" class="mods-game-filter" />
+        <div class="mods-header-space" />
+        <div class="mods-search-wrap">
+          <img src="images/search.png" />
+          <input id="mods-search" type="text" placeholder="Search..." />
+        </div>
+        <div class="dialog-close" data-command="close">&#xD7;</div>
+      </div>
+      <div id="mods-toolbar" class="mods-toolbar" />
+      <div id="mods-status" class="mods-status absent" />
+      <div id="mods-body" class="mods-body" />
+      <div class="dialog-footer mods-footer">
+        <div id="mods-footer-info" class="mods-footer-info" />
+        <div class="mods-refresh-link" data-command="refresh" title="Check NXDB for updates">Refresh</div>
+        <div class="footer-space" />
+        <button data-command="close">Close</button>
+      </div>
+    </div>
+  </body>
+</rml>

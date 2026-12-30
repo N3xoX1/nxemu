@@ -75,6 +75,8 @@ add_library(nxemu_ui STATIC
     library/firmware_installer.cpp
     library/firmware_installer.h
     library/interface_language.cpp
+    library/nxdb_service.cpp
+    library/nxdb_service.h
     library/interface_language.h
     library/game_cache.cpp
     library/game_cache.h
@@ -112,6 +114,8 @@ add_library(nxemu_ui STATIC
     views/dialog.h
     views/game_details_panel.cpp
     views/game_details_panel.h
+    views/mods_dialog.cpp
+    views/mods_dialog.h
     views/general_dialog.cpp
     views/general_dialog.h
     views/resolution_scales.h

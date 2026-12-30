@@ -56,6 +56,8 @@ struct StubOperatingSystem : public IOperatingSystem
     bool LoadCheats(uint64_t process_id, const uint8_t build_id[32], uint64_t main_address, uint64_t main_size, const CheatFileText * files, uint32_t count, bool reload) override { return {}; }
     void VisitCheats(CheatEntryVisitor visitor, void * context) override {}
     bool SetCheatEnabled(uint32_t id, bool enabled) override { return {}; }
+    void SetPatchPresentRate(uint32_t hz) override {}
+    void SetPatchPageValue(uint32_t offset, uint32_t value) override {}
 };
 
 struct StubSystemLoader : public ISystemloader
@@ -92,6 +94,7 @@ struct StubSystemLoader : public ISystemloader
     bool GetActiveProgramContent(uint64_t program_id, ActiveProgramContent & out) override { return {}; }
     bool ReloadCheats() override { return {}; }
     bool SetCheatEnabled(uint32_t id, bool enabled) override { return {}; }
+    void SetAddonParameter(uint64_t program_id, const char * mod, const char * param, const char * value) override {}
     void OnHookedCall(uint32_t index, uint64_t * arguments) override {}
 };
 

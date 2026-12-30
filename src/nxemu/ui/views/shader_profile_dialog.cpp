@@ -91,7 +91,7 @@ void ShaderProfileDialog::OnOpen()
     if (m_versions.empty()) {
         ShowStep(Step::Done);
         SetText("profile-detail", m_unidentified ? Tr("These shaders cannot be exported: the game version they belong to is unknown.")
-            : Tr("Nothing has been recorded for this game yet. Shaders are not recorded while mods or cheats are active."));
+            : Tr("Nothing has been recorded for this game yet. Shaders are not recorded while a mod that changes the graphics is active."));
         return;
     }
     Start();

@@ -64,6 +64,7 @@ namespace
         {NXLoaderSetting::FindNvnFunctions, "FindNvnFunctions", &loaderSettings.findNvnFunctions, true, true},
         {"DisabledAddOns", &loaderSettings.disabled_addons},
         {"EnabledAddOns", &loaderSettings.enabled_addons},
+        {"AddOnParameters", &loaderSettings.addon_params},
         {"DisabledCheats", &loaderSettings.disabled_cheats},
     };
 
@@ -453,6 +454,19 @@ void SetLoaderAddOns(uint64_t program_id, std::vector<std::string> disabled, std
         {
             (*addons)[program_id] = std::move(*names);
         }
+    }
+    SaveLoaderSettings();
+}
+
+void SetLoaderAddOnParams(uint64_t program_id, std::vector<std::string> params)
+{
+    if (params.empty())
+    {
+        loaderSettings.addon_params.erase(program_id);
+    }
+    else
+    {
+        loaderSettings.addon_params[program_id] = std::move(params);
     }
     SaveLoaderSettings();
 }

@@ -1,0 +1,1085 @@
+/* Dedicated NXDB Mods & Cheats dialog:
+   - Clean header with game selector dropdown & search
+   - Filter toolbar with filter icon, Translations hover language dropdown, My version, and Grid/List view switch
+   - Visual banner cards (Grid) & compact horizontal rows (List) with footer metadata icons */
+
+.mods-dialog
+{
+    width: 1060dp;
+    max-width: 94%;
+    height: 700dp;
+    max-height: 90%;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--canvas);
+}
+
+body.own-window .mods-dialog
+{
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    max-height: 100%;
+    border-radius: 0;
+    border-width: 0;
+}
+
+.mods-header
+{
+    display: flex;
+    align-items: center;
+    gap: 12dp;
+    padding: 12dp 18dp;
+    border-bottom: 1dp var(--border);
+    background-color: var(--chrome);
+    position: relative;
+    z-index: 40;
+}
+
+.mods-header .dialog-title
+{
+    flex: 0 0 auto;
+}
+
+.mods-header-icon
+{
+    width: 18dp;
+    height: 18dp;
+    image-color: var(--accent-text);
+    flex-shrink: 0;
+}
+
+.mods-header-space
+{
+    flex: 1;
+}
+
+.mods-game-filter
+{
+    display: flex;
+    align-items: center;
+    gap: 6dp;
+}
+
+.mods-game-select
+{
+    min-width: 180dp;
+    max-width: 290dp;
+    font-size: 13dp;
+}
+
+.game-filter-clear
+{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24dp;
+    height: 24dp;
+    border-radius: 6dp;
+    border: 1dp var(--border);
+    background-color: var(--surface);
+    color: var(--text-secondary);
+    font-size: 15dp;
+    cursor: pointer;
+}
+
+.game-filter-clear:hover
+{
+    border-color: var(--frame-border-hover);
+    background-color: var(--hover);
+    color: var(--text);
+}
+
+.mods-search-wrap
+{
+    display: flex;
+    align-items: center;
+    gap: 7dp;
+    padding: 4dp 10dp;
+    border: 1dp var(--border);
+    border-radius: 6dp;
+    background-color: var(--canvas);
+    width: 210dp;
+}
+
+.mods-search-wrap img
+{
+    width: 13dp;
+    height: 13dp;
+    image-color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.mods-search-wrap input
+{
+    flex: 1;
+    border-width: 0;
+    background-color: transparent;
+    color: var(--text);
+    font-size: 13dp;
+    padding: 2dp 0;
+}
+
+/* Filter toolbar */
+.mods-toolbar
+{
+    display: flex;
+    align-items: center;
+    gap: 6dp;
+    padding: 8dp 18dp;
+    border-bottom: 1dp var(--border);
+    background-color: var(--canvas);
+    position: relative;
+    z-index: 20;
+}
+
+.toolbar-filter-icon
+{
+    width: 15dp;
+    height: 15dp;
+    image-color: var(--text-secondary);
+    margin-right: 4dp;
+    flex-shrink: 0;
+}
+
+.toolbar-space
+{
+    flex: 1;
+}
+
+.filter-chip
+{
+    display: flex;
+    align-items: center;
+    gap: 6dp;
+    padding: 4dp 11dp;
+    border-radius: 6dp;
+    border: 1dp transparent;
+    background-color: transparent;
+    color: var(--text-secondary);
+    font-size: 13dp;
+    cursor: pointer;
+}
+
+.filter-chip:hover
+{
+    background-color: var(--surface);
+    color: var(--text);
+}
+
+.filter-chip.selected
+{
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.filter-chip.compat-chip
+{
+    border-color: var(--border);
+    background-color: var(--surface);
+}
+
+.filter-chip.compat-chip.selected
+{
+    border-color: var(--accent);
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.chip-count
+{
+    font-size: 11dp;
+    opacity: 0.78;
+}
+
+.chip-chevron
+{
+    width: 10dp;
+    height: 10dp;
+    image-color: var(--text-secondary);
+}
+
+.filter-chip.selected .chip-chevron
+{
+    image-color: var(--on-accent);
+}
+
+/* Hover dropdown for Translations language picker */
+.lang-dropdown-wrap
+{
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.lang-dropdown-menu
+{
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    min-width: 165dp;
+    padding: 5dp;
+    border-radius: 8dp;
+    border: 1dp var(--border-strong);
+    background-color: var(--chrome);
+    z-index: 50;
+    flex-direction: column;
+    gap: 2dp;
+}
+
+.lang-dropdown-wrap:hover .lang-dropdown-menu
+{
+    display: flex;
+}
+
+.lang-option
+{
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10dp;
+    padding: 6dp 10dp;
+    border-radius: 5dp;
+    font-size: 12dp;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.lang-option:hover
+{
+    background-color: var(--hover);
+}
+
+.lang-option.selected
+{
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.lang-option-count
+{
+    font-size: 11dp;
+    opacity: 0.75;
+}
+
+.toolbar-sep
+{
+    width: 1dp;
+    height: 16dp;
+    background-color: var(--border);
+    margin: 0 4dp;
+}
+
+/* Grid / List view switcher */
+.view-switch
+{
+    display: flex;
+    align-items: center;
+    border: 1dp var(--border);
+    border-radius: 6dp;
+    background-color: var(--surface);
+    overflow: hidden;
+    margin-left: 6dp;
+}
+
+.view-btn
+{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28dp;
+    height: 26dp;
+    cursor: pointer;
+}
+
+.view-btn:hover
+{
+    background-color: var(--hover);
+}
+
+.view-btn.active
+{
+    background-color: var(--accent);
+}
+
+.view-btn img
+{
+    width: 14dp;
+    height: 14dp;
+    image-color: var(--text-secondary);
+}
+
+.view-btn.active img
+{
+    image-color: var(--on-accent);
+}
+
+.mods-status
+{
+    padding: 8dp 18dp;
+    font-size: 13dp;
+    color: #f07b7b;
+    border-bottom: 1dp var(--border);
+    background-color: #3a1a1a55;
+}
+
+.mods-status.absent
+{
+    display: none;
+}
+
+.mods-body
+{
+    flex: 1;
+    overflow-y: auto;
+    padding: 16dp 18dp;
+    background-color: var(--canvas);
+}
+
+.mods-section-head
+{
+    display: flex;
+    align-items: center;
+    gap: 8dp;
+    margin: 4dp 0 12dp 0;
+    font-size: 12dp;
+    font-weight: bold;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+}
+
+.mods-section-head.collapsible
+{
+    cursor: pointer;
+    margin-top: 20dp;
+    padding: 6dp 0;
+}
+
+.mods-section-head.collapsible:hover
+{
+    color: var(--text);
+}
+
+.mods-section-head.absent,
+.mods-empty.absent
+{
+    display: none;
+}
+
+.mods-section-arrow
+{
+    width: 12dp;
+    height: 12dp;
+    image-color: var(--text-secondary);
+    transform: rotate(-90deg);
+}
+
+.mods-section-head.open .mods-section-arrow
+{
+    transform: rotate(0deg);
+}
+
+.mods-section-count
+{
+    padding: 1dp 8dp;
+    border-radius: 10dp;
+    background-color: var(--surface);
+    border: 1dp var(--border);
+    font-size: 11dp;
+    color: var(--text-secondary);
+}
+
+/* Grid layout (default) */
+.mods-grid
+{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 14dp;
+}
+
+.mods-grid.folded
+{
+    display: none;
+}
+
+.mod-card
+{
+    width: 48.8%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10dp;
+    border: 1dp var(--border);
+    background-color: var(--surface);
+    overflow: hidden;
+}
+
+.mod-card:hover
+{
+    border-color: var(--frame-border-hover);
+}
+
+body.narrow .mod-card
+{
+    width: 100%;
+}
+
+.mod-card.highlight
+{
+    border-color: var(--accent);
+}
+
+.mod-card.incompatible
+{
+    border-color: #6b3434;
+}
+
+.mod-card.filtered
+{
+    display: none;
+}
+
+/* Visual card banner header */
+.mod-card-banner
+{
+    position: relative;
+    height: 78dp;
+    display: flex;
+    align-items: center;
+    padding: 0 14dp;
+    gap: 12dp;
+    border-bottom: 1dp var(--border);
+    decorator: horizontal-gradient(#1a2538 #121824);
+    overflow: hidden;
+}
+
+.mod-card-banner-bg
+{
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    opacity: 0.72;
+}
+
+.mod-card-banner-scrim
+{
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    decorator: horizontal-gradient(#0c111be8 #0c111baa);
+}
+
+.mod-card-thumb-wrap
+{
+    position: relative;
+    width: 46dp;
+    height: 46dp;
+    border-radius: 8dp;
+    border: 1dp #ffffff26;
+    background-color: #0e1420;
+    flex-shrink: 0;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.mod-card-thumb
+{
+    width: 46dp;
+    height: 46dp;
+    object-fit: cover;
+}
+
+.mod-card-thumb-fallback
+{
+    width: 22dp;
+    height: 22dp;
+    image-color: var(--accent-text);
+}
+
+.mod-card-header-info
+{
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3dp;
+}
+
+.mod-card-name
+{
+    font-size: 15dp;
+    font-weight: bold;
+    color: #ffffff;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.mod-card-game
+{
+    font-size: 12dp;
+    color: #b7c9e2;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.mod-card-game.clickable
+{
+    color: var(--accent-text);
+    cursor: pointer;
+}
+
+.mod-card-game.clickable:hover
+{
+    text-decoration: underline;
+}
+
+.mod-card-badges
+{
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4dp;
+    flex-shrink: 0;
+}
+
+.mod-badge
+{
+    padding: 2dp 8dp;
+    border-radius: 5dp;
+    font-size: 11dp;
+    font-weight: bold;
+    border: 1dp #ffffff22;
+    background-color: #0c111bcc;
+    color: #d6e0f0;
+    white-space: nowrap;
+}
+
+.mod-badge.cat-patch
+{
+    border-color: #3a6fa8;
+    color: #8cc4ff;
+}
+
+.mod-badge.cat-cheat
+{
+    border-color: #7c4ca8;
+    color: #d3a6ff;
+}
+
+.mod-badge.cat-translation
+{
+    border-color: #2f807c;
+    color: #7ee8e2;
+}
+
+.mod-badge.cat-fix
+{
+    border-color: #9e752c;
+    color: #f5cd79;
+}
+
+.mod-badge.compat-match
+{
+    border-color: #2f8550;
+    background-color: #102a1bcc;
+    color: #7ee2a8;
+}
+
+.mod-badge.compat-mismatch
+{
+    border-color: #9e3d3d;
+    background-color: #2d1212cc;
+    color: #f59b9b;
+}
+
+/* Card body */
+.mod-card-content
+{
+    display: flex;
+    flex-direction: column;
+    gap: 7dp;
+    padding: 11dp 14dp;
+}
+
+.mod-card-content.empty
+{
+    display: none;
+}
+
+.mod-card-desc
+{
+    font-size: 13dp;
+    color: var(--text);
+    line-height: 1.38;
+}
+
+.mod-card-compat-note
+{
+    font-size: 12dp;
+    color: #f09595;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.mod-card-params
+{
+    display: flex;
+    flex-direction: column;
+    gap: 6dp;
+    padding-top: 6dp;
+    border-top: 1dp var(--border);
+}
+
+.mod-param-row
+{
+    display: flex;
+    align-items: center;
+    gap: 8dp;
+    flex-wrap: wrap;
+}
+
+.mod-param-label
+{
+    font-size: 12dp;
+    color: var(--text-secondary);
+}
+
+.param-choices
+{
+    display: flex;
+    gap: 5dp;
+    flex-wrap: wrap;
+}
+
+.param-choice
+{
+    padding: 3dp 10dp;
+    border-radius: 5dp;
+    border: 1dp var(--frame-border);
+    background-color: var(--canvas);
+    font-size: 12dp;
+    color: var(--text-secondary);
+    cursor: pointer;
+}
+
+.param-choice:hover
+{
+    border-color: var(--frame-border-hover);
+    color: var(--text);
+}
+
+.param-choice.selected
+{
+    border-color: var(--accent);
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.param-choice.locked
+{
+    opacity: 0.45;
+    cursor: default;
+}
+
+.mod-card-error
+{
+    font-size: 12dp;
+    color: #f07b7b;
+}
+
+/* Card footer with metadata icons on the left of Install */
+.mod-card-footer
+{
+    padding: 9dp 14dp;
+    border-top: 1dp var(--border);
+    background-color: #0000001c;
+    display: flex;
+    align-items: center;
+    gap: 10dp;
+}
+
+.mod-footer-meta
+{
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10dp;
+    font-size: 12dp;
+    color: var(--text-secondary);
+}
+
+.meta-item
+{
+    display: flex;
+    align-items: center;
+    gap: 4dp;
+    min-width: 0;
+    max-width: 170dp;
+}
+
+.meta-item img
+{
+    width: 12dp;
+    height: 12dp;
+    image-color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.meta-text
+{
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.meta-link
+{
+    display: flex;
+    align-items: center;
+    gap: 4dp;
+    color: var(--accent-text);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.meta-link img
+{
+    width: 12dp;
+    height: 12dp;
+    image-color: var(--accent-text);
+}
+
+.meta-link:hover
+{
+    text-decoration: underline;
+}
+
+.mod-footer-actions
+{
+    display: flex;
+    align-items: center;
+    gap: 7dp;
+    flex-shrink: 0;
+}
+
+/* Compact List View: flat, no background image, single-row header + actions */
+.mods-body.list-view .mods-grid
+{
+    flex-direction: column;
+    gap: 6dp;
+}
+
+.mods-body.list-view .mod-card
+{
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 8dp 12dp;
+    gap: 4dp 12dp;
+    border-radius: 7dp;
+}
+
+.mods-body.list-view .mod-card-banner
+{
+    flex: 1;
+    min-width: 260dp;
+    height: auto;
+    padding: 0;
+    gap: 10dp;
+    border-bottom-width: 0;
+    decorator: none;
+    background-color: transparent;
+}
+
+.mods-body.list-view .mod-card-banner-bg,
+.mods-body.list-view .mod-card-banner-scrim
+{
+    display: none;
+}
+
+.mods-body.list-view .mod-card-thumb-wrap
+{
+    width: 28dp;
+    height: 28dp;
+    border-radius: 5dp;
+}
+
+.mods-body.list-view .mod-card-thumb
+{
+    width: 28dp;
+    height: 28dp;
+}
+
+.mods-body.list-view .mod-card-thumb-fallback
+{
+    width: 15dp;
+    height: 15dp;
+}
+
+.mods-body.list-view .mod-card-header-info
+{
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8dp;
+}
+
+.mods-body.list-view .mod-card-name
+{
+    font-size: 14dp;
+    flex-shrink: 0;
+    max-width: 260dp;
+}
+
+.mods-body.list-view .mod-card-game
+{
+    font-size: 12dp;
+    color: var(--text-secondary);
+}
+
+.mods-body.list-view .mod-card-badges
+{
+    flex-direction: row;
+    align-items: center;
+    gap: 5dp;
+}
+
+.mods-body.list-view .mod-card-footer
+{
+    padding: 0;
+    border-top-width: 0;
+    background-color: transparent;
+    flex-shrink: 0;
+    gap: 8dp;
+}
+
+.mods-body.list-view .mod-footer-meta
+{
+    flex: 0 0 auto;
+    gap: 8dp;
+}
+
+.mods-body.list-view .meta-item
+{
+    max-width: 120dp;
+}
+
+.mods-body.list-view .mod-card-content
+{
+    flex-basis: 100%;
+    padding: 0 0 0 38dp;
+    gap: 3dp;
+}
+
+.mods-body.list-view .mod-card-desc
+{
+    font-size: 12dp;
+    color: var(--text-secondary);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.mods-body.list-view .mod-card-params
+{
+    padding-top: 4dp;
+    border-top-width: 0;
+}
+
+/* Switch & buttons */
+.mod-switch
+{
+    display: flex;
+    align-items: center;
+    gap: 7dp;
+    cursor: pointer;
+    font-size: 12dp;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.mod-switch.on
+{
+    color: var(--text);
+    font-weight: bold;
+}
+
+.mod-switch.locked
+{
+    opacity: 0.45;
+    cursor: default;
+}
+
+.mod-switch-track
+{
+    width: 30dp;
+    height: 17dp;
+    border-radius: 9dp;
+    background-color: var(--frame-border);
+    position: relative;
+}
+
+.mod-switch.on .mod-switch-track
+{
+    background-color: var(--accent);
+}
+
+.mod-switch-knob
+{
+    width: 13dp;
+    height: 13dp;
+    border-radius: 7dp;
+    background-color: #ffffff;
+    position: absolute;
+    top: 2dp;
+    left: 2dp;
+}
+
+.mod-switch.on .mod-switch-knob
+{
+    left: 15dp;
+}
+
+.mod-btn
+{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5dp 13dp;
+    border-radius: 6dp;
+    border: 1dp var(--frame-border);
+    background-color: var(--canvas);
+    color: var(--text);
+    font-size: 12dp;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.mod-btn:hover
+{
+    border-color: var(--frame-border-hover);
+    background-color: var(--hover);
+}
+
+.mod-btn.primary
+{
+    border-color: var(--accent);
+    background-color: var(--accent);
+    color: var(--on-accent);
+}
+
+.mod-btn.primary:hover
+{
+    background-color: var(--accent-hover);
+}
+
+.mod-btn.danger
+{
+    border-color: #7c3b3b;
+    background-color: transparent;
+    color: #f49797;
+}
+
+.mod-btn.danger:hover
+{
+    background-color: #7c3b3b;
+    color: #ffffff;
+}
+
+.mod-btn.locked
+{
+    opacity: 0.45;
+    cursor: default;
+}
+
+.mod-progress-wrap
+{
+    display: flex;
+    align-items: center;
+    gap: 8dp;
+    flex: 1;
+}
+
+.mod-progress-track
+{
+    flex: 1;
+    height: 6dp;
+    border-radius: 3dp;
+    background-color: var(--border);
+    overflow: hidden;
+}
+
+.mod-progress-fill
+{
+    height: 100%;
+    background-color: var(--accent);
+}
+
+.mod-progress-label
+{
+    font-size: 12dp;
+    color: var(--text-secondary);
+    min-width: 34dp;
+}
+
+.mod-state-text
+{
+    font-size: 12dp;
+    color: var(--text-secondary);
+}
+
+.mods-empty
+{
+    padding: 48dp 24dp;
+    text-align: center;
+    color: var(--text-secondary);
+    font-size: 14dp;
+}
+
+.mods-footer
+{
+    display: flex;
+    align-items: center;
+    gap: 12dp;
+    padding: 10dp 18dp;
+    border-top: 1dp var(--border);
+    background-color: var(--chrome);
+}
+
+.mods-footer-info
+{
+    font-size: 12dp;
+    color: var(--text-secondary);
+}
+
+.mods-refresh-link
+{
+    font-size: 12dp;
+    color: var(--accent-text);
+    cursor: pointer;
+}
+
+.mods-refresh-link:hover
+{
+    text-decoration: underline;
+}
+
+.footer-space
+{
+    flex: 1;
+}
