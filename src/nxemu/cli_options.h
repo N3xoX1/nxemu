@@ -30,6 +30,9 @@ struct CliOptions
     std::optional<int32_t> userIndex;
     std::optional<int32_t> programIndex;
     bool noConfirmStop = false;
+    std::string recordInputs;
+    std::string replayInputs;
+    bool stopAfterReplay = false;
     std::vector<CliSettingOverride> settingOverrides;
 
     // Priority 3: automation and diagnostics

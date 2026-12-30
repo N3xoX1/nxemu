@@ -8,6 +8,8 @@
 #include "core/hle/kernel/svc.h"
 #include "core/hle/service/glue/time/standard_steady_clock_resource.h"
 #include "core/hle/service/psc/time/errors.h"
+#include "hid_core/hid_core.h"
+#include "hid_core/movie/movie_input.h"
 #include "os_settings.h"
 
 namespace Service::Glue::Time
@@ -25,6 +27,7 @@ Result GetTimeInSeconds(Core::System & system, int64_t & out_time_s)
     {
         out_time_s += osSettings.custom_rtc_offset;
     }
+    out_time_s = system.HIDCore().MovieInput().Session().ConsoleTime(out_time_s);
     R_SUCCEED();
 }
 } // namespace

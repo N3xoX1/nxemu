@@ -7,6 +7,7 @@
 #include <span>
 
 #include <cstdint>
+#include "common/random_seed.h"
 #include "common/swap.h"
 #include "common/uuid.h"
 #include "core/hle/service/mii/mii_types.h"
@@ -65,8 +66,7 @@ public:
 
     template <typename T>
     static T GetRandomValue(T min, T max) {
-        std::random_device device;
-        std::mt19937 gen(device());
+        std::mt19937_64 gen(Common::RandomU64());
         std::uniform_int_distribution<uint64_t> distribution(static_cast<uint64_t>(min),
                                                         static_cast<uint64_t>(max));
         return static_cast<T>(distribution(gen));

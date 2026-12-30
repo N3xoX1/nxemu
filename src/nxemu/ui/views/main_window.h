@@ -35,6 +35,7 @@
 #include <nxemu/ui/library/game_library.h>
 #include <nxemu/ui/library/game_directory_watcher.h>
 #include <nxemu/ui/host/discord_presence.h>
+#include <nxemu/ui/library/input_recordings.h>
 #include <nxemu/ui/library/play_time.h>
 #include <nxemu/ui/library/save_states.h>
 #include <string>
@@ -58,6 +59,7 @@ public:
         bool noConfirmStop = false;
         bool headless = false;
         std::filesystem::path gpuCapture;
+        bool stopAfterReplay = false;
     };
 
     MainWindow(UiWindow & window, EmulatorSession & session, GameLibrary & library, std::filesystem::path assetDir);
@@ -65,7 +67,7 @@ public:
 
     void SetLaunchOptions(const LaunchOptions & options) { m_launchOptions = options; }
     bool Create();
-    void OpenGame(const std::string & path, int32_t programIndex = 0);
+    void OpenGame(const std::string & path, int32_t programIndex = 0, InputMovie movie = {});
     void RequestQuit();
     void RevealMouseCursor();
     bool QuitRequested() const { return m_quit; }
@@ -161,6 +163,14 @@ private:
         QuickSave,
         QuickLoad,
         OpenStatesDirectory,
+        RecordInputs,
+        RestartAndRecordInputs,
+        ReplayInputsFile,
+        OpenInputsDirectory,
+        StopInputMovie,
+        RecordMenuGameInputs,
+        ReplayMenuGameInputsFile,
+        OpenMenuGameInputsDirectory,
         SaveBackupFirst = 840,      // one per copy of the saves of the menu's game, to restore it
         AntiAliasingFirst = 860,    // one per AntiAliasing value
         ProfileFirst = 880,         // one per profile, to play as it
@@ -169,7 +179,9 @@ private:
         ScalingFilterFirst = 940,   // one per ScalingFilter value
         AddOnFirst = 960,           // one per add-on of the selected game, to switch it
         RecentFileFirst = 1000,
-        RecentStateFirst = 2000,    // one per state of the running game, newest first
+        RecentStateFirst = 2000,       // one per state of the running game, newest first
+        RecordingFirst = 3000,         // one per recording of the inputs of the running game
+        MenuGameRecordingFirst = 3100, // the same for the game of the context menu
         CheatFirst = 0x10000000,
     };
 
@@ -189,6 +201,7 @@ private:
     void OnModulesReady(bool gameStarting) override;
     void OnGameStarted(const std::string & path) override;
     void OnSessionError(const std::string & message) override;
+    void OnInputMovieEnded(InputMovieMode mode, const std::string & error) override;
     void OnShaderImportFinished(const std::string & error) override;
     void OnStateWorkFinished(EmulatorSession::StateWork work, const std::string & error) override;
 
@@ -297,6 +310,12 @@ private:
     void UpdateMouseCursor();
     void SetText(const char * id, const std::string & text);
 
+    void RestartGame(InputMovie movie = {});
+    // Recorded inputs of the running game, or of the one of the context menu
+    MenuItem ReplayMenu(bool menuGame, bool enabled);
+    void RecordInputs();
+    void PlayInputs(bool menuGame, InputMovieMode mode, const std::filesystem::path & file);
+    void ReplayInputsFile(bool menuGame);
     bool ConfirmStop(const std::string & title);
 
     UiWindow & m_window;
@@ -379,10 +398,14 @@ private:
     Rml::Element * m_pendingGameMenu = nullptr;
     std::optional<Rml::Vector2f> m_gameMenuPoint;
     std::string m_menuGame;
+    uint64_t m_menuGameProgram = 0;
+    std::vector<InputRecordings::Entry> m_menuGameRecordings;
+    std::vector<InputRecordings::Entry> m_recordings; // of the running game
     std::vector<SaveBackupInfo> m_menuSaveBackups;
     Rml::Element * m_pendingSelectMenu = nullptr;
     std::string m_pendingGame;
     int32_t m_pendingProgramIndex = 0;
+    InputMovie m_pendingMovie;
     LaunchOptions m_launchOptions;
     enum class CaptureState { Idle, Ready, Recording, Finished };
     CaptureState m_captureState = CaptureState::Idle;

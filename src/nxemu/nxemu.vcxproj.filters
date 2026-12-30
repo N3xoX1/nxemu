@@ -376,6 +376,9 @@
     <ClCompile Include="ui\library\game_library.cpp">
       <Filter>Source Files\ui\library</Filter>
     </ClCompile>
+    <ClCompile Include="ui\library\input_recordings.cpp">
+      <Filter>Source Files\ui\library</Filter>
+    </ClCompile>
     <ClCompile Include="ui\library\play_time.cpp">
       <Filter>Source Files\ui\library</Filter>
     </ClCompile>
@@ -401,6 +404,9 @@
       <Filter>Header Files\ui\library</Filter>
     </ClInclude>
     <ClInclude Include="ui\library\game_library.h">
+      <Filter>Header Files\ui\library</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\library\input_recordings.h">
       <Filter>Header Files\ui\library</Filter>
     </ClInclude>
     <ClInclude Include="ui\library\play_time.h">

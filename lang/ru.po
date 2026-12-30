@@ -100,6 +100,7 @@ msgstr "Расширенные"
 #: src/nxemu/ui/assets/directories_dialog.rml
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/assets/profiles_dialog.rml
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Debug"
 msgstr "Отладка"
 
@@ -1329,6 +1330,14 @@ msgid "Stop the current game before importing shaders."
 msgstr "Остановите текущую игру, прежде чем импортировать шейдеры."
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game has ended."
+msgstr "Игра завершилась."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game started another program."
+msgstr "Игра запустила другую программу."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The graphics renderer could not be initialized. Check that your GPU drivers are up to date."
 msgstr "Не удалось инициализировать графический рендерер. Проверьте, что драйверы видеокарты обновлены."
 
@@ -1351,6 +1360,14 @@ msgstr ""
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "Required modules failed to load."
 msgstr "Не удалось загрузить необходимые модули."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid ""
+"The file of the recorded inputs cannot be used:\n"
+"%1\n"
+"\n"
+"%2"
+msgstr "Не удаётся использовать файл записанного ввода:\n%1\n\n%2"
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "This game has no usable executable (ExeFS).\n\nIf this copy requires an update, add its folder in Settings > Game directories, then enable the update in the game's details. If an update is already enabled, check that its files are complete and readable.\n\nGame: %1"
@@ -2532,6 +2549,18 @@ msgid "NXEmu - Exit"
 msgstr "NXEmu - Выход"
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"The replay of the inputs stopped:\n"
+"%1"
+msgstr "Воспроизведение ввода остановлено:\n%1"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"The recording of the inputs stopped:\n"
+"%1"
+msgstr "Запись ввода остановлена:\n%1"
+
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Follows the accuracy chosen in the settings."
 msgstr "Следует точности, выбранной в настройках."
 
@@ -2841,6 +2870,14 @@ msgid "Press %1 to show the interface"
 msgstr "Нажмите %1, чтобы показать интерфейс"
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid "Replaying inputs"
+msgstr "Воспроизведение ввода"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Recording inputs"
+msgstr "Запись ввода"
+
+#: src/nxemu/ui/views/main_window.cpp
 #: src/nxemu/ui/views/performance_overlay.cpp
 msgid "Building: %n shader"
 msgid_plural "Building: %n shaders"
@@ -2855,6 +2892,68 @@ msgstr "Без ограничения, вывод по настройке VSync"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "NXEmu - Stop Emulation"
 msgstr "NXEmu - Остановить эмуляцию"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No recorded inputs for this game"
+msgstr "Для этой игры нет записанного ввода"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Choose a file..."
+msgstr "Выбрать файл..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open recordings folder"
+msgstr "Открыть папку с записями"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Start and record inputs"
+msgstr "Запустить и записать ввод"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Restart and record inputs"
+msgstr "Перезапустить и записать ввод"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Start and replay inputs"
+msgstr "Запустить и воспроизвести ввод"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Record inputs"
+msgstr "Записать ввод"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Replay inputs"
+msgstr "Воспроизвести ввод"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The game goes back to where this recording began."
+msgstr "Игра вернётся к моменту, с которого началась эта запись."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Restarts the game, as this recording began with it."
+msgstr "Перезапускает игру, так как эта запись началась вместе с ней."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Replay these inputs?\n"
+"\n"
+"The game goes back to where the recording began. What you did since your last save will be lost."
+msgstr ""
+"Воспроизвести этот ввод?\n"
+"\n"
+"Игра вернётся к моменту, с которого началась запись. Всё, что вы сделали после последнего сохранения, будет потеряно."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Stop the replay"
+msgstr "Остановить воспроизведение"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Stop the recording"
+msgstr "Остановить запись"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Recorded inputs"
+msgstr "Записанный ввод"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid ""

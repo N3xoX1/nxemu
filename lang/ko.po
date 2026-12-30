@@ -100,6 +100,7 @@ msgstr "고급"
 #: src/nxemu/ui/assets/directories_dialog.rml
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/assets/profiles_dialog.rml
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Debug"
 msgstr "디버그"
 
@@ -1329,6 +1330,14 @@ msgid "Stop the current game before importing shaders."
 msgstr "셰이더를 가져오기 전에 현재 게임을 중지하세요."
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game has ended."
+msgstr "게임이 종료되었습니다."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game started another program."
+msgstr "게임이 다른 프로그램을 시작했습니다."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "Required modules failed to reload after stopping the game."
 msgstr "게임을 중지한 후 필수 모듈을 다시 로드할 수 없습니다."
 
@@ -1347,6 +1356,14 @@ msgstr ""
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "Required modules failed to load."
 msgstr "필수 모듈을 로드할 수 없습니다."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid ""
+"The file of the recorded inputs cannot be used:\n"
+"%1\n"
+"\n"
+"%2"
+msgstr "기록된 입력 파일을 사용할 수 없습니다:\n%1\n\n%2"
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The graphics renderer could not be initialized. Check that your GPU drivers are up to date."
@@ -2516,6 +2533,18 @@ msgid "NXEmu - Exit"
 msgstr "NXEmu - 종료"
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"The replay of the inputs stopped:\n"
+"%1"
+msgstr "입력 재생이 중지되었습니다:\n%1"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"The recording of the inputs stopped:\n"
+"%1"
+msgstr "입력 기록이 중지되었습니다:\n%1"
+
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Follows the accuracy chosen in the settings."
 msgstr "설정에서 선택한 정확도를 따릅니다."
 
@@ -2823,6 +2852,14 @@ msgid "Press %1 to show the interface"
 msgstr "%1 키를 눌러 인터페이스를 표시합니다"
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid "Replaying inputs"
+msgstr "입력 재생 중"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Recording inputs"
+msgstr "입력 기록 중"
+
+#: src/nxemu/ui/views/main_window.cpp
 #: src/nxemu/ui/views/performance_overlay.cpp
 msgid "Building: %n shader"
 msgid_plural "Building: %n shaders"
@@ -2835,6 +2872,68 @@ msgstr "제한 없음, VSync 설정에 따라 표시"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "NXEmu - Stop Emulation"
 msgstr "NXEmu - 에뮬레이션 중지"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No recorded inputs for this game"
+msgstr "이 게임의 기록된 입력이 없습니다"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Choose a file..."
+msgstr "파일 선택..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open recordings folder"
+msgstr "기록 폴더 열기"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Start and record inputs"
+msgstr "시작하고 입력 기록"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Restart and record inputs"
+msgstr "다시 시작하고 입력 기록"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Start and replay inputs"
+msgstr "시작하고 입력 재생"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Record inputs"
+msgstr "입력 기록"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Replay inputs"
+msgstr "입력 재생"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The game goes back to where this recording began."
+msgstr "이 기록이 시작된 지점으로 게임이 돌아갑니다."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Restarts the game, as this recording began with it."
+msgstr "이 기록은 게임 시작부터 기록되었으므로 게임을 다시 시작합니다."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Replay these inputs?\n"
+"\n"
+"The game goes back to where the recording began. What you did since your last save will be lost."
+msgstr ""
+"이 입력을 재생하시겠습니까?\n"
+"\n"
+"기록이 시작된 지점으로 게임이 돌아갑니다. 마지막으로 저장한 이후의 진행 상황은 사라집니다."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Stop the replay"
+msgstr "재생 중지"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Stop the recording"
+msgstr "기록 중지"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Recorded inputs"
+msgstr "기록된 입력"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid ""

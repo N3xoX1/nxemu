@@ -1742,6 +1742,14 @@ msgid "Stop the current game before importing shaders."
 msgstr ""
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game has ended."
+msgstr ""
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game started another program."
+msgstr ""
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The graphics renderer could not be initialized. Check that your GPU drivers are up to date."
 msgstr ""
 
@@ -1765,6 +1773,14 @@ msgstr ""
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "Required modules failed to load."
+msgstr ""
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid ""
+"The file of the recorded inputs cannot be used:\n"
+"%1\n"
+"\n"
+"%2"
 msgstr ""
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
@@ -3099,6 +3115,26 @@ msgid "GPU · Capture interrupted, check the log"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"The replay of the inputs stopped:\n"
+"%1"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"The recording of the inputs stopped:\n"
+"%1"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Recording inputs"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Replaying inputs"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
 msgid "The state of the game could not be saved."
 msgstr ""
@@ -3276,6 +3312,22 @@ msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "&Stop"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Record inputs"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Stop the replay"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Stop the recording"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Restart and record inputs"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
@@ -3471,6 +3523,10 @@ msgid "Copy File Path"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid "Start and record inputs"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
 msgid "No cheats for this game build"
 msgstr ""
 
@@ -3539,6 +3595,45 @@ msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "NXEmu - Stop Emulation"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The game goes back to where this recording began."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Restarts the game, as this recording began with it."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No recorded inputs for this game"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Choose a file..."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open recordings folder"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Start and replay inputs"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Replay inputs"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Replay these inputs?\n"
+"\n"
+"The game goes back to where the recording began. What you did since your last save will be lost."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Recorded inputs"
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp

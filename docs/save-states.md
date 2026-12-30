@@ -107,6 +107,11 @@ States are for a short time: the normal saves of the game are the ones to keep.
 If a load fails after step 2, the game cannot go on. The user can load another state, or restart it. No
 state can be saved until then (`KProcess::IsWaitingForState`): it would hold no game.
 
+## Recorded inputs
+
+A state keeps the place in the inputs that are recorded or replayed ([input-movies.md](input-movies.md)), and a
+recording can begin with a state.
+
 ## The save data of the game
 
 The files that the game writes with its own save are not in a state: a load does not bring back an

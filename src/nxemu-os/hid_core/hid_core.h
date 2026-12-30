@@ -14,6 +14,10 @@ namespace Core::HID {
 class EmulatedController;
 } // namespace Core::HID
 
+namespace Core::HID::Movie {
+class MovieInput;
+} // namespace Core::HID::Movie
+
 namespace Core::HID {
 
 class HIDCore {
@@ -32,6 +36,9 @@ public:
 
     /// The input module, read for the console, keyboard and mouse state
     IInput& Input() const;
+
+    /// Records and plays back what the emulated console gets from the input module
+    Movie::MovieInput& MovieInput() const;
 
     void SetSupportedStyleTag(NpadStyleTag style_tag);
     NpadStyleTag GetSupportedStyleTag() const;
@@ -58,7 +65,7 @@ public:
     static constexpr std::size_t available_controllers{10};
 
 private:
-    IInput& input;
+    std::unique_ptr<Movie::MovieInput> input;
     std::unique_ptr<EmulatedController> player_1;
     std::unique_ptr<EmulatedController> player_2;
     std::unique_ptr<EmulatedController> player_3;

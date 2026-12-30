@@ -100,6 +100,7 @@ msgstr "Avanzado"
 #: src/nxemu/ui/assets/directories_dialog.rml
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/assets/profiles_dialog.rml
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Debug"
 msgstr "Depuración"
 
@@ -1329,6 +1330,14 @@ msgid "Stop the current game before importing shaders."
 msgstr "Detén el juego actual antes de importar shaders."
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game has ended."
+msgstr "El juego ha terminado."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game started another program."
+msgstr "El juego ha iniciado otro programa."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "Required modules failed to reload after stopping the game."
 msgstr "No se pudieron recargar los módulos necesarios tras detener el juego."
 
@@ -1347,6 +1356,14 @@ msgstr ""
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "Required modules failed to load."
 msgstr "No se pudieron cargar los módulos necesarios."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid ""
+"The file of the recorded inputs cannot be used:\n"
+"%1\n"
+"\n"
+"%2"
+msgstr "No se puede usar el archivo de entradas grabadas:\n%1\n\n%2"
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The graphics renderer could not be initialized. Check that your GPU drivers are up to date."
@@ -2524,6 +2541,18 @@ msgid "NXEmu - Exit"
 msgstr "NXEmu - Salir"
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"The replay of the inputs stopped:\n"
+"%1"
+msgstr "La reproducción de las entradas se ha detenido:\n%1"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"The recording of the inputs stopped:\n"
+"%1"
+msgstr "La grabación de las entradas se ha detenido:\n%1"
+
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Follows the accuracy chosen in the settings."
 msgstr "Sigue la precisión elegida en los ajustes."
 
@@ -2832,6 +2861,14 @@ msgid "Press %1 to show the interface"
 msgstr "Pulsa %1 para mostrar la interfaz"
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid "Replaying inputs"
+msgstr "Reproduciendo las entradas"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Recording inputs"
+msgstr "Grabando las entradas"
+
+#: src/nxemu/ui/views/main_window.cpp
 #: src/nxemu/ui/views/performance_overlay.cpp
 msgid "Building: %n shader"
 msgid_plural "Building: %n shaders"
@@ -2845,6 +2882,68 @@ msgstr "Sin límite, se muestra según el ajuste de VSync"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "NXEmu - Stop Emulation"
 msgstr "NXEmu - Detener emulación"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No recorded inputs for this game"
+msgstr "No hay entradas grabadas para este juego"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Choose a file..."
+msgstr "Elegir un archivo..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open recordings folder"
+msgstr "Abrir la carpeta de grabaciones"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Start and record inputs"
+msgstr "Iniciar y grabar las entradas"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Restart and record inputs"
+msgstr "Reiniciar y grabar las entradas"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Start and replay inputs"
+msgstr "Iniciar y reproducir las entradas"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Record inputs"
+msgstr "Grabar las entradas"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Replay inputs"
+msgstr "Reproducir las entradas"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The game goes back to where this recording began."
+msgstr "El juego vuelve al punto donde empezó esta grabación."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Restarts the game, as this recording began with it."
+msgstr "Reinicia el juego, porque esta grabación empezó con él."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Replay these inputs?\n"
+"\n"
+"The game goes back to where the recording began. What you did since your last save will be lost."
+msgstr ""
+"¿Reproducir estas entradas?\n"
+"\n"
+"El juego vuelve al punto donde empezó la grabación. Se perderá lo que hayas hecho desde la última vez que guardaste."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Stop the replay"
+msgstr "Detener la reproducción"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Stop the recording"
+msgstr "Detener la grabación"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Recorded inputs"
+msgstr "Entradas grabadas"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid ""

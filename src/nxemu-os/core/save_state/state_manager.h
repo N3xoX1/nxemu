@@ -36,6 +36,7 @@ private:
     void SerializeHeader(Common::StateArchive & ar);
     void SerializeKernel(Common::StateArchive & ar);
     void SerializeTime(Common::StateArchive & ar);
+    void SerializeInputMovie(Common::StateArchive & ar);
     void SerializeSaveData(Common::StateArchive & ar);
 
     Core::System & m_system;

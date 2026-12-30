@@ -11,9 +11,11 @@
 #include <nxemu-module-spec/input.h>
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/video.h>
+#include <utility>
 #include <nxemu/ui/host/sdl_input.h>
 #include <nxemu/ui/host/ui_notification.h>
 #include <nxemu/ui/i18n/translation.h>
+#include <nxemu/ui/library/input_recordings.h>
 #include <utility>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <yuzu_common/fs/fs_util.h>
@@ -70,14 +72,15 @@ void EmulatorSession::FlushSettings()
     }
 }
 
-bool EmulatorSession::LoadGame(const std::string & path, int32_t programIndex)
+bool EmulatorSession::LoadGame(const std::string & path, int32_t programIndex, InputMovie movie)
 {
     if (IsRunning())
     {
         ReportError(Tr("Stop the current game before opening another one."));
         return false;
     }
-    return LoadProgram(path, programIndex, -1, ApplicationLaunchType::FrontendInitiated, {});
+    m_inputMovie = InputMovieMode::None;
+    return LoadProgram(path, programIndex, -1, ApplicationLaunchType::FrontendInitiated, {}, std::move(movie));
 }
 
 bool EmulatorSession::ImportShaders(const std::string & path, const std::string & file)
@@ -97,8 +100,68 @@ bool EmulatorSession::ImportShaders(const std::string & path, const std::string 
     return true;
 }
 
+void EmulatorSession::StopInputMovie()
+{
+    if (m_inputMovie == InputMovieMode::None)
+    {
+        return;
+    }
+    IOperatingSystem & os = m_modules.Modules().OperatingSystem();
+    os.StopInputMovie();
+    InputMovieStatus status{};
+    os.GetInputMovieStatus(status);
+    const InputMovieMode mode = std::exchange(m_inputMovie, InputMovieMode::None);
+    if (status.error[0] != '\0' && m_listener != nullptr)
+    {
+        m_listener->OnInputMovieEnded(mode, status.error);
+    }
+}
+
+void EmulatorSession::UpdateInputMovie()
+{
+    if (m_inputMovie == InputMovieMode::None || m_modules.IsLaunching() || !IsRunning() || m_stateWork != StateWork::None)
+    {
+        return;
+    }
+    InputMovieStatus status{};
+    m_modules.Modules().OperatingSystem().GetInputMovieStatus(status);
+    if (status.mode == m_inputMovie)
+    {
+        if (status.waits_for_state && CurrentPhase() == Phase::Running)
+        {
+            ReplayInputs(m_inputMoviePath);
+        }
+        return;
+    }
+    const InputMovieMode mode = std::exchange(m_inputMovie, InputMovieMode::None);
+    // A game that starts another program gets a new console, without the movie.
+    const std::string error = status.finished ? std::string() : status.error[0] != '\0' ? status.error : Tr("The game started another program.");
+    if (m_listener != nullptr)
+    {
+        m_listener->OnInputMovieEnded(mode, error);
+    }
+}
+
+// When the game ends by itself. A replay that shows its last frame and has nothing more to press is complete: only
+// the time that the game took to end is different.
+void EmulatorSession::EndInputMovieWithGame()
+{
+    if (m_inputMovie != InputMovieMode::Play)
+    {
+        return;
+    }
+    InputMovieStatus status{};
+    m_modules.Modules().OperatingSystem().GetInputMovieStatus(status);
+    m_inputMovie = InputMovieMode::None;
+    if (m_listener != nullptr)
+    {
+        m_listener->OnInputMovieEnded(InputMovieMode::Play, status.can_end ? std::string() : status.error[0] != '\0' ? status.error : Tr("The game has ended."));
+    }
+}
+
 void EmulatorSession::Stop()
 {
+    m_inputMovie = InputMovieMode::None;
     if (m_modules.IsLaunching())
     {
         m_launchCancelled = true;
@@ -110,6 +173,7 @@ void EmulatorSession::Stop()
         return;
     }
     FinishStateWork();
+    m_inputMovie = InputMovieMode::None; // The work can have started one
     m_currentProgramIndex = 0;
     m_previousProgramIndex = -1;
     SettingsStore::GetInstance().SetBool(NXCoreSetting::EmulationRunning, false);
@@ -144,16 +208,39 @@ void EmulatorSession::StartStateWork(StateWork work, const std::filesystem::path
     m_stateWork = work;
     m_stateDone = false;
     m_stateError.clear();
-    m_stateThread = std::thread([this, work, file = Common::FS::PathToUTF8String(path)] {
-        char error[256] = {};
-        IOperatingSystem & os = m_modules.Modules().OperatingSystem();
-        const bool done = work == StateWork::Saving ? os.SaveState(file.c_str(), error, sizeof(error)) : os.LoadState(file.c_str(), error, sizeof(error));
-        if (!done)
-        {
-            m_stateError = error;
-        }
+    m_stateThread = std::thread([this, work, path] {
+        m_stateError = RunStateWork(work, path);
         m_stateDone = true;
     });
+}
+
+std::string EmulatorSession::RunStateWork(StateWork work, const std::filesystem::path & path)
+{
+    IOperatingSystem & os = m_modules.Modules().OperatingSystem();
+    char error[256] = {};
+    if (work == StateWork::Saving || work == StateWork::Loading)
+    {
+        const std::string file = Common::FS::PathToUTF8String(path);
+        const bool done = work == StateWork::Saving ? os.SaveState(file.c_str(), error, sizeof(error)) : os.LoadState(file.c_str(), error, sizeof(error));
+        return done ? std::string() : error;
+    }
+
+    const bool record = work == StateWork::StartingRecording;
+    const std::string movie = Common::FS::PathToUTF8String(path);
+    const std::string state = Common::FS::PathToUTF8String(InputRecordings::StateFile(path));
+    if (os.StartInputMovie(record ? InputMovieMode::Record : InputMovieMode::Play, movie.c_str(), error, sizeof(error)) &&
+        (record ? os.SaveState(state.c_str(), error, sizeof(error)) : os.LoadState(state.c_str(), error, sizeof(error))))
+    {
+        return {};
+    }
+    os.StopInputMovie();
+    if (record)
+    {
+        // It cannot be replayed without its state.
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+    }
+    return error;
 }
 
 void EmulatorSession::FinishStateWork()
@@ -165,9 +252,19 @@ void EmulatorSession::FinishStateWork()
     m_stateThread.join();
     m_stopAfterStateWork = false;
     const StateWork work = std::exchange(m_stateWork, StateWork::None);
+    const bool startsMovie = work == StateWork::StartingRecording || work == StateWork::StartingReplay;
+    const InputMovieMode movie = work == StateWork::StartingRecording ? InputMovieMode::Record : InputMovieMode::Play;
+    if (startsMovie)
+    {
+        m_inputMovie = m_stateError.empty() && IsRunning() ? movie : InputMovieMode::None;
+    }
     if (m_listener != nullptr)
     {
         m_listener->OnStateWorkFinished(work, m_stateError);
+        if (startsMovie && !m_stateError.empty())
+        {
+            m_listener->OnInputMovieEnded(movie, m_stateError);
+        }
     }
 }
 
@@ -230,6 +327,7 @@ void EmulatorSession::Update(bool releaseStoppedResources)
         return;
     }
     ProcessProgramEvents();
+    UpdateInputMovie();
     if (m_importingShaders && IsRunning() &&
         SettingsStore::GetInstance().GetInt(NXCoreSetting::GpuInitializationState) == static_cast<int32_t>(GpuInitializationState::Finished))
     {
@@ -300,7 +398,7 @@ void EmulatorSession::SetViewportSize(uint32_t width, uint32_t height)
 }
 
 bool EmulatorSession::LoadProgram(const std::string & path, int32_t programIndex, int32_t previousProgramIndex,
-                                  ApplicationLaunchType launchType, const UserChannel & userChannel)
+                                  ApplicationLaunchType launchType, const UserChannel & userChannel, InputMovie movie)
 {
     const std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
     std::error_code error;
@@ -338,7 +436,7 @@ bool EmulatorSession::LoadProgram(const std::string & path, int32_t programIndex
         SettingsStore::GetInstance().SetString(NXCoreSetting::GameTitleId, titleId);
     }
     m_ownsGameTitle = true;
-    m_pendingLaunch = PendingLaunch{path, programId, programIndex, previousProgramIndex, launchType, userChannel, started};
+    m_pendingLaunch = PendingLaunch{path, programId, programIndex, previousProgramIndex, launchType, userChannel, std::move(movie), started, {}};
     m_launchCancelled = false;
     m_notification.BindWindow(m_window);
     // Until FinishLaunch has started the renderer, which can crash in the graphics driver.
@@ -359,8 +457,17 @@ bool EmulatorSession::LoadProgram(const std::string & path, int32_t programIndex
 bool EmulatorSession::PrepareLaunch(void * userData)
 {
     EmulatorSession & session = *static_cast<EmulatorSession *>(userData);
-    const PendingLaunch & launch = session.m_pendingLaunch;
+    PendingLaunch & launch = session.m_pendingLaunch;
     ISystemModules & modules = session.m_modules.Modules();
+    if (launch.movie.mode != InputMovieMode::None)
+    {
+        char error[256]{};
+        if (!modules.OperatingSystem().StartInputMovie(launch.movie.mode, launch.movie.path.c_str(), error, sizeof(error)))
+        {
+            launch.error = Tr("The file of the recorded inputs cannot be used:\n%1\n\n%2", {launch.movie.path, error});
+            return false;
+        }
+    }
     for (const std::vector<uint8_t> & entry : launch.userChannel)
     {
         modules.OperatingSystem().PushUserChannelEntry(entry.data(), static_cast<uint32_t>(entry.size()));
@@ -380,7 +487,7 @@ void EmulatorSession::FinishLaunch()
     LOG_INFO(Frontend, "Game launch: prepared in {} ms", std::chrono::duration_cast<std::chrono::milliseconds>(preparedAt - launch.started).count());
     if (m_launchCancelled || !prepared)
     {
-        AbortLaunch(m_launchCancelled ? std::string() : LoadFailureMessage(launch.path));
+        AbortLaunch(m_launchCancelled ? std::string() : !launch.error.empty() ? launch.error : LoadFailureMessage(launch.path));
         return;
     }
 
@@ -405,6 +512,11 @@ void EmulatorSession::FinishLaunch()
              std::chrono::duration_cast<std::chrono::milliseconds>(loaded - launch.started).count());
     m_currentProgramIndex = launch.programIndex;
     m_previousProgramIndex = launch.previousProgramIndex;
+    if (launch.movie.mode != InputMovieMode::None)
+    {
+        m_inputMovie = launch.movie.mode;
+        m_inputMoviePath = Common::FS::ToU8String(launch.movie.path);
+    }
     if (m_listener != nullptr)
     {
         m_listener->OnGameStarted(launch.path);
@@ -551,15 +663,16 @@ void EmulatorSession::ProcessProgramEvents()
         const std::string path = SettingsStore::GetInstance().GetString(NXCoreSetting::GameFile);
         if (event.type == ProgramEvent::Type::Execute)
         {
-            LoadProgram(path, static_cast<int32_t>(event.index), m_currentProgramIndex, ApplicationLaunchType::ApplicationInitiated, event.userChannel);
+            LoadProgram(path, static_cast<int32_t>(event.index), m_currentProgramIndex, ApplicationLaunchType::ApplicationInitiated, event.userChannel, {});
         }
         else if (m_currentProgramIndex != 0)
         {
             const int32_t previous = m_previousProgramIndex >= 0 ? m_previousProgramIndex : 0;
-            LoadProgram(path, previous, m_currentProgramIndex, ApplicationLaunchType::ApplicationInitiated, {});
+            LoadProgram(path, previous, m_currentProgramIndex, ApplicationLaunchType::ApplicationInitiated, {}, {});
         }
         else
         {
+            EndInputMovieWithGame();
             Stop();
         }
     }

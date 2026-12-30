@@ -44,6 +44,8 @@ To train new profiles, build the instrumented modules, play each game long enoug
 ./src/script/build_windows.ps1 Release build/windows-x64-ninja -DNXEMU_PGO=USE -DNXEMU_PGO_DIR=build/windows-x64-ninja/pgo
 ```
 
+Inputs that were recorded once can replace playing by hand, see [recorded inputs](docs/input-movies.md).
+
 Linking GENERATE again resets the profiles, so keep a copy of trained ones.
 To publish them, pack the `.pgd` files with `cmake -E tar cJf windows-x64.tar.xz nxemu-cpu.pgd nxemu-video.pgd nxemu-os.pgd`,
 attach the archive to a new release of [nxemu_pgo](https://github.com/N3xoX1/nxemu_pgo), and update the URL and SHA256 in `src/cmake/modules/nxemu_pgo.cmake`.

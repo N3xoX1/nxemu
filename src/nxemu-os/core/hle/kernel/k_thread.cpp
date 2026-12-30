@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "common/bit_util.h"
+#include "common/random_seed.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
 #include "yuzu_common/common_funcs.h"
@@ -26,7 +27,6 @@
 #include "core/hle/kernel/k_resource_limit.h"
 #include "core/hle/kernel/k_scheduler.h"
 #include "core/hle/kernel/k_scoped_scheduler_lock_and_sleep.h"
-#include "core/hle/kernel/k_system_control.h"
 #include "core/hle/kernel/k_thread.h"
 #include "core/hle/kernel/k_thread_queue.h"
 #include "core/hle/kernel/k_worker_task_manager.h"
@@ -59,7 +59,7 @@ static void ResetThreadContext64(CpuThreadContext & ctx, uint64_t stack_top, uin
 {
     ctx = {};
     ctx.r[0] = arg;
-    ctx.r[18] = Kernel::KSystemControl::GenerateRandomU64() | 1;
+    ctx.r[18] = Common::RandomU64(Common::RandomUse::ThreadContext) | 1;
     ctx.pc = entry_point;
     ctx.sp = stack_top;
     ctx.fpcr = 0;

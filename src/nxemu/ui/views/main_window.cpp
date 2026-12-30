@@ -483,7 +483,7 @@ bool MainWindow::Create()
     return true;
 }
 
-void MainWindow::OpenGame(const std::string & path, int32_t programIndex)
+void MainWindow::OpenGame(const std::string & path, int32_t programIndex, InputMovie movie)
 {
     if(m_shaderProfileDialog && m_shaderProfileDialog->Busy())return;
     if (m_shaderImportDialog && m_shaderImportDialog->Busy())
@@ -492,6 +492,7 @@ void MainWindow::OpenGame(const std::string & path, int32_t programIndex)
     }
     m_pendingGame = path;
     m_pendingProgramIndex = programIndex;
+    m_pendingMovie = std::move(movie);
     m_launchReady = false;
     m_menuDirty = true;
 }
@@ -986,6 +987,20 @@ void MainWindow::OnSessionError(const std::string & message)
     g_notify->DisplayError(message.c_str(), "NXEmu");
 }
 
+void MainWindow::OnInputMovieEnded(InputMovieMode mode, const std::string & error)
+{
+    m_menuDirty = true;
+    if (mode == InputMovieMode::Play && m_launchOptions.stopAfterReplay)
+    {
+        m_session.Stop();
+    }
+    if (!error.empty())
+    {
+        OnSessionError(mode == InputMovieMode::Play ? Tr("The replay of the inputs stopped:\n%1", {error})
+                                                    : Tr("The recording of the inputs stopped:\n%1", {error}));
+    }
+}
+
 void MainWindow::OnShaderImportFinished(const std::string & error)
 {
     m_menuDirty = true;
@@ -996,6 +1011,12 @@ void MainWindow::OnStateWorkFinished(EmulatorSession::StateWork work, const std:
 {
     const bool saved = work == EmulatorSession::StateWork::Saving;
     m_menuDirty = true;
+    if (work == EmulatorSession::StateWork::StartingRecording || work == EmulatorSession::StateWork::StartingReplay)
+    {
+        const std::string started = work == EmulatorSession::StateWork::StartingRecording ? Tr("Recording inputs") : Tr("Replaying inputs");
+        ShowGameMessage(error.empty() ? started : std::string(), kGameMessageMs);
+        return;
+    }
     if (!error.empty())
     {
         ShowGameMessage({});
@@ -1128,7 +1149,7 @@ void MainWindow::RunPendingWork()
         const int32_t programIndex = m_pendingProgramIndex;
         m_pendingProgramIndex = 0;
         m_firmwareOfferedFor.clear();
-        m_session.LoadGame(path, programIndex);
+        m_session.LoadGame(path, programIndex, std::exchange(m_pendingMovie, {}));
     }
 }
 
@@ -1238,16 +1259,17 @@ void MainWindow::Run(Action action)
             OpenGameFolder(action, m_session.Modules().OperatingSystem().GetProgramId());
         }
         break;
-    case Action::Restart:
-        if (m_session.IsValid() && m_session.IsRunning())
-        {
-            const std::string path = SettingsStore::GetInstance().GetString(NXCoreSetting::GameFile);
-            if (!path.empty() && ConfirmStop(Tr("Restart")))
-            {
-                m_session.Stop();
-                OpenGame(path);
-            }
-        }
+    case Action::Restart: RestartGame(); break;
+    case Action::RecordInputs: RecordInputs(); break;
+    case Action::RestartAndRecordInputs: PlayInputs(false, InputMovieMode::Record, InputRecordings::NewFile(m_playingProgram)); break;
+    case Action::RecordMenuGameInputs: PlayInputs(true, InputMovieMode::Record, InputRecordings::NewFile(m_menuGameProgram)); break;
+    case Action::ReplayInputsFile: ReplayInputsFile(false); break;
+    case Action::ReplayMenuGameInputsFile: ReplayInputsFile(true); break;
+    case Action::OpenInputsDirectory: OpenGameFolder(action, m_playingProgram); break;
+    case Action::OpenMenuGameInputsDirectory: OpenGameFolder(action, m_menuGameProgram); break;
+    case Action::StopInputMovie:
+        m_session.StopInputMovie();
+        m_menuDirty = true;
         break;
     case Action::ToggleCheatsButton:
         uiSettings.showCheatsButton = !uiSettings.showCheatsButton;
@@ -1642,6 +1664,17 @@ void MainWindow::Run(Action action)
             ToggleAddOn(static_cast<size_t>(addOn));
             break;
         }
+        if (action >= Action::RecordingFirst)
+        {
+            const bool menuGame = action >= Action::MenuGameRecordingFirst;
+            const std::vector<InputRecordings::Entry> & recordings = menuGame ? m_menuGameRecordings : m_recordings;
+            const size_t index = static_cast<size_t>(static_cast<int>(action) - static_cast<int>(menuGame ? Action::MenuGameRecordingFirst : Action::RecordingFirst));
+            if (index < recordings.size())
+            {
+                PlayInputs(menuGame, InputMovieMode::Play, recordings[index].path);
+            }
+            break;
+        }
         if (action >= Action::RecentStateFirst)
         {
             LoadState(static_cast<size_t>(static_cast<int>(action) - static_cast<int>(Action::RecentStateFirst)));
@@ -1892,6 +1925,13 @@ void MainWindow::RebuildMenu()
     emulation.push_back(action(Action::QuickSave, Tr("Quick save"), canUseStates));
     emulation.push_back(action(Action::QuickLoad, Tr("Quick load"), canUseStates && !m_states.empty()));
     emulation.push_back(std::move(states));
+    emulation.push_back(MenuItem::Separator());
+
+    const InputMovieMode movie = m_session.CurrentInputMovie();
+    emulation.push_back(movie == InputMovieMode::None ? action(Action::RecordInputs, Tr("Record inputs"), canUseStates)
+                                                      : action(Action::StopInputMovie, movie == InputMovieMode::Play ? Tr("Stop the replay") : Tr("Stop the recording")));
+    emulation.push_back(action(Action::RestartAndRecordInputs, Tr("Restart and record inputs"), playing));
+    emulation.push_back(ReplayMenu(false, canUseStates));
     emulation.push_back(MenuItem::Separator());
 
     MenuItem cheats = MenuItem::Submenu(Tr("Cheats"), CheatMenuItems(true));
@@ -2709,6 +2749,7 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
     const uint64_t id = m_games[index].programId;
     std::error_code error;
     const bool cacheExists = id != 0 && std::filesystem::is_directory(GameCache::Directory(Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir), id), error);
+    m_menuGameProgram = id;
     const std::string saveDirectory = SaveDirectory(id);
     const bool canChangeSaves = !m_session.IsRunning() && m_pendingGame.empty();
     std::vector<MenuItem> saves = {
@@ -2734,7 +2775,7 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
                                              mark && info.shared ? Tr("Console") : std::string(), canChangeSaves));
         }
     }
-    const std::vector<MenuItem> items = {
+    std::vector<MenuItem> items = {
         MenuItem::Action(static_cast<int>(Action::StartMenuGame), Tr("Start Game"),{},!m_shaderProfileDialog->Busy()),
         MenuItem::Action(static_cast<int>(Action::ConfigureMenuGame), Tr("Configure"), {}, m_settingsContext.CanConfigure(id)),
         MenuItem::Action(static_cast<int>(Action::ToggleGameDetails), uiSettings.showGameDetails ? Tr("Hide details") : Tr("Show details")),
@@ -2752,6 +2793,13 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
         MenuItem::Action(static_cast<int>(Action::OpenMenuGameDirectory), Tr("Open Containing Folder")),
         MenuItem::Action(static_cast<int>(Action::CopyMenuGamePath), Tr("Copy File Path")),
     };
+    if (SettingsStore::GetInstance().DebugSettingsEnabled())
+    {
+        items.push_back(MenuItem::Separator());
+        const bool canStart = id != 0 && !m_shaderProfileDialog->Busy();
+        items.push_back(MenuItem::Action(static_cast<int>(Action::RecordMenuGameInputs), Tr("Start and record inputs"), {}, canStart));
+        items.push_back(ReplayMenu(true, canStart));
+    }
     if (m_gameMenuPoint)
     {
         m_gameMenu->ShowAt(items, *m_gameMenuPoint);
@@ -3161,6 +3209,10 @@ void MainWindow::OpenGameFolder(Action action, uint64_t programId)
         break;
     case Action::OpenSelectedModDirectory:
         directory = GameDetailsReader::ModDirectory(programId);
+        break;
+    case Action::OpenInputsDirectory:
+    case Action::OpenMenuGameInputsDirectory:
+        directory = Common::FS::PathToUTF8String(InputRecordings::Directory(programId));
         break;
     default:
         return;
@@ -3785,6 +3837,10 @@ void MainWindow::UpdateStatusText()
         {
             status += "<span class=\"status-paused\">" + encode(Tr("Paused")) + "</span>";
         }
+        if (const InputMovieMode movie = m_session.CurrentInputMovie(); movie != InputMovieMode::None)
+        {
+            status += "<span class=\"status-paused\">" + encode(movie == InputMovieMode::Play ? Tr("Replaying inputs") : Tr("Recording inputs")) + "</span>";
+        }
         // The background shaders show their own count, which includes these builds.
         const uint32_t shaders = m_shaderProgressText.empty() ? m_session.Modules().Video().ShadersBuilding() : 0;
         if (shaders > 0)
@@ -3846,6 +3902,87 @@ void MainWindow::StopGame()
     else if (m_session.IsRunning() && (m_session.ImportingShaders() || ConfirmStop(Tr("NXEmu - Stop Emulation"))))
     {
         m_session.StopAfterStateWork();
+    }
+}
+
+void MainWindow::RestartGame(InputMovie movie)
+{
+    const std::string path = SettingsStore::GetInstance().GetString(NXCoreSetting::GameFile);
+    if (m_session.IsValid() && m_session.IsRunning() && !path.empty() && ConfirmStop(Tr("Restart")))
+    {
+        m_session.Stop();
+        OpenGame(path, 0, std::move(movie));
+    }
+}
+
+MenuItem MainWindow::ReplayMenu(bool menuGame, bool enabled)
+{
+    std::vector<InputRecordings::Entry> & recordings = menuGame ? m_menuGameRecordings : m_recordings;
+    recordings = enabled ? InputRecordings::List(menuGame ? m_menuGameProgram : m_playingProgram) : std::vector<InputRecordings::Entry>();
+    std::vector<MenuItem> items;
+    const int first = static_cast<int>(menuGame ? Action::MenuGameRecordingFirst : Action::RecordingFirst);
+    for (size_t i = 0; i < recordings.size(); i++)
+    {
+        items.push_back(MenuItem::Action(first + static_cast<int>(i), std::to_string(i + 1) + "  " + recordings[i].name));
+        if (!menuGame)
+        {
+            items.back().hint = recordings[i].hasState ? Tr("The game goes back to where this recording began.") : Tr("Restarts the game, as this recording began with it.");
+        }
+    }
+    if (items.empty())
+    {
+        items.push_back(MenuItem::Heading(Tr("No recorded inputs for this game")));
+    }
+    items.push_back(MenuItem::Separator());
+    items.push_back(MenuItem::Action(static_cast<int>(menuGame ? Action::ReplayMenuGameInputsFile : Action::ReplayInputsFile), Tr("Choose a file..."), {}, enabled));
+    items.push_back(MenuItem::Action(static_cast<int>(menuGame ? Action::OpenMenuGameInputsDirectory : Action::OpenInputsDirectory), Tr("Open recordings folder"), {}, enabled));
+    MenuItem menu = MenuItem::Submenu(menuGame ? Tr("Start and replay inputs") : Tr("Replay inputs"), std::move(items));
+    menu.enabled = enabled;
+    return menu;
+}
+
+void MainWindow::PlayInputs(bool menuGame, InputMovieMode mode, const std::filesystem::path & file)
+{
+    InputMovie movie{mode, Common::FS::PathToUTF8String(file)};
+    if (menuGame)
+    {
+        OpenGame(m_menuGame, 0, std::move(movie));
+        return;
+    }
+    std::error_code error;
+    if (mode != InputMovieMode::Play || !std::filesystem::exists(InputRecordings::StateFile(file), error))
+    {
+        RestartGame(std::move(movie));
+        return;
+    }
+    const std::string question = Tr("Replay these inputs?\n\nThe game goes back to where the recording began. What you did since your last save will be lost.");
+    if (CanUseStates() && g_notify->Query(question.c_str(), Tr("Replay inputs").c_str()) == NotificationResponse::Yes)
+    {
+        ShowGameMessage(Tr("Loading the state..."));
+        m_session.ReplayInputs(file);
+    }
+}
+
+void MainWindow::RecordInputs()
+{
+    if (CanUseStates())
+    {
+        ShowGameMessage(Tr("Saving the state..."));
+        m_session.RecordInputs(InputRecordings::NewFile(m_playingProgram));
+    }
+}
+
+void MainWindow::ReplayInputsFile(bool menuGame)
+{
+    const std::filesystem::path folder = InputRecordings::Directory(menuGame ? m_menuGameProgram : m_playingProgram);
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    const std::string directory = Common::FS::PathToUTF8String(folder);
+    const std::string filter = FileFilter({{Tr("Recorded inputs"), "*.nxmovie"}});
+    Path chosen;
+    if (FileSelect(m_window.NativeHandle(), directory.c_str(), filter.c_str(), true, chosen))
+    {
+        PlayInputs(menuGame, InputMovieMode::Play, Common::FS::ToU8String(static_cast<const char *>(chosen)));
     }
 }
 

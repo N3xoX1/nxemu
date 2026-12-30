@@ -351,7 +351,7 @@ NvResult nvhost_ctrl_gpu::FlushL2(IoctlFlushL2& params) {
 
 NvResult nvhost_ctrl_gpu::GetGpuTime(IoctlGetGpuTime& params) {
     LOG_DEBUG(Service_NVDRV, "called");
-    params.gpu_time = static_cast<u64_le>(system.CoreTiming().GetGlobalTimeNs().count());
+    params.gpu_time = static_cast<u64_le>(system.CoreTiming().GetGameTimeNs().count());
     return NvResult::Success;
 }
 

@@ -4,22 +4,23 @@
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
 #include "hid_core/hid_util.h"
+#include "hid_core/movie/movie_input.h"
 #include "module_common/assert_format.h"
 
 namespace Core::HID {
 
 HIDCore::HIDCore(IInput& input_) :
-    input{input_},
-    player_1{std::make_unique<EmulatedController>(NpadIdType::Player1, input.Controller(0))},
-    player_2{std::make_unique<EmulatedController>(NpadIdType::Player2, input.Controller(1))},
-    player_3{std::make_unique<EmulatedController>(NpadIdType::Player3, input.Controller(2))},
-    player_4{std::make_unique<EmulatedController>(NpadIdType::Player4, input.Controller(3))},
-    player_5{std::make_unique<EmulatedController>(NpadIdType::Player5, input.Controller(4))},
-    player_6{std::make_unique<EmulatedController>(NpadIdType::Player6, input.Controller(5))},
-    player_7{std::make_unique<EmulatedController>(NpadIdType::Player7, input.Controller(6))},
-    player_8{std::make_unique<EmulatedController>(NpadIdType::Player8, input.Controller(7))},
-    other{std::make_unique<EmulatedController>(NpadIdType::Other, input.Controller(INPUT_PLAYER_OTHER))},
-    handheld{std::make_unique<EmulatedController>(NpadIdType::Handheld, input.Controller(INPUT_PLAYER_HANDHELD))}
+    input{std::make_unique<Movie::MovieInput>(input_, *this)},
+    player_1{std::make_unique<EmulatedController>(NpadIdType::Player1, input->Controller(0))},
+    player_2{std::make_unique<EmulatedController>(NpadIdType::Player2, input->Controller(1))},
+    player_3{std::make_unique<EmulatedController>(NpadIdType::Player3, input->Controller(2))},
+    player_4{std::make_unique<EmulatedController>(NpadIdType::Player4, input->Controller(3))},
+    player_5{std::make_unique<EmulatedController>(NpadIdType::Player5, input->Controller(4))},
+    player_6{std::make_unique<EmulatedController>(NpadIdType::Player6, input->Controller(5))},
+    player_7{std::make_unique<EmulatedController>(NpadIdType::Player7, input->Controller(6))},
+    player_8{std::make_unique<EmulatedController>(NpadIdType::Player8, input->Controller(7))},
+    other{std::make_unique<EmulatedController>(NpadIdType::Other, input->Controller(INPUT_PLAYER_OTHER))},
+    handheld{std::make_unique<EmulatedController>(NpadIdType::Handheld, input->Controller(INPUT_PLAYER_HANDHELD))}
 {
 }
 
@@ -84,7 +85,11 @@ const EmulatedController* HIDCore::GetEmulatedController(NpadIdType npad_id_type
     }
 }
 IInput& HIDCore::Input() const {
-    return input;
+    return *input;
+}
+
+Movie::MovieInput& HIDCore::MovieInput() const {
+    return *input;
 }
 
 EmulatedController* HIDCore::GetEmulatedControllerByIndex(std::size_t index) {

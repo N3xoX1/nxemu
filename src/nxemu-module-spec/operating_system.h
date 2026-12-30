@@ -455,6 +455,25 @@ struct CheatFileText
     const char * disabled; // names of the cheats saved as off, one per line
 };
 
+// A recording of what the player does, frame by frame (docs/input-movies.md)
+enum class InputMovieMode : uint32_t
+{
+    None,
+    Record,
+    Play,
+};
+
+struct InputMovieStatus
+{
+    InputMovieMode mode;
+    bool finished; // the last one was played to its end
+    bool can_end;  // the same, or it shows its last frame and has nothing more to press: the game may end now
+    bool waits_for_state; // it goes on when the state that it starts with is loaded
+    uint64_t frame;
+    uint64_t frame_count; // only while playing
+    char error[256];      // why the last one stopped before its end, for the user
+};
+
 nxinterface IOperatingSystem
 {
     virtual bool Initialize() = 0;
@@ -509,6 +528,13 @@ nxinterface IOperatingSystem
     // and writes the reason, for the user.
     virtual bool SaveState(const char * path_utf8, char * error, uint32_t error_size) = 0;
     virtual bool LoadState(const char * path_utf8, char * error, uint32_t error_size) = 0;
+    // Before the game is prepared, a movie begins with the game: it also sets the clock and the random numbers that
+    // the game starts with. While the game runs, it begins when the next state is saved (Record) or its state is
+    // loaded (Play).
+    // On failure returns false and writes the reason, for the user.
+    virtual bool StartInputMovie(InputMovieMode mode, const char * path_utf8, char * error, uint32_t error_size) = 0;
+    virtual void StopInputMovie() = 0;
+    virtual void GetInputMovieStatus(InputMovieStatus & status) const = 0;
 };
 
 EXPORT IOperatingSystem * CALL CreateOperatingSystem(ISystemModules & modules);

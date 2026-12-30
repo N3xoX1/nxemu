@@ -17,6 +17,13 @@
 
 class UiNotification;
 
+// Inputs to record or to replay from the start of a game
+struct InputMovie
+{
+    InputMovieMode mode = InputMovieMode::None;
+    std::string path;
+};
+
 class EmulatorSession final
 {
 public:
@@ -33,6 +40,8 @@ public:
         None,
         Saving,
         Loading,
+        StartingRecording, // saves the state that it begins with
+        StartingReplay,    // loads that state
     };
 
     class Listener
@@ -44,8 +53,11 @@ public:
         virtual void OnSessionError(const std::string & message) = 0;
         // An import session stopped; error is empty when the shaders were imported.
         virtual void OnShaderImportFinished(const std::string & error) = 0;
-        // error is empty when the state of the game was saved or loaded.
+        // error is empty when the state of the game was saved or loaded. When a movie could not start with
+        // one, OnInputMovieEnded follows.
         virtual void OnStateWorkFinished(StateWork work, const std::string & error) = 0;
+        // Recorded inputs were played to their end, or the recording or the replay stopped with an error.
+        virtual void OnInputMovieEnded(InputMovieMode mode, const std::string & error) = 0;
 
     protected:
         ~Listener() = default;
@@ -68,10 +80,15 @@ public:
     void FlushSettings();
     IRomInfo * CachedGameInfo(const std::string & path) const { return m_modules.CachedGameInfo(path.c_str()); }
 
-    bool LoadGame(const std::string & path, int32_t programIndex = 0);
+    bool LoadGame(const std::string & path, int32_t programIndex = 0, InputMovie movie = {});
     // Loads the game only to import a shader file into its cache and build it, then stops.
     bool ImportShaders(const std::string & path, const std::string & file);
     bool ImportingShaders() const { return m_importingShaders; }
+    InputMovieMode CurrentInputMovie() const { return m_inputMovie; }
+    void StopInputMovie();
+    // Records from now on, or goes back to where a recording of this kind began and replays it.
+    void RecordInputs(const std::filesystem::path & path) { StartStateWork(StateWork::StartingRecording, path); }
+    void ReplayInputs(const std::filesystem::path & path) { StartStateWork(StateWork::StartingReplay, path); }
     void Stop();
     void TogglePause();
     // Saves or loads the state of the game on another thread. The listener learns how it went.
@@ -123,18 +140,23 @@ private:
         int32_t previousProgramIndex = -1;
         ApplicationLaunchType launchType = ApplicationLaunchType::FrontendInitiated;
         UserChannel userChannel;
+        InputMovie movie;
         std::chrono::steady_clock::time_point started;
+        std::string error; // why it could not be prepared, when that is not the fault of the game
     };
 
     bool LoadProgram(const std::string & path, int32_t programIndex, int32_t previousProgramIndex,
-                     ApplicationLaunchType launchType, const UserChannel & userChannel);
+                     ApplicationLaunchType launchType, const UserChannel & userChannel, InputMovie movie);
     void StartStateWork(StateWork work, const std::filesystem::path & path);
+    std::string RunStateWork(StateWork work, const std::filesystem::path & path); // returns the error
     void FinishStateWork();
     void FinishLaunch();
     void AbortLaunch(const std::string & message);
     std::string LoadFailureMessage(const std::string & path) const;
     void ReleaseModules();
     void EndShaderImport();
+    void UpdateInputMovie();
+    void EndInputMovieWithGame();
     bool ResetModules();
     void RegisterSystemCallbacks();
     void UpdateFrontendApplets();
@@ -173,6 +195,8 @@ private:
     std::atomic<bool> m_stateDone{false};
     bool m_stopAfterStateWork = false;
     std::string m_stateError;
+    InputMovieMode m_inputMovie = InputMovieMode::None;
+    std::filesystem::path m_inputMoviePath; // of the one that started with the game
 #ifdef __APPLE__
     uint64_t m_idleTrimAt = 0;
 #endif

@@ -559,6 +559,9 @@
     <Filter Include="Source Files\hid_core\irsensor">
       <UniqueIdentifier>{b7c0052e-a8e5-4f7f-9650-f58587a5b8af}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\hid_core\movie">
+      <UniqueIdentifier>{5e96ea5a-38ad-4981-b70c-4c459d73b117}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files\hid_core\resources">
       <UniqueIdentifier>{c093ef32-89d0-4abb-8369-b186f4d8b041}</UniqueIdentifier>
     </Filter>
@@ -609,6 +612,9 @@
     </Filter>
     <Filter Include="Header Files\hid_core\irsensor">
       <UniqueIdentifier>{229612c0-bbf5-4bb1-af2d-352756d3504e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\hid_core\movie">
+      <UniqueIdentifier>{7746efbb-2482-4177-929a-6568c65706bb}</UniqueIdentifier>
     </Filter>
     <Filter Include="Header Files\hid_core\resources">
       <UniqueIdentifier>{009e12e0-2b1c-4eb9-9909-f0bc2fc93b9a}</UniqueIdentifier>
@@ -4361,6 +4367,36 @@
     </ClCompile>
     <ClInclude Include="hid_core\resource_manager.h">
       <Filter>Header Files\hid_core</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\movie\input_sample.h">
+      <Filter>Header Files\hid_core\movie</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\movie\movie_file.cpp">
+      <Filter>Source Files\hid_core\movie</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\movie\movie_clock.h">
+      <Filter>Header Files\hid_core\movie</Filter>
+    </ClInclude>
+    <ClInclude Include="hid_core\movie\movie_file.h">
+      <Filter>Header Files\hid_core\movie</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\movie\movie_input.cpp">
+      <Filter>Source Files\hid_core\movie</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\movie\movie_input.h">
+      <Filter>Header Files\hid_core\movie</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\movie\movie_session.cpp">
+      <Filter>Source Files\hid_core\movie</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\movie\movie_session.h">
+      <Filter>Header Files\hid_core\movie</Filter>
+    </ClInclude>
+    <ClCompile Include="hid_core\movie\movie_text.cpp">
+      <Filter>Source Files\hid_core\movie</Filter>
+    </ClCompile>
+    <ClInclude Include="hid_core\movie\movie_text.h">
+      <Filter>Header Files\hid_core\movie</Filter>
     </ClInclude>
     <ClCompile Include="hid_core\resources\abstracted_pad\abstract_battery_handler.cpp">
       <Filter>Source Files\hid_core\resources\abstracted_pad</Filter>

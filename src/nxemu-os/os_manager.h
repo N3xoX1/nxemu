@@ -64,6 +64,9 @@ public:
     void ExportUserChannel(UserChannelEntryCallback callback, void * userData) override;
     void PushUserChannelEntry(const uint8_t * data, uint32_t size) override;
     void SetFrameStepAddress(uint64_t address) override;
+    bool StartInputMovie(InputMovieMode mode, const char * path_utf8, char * error, uint32_t error_size) override;
+    void StopInputMovie() override;
+    void GetInputMovieStatus(InputMovieStatus & status) const override;
 
 private:
     OSManager() = delete;

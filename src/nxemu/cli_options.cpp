@@ -261,6 +261,25 @@ CliParseResult ParseCliArguments(int argc, const char * const * argv)
             if (!rejectInlineValue()) return Fail("Unexpected value for " + flag + ".");
             opts.noConfirmStop = true;
         }
+        else if (flag == "--record-inputs")
+        {
+            if (!requireValue(opts.recordInputs) || opts.recordInputs.empty())
+            {
+                return Fail("Missing value for --record-inputs.");
+            }
+        }
+        else if (flag == "--replay-inputs")
+        {
+            if (!requireValue(opts.replayInputs) || opts.replayInputs.empty())
+            {
+                return Fail("Missing value for --replay-inputs.");
+            }
+        }
+        else if (flag == "--stop-after-replay")
+        {
+            if (!rejectInlineValue()) return Fail("Unexpected value for --stop-after-replay.");
+            opts.stopAfterReplay = true;
+        }
         else if (flag == "--set")
         {
             std::string raw;
@@ -342,6 +361,19 @@ CliParseResult ParseCliArguments(int argc, const char * const * argv)
         return Fail("--fullscreen and --windowed cannot be used together.");
     }
 
+    if (!opts.recordInputs.empty() && !opts.replayInputs.empty())
+    {
+        return Fail("--record-inputs and --replay-inputs cannot be used together.");
+    }
+    if ((!opts.recordInputs.empty() || !opts.replayInputs.empty()) && opts.gamePath.empty())
+    {
+        return Fail("--record-inputs and --replay-inputs require a game path.");
+    }
+    if (opts.stopAfterReplay && opts.replayInputs.empty())
+    {
+        return Fail("--stop-after-replay requires --replay-inputs.");
+    }
+
     if (opts.headless)
     {
         opts.exitOnStop = true;
@@ -386,6 +418,11 @@ std::string FormatCliHelp(const char * programName)
         << "      --headless               Run without showing a window (implies --exit-on-stop,\n"
         << "                               --exit-on-error, --no-confirm-stop)\n"
         << "      --list-games             Print the game library as JSON to stdout and exit\n"
+        << "\n"
+        << "Input recording (docs/input-movies.md):\n"
+        << "      --record-inputs <path>   Record the player's inputs from the start of the game\n"
+        << "      --replay-inputs <path>   Play recorded inputs from the start of the game\n"
+        << "      --stop-after-replay      Stop the game when the recorded inputs end\n"
         << "\n"
         << "Shader tools:\n"
         << "      --nxshader-import <path>\n"

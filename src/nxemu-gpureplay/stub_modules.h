@@ -58,6 +58,9 @@ struct StubOperatingSystem : public IOperatingSystem
     bool LoadCheats(uint64_t process_id, const uint8_t build_id[32], uint64_t main_address, uint64_t main_size, const CheatFileText * files, uint32_t count, bool reload) override { return {}; }
     void VisitCheats(CheatEntryVisitor visitor, void * context) override {}
     bool SetCheatEnabled(uint32_t id, bool enabled) override { return {}; }
+    bool StartInputMovie(InputMovieMode mode, const char * path_utf8, char * error, uint32_t error_size) override { return {}; }
+    void StopInputMovie() override {}
+    void GetInputMovieStatus(InputMovieStatus & status) const override { status = {}; }
 };
 
 struct StubSystemLoader : public ISystemloader

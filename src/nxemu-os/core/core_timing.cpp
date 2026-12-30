@@ -345,7 +345,40 @@ void CoreTiming::ResetTicks() {
     downcount = MAX_SLICE_LENGTH;
 }
 
+void CoreTiming::SetGameTime(std::optional<std::chrono::nanoseconds> time) {
+    if (time) {
+        game_time_ns.store(time->count(), std::memory_order_release);
+        game_time_set.store(true, std::memory_order_release);
+    } else if (const int64_t last = game_time_ns.load(std::memory_order_acquire); last != NoGameTime) {
+        game_time_offset_ns.store(last - GetGlobalTimeNs().count(), std::memory_order_relaxed);
+        game_time_ns.store(NoGameTime, std::memory_order_release);
+    }
+}
+
+std::chrono::nanoseconds CoreTiming::GetGameTimeNs() const {
+    const int64_t time = game_time_ns.load(std::memory_order_acquire);
+    if (time != NoGameTime) {
+        return std::chrono::nanoseconds{time};
+    }
+    return GetGlobalTimeNs() + std::chrono::nanoseconds{game_time_offset_ns.load(std::memory_order_relaxed)};
+}
+
+std::chrono::nanoseconds CoreTiming::GameTimeOffset() const {
+    if (const int64_t time = game_time_ns.load(std::memory_order_acquire); time != NoGameTime) {
+        return std::chrono::nanoseconds{time} - GetGlobalTimeNs();
+    }
+    return std::chrono::nanoseconds{game_time_offset_ns.load(std::memory_order_relaxed)};
+}
+
+void CoreTiming::SetGameTimeOffset(std::chrono::nanoseconds offset) {
+    game_time_offset_ns.store(offset.count(), std::memory_order_relaxed);
+    game_time_ns.store(NoGameTime, std::memory_order_release);
+    game_time_set.store(offset.count() != 0, std::memory_order_release);
+}
+
 uint64_t CoreTiming::GetClockTicks() const {
+    if (game_time_set.load(std::memory_order_acquire)) [[unlikely]]
+        return Common::WallClock::NSToCNTPCT(GetGameTimeNs().count());
     if (UsesSharedCpuClock()) return Common::WallClock::NSToCNTPCT(shared_clock.Now());
     if (is_multicore) [[likely]] {
         // The services and the native code of the game compare their ticks.
@@ -358,6 +391,8 @@ uint64_t CoreTiming::GetClockTicks() const {
 }
 
 uint64_t CoreTiming::GetGPUTicks() const {
+    if (game_time_set.load(std::memory_order_acquire)) [[unlikely]]
+        return Common::WallClock::NSToGPUTick(GetGameTimeNs().count());
     if (UsesSharedCpuClock()) return Common::WallClock::NSToGPUTick(shared_clock.Now());
     if (is_multicore) [[likely]] {
         if (fallback_time_offset_ns.load(std::memory_order_acquire))
