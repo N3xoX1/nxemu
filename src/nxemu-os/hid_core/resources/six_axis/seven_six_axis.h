@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <mutex>
 #include "common/quaternion.h"
 #include "yuzu_common/typed_address.h"
 #include "hid_core/resources/controller_base.h"
@@ -29,7 +30,10 @@ public:
     void OnUpdate(const Core::Timing::CoreTiming& core_timing) override;
 
     // Called on InitializeSevenSixAxisSensor
-    void SetTransferMemoryAddress(Common::ProcessAddress t_mem);
+    void SetTransferMemoryAddress(Common::ProcessAddress t_mem, uint64_t aruid);
+
+    // Called on FinalizeSevenSixAxisSensor, and when the applet that gave the memory goes away
+    void ClearTransferMemory(uint64_t aruid);
 
     // Called on ResetSevenSixAxisSensorTimestamp
     void ResetTimestamp();
@@ -53,7 +57,9 @@ private:
     uint64_t last_global_timestamp{};
 
     SevenSixAxisState next_seven_sixaxis_state{};
+    std::mutex transfer_memory_mutex; // OnUpdate runs on the timing thread
     Common::ProcessAddress transfer_memory{};
+    uint64_t transfer_memory_aruid{};
 
     Core::System& system;
 };

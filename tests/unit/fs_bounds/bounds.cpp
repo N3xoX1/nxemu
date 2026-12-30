@@ -8,6 +8,8 @@
 // - compressed: a malformed entry table can map an uncompressed entry past the end of its data
 //   storage. The read was counted in full with the rest of the buffer never written; it now fails.
 //   A read longer than what is left of a section counts only what is left.
+// - integrity: a read across the end of a verified section clears what is left of the caller's buffer
+//   and nothing after it. Before, it cleared up to the end of the hash block.
 // Build with AddressSanitizer to see the old out-of-bounds copies. An optional argument runs only the
 // section of that name.
 
@@ -20,6 +22,7 @@
 
 #include "core/file_sys/fssystem/fssystem_bucket_tree.h"
 #include "core/file_sys/fssystem/fssystem_compressed_storage.h"
+#include "core/file_sys/fssystem/fssystem_integrity_verification_storage.h"
 #include "core/file_sys/vfs/vfs.h"
 #include "core/file_sys/vfs/vfs_offset.h"
 #include "core/file_sys/vfs/vfs_static.h"
@@ -172,6 +175,20 @@ void Compressed() {
         }
     }
 }
+
+void Integrity() {
+    constexpr int64_t BLOCK{0x4000};
+    const std::vector<uint8_t> data{Pattern(0x5000)};
+    FileSys::IntegrityVerificationStorage storage;
+    storage.Initialize(std::make_shared<FileSys::VectorVfsFile>(std::vector<uint8_t>(0x40)),
+                       std::make_shared<FileSys::VectorVfsFile>(data), BLOCK, BLOCK, true);
+    std::vector<uint8_t> out(0x4000, 0xEE);
+    Check(storage.Read(out.data(), 0x200, 0x4F00) == 0x100, "integrity: read across the end counts the data");
+    Check(std::memcmp(out.data(), data.data() + 0x4F00, 0x100) == 0, "integrity: the data is read");
+    Check(out[0x100] == 0 && out[0x1FF] == 0, "integrity: the rest of the buffer is cleared");
+    Check(out[0x200] == 0xEE && out.back() == 0xEE, "integrity: nothing is written after the buffer");
+    Check(storage.Read(out.data(), 0x200, 0x4000) == 0x200, "integrity: a read inside the data is whole");
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -187,6 +204,7 @@ int main(int argc, char** argv) {
     }};
     run("vfs", Vfs);
     run("compressed", Compressed);
+    run("integrity", Integrity);
     if (failures != 0) {
         std::printf("fs bounds: %u failures\n", failures);
         return 1;

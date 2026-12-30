@@ -119,8 +119,9 @@ std::optional<IPv4Address> GetHostIPv4Address();
 std::string IPv4AddressToString(IPv4Address ip_addr);
 uint32_t IPv4AddressToInteger(IPv4Address ip_addr);
 
+// Without a host, gives the local address to connect to, or with passive the one to listen on.
 // named to avoid name collision with Windows macro
 Common::Expected<std::vector<AddrInfo>, GetAddrInfoError> GetAddressInfo(
-    const std::string& host, const std::optional<std::string>& service);
+    const std::string& host, const std::optional<std::string>& service, bool passive = false);
 
 } // namespace Network
