@@ -5,8 +5,8 @@
 
 #include "module_common/log.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
+#include "nxemu-audio/renderer/command/mix/gain.h"
 #include "nxemu-audio/renderer/command/mix/volume.h"
-#include "nxemu-audio/renderer/fixed_point.h"
 
 template <uint32_t Q>
 static void ApplyUniformGain(std::span<int32_t> output, std::span<const int32_t> input, const float volume, const uint32_t sample_count)
@@ -17,11 +17,7 @@ static void ApplyUniformGain(std::span<int32_t> output, std::span<const int32_t>
     }
     else
     {
-        const Common::FixedPoint<64 - Q, Q> gain{volume};
-        for (uint32_t i = 0; i < sample_count; i++)
-        {
-            output[i] = (input[i] * gain).to_int();
-        }
+        AudioCore::Renderer::ApplyGain<Q, false>(output, input, volume, 0.0f, sample_count);
     }
 }
 

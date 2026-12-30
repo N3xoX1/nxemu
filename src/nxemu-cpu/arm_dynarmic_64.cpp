@@ -674,19 +674,51 @@ aot_entry:
     const uint32_t cur_fpcr = m_aot_state_owner ? m_aot_state->fpcr : m_jit->GetFpcr();
     if (AotEligible(cur_fpcr))
     {
-        IKProcessPageTable & page_table = m_process.GetPageTable();
-        if (uint8_t * membase = page_table.FastmemArena(); membase != nullptr)
+        uint8_t * membase = m_cached_fastmem;
+        if (membase == nullptr) [[unlikely]]
+        {
+            membase = m_process.GetPageTable().FastmemArena();
+            m_cached_fastmem = membase;
+        }
+        if (membase != nullptr)
         {
             uint64_t initial_pc = m_aot_state_owner ? m_aot_state->pc : m_jit->GetPC();
             reason = from_stub ? 10 : 8;
             resume_pc = initial_pc;
-            const uint8_t * entry = m_aot_tier->LookupOrProfile(initial_pc, false);
+            const uint8_t * entry = m_aot_tier->Lookup(initial_pc);
             bool take_ret = false;
             if (entry == nullptr)
             {
-                // A blocking SVC wrapper (svc #n; ret) resumes on its RET, which has no entry. Its
-                // caller resumes after the call, which has one: run the RET here.
-                if (NxCpu::Aot::IsReturn(m_process.GetMemory().Read32(initial_pc)))
+                const uint64_t cur_gen = m_aot_tier->Generation();
+                bool cached_ret = false;
+                if (m_ret_pc_gen == cur_gen)
+                {
+                    for (uint64_t cached_pc : m_ret_pc_cache)
+                    {
+                        if (cached_pc == initial_pc)
+                        {
+                            cached_ret = true;
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    m_ret_pc_cache.fill(kNoRetPc);
+                    m_ret_pc_gen = cur_gen;
+                }
+                if (!cached_ret)
+                {
+                    entry = m_aot_tier->LookupOrProfile(initial_pc, false);
+                    // A blocking SVC wrapper resumes on its RET. Cache that instruction only
+                    // on the core thread. Cross-thread invalidation advances the generation.
+                    if (!entry && NxCpu::Aot::IsReturn(m_process.GetMemory().Read32(initial_pc)))
+                    {
+                        m_ret_pc_cache[m_ret_pc_next++ & (kRetPcCacheSize - 1)] = initial_pc;
+                        cached_ret = true;
+                    }
+                }
+                if (cached_ret)
                 {
                     const uint64_t lr = m_aot_state_owner ? m_aot_state->x[30] : m_jit->GetRegister(30);
                     entry = m_aot_tier->LookupOrProfile(lr, false);
@@ -703,11 +735,22 @@ aot_entry:
                 from_stub = false;
                 // Sync overwrites the architectural state. Preserve the asynchronous halt.
                 NxCpu::Aot::AotGuestState & st = *m_aot_state;
+                if (!m_aot_static_init) [[unlikely]]
+                {
+                    static_assert(Hardware::NUM_CPU_CORES == NxCpu::Aot::kExclusiveSlots);
+                    m_cached_excl_slots = Dynarmic::GetExclusiveMonitorAddressPointer(&m_monitor, 0);
+                    m_cached_excl_own = m_cached_excl_slots + m_coreIndex;
+                    m_cached_excl_lock = Dynarmic::GetExclusiveMonitorLockPointer(&m_monitor);
+                    m_cached_wt_map = reinterpret_cast<uint64_t>(
+                        m_process.GetPageTable().WriteTrackMap(m_cached_wt_l2, m_cached_wt_l1));
+                    m_cached_mem_ctx = reinterpret_cast<uint64_t>(&m_process.GetMemory());
+                    m_cached_svc_ctx = reinterpret_cast<uint64_t>(&m_system.Timing());
+                    m_aot_static_init = true;
+                }
                 st.excl_addr = ~uint64_t{0};
-                static_assert(Hardware::NUM_CPU_CORES == NxCpu::Aot::kExclusiveSlots);
-                st.excl_slots = Dynarmic::GetExclusiveMonitorAddressPointer(&m_monitor, 0);
-                st.excl_own = st.excl_slots + m_coreIndex;
-                st.excl_lock = Dynarmic::GetExclusiveMonitorLockPointer(&m_monitor);
+                st.excl_slots = m_cached_excl_slots;
+                st.excl_own = m_cached_excl_own;
+                st.excl_lock = m_cached_excl_lock;
                 // Written only when needed: the four slots share a cache line
                 if (std::atomic_ref<uint64_t> slot(*st.excl_own); slot.load(std::memory_order_relaxed) != ~uint64_t{0})
                 {
@@ -730,25 +773,25 @@ aot_entry:
                     st.pc = initial_pc;
                 }
                 RecordHandover(Handover::AotEnter, st.pc, st.x[30], (entered_from_stub ? 1u : 0u) | (take_ret ? 2u : 0u), 0);
-                uint32_t wt_l2 = 0, wt_l1 = 0;
-                st.write_track_map = reinterpret_cast<uint64_t>(page_table.WriteTrackMap(wt_l2, wt_l1));
-                st.wt_l2_offset = wt_l2;
-                st.wt_l1_offset = wt_l1;
-                st.wt_pages = wt_l2;
-                st.mem_ctx = reinterpret_cast<uint64_t>(&m_process.GetMemory());
+                st.write_track_map = m_cached_wt_map;
+                st.wt_l2_offset = m_cached_wt_l2;
+                st.wt_l1_offset = m_cached_wt_l1;
+                st.wt_pages = m_cached_wt_l2;
+                st.mem_ctx = m_cached_mem_ctx;
                 {
                     // The GPU may publish its map between the two reads: a count without its map would
                     // send compiled code to a null bitmap. Both maps or neither, each within its own size.
+                    IMemory& mem = m_process.GetMemory();
                     uint64_t read_pages = 0, write_pages = 0;
-                    const uint64_t * read_bits = m_process.GetMemory().GpuHeldPages(false, read_pages);
-                    const uint64_t * write_bits = m_process.GetMemory().GpuHeldPages(true, write_pages);
+                    const uint64_t * read_bits = mem.GpuHeldPages(false, read_pages);
+                    const uint64_t * write_bits = mem.GpuHeldPages(true, write_pages);
                     const bool both = read_bits != nullptr && write_bits != nullptr;
                     st.held_page_bits = both ? read_bits : nullptr;
                     st.held_write_bits = both ? write_bits : nullptr;
                     st.held_page_count = both ? std::min(read_pages, write_pages) : 0;
                 }
                 st.core_index = m_coreIndex;
-                st.svc_ctx = reinterpret_cast<uint64_t>(&m_system.Timing());
+                st.svc_ctx = m_cached_svc_ctx;
                 st.fast_svc = &ReadAotClock;
                 {
                     if (m_track_guest_clock) m_system.Timing().BeginCpuRun(m_coreIndex);
@@ -775,7 +818,11 @@ aot_entry:
                             st.exit = NxCpu::Aot::AotExitPreempt;
                             break;
                         }
-                        entry = m_aot_tier->LookupOrProfile(next_pc, true);
+                        entry = m_aot_tier->Lookup(next_pc);
+                        if (entry == nullptr)
+                        {
+                            entry = m_aot_tier->LookupOrProfile(next_pc, true);
+                        }
                         // Only count transfers which immediately re-enter native code.
                         // A missing guest PC instead hands the remainder to Dynarmic.
                         if (trace && entry) {
@@ -1112,6 +1159,8 @@ void ArmDynarmic64::SetAotTier(std::shared_ptr<NxCpu::Aot::AotBackgroundTier> ti
 {
     EnsureJitOwnsState();
     m_aot_tier = std::move(tier);
+    m_ret_pc_cache.fill(kNoRetPc);
+    m_ret_pc_gen = ~uint64_t{0};
 }
 #endif
 

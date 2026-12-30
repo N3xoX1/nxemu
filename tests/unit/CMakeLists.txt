@@ -109,6 +109,14 @@ target_include_directories(test_audio_compressor PRIVATE "${CMAKE_SOURCE_DIR}/sr
 target_link_libraries(test_audio_compressor PRIVATE fmt::fmt)
 nxemu_unit_test(test_audio_compressor LINUX)
 
+# The SIMD versions of the audio commands against plain code.
+add_executable(test_audio_kernels audio_kernels/kernels.cpp)
+target_include_directories(test_audio_kernels PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_audio_kernels PRIVATE nxemu_test_support common)
+nxemu_unit_test(test_audio_kernels LINUX)
+
 # Audio callbacks must not outlive their manager; circular sinks own no upsampler.
 add_executable(test_audio_manager_lifetime audio_lifetime/manager.cpp
     ${CMAKE_SOURCE_DIR}/src/nxemu-os/core/audio/audio_manager.cpp
@@ -132,7 +140,7 @@ add_executable(test_audio_renderer_bounds audio_renderer_bounds/bounds.cpp)
 target_include_directories(test_audio_renderer_bounds PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/boost"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
-target_link_libraries(test_audio_renderer_bounds PRIVATE nxemu_test_support)
+target_link_libraries(test_audio_renderer_bounds PRIVATE nxemu_test_support common)
 if(NOT MSVC)
     target_compile_options(test_audio_renderer_bounds PRIVATE
         -O1 -fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -160,13 +168,6 @@ if(ARCHITECTURE_x86_64)
     if(TARGET zstd::zstd)
         list(APPEND _cpu_x64_libs zstd::zstd)
     endif()
-    # Exercise the JIT objects shipped in the CPU module, including its Release flags.
-    add_executable(test_dynarmic_regalloc dynarmic_regalloc/jit.cpp
-        $<TARGET_OBJECTS:nxemu-cpu>)
-    target_include_directories(test_dynarmic_regalloc PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common module_common fmt merry::mcl ${_cpu_x64_libs})
-    nxemu_unit_test(test_dynarmic_regalloc LINUX)
-
     add_executable(test_dynarmic_ties_away dynarmic_ties_away/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_ties_away PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
@@ -206,6 +207,13 @@ if(ARCHITECTURE_x86_64)
 endif()
 
 if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
+    # Exercise the JIT objects shipped in the CPU module, including its Release flags.
+    add_executable(test_dynarmic_regalloc dynarmic_regalloc/jit.cpp
+        $<TARGET_OBJECTS:nxemu-cpu>)
+    target_include_directories(test_dynarmic_regalloc PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common module_common fmt merry::mcl ${_cpu_x64_libs})
+    nxemu_unit_test(test_dynarmic_regalloc LINUX)
+
     add_executable(test_dynarmic_side_exits dynarmic_side_exits/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_side_exits PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
