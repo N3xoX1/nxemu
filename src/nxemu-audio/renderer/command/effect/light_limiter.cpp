@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
+#include <limits>
 
 #include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
@@ -22,16 +24,6 @@ static void InitializeLightLimiterEffect(const LightLimiterParameterVersion2 & p
     {
         state.look_ahead_sample_buffers[i].resize(params.look_ahead_samples_max, 0.0f);
     }
-}
-
-static double ReciprocalEstimate(double a)
-{
-    int32_t q, s;
-    double r;
-    q = (int32_t)(a * 512.0);              /* a in units of 1/512 rounded down */
-    r = 1.0 / (((double)q + 0.5) / 512.0); /* reciprocal r */
-    s = (int32_t)(256.0 * r + 0.5);        /* r in units of 1/256 rounded to nearest */
-    return ((double)s / 256.0);
 }
 
 static void ApplyLightLimiterEffect(const LightLimiterParameterVersion2 & params, LightLimiterState & state, const bool enabled, std::span<std::span<const int32_t>> inputs, std::span<std::span<int32_t>> outputs, const uint32_t sample_count, LightLimiterStatistics * statistics)
@@ -54,39 +46,27 @@ static void ApplyLightLimiterEffect(const LightLimiterParameterVersion2 & params
         {
             for (uint32_t channel = 0; channel < params.channel_count; channel++)
             {
-                Common::FixedPoint<49, 15> sample{(Common::FixedPoint<49, 15>(inputs[channel][sample_index]) / Common::FixedPoint<49, 15>::one) * params.input_gain};
-                Common::FixedPoint<49, 15> abs_sample{sample};
-                if (sample < 0.0f)
-                {
-                    abs_sample = -sample;
-                }
-                float coeff{abs_sample > state.samples_average[channel] ? params.attack_coeff : params.release_coeff};
-                state.samples_average[channel] += ((abs_sample - state.samples_average[channel]) * coeff).to_float();
+                const float sample{static_cast<float>(inputs[channel][sample_index]) / 32768.0f * params.input_gain};
+                const float abs_sample{std::abs(sample)};
 
-                Common::FixedPoint<49, 15> new_average_sample{Common::FixedPoint<49, 15>(ReciprocalEstimate(state.samples_average[channel].to_double()))};
-                if (params.processing_mode != LightLimiterProcessingMode::Mode1)
-                {
-                    // Two Newton-Raphson steps
-                    Common::FixedPoint<49, 15> temp{2.0 - (state.samples_average[channel] * new_average_sample)};
-                    new_average_sample = 2.0 - (state.samples_average[channel] * temp);
-                }
+                float & average{state.samples_average[channel]};
+                average += (abs_sample - average) * (abs_sample > average ? params.attack_coeff : params.release_coeff);
 
-                bool above_threshold{state.samples_average[channel] > params.threshold};
-                Common::FixedPoint<49, 15> attenuation{above_threshold ? params.threshold * new_average_sample : 1.0f};
-                coeff = attenuation < state.compression_gain[channel] ? params.attack_coeff : params.release_coeff;
-                state.compression_gain[channel] += (attenuation - state.compression_gain[channel]) * coeff;
+                const float attenuation{average > params.threshold ? params.threshold / average : 1.0f};
+                float & gain{state.compression_gain[channel]};
+                gain += (attenuation - gain) * (attenuation < gain ? params.attack_coeff : params.release_coeff);
 
-                Common::FixedPoint<49, 15> lookahead_sample{state.look_ahead_sample_buffers[channel][state.look_ahead_sample_offsets[channel]]};
+                int32_t & offset{state.look_ahead_sample_offsets[channel]};
+                const float lookahead_sample{state.look_ahead_sample_buffers[channel][offset]};
+                state.look_ahead_sample_buffers[channel][offset] = sample;
+                offset = (offset + 1) % params.look_ahead_samples_min;
 
-                state.look_ahead_sample_buffers[channel][state.look_ahead_sample_offsets[channel]] = sample;
-                state.look_ahead_sample_offsets[channel] = (state.look_ahead_sample_offsets[channel] + 1) % params.look_ahead_samples_min;
-
-                outputs[channel][sample_index] = static_cast<int32_t>(std::clamp((lookahead_sample * state.compression_gain[channel] * params.output_gain * Common::FixedPoint<49, 15>::one).to_long(), min, max));
+                outputs[channel][sample_index] = static_cast<int32_t>(std::clamp(static_cast<int64_t>(lookahead_sample * gain * params.output_gain * 32768.0f), min, max));
 
                 if (statistics)
                 {
-                    statistics->channel_max_sample[channel] = std::max(statistics->channel_max_sample[channel], abs_sample.to_float());
-                    statistics->channel_compression_gain_min[channel] = std::min(statistics->channel_compression_gain_min[channel], state.compression_gain[channel].to_float());
+                    statistics->channel_max_sample[channel] = std::max(statistics->channel_max_sample[channel], abs_sample);
+                    statistics->channel_compression_gain_min[channel] = std::min(statistics->channel_compression_gain_min[channel], gain);
                 }
             }
         }
