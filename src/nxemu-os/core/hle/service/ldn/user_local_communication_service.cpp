@@ -12,6 +12,7 @@
 #include "core/hle/service/server_manager.h"
 #include "core/internal_network/network.h"
 #include "core/internal_network/network_interface.h"
+#include "core/save_state/archive.h"
 #include "network/network.h"
 
 // This is defined by synchapi.h and conflicts with ServiceContext::CreateEvent
@@ -326,6 +327,13 @@ void IUserLocalCommunicationService::OnLDNPacketReceived(const Network::LDNPacke
 
 void IUserLocalCommunicationService::OnEventFired() {
     state_change_event->Signal();
+}
+
+void IUserLocalCommunicationService::Serialize(SaveState::Archive& ar) {
+    if (is_initialized) {
+        ar.Refuse("The local play of the game is on");
+    }
+    ar.Own(*state_change_event);
 }
 
 } // namespace Service::LDN

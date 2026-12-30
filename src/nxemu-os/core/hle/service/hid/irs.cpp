@@ -14,6 +14,7 @@
 #include "core/hle/service/hid/irs.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/memory.h"
+#include "core/save_state/archive.h"
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
 #include "hid_core/hid_result.h"
@@ -382,5 +383,11 @@ IRS_SYS::IRS_SYS(Core::System& system_) : ServiceFramework{system_, "irs:sys"} {
 }
 
 IRS_SYS::~IRS_SYS() = default;
+
+void IRS::Serialize(SaveState::Archive& ar) {
+    if (std::ranges::any_of(processors, [](const auto& processor) { return processor != nullptr; })) {
+        ar.Refuse("The game uses the infrared camera");
+    }
+}
 
 } // namespace Service::IRS

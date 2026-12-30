@@ -23,6 +23,12 @@
 #include "core/hle/kernel/k_thread.h"
 #include "core/hle/kernel/k_thread_local_page.h"
 #include "core/memory.h"
+#include "core/save_state/stop_point.h"
+
+namespace SaveState
+{
+class Archive;
+}
 
 namespace Kernel {
 
@@ -110,6 +116,7 @@ private:
     bool m_is_hbl{};
     std::array<char, 13> m_name{};
     std::atomic<uint16_t> m_num_running_threads{};
+    bool m_is_waiting_for_state{};
     Svc::CreateProcessFlag m_flags{};
     KMemoryManager::Pool m_memory_pool{};
     std::atomic<int64_t> m_schedule_count{};
@@ -167,14 +174,25 @@ private:
         uint64_t cursor{};
     };
     std::unordered_map<uint64_t, uint64_t> m_nce_atomic_handlers;
-    std::unordered_map<uint64_t, uint64_t> m_nce_read_handlers;
+    struct NceReadHandler
+    {
+        uint64_t target;
+        // The instruction that it replaces, or 0 for a handler that the patcher made
+        uint32_t original;
+    };
+    std::unordered_map<uint64_t, NceReadHandler> m_nce_read_handlers;
+    std::vector<std::pair<uint64_t, uint64_t>> m_native_patches; // base, size
     std::vector<NceThunkArena> m_nce_thunk_arenas;
     std::mutex m_nce_thunk_mutex;
     std::atomic<bool> m_native_atomics_enabled{};
     ExclusiveMonitorPtr m_exclusive_monitor;
     Core::Memory::Memory m_memory;
+    SaveState::StopPoint m_stop_point;
 
 private:
+    void TerminateThreads();
+    void SerializeSharedMemory(SaveState::Archive & ar);
+    void SerializeRunningThreads(SaveState::Archive & ar);
     Result StartTermination();
     void FinishTermination();
 
@@ -345,6 +363,29 @@ public:
     const ThreadList & GetThreadList() const
     {
         return m_thread_list;
+    }
+
+    /// Loading a save state: ends the threads and closes the handles of the game, but keeps the
+    /// process running. Then the memory is loaded, then the rest, in that order.
+    void ResetToLoad();
+    /// Whether the game is gone since ResetToLoad, because no state was loaded to the end after it.
+    bool IsWaitingForState() const
+    {
+        return m_is_waiting_for_state;
+    }
+    /// The addresses that the game keeps in its memory. They have to be the ones of the state.
+    void ExpectLayout(Common::StateArchive & ar) const;
+    /// Physical pages whose content a state does not hold, because it belongs to this run of the
+    /// emulator: the code of the modules, and the objects of the kernel.
+    std::vector<std::pair<KPhysicalAddress, size_t>> MemoryOutsideStates();
+    void SerializeMemory(SaveState::Archive & ar);
+    void Serialize(SaveState::Archive & ar);
+    void StartLoadedThreads();
+    void FinishLoadingThreads();
+
+    SaveState::StopPoint & SaveStateStopPoint()
+    {
+        return m_stop_point;
     }
 
     bool EnterUserException();
@@ -620,6 +661,19 @@ public:
         m_post_handlers.insert_or_assign(module_text, patch_text);
     }
 
+    void RegisterNativePatch(uint64_t base, uint64_t size) override
+    {
+        m_native_patches.emplace_back(base, size);
+    }
+
+    size_t GetCodeSize() const
+    {
+        return m_code_size;
+    }
+
+    // Whether the address is in code that replaces instructions of the game
+    bool IsInNativePatch(uint64_t pc);
+
     uint64_t GetNceRestartPc(uint64_t pc) const override
     {
         for (auto chunk_it = m_nce_restart_chunks.rbegin(); chunk_it != m_nce_restart_chunks.rend(); ++chunk_it)
@@ -696,9 +750,11 @@ public:
     }
 
     void RegisterNceReadHandler(uint64_t pc, uint64_t handler) override {
-        m_nce_read_handlers.insert_or_assign(pc, handler);
+        m_nce_read_handlers.insert_or_assign(pc, NceReadHandler{handler, 0});
     }
     uint64_t InstallNceReadHandler(uint64_t pc) override;
+    // Puts back the instructions of a module that dynamic thunks replaced.
+    void RestoreNceInstructions(uint64_t base, uint64_t size);
 #if defined(__APPLE__) && (defined(ARCHITECTURE_arm64) || defined(__aarch64__))
     // The caller holds the page-table lock and has validated the source and both instructions.
     bool ExchangeNceCheatInstruction(uint64_t pc, uint32_t expected, uint32_t replacement);

@@ -12,6 +12,10 @@
 #include "common/uuid.h"
 #include "core/hle/result.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::Account {
 
 constexpr std::size_t MAX_USERS{8};
@@ -98,6 +102,8 @@ public:
                                const UserData& data_new);
 
     void WriteUserSaveFile();
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     void ParseUserSaveFile();

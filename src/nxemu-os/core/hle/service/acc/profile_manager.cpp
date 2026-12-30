@@ -17,6 +17,7 @@
 #include "os_settings_identifiers.h"
 #include "profile_image_writer.h"
 #include "core/hle/service/acc/profile_manager.h"
+#include "core/save_state/archive.h"
 
 extern IModuleSettings * g_settings;
 
@@ -468,6 +469,40 @@ void ProfileManager::WriteUserSaveFile() {
     }
 
     is_save_needed = false;
+}
+
+void ProfileManager::Serialize(SaveState::Archive& ar) {
+    // The users belong to the console, only what the game did with them is saved.
+    const UserIDArray open_users = GetOpenUsers();
+    std::array<std::array<uint8_t, 0x10>, MAX_USERS> open;
+    for (std::size_t i = 0; i < MAX_USERS; ++i) {
+        open[i] = open_users[i].uuid;
+    }
+    ar(open, last_opened_user.uuid);
+    for (ProfileInfo& stored : stored_opened_profiles) {
+        ar(stored.user_uuid.uuid);
+    }
+    if (ar.IsSaving()) {
+        return;
+    }
+    for (ProfileInfo& profile : profiles) {
+        profile.is_open = false;
+    }
+    for (const std::array<uint8_t, 0x10>& uuid : open) {
+        const Common::UUID user{uuid};
+        if (user.IsInvalid()) {
+            continue;
+        }
+        const std::optional<std::size_t> index = GetUserIndex(user);
+        if (!index) {
+            throw Common::StateError("The user of this state is no longer on the console");
+        }
+        profiles[*index].is_open = true;
+    }
+    for (ProfileInfo& stored : stored_opened_profiles) {
+        const std::optional<std::size_t> index = GetUserIndex(stored.user_uuid);
+        stored = index ? profiles[*index] : ProfileInfo{};
+    }
 }
 
 }; // namespace Service::Account

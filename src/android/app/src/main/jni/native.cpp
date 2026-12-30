@@ -342,6 +342,31 @@ Java_org_nxemu_NativeLibrary_isPaused(JNIEnv * /*env*/, jclass /*clazz*/)
     return EmulationSession::GetInstance().IsPaused() ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_org_nxemu_NativeLibrary_getSaveStates(JNIEnv * env, jclass /*clazz*/)
+{
+    const std::vector<int64_t> times = EmulationSession::GetInstance().SaveStateTimes();
+    const jsize count = static_cast<jsize>(times.size());
+    jlongArray result = env->NewLongArray(count);
+    if (result != nullptr)
+    {
+        env->SetLongArrayRegion(result, 0, count, reinterpret_cast<const jlong *>(times.data()));
+    }
+    return result;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_nxemu_NativeLibrary_saveState(JNIEnv * env, jclass /*clazz*/)
+{
+    return env->NewStringUTF(EmulationSession::GetInstance().SaveState().c_str());
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_nxemu_NativeLibrary_loadState(JNIEnv * env, jclass /*clazz*/, jlong time)
+{
+    return env->NewStringUTF(EmulationSession::GetInstance().LoadState(time).c_str());
+}
+
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_org_nxemu_NativeLibrary_getAppletCaptureBuffer(JNIEnv * env, jclass /*clazz*/)
 {

@@ -356,6 +356,7 @@
     <ClInclude Include="vulkan_common\vulkan_surface.h" />
     <ClInclude Include="vulkan_common\vulkan_wrapper.h" />
     <ClInclude Include="watermark.h" />
+    <ClInclude Include="gpu_state.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="android\performance_hint.cpp" />
@@ -550,6 +551,7 @@
     <ClCompile Include="vulkan_common\vulkan_surface.cpp" />
     <ClCompile Include="vulkan_common\vulkan_wrapper.cpp" />
     <ClCompile Include="watermark.cpp" />
+    <ClCompile Include="gpu_state.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\3rd_party\bc_decoder\bc_decoder.vcxproj">

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <memory>
 
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
@@ -20,7 +21,9 @@ void ChannelSetupCaches<P>::CreateChannel(struct Tegra::Control::ChannelState& c
         if (!free_channel_ids.empty()) {
             size_t id = free_channel_ids.front();
             free_channel_ids.pop_front();
-            new (&channel_storage[id]) P(channel);
+            // The channel that had this place is still there. A load of a state makes them all again.
+            std::destroy_at(&channel_storage[id]);
+            std::construct_at(&channel_storage[id], channel);
             return id;
         }
         channel_storage.emplace_back(channel);

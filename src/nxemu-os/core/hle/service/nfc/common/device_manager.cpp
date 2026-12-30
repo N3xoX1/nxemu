@@ -14,6 +14,7 @@
 #include "core/hle/service/service.h"
 #include "core/hle/service/set/system_settings_server.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/save_state/archive.h"
 #include "hid_core/hid_types.h"
 #include "hid_core/hid_util.h"
 #include "module_common/log.h"
@@ -800,6 +801,14 @@ Result DeviceManager::IsNfcInitialized() const {
         return ResultNfcNotInitialized;
     }
     return ResultSuccess;
+}
+
+void DeviceManager::Serialize(SaveState::Archive& ar) {
+    ar(is_initialized, time_since_last_error);
+    ar.Own(*availability_change_event);
+    for (std::shared_ptr<NfcDevice>& device : devices) {
+        device->Serialize(ar);
+    }
 }
 
 } // namespace Service::NFC

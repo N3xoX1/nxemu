@@ -49,11 +49,14 @@ public:
     void OnResumeRequested();
     void OnOperationModeChanged();
     void Update();
+    /// Ends the library applets of the application. Returns true when none is left.
+    bool CloseLibraryApplets();
 
 private:
     bool PruneTerminatedAppletsLocked(
         std::vector<std::shared_ptr<AppletDataBroker>>& completed_brokers,
         std::vector<std::shared_ptr<Applet>>& children_to_terminate);
+    static void TerminateLibraryApplets(const std::vector<std::shared_ptr<Applet>>& applets);
     void UpdateAppletStateLocked(Applet* applet, bool is_foreground, bool overlay_takes_input);
 
     Core::System& m_system;

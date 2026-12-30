@@ -80,6 +80,13 @@ void SystemManager::ThreadFunc(std::stop_token stop_token) {
     Common::SetCurrentThreadPriority(Common::ThreadPriority::VeryHigh);
     while (active && !stop_token.stop_requested()) {
         {
+            std::unique_lock l{frame_mutex};
+            if (!frame_changed.wait(l, stop_token, [this] { return holds == 0; })) {
+                break;
+            }
+            in_frame = true;
+        }
+        {
             std::scoped_lock l{mutex1};
                         
             for (auto system : systems) {
@@ -89,7 +96,26 @@ void SystemManager::ThreadFunc(std::stop_token stop_token) {
 
         audio_renderer.Signal();
         audio_renderer.Wait();
+        {
+            std::scoped_lock l{frame_mutex};
+            in_frame = false;
+        }
+        frame_changed.notify_all();
     }
+}
+
+SystemManager::Hold::Hold(SystemManager& manager_) : manager{manager_} {
+    std::unique_lock l{manager.frame_mutex};
+    ++manager.holds;
+    manager.frame_changed.wait(l, [this] { return !manager.in_frame; });
+}
+
+SystemManager::Hold::~Hold() {
+    {
+        std::scoped_lock l{manager.frame_mutex};
+        --manager.holds;
+    }
+    manager.frame_changed.notify_all();
 }
 
 } // namespace AudioCore::Renderer

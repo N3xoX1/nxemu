@@ -150,6 +150,7 @@ constexpr float kScanEaseSeconds = 0.7f;
 constexpr uint64_t kScanIndicatorDelayMs = 250;
 constexpr uint64_t kGameHintMs = 4000;
 constexpr uint64_t kMouseHideMs = 2500;
+constexpr uint64_t kGameMessageMs = 2000;
 
 const char * const kGameSorts[] = {TrMark("Name"), TrMark("Publisher"), TrMark("Recent"), TrMark("Play time"), TrMark("Size")};
 constexpr int kGameSortCount = static_cast<int>(sizeof(kGameSorts) / sizeof(kGameSorts[0]));
@@ -346,6 +347,8 @@ const MainWindow::HotkeyAction MainWindow::kHotkeyActions[] = {
     {HotkeyId::Stop, Action::Stop},
     {HotkeyId::DockedMode, Action::ToggleDockedMode},
     {HotkeyId::SpeedLimit, Action::ToggleSpeedLimit},
+    {HotkeyId::QuickSave, Action::QuickSave},
+    {HotkeyId::QuickLoad, Action::QuickLoad},
 };
 
 MainWindow::MainWindow(UiWindow & window, EmulatorSession & session, GameLibrary & library, std::filesystem::path assetDir) :
@@ -757,6 +760,10 @@ void MainWindow::Update()
         m_gamesDirty = true;
     }
     UpdateScanIndicator();
+    if (m_gameMessageUntil != 0 && SDL_GetTicks() >= m_gameMessageUntil)
+    {
+        ShowGameMessage({});
+    }
     if (m_gamesDirty)
     {
         RenderGames();
@@ -985,6 +992,84 @@ void MainWindow::OnShaderImportFinished(const std::string & error)
     m_shaderImportDialog->Finished(error);
 }
 
+void MainWindow::OnStateWorkFinished(EmulatorSession::StateWork work, const std::string & error)
+{
+    const bool saved = work == EmulatorSession::StateWork::Saving;
+    m_menuDirty = true;
+    if (!error.empty())
+    {
+        ShowGameMessage({});
+        OnSessionError(Tr(saved ? TrMark("The state of the game could not be saved.") : TrMark("The state of the game could not be loaded.")) + "\n\n" + Tr(error.c_str()));
+        return;
+    }
+    if (saved)
+    {
+        SaveStates::RemoveOld(m_session.Modules().OperatingSystem().GetProgramId());
+    }
+    ShowGameMessage(saved ? Tr("State saved") : Tr("State loaded"), kGameMessageMs);
+}
+
+MenuItem MainWindow::StateMenu(bool playing)
+{
+    m_states = playing ? SaveStates::List(m_session.Modules().OperatingSystem().GetProgramId()) : std::vector<SaveStates::Entry>();
+    std::vector<MenuItem> items;
+    for (size_t i = 0; i < m_states.size(); i++)
+    {
+        items.push_back(MenuItem::Action(static_cast<int>(Action::RecentStateFirst) + static_cast<int>(i), std::to_string(i + 1) + "  " + PlayTime::Date(m_states[i].time)));
+    }
+    if (items.empty())
+    {
+        items.push_back(MenuItem::Heading(Tr("No saved states for this game")));
+    }
+    items.push_back(MenuItem::Separator());
+    items.push_back(MenuItem::Action(static_cast<int>(Action::OpenStatesDirectory), Tr("Open states folder")));
+    MenuItem menu = MenuItem::Submenu(Tr("Load recent state"), std::move(items));
+    menu.enabled = playing;
+    return menu;
+}
+
+bool MainWindow::CanUseStates() const
+{
+    return (m_phase == EmulatorSession::Phase::Running || m_phase == EmulatorSession::Phase::Paused) && m_session.CurrentStateWork() == EmulatorSession::StateWork::None;
+}
+
+void MainWindow::QuickSave()
+{
+    if (!CanUseStates())
+    {
+        return;
+    }
+    ShowGameMessage(Tr("Saving the state..."));
+    m_session.SaveState(SaveStates::NewFile(m_session.Modules().OperatingSystem().GetProgramId()));
+}
+
+void MainWindow::LoadState(size_t index)
+{
+    if (!CanUseStates())
+    {
+        return;
+    }
+    if (index >= m_states.size())
+    {
+        ShowGameMessage(Tr("No saved states for this game"), kGameMessageMs);
+        return;
+    }
+    const SaveStates::Entry state = m_states[index];
+    const std::string question = Tr("Load the state of %1?\n\nWhat you did in the game since then will be lost.", {PlayTime::Date(state.time)});
+    if (g_notify->Query(question.c_str(), Tr("Load state").c_str()) == NotificationResponse::Yes)
+    {
+        ShowGameMessage(Tr("Loading the state..."));
+        m_session.LoadState(state.path);
+    }
+}
+
+void MainWindow::ShowGameMessage(const std::string & text, uint64_t forMs)
+{
+    SetText("game-message-text", text);
+    m_document->GetElementById("game-message")->SetClass("shown", !text.empty());
+    m_gameMessageUntil = forMs != 0 ? SDL_GetTicks() + forMs : 0;
+}
+
 void MainWindow::Post(Action action)
 {
     m_pendingActions.push_back(action);
@@ -1145,6 +1230,14 @@ void MainWindow::Run(Action action)
     case Action::Exit: RequestQuit(); break;
     case Action::PauseOrContinue: m_session.TogglePause(); break;
     case Action::Stop: StopGame(); break;
+    case Action::QuickSave: QuickSave(); break;
+    case Action::QuickLoad: LoadState(0); break;
+    case Action::OpenStatesDirectory:
+        if (m_session.IsValid() && m_session.IsRunning())
+        {
+            OpenGameFolder(action, m_session.Modules().OperatingSystem().GetProgramId());
+        }
+        break;
     case Action::Restart:
         if (m_session.IsValid() && m_session.IsRunning())
         {
@@ -1518,6 +1611,11 @@ void MainWindow::Run(Action action)
             ToggleAddOn(static_cast<size_t>(addOn));
             break;
         }
+        if (action >= Action::RecentStateFirst)
+        {
+            LoadState(static_cast<size_t>(static_cast<int>(action) - static_cast<int>(Action::RecentStateFirst)));
+            break;
+        }
         const size_t recent = static_cast<size_t>(static_cast<int>(action) - static_cast<int>(Action::RecentFileFirst));
         if (static_cast<int>(action) >= static_cast<int>(Action::RecentFileFirst) && recent < m_library.RecentFiles().size())
         {
@@ -1756,6 +1854,14 @@ void MainWindow::RebuildMenu()
     {
         item.enabled = item.id == static_cast<int>(Action::Stop) ? canStop : playing;
     }
+
+    const bool canUseStates = CanUseStates();
+    MenuItem states = StateMenu(canUseStates);
+    emulation.push_back(MenuItem::Separator());
+    emulation.push_back(action(Action::QuickSave, Tr("Quick save"), canUseStates));
+    emulation.push_back(action(Action::QuickLoad, Tr("Quick load"), canUseStates && !m_states.empty()));
+    emulation.push_back(std::move(states));
+    emulation.push_back(MenuItem::Separator());
 
     MenuItem cheats = MenuItem::Submenu(Tr("Cheats"), CheatMenuItems(true));
     cheats.enabled = playing;
@@ -2967,6 +3073,9 @@ void MainWindow::OpenGameFolder(Action action, uint64_t programId)
     case Action::OpenShaderProfilesDirectory:
         directory = Common::FS::PathToUTF8String(VideoCommon::ShaderProfile::ProfileDirectory(Common::FS::GetYuzuPath(Common::FS::YuzuPath::YuzuDir)));
         break;
+    case Action::OpenStatesDirectory:
+        directory = Common::FS::PathToUTF8String(SaveStates::Directory(programId));
+        break;
     case Action::OpenSelectedModDirectory:
         directory = GameDetailsReader::ModDirectory(programId);
         break;
@@ -3653,7 +3762,7 @@ void MainWindow::StopGame()
     }
     else if (m_session.IsRunning() && (m_session.ImportingShaders() || ConfirmStop(Tr("NXEmu - Stop Emulation"))))
     {
-        m_session.Stop();
+        m_session.StopAfterStateWork();
     }
 }
 

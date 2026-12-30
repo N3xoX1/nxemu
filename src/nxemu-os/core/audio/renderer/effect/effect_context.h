@@ -9,6 +9,10 @@
 #include "core/audio/renderer/effect/effect_result_state.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace AudioCore::Renderer {
 
 class EffectContext {
@@ -56,6 +60,14 @@ public:
      * Update the CPU and DSP result states for all effects
      */
     void UpdateStateByDspShared();
+
+    void Serialize(Common::StateArchive& ar, std::span<MemoryPoolInfo> pools);
+
+    /**
+     * Free the delay lines that the DSP made in the states of the effects.
+     * The DSP must be done with them.
+     */
+    void ReleaseStates();
 
 private:
     /// Workbuffer for all of the effects

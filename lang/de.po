@@ -4917,6 +4917,66 @@ msgstr ""
 "\n"
 "Seinen Ordner öffnen?"
 
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick save"
+msgstr "Schnellspeichern"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick load"
+msgstr "Schnellladen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be saved."
+msgstr "Der Zustand des Spiels konnte nicht gespeichert werden."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be loaded."
+msgstr "Der Zustand des Spiels konnte nicht geladen werden."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State saved"
+msgstr "Zustand gespeichert"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State loaded"
+msgstr "Zustand geladen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No saved states for this game"
+msgstr "Keine gespeicherten Zustände für dieses Spiel"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open states folder"
+msgstr "Ordner der Zustände öffnen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load recent state"
+msgstr "Letzten Zustand laden"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Saving the state..."
+msgstr "Zustand wird gespeichert..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Load the state of %1?\n"
+"\n"
+"What you did in the game since then will be lost."
+msgstr ""
+"Zustand vom %1 laden?\n"
+"\n"
+"Was du seitdem im Spiel getan hast, geht verloren."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load state"
+msgstr "Zustand laden"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Loading the state..."
+msgstr "Zustand wird geladen..."
+
 msgid "Ctrl + Shift + G · GPU capture"
 msgstr "Strg + Umschalt + G · GPU-Aufnahme"
 

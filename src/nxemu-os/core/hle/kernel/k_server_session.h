@@ -50,6 +50,8 @@ public:
     void OnClientClosed();
 
     Result OnRequest(KSessionRequest* request);
+    /// A request waits whose answer signals an event, so that no thread can send it again.
+    bool HasAsyncRequest() const;
     Result SendReply(uintptr_t server_message, uintptr_t server_buffer_size,
                      KPhysicalAddress server_message_paddr, bool is_hle = false,
                      Service::HLERequestContext* context = nullptr);

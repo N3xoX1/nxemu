@@ -3,6 +3,7 @@
 
 #include "core/hle/service/am/service/audio_controller.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::AM {
@@ -65,6 +66,10 @@ Result IAudioController::SetTransparentVolumeRate(float transparent_volume_rate)
         std::clamp(transparent_volume_rate, MinAllowedVolume, MaxAllowedVolume);
 
     R_SUCCEED();
+}
+
+void IAudioController::Serialize(SaveState::Archive& ar) {
+    ar(m_main_applet_volume, m_library_applet_volume, m_transparent_volume_rate, m_fade_time_ns);
 }
 
 } // namespace Service::AM

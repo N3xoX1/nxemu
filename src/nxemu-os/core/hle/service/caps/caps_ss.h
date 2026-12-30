@@ -18,6 +18,9 @@ public:
     explicit IScreenShotService(Core::System& system_, std::shared_ptr<AlbumManager> album_manager);
     ~IScreenShotService() override;
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     Result SaveScreenShotEx0(
         Out<ApplicationAlbumEntry> out_entry, const ScreenShotAttribute& attribute,

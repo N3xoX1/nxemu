@@ -55,6 +55,14 @@ void BiquadFilterInfo::UpdateForCommandGeneration() {
     }
 }
 
+void BiquadFilterInfo::Restart() {
+    if (UsesFloatParameterFormat()) {
+        reinterpret_cast<ParameterVersion2*>(parameter.data())->state = ParameterState::Initialized;
+    } else {
+        reinterpret_cast<ParameterVersion1*>(parameter.data())->state = ParameterState::Initialized;
+    }
+}
+
 void BiquadFilterInfo::InitializeResultState(EffectResultState& result_state) {}
 
 void BiquadFilterInfo::UpdateResultState(EffectResultState& cpu_state,

@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 #include <cstdint>
@@ -17,6 +18,10 @@ class System;
 
 namespace Kernel {
 class KEvent;
+}
+
+namespace SaveState {
+class Archive;
 }
 
 namespace Service::Nvidia::Devices {
@@ -95,8 +100,25 @@ public:
         return nullptr;
     }
 
+    /**
+     * Saves or loads what the ioctls changed. The device was just made when it is loaded, and OnOpen
+     * is not called.
+     */
+    virtual void Serialize(SaveState::Archive& ar) = 0;
+
+    /// The path that the device was opened with
+    const std::string& Name() const {
+        return name;
+    }
+    void SetName(const std::string& name_) {
+        name = name_;
+    }
+
 protected:
     Core::System& system;
+
+private:
+    std::string name;
 };
 
 } // namespace Service::Nvidia::Devices

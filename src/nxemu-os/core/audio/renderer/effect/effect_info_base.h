@@ -13,6 +13,10 @@
 #include "core/audio/renderer/memory/pool_mapper.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace AudioCore::Renderer {
 /**
  * Base of all effects. Holds various data and functions used for all derived effects.
@@ -399,6 +403,11 @@ public:
     uint64_t GetReturnBuffer() const {
         return return_buffer;
     }
+
+    // Makes the DSP start the effect again. The parameters stay.
+    virtual void Restart() {}
+
+    void Serialize(Common::StateArchive& ar, std::span<MemoryPoolInfo> pools);
 
 protected:
     /// Type of this effect. May be changed

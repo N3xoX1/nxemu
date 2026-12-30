@@ -9,6 +9,10 @@
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Kernel {
 class KReadableEvent;
 }
@@ -47,6 +51,8 @@ public:
     Result FlushAudioOutBuffers(Out<bool> out_flushed);
     Result SetAudioOutVolume(float volume);
     Result GetAudioOutVolume(Out<float> out_volume);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     KernelHelpers::ServiceContext service_context;

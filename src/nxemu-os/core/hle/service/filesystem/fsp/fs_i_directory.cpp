@@ -5,6 +5,7 @@
 #include "core/file_sys/fs_directory.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/filesystem/fsp/fs_i_directory.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::FileSystem {
@@ -32,6 +33,10 @@ Result IDirectory::GetEntryCount(Out<int64_t> out_count)
     LOG_DEBUG(Service_FS, "called");
     R_RETURN(backend->GetEntryCount(out_count));
     R_SUCCEED();
+}
+
+void IDirectory::Serialize(SaveState::Archive& ar) {
+    backend->Serialize(ar);
 }
 
 } // namespace Service::FileSystem

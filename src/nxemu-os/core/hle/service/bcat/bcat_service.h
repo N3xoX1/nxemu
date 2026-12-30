@@ -22,6 +22,9 @@ public:
     explicit IBcatService(Core::System& system_, BcatBackend& backend_);
     ~IBcatService() override;
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     Result RequestSyncDeliveryCache(OutInterface<IDeliveryCacheProgressService> out_interface);
 

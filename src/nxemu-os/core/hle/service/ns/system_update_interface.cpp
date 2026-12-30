@@ -4,6 +4,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/ns/system_update_control.h"
 #include "core/hle/service/ns/system_update_interface.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::NS {
@@ -57,6 +58,10 @@ Result ISystemUpdateInterface::GetSystemUpdateNotificationEventForContentDeliver
     LOG_WARNING(Service_NS, "(STUBBED) called");
     *out_event = update_notification_event.GetHandle();
     R_SUCCEED();
+}
+
+void ISystemUpdateInterface::Serialize(SaveState::Archive& ar) {
+    ar.Own(update_notification_event);
 }
 
 } // namespace Service::NS

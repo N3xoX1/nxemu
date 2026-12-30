@@ -15,15 +15,39 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include "core/file_sys/save_journal.h"
 #include "core/file_sys/vfs/vfs_types.h"
+
+namespace Common
+{
+class StateArchive;
+}
 
 namespace FileSys
 {
 
 struct SaveNode;
 class SaveStore;
+
+// What the guest did with one file or directory of a save since its last commit, for a save state
+struct SaveChange
+{
+    enum class Kind : uint8_t
+    {
+        RemovedFile,
+        RemovedDirectory,
+        Directory,
+        File,
+    };
+
+    Kind kind = Kind::RemovedFile;
+    std::string path;
+    std::vector<uint8_t> data; // all of the file
+
+    void Serialize(Common::StateArchive & ar);
+};
 
 // A save data directory as the guest sees it, shared by everyone who has it open. What the guest
 // changes stays in memory, and is read back from there, until a commit has put it in the host files.
@@ -92,6 +116,10 @@ private:
     template <typename Visitor>
     void Visit(const NodePtr & directory, const std::string & prefix, const Visitor & visitor) const;
 
+    // Throws StateError if the changes cannot be read or are too many.
+    std::vector<SaveChange> Changes();
+    bool Change(const std::vector<SaveChange> & changes);
+
     // The steps of a commit, for SaveStore. The guest may change the save between Committed and Applied:
     // what it changes then stays for the next commit.
     bool Prepare();
@@ -128,6 +156,10 @@ class SaveStore : public std::enable_shared_from_this<SaveStore>
 public:
     static std::shared_ptr<SaveStore> Get(const std::filesystem::path & root);
 
+    // The two functions below for all the stores that Get returned
+    static void SerializeAllChanges(Common::StateArchive & ar);
+    static void ForgetAllChanges();
+
     // background: whether there is a thread. Without it the owner calls ApplyCommits (tests).
     SaveStore(std::filesystem::path root, bool background);
     // Applies what was committed.
@@ -149,6 +181,11 @@ public:
 
     // Keeps the changes of all of them, or of none. They must be of this store.
     bool Commit(std::span<const std::shared_ptr<SaveTransaction>> saves);
+
+    // What the guest has changed in the saves that are open and has not committed. When loading, a save gets
+    // its changes the next time it is opened, until ForgetChanges.
+    void SerializeChanges(Common::StateArchive & ar);
+    void ForgetChanges();
 
     // Puts the commits made so far in the host files.
     void ApplyCommits();
@@ -172,6 +209,7 @@ private:
     std::map<std::string, std::weak_ptr<SaveTransaction>, std::less<>> m_open;
     // With a commit that is not in the host files yet. This keeps them open.
     std::set<std::shared_ptr<SaveTransaction>> m_waiting;
+    std::map<std::string, std::vector<SaveChange>, std::less<>> m_loaded_changes;
     uint64_t m_commits = 0;
     uint64_t m_tried = 0;
     std::weak_ptr<void> m_process_lock;

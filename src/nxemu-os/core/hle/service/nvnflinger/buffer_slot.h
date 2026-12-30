@@ -11,9 +11,14 @@
 #include <cstdint>
 #include "yuzu_common/fence.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::android {
 
 class GraphicBuffer;
+class GraphicBufferTable;
 
 enum class BufferState : uint32_t {
     Free = 0,
@@ -34,6 +39,8 @@ struct BufferSlot final {
     bool needs_cleanup_on_release{};
     bool attached_by_consumer{};
     bool is_preallocated{};
+
+    void Serialize(SaveState::Archive& ar, GraphicBufferTable& buffers);
 };
 
 } // namespace Service::android

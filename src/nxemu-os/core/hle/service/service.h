@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <mutex>
 #include <string>
+#include <type_traits>
 #include <boost/container/flat_map.hpp>
 #include <cstdint>
 #include "core/hle/service/hle_ipc.h"
@@ -22,6 +23,11 @@ namespace Kernel {
 class KServerSession;
 class ServiceThread;
 } // namespace Kernel
+
+namespace SaveState {
+/// Refuses to save a handler whose class does not say what it holds.
+void Undeclared(Archive& ar, const std::string& name);
+} // namespace SaveState
 
 namespace Service {
 
@@ -131,6 +137,30 @@ private:
  */
 template <typename Self>
 class ServiceFramework : public ServiceFrameworkBase {
+public:
+    /**
+     * A handler is rebuilt by the request that returned it, so only what changes later has to be
+     * saved. A class without members has nothing to say; any other has to give a
+     *     void Serialize(SaveState::Archive& ar);
+     * that may be empty when no member changes. Without it the save is refused, never wrong.
+     * When other classes derive from Self, Serialize has to be virtual.
+     */
+    void SerializeState([[maybe_unused]] SaveState::Archive& ar) override {
+        if constexpr (requires(Self& self) { self.Serialize(ar); }) {
+            static_cast<Self&>(*this).Serialize(ar);
+        } else if constexpr (std::is_final_v<Self>) {
+            if (sizeof(Self) != sizeof(ServiceFramework)) {
+                SaveState::Undeclared(ar, service_name);
+            }
+        } else {
+            SaveState::Undeclared(ar, service_name);
+        }
+    }
+
+    std::string StateName() const override {
+        return service_name;
+    }
+
 protected:
     /// Contains information about a request type which is handled by the service.
     template <typename T>

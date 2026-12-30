@@ -16,6 +16,7 @@
 #include <thread>
 #include <list>
 #include <memory>
+#include <set>
 #include <utility>
 
 #include "frontend/emu_window.h"
@@ -23,6 +24,7 @@
 #include "yuzu_common/nvdata.h"
 #include "common/polyfill_thread.h"
 #include "common/asserts.h"
+#include "common/state_archive.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/cdma_pusher.h"
 #include "yuzu_video_core/composite_request.h"
@@ -51,10 +53,10 @@ class AsyncCdma
 {
 public:
     AsyncCdma(Host1x::Host1x & host, std::function<void()> register_thread) :
-        thread{[this, &host, register_thread = std::move(register_thread)] {
+        pusher{host, cancellation.get_token()},
+        thread{[this, register_thread = std::move(register_thread)] {
             const std::stop_token stop = cancellation.get_token();
             register_thread();
-            CDmaPusher pusher{host, stop};
             for (;;)
             {
                 Work entries;
@@ -64,8 +66,11 @@ public:
                     if (stop.stop_requested()) return;
                     entries = std::move(queue.front());
                     queue.pop_front();
+                    working = true;
                 }
                 pusher.ProcessEntries(std::move(entries.commands));
+                std::scoped_lock lock{mutex};
+                working = false;
             }
         }}
     {
@@ -97,6 +102,17 @@ public:
         queue.push_back({std::move(entries), std::move(resources)});
         cv.notify_one();
     }
+    bool IsIdle()
+    {
+        std::scoped_lock lock{mutex};
+        return queue.empty() && !working;
+    }
+    /// The worker has to be idle.
+    void Serialize(Common::StateArchive & ar)
+    {
+        std::scoped_lock lock{mutex};
+        pusher.Serialize(ar);
+    }
 
 private:
     std::mutex join_mutex;
@@ -109,6 +125,8 @@ private:
         std::shared_ptr<void> resources;
     };
     std::deque<Work> queue;
+    bool working = false;
+    CDmaPusher pusher;
     std::jthread thread;
 };
 struct GPU::Impl :
@@ -261,6 +279,54 @@ struct GPU::Impl :
     {
         host1x.MemoryManager().ForEachMappedDeviceRange(
             [this](DAddr addr, uint64_t size) { rasterizer->FlushRegion(addr, size); });
+    }
+
+    /// Runs what was submitted and signals its fences. False when a command waits for the guest.
+    bool WaitIdle(std::chrono::milliseconds timeout)
+    {
+        const std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now() + timeout;
+        const auto is_idle = [this] {
+            std::scoped_lock lock{cdma_mutex};
+            return gpu_thread.IsIdle() &&
+                   std::all_of(cdma_pushers.begin(), cdma_pushers.end(), [](const auto & entry) { return entry.second->IsIdle(); });
+        };
+        while (!is_idle())
+        {
+            if (std::chrono::steady_clock::now() > end)
+            {
+                return false;
+            }
+            std::this_thread::sleep_for(std::chrono::microseconds{200});
+        }
+        RunOnGpuThread([this] {
+            if (bound_channel >= 0)
+            {
+                rasterizer->ReleaseFences();
+            }
+        });
+        return true;
+    }
+
+    /// The channel of this number, made again without anything of its past
+    std::shared_ptr<Control::ChannelState> RemakeChannel(int32_t channel_id)
+    {
+        const std::unordered_map<int32_t, std::shared_ptr<Tegra::Control::ChannelState>>::iterator it = channels.find(channel_id);
+        if (it == channels.end())
+        {
+            new_channel_id = std::max(new_channel_id, channel_id + 1);
+            return CreateChannel(channel_id);
+        }
+        if (it->second->initialized)
+        {
+            rasterizer->ReleaseChannel(channel_id);
+        }
+        if (bound_channel == channel_id)
+        {
+            bound_channel = -1;
+            current_channel = nullptr;
+        }
+        *it->second = Control::ChannelState{channel_id};
+        return it->second;
     }
 
     std::vector<std::shared_ptr<Control::ChannelState>> ChannelStates()
@@ -449,6 +515,17 @@ struct GPU::Impl :
         gpu_thread.SubmitList(channel, std::move(entries));
     }
 
+    /// The caller holds cdma_mutex.
+    AsyncCdma & VideoDecoder(uint32_t id)
+    {
+        std::shared_ptr<AsyncCdma> & pusher = cdma_pushers[id];
+        if (!pusher)
+        {
+            pusher = std::make_shared<AsyncCdma>(host1x, [this] { RegisterHostThread(); });
+        }
+        return *pusher;
+    }
+
     /// Push GPU command buffer entries to be processed
     void PushCommandBuffer(uint32_t id, Tegra::ChCommandHeaderList & entries, std::shared_ptr<void> resources)
     {
@@ -459,13 +536,28 @@ struct GPU::Impl :
 
         std::scoped_lock cdma_lock{cdma_mutex};
         if (shutting_down.load(std::memory_order_acquire)) return;
-        if (!cdma_pushers.contains(id))
-        {
-            cdma_pushers.insert_or_assign(id, std::make_shared<AsyncCdma>(host1x, [this] { RegisterHostThread(); }));
-        }
-
         // Keep submission asynchronous; the queue owns resources until execution retires.
-        cdma_pushers[id]->ProcessEntries(std::move(entries), std::move(resources));
+        VideoDecoder(id).ProcessEntries(std::move(entries), std::move(resources));
+    }
+
+    /// Where each video decoder is in its commands. A state can come between two parts of an image.
+    void SerializeVideoDecoders(Common::StateArchive & ar)
+    {
+        std::scoped_lock lock{cdma_mutex};
+        std::set<uint32_t> ids;
+        for (const auto & [id, pusher] : cdma_pushers)
+        {
+            ids.insert(id);
+        }
+        ar(ids);
+        if (ar.IsLoading())
+        {
+            cdma_pushers.clear();
+        }
+        for (const uint32_t id : ids)
+        {
+            VideoDecoder(id).Serialize(ar);
+        }
     }
 
     /// Frees the CDMAPusher instance to free up resources
@@ -1037,6 +1129,21 @@ void GPU::WaitForSubmittedCommands()
 void GPU::FlushAllToGuest()
 {
     impl->FlushAllToGuest();
+}
+
+bool GPU::WaitIdle(std::chrono::milliseconds timeout)
+{
+    return impl->WaitIdle(timeout);
+}
+
+void GPU::SerializeVideoDecoders(Common::StateArchive & ar)
+{
+    impl->SerializeVideoDecoders(ar);
+}
+
+std::shared_ptr<Control::ChannelState> GPU::RemakeChannel(int32_t channel_id)
+{
+    return impl->RemakeChannel(channel_id);
 }
 
 std::vector<std::shared_ptr<Control::ChannelState>> GPU::ChannelStates()

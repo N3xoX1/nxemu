@@ -6,6 +6,7 @@
 #include "core/hle/service/am/service/display_controller.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/vi/shared_buffer_manager.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::AM {
@@ -102,6 +103,10 @@ Result IDisplayController::AcquireLastApplicationCaptureSharedBuffer(
 Result IDisplayController::ReleaseLastApplicationCaptureSharedBuffer() {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     R_SUCCEED();
+}
+
+void IDisplayController::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*applet);
 }
 
 } // namespace Service::AM

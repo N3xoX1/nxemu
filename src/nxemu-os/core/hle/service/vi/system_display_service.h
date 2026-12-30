@@ -19,6 +19,8 @@ public:
                                    std::shared_ptr<IApplicationDisplayService> application_service);
     ~ISystemDisplayService() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result GetLayerZ(Out<int64_t> out_z_value, uint64_t layer_id);
     Result SetLayerZ(uint64_t layer_id, int64_t z_value);

@@ -513,6 +513,11 @@ void KProcess::DoWorkerTaskImpl()
     this->FinishTermination();
 }
 
+void KProcess::TerminateThreads()
+{
+    TerminateChildren(m_kernel, this, nullptr);
+}
+
 Result KProcess::StartTermination()
 {
     // Finalize the handle table when we're done, if the process isn't immortal.
@@ -1331,7 +1336,8 @@ KProcess::KProcess(KernelCore & kernel) :
     m_address_arbiter{kernel.System()},
     m_handle_table{kernel},
     m_exclusive_monitor{},
-    m_memory{kernel.System()}
+    m_memory{kernel.System()},
+    m_stop_point{*this, kernel}
 {
 }
 
@@ -1578,6 +1584,10 @@ bool KProcess::RemoveWatchpoint(KProcessAddress addr, uint64_t size, CpuDebugWat
 namespace Kernel {
 namespace {
 #if defined(__APPLE__)
+uint32_t BranchInstruction(uint64_t pc, uint64_t target) {
+    return 0x14000000u | (static_cast<uint32_t>((target - pc) >> 2) & 0x03ffffffu);
+}
+
 void SynchronizeNceInstruction(uint32_t* backing_word, uint64_t pc) {
     sys_dcache_flush(backing_word, sizeof(uint32_t));
     sys_icache_invalidate(reinterpret_cast<void*>(pc), sizeof(uint32_t));
@@ -1598,8 +1608,7 @@ bool InstallAtomicBranch(Core::Memory::Memory& memory, uint64_t pc, uint64_t tar
         }
         return false;
     }
-    std::atomic_ref<uint32_t>(*word).store(0x14000000u | ((distance >> 2) & 0x03ffffffu),
-                                     std::memory_order_release);
+    std::atomic_ref<uint32_t>(*word).store(BranchInstruction(pc, target), std::memory_order_release);
     SynchronizeNceInstruction(word, pc);
     return true;
 #else
@@ -1632,7 +1641,7 @@ uint64_t KProcess::InstallNceReadHandler(uint64_t pc) {
         std::scoped_lock lk{m_nce_thunk_mutex};
         const auto it = m_nce_read_handlers.find(pc);
         if (it == m_nce_read_handlers.end()) return 0;
-        target = it->second;
+        target = it->second.target;
     }
     if (!InstallAtomicBranch(m_memory, pc, target)) {
         return 0;
@@ -1656,9 +1665,17 @@ uint64_t KProcess::InstallNceDynamicThunk(uint64_t pc, size_t max_bytes,
         return d >= -(1LL << 27) && d < (1LL << 27) && (d & 3) == 0;
     };
     std::scoped_lock lk{m_nce_thunk_mutex};
+    uint32_t* const word = reinterpret_cast<uint32_t*>(m_memory.GetPointerSilent(pc));
+    if (word == nullptr) return 0;
+    const uint32_t instruction = std::atomic_ref<uint32_t>(*word).load(std::memory_order_acquire);
     if (const auto it = m_nce_read_handlers.find(pc); it != m_nce_read_handlers.end()) {
-        InstallAtomicBranch(m_memory, pc, it->second);
-        return it->second;
+        const auto& [target, original] = it->second;
+        if (original == 0 || instruction == original || instruction == BranchInstruction(pc, target)) {
+            InstallAtomicBranch(m_memory, pc, target);
+            return target;
+        }
+        // Another module has been loaded at this address since.
+        m_nce_read_handlers.erase(it);
     }
     NceThunkArena* arena = nullptr;
     for (auto& candidate : m_nce_thunk_arenas) {
@@ -1700,7 +1717,7 @@ uint64_t KProcess::InstallNceDynamicThunk(uint64_t pc, size_t max_bytes,
         m_runtime_code_metadata.AppendRestarts({restarts.data(), restart_count});
     }
     arena->cursor = Common::AlignUp(thunk_va + byte_len, 16ULL);
-    m_nce_read_handlers.emplace(pc, thunk_va);
+    m_nce_read_handlers.emplace(pc, NceReadHandler{thunk_va, instruction});
     if (!InstallAtomicBranch(m_memory, pc, thunk_va)) {
         return 0;
     }
@@ -1719,6 +1736,31 @@ uint64_t KProcess::InstallNceDynamicThunk(uint64_t pc, size_t max_bytes,
     (void)pc; (void)max_bytes; (void)emit_fn; (void)ctx;
     return 0;
 #endif
+}
+void KProcess::RestoreNceInstructions(uint64_t base, uint64_t size) {
+#if defined(__APPLE__)
+    std::scoped_lock lk{m_nce_thunk_mutex};
+    for (const auto& [pc, handler] : m_nce_read_handlers) {
+        if (pc - base >= size || handler.original == 0) continue;
+        uint32_t* const word = reinterpret_cast<uint32_t*>(m_memory.GetPointerSilent(pc));
+        uint32_t branch = BranchInstruction(pc, handler.target);
+        if (word != nullptr) {
+            std::atomic_ref<uint32_t>(*word).compare_exchange_strong(branch, handler.original);
+        }
+    }
+#else
+    (void)base; (void)size;
+#endif
+}
+bool KProcess::IsInNativePatch(uint64_t pc) {
+    if (m_native_patches.empty()) return false;
+    if (std::ranges::any_of(m_native_patches, [pc](const auto& patch) { return pc - patch.first < patch.second; })) {
+        return true;
+    }
+    // The patches of the modules that the game loads are in memory that it cannot use.
+    KMemoryInfo info{};
+    Svc::PageInfo page{};
+    return m_page_table.QueryInfo(&info, &page, pc).IsSuccess() && info.GetState() == KMemoryState::Inaccessible;
 }
 void KProcess::EnableNceAtomicHandlers() {
     if (m_native_atomics_enabled.exchange(true)) return;

@@ -322,6 +322,11 @@ nxinterface IFileSystemController
 
     virtual bool OpenSDMC(IVirtualDirectory** out_sdmc) const = 0;
     virtual IVirtualDirectory * OpenBCATDirectory(uint64_t title_id) const = 0;
+    // For a save state: what the game changed in its save data and has not committed, as one block of bytes. After
+    // LoadUncommittedSaveData each save gets its changes when the game opens it, until ForgetUncommittedSaveData.
+    virtual bool SaveUncommittedSaveData(void (*write)(const uint8_t * data, uint64_t size, void * userData), void * userData, char * error, uint32_t errorSize) = 0;
+    virtual bool LoadUncommittedSaveData(const uint8_t * data, uint64_t size, char * error, uint32_t errorSize) = 0;
+    virtual void ForgetUncommittedSaveData() = 0;
 };
 
 nxinterface IContentProvider

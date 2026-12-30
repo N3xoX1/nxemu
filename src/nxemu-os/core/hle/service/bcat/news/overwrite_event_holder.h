@@ -23,6 +23,8 @@ public:
     explicit IOverwriteEventHolder(Core::System& system_);
     ~IOverwriteEventHolder() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result Get(OutCopyHandle<Kernel::KReadableEvent> out_event);
 

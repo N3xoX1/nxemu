@@ -10,6 +10,10 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Core {
 class System;
 }
@@ -30,6 +34,9 @@ public:
     Result IsRtcResetDetected(Out<bool> out_is_detected);
     Result GetSetupResultValue(Out<Result> out_result);
     Result GetInternalOffset(Out<int64_t> out_internal_offset);
+
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     Core::System& m_system;

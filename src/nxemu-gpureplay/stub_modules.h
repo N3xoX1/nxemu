@@ -13,6 +13,8 @@
 
 struct StubOperatingSystem : public IOperatingSystem
 {
+    bool SaveState(const char *, char *, uint32_t) override { return false; }
+    bool LoadState(const char *, char *, uint32_t) override { return false; }
     bool Initialize() override { return {}; }
     void StartEmulationThread(EmulationPrepareCallback prepare, void * userData) override {}
     void ShutDown() override {}

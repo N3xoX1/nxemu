@@ -4917,6 +4917,66 @@ msgstr ""
 "\n"
 "Abrir a pasta?"
 
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick save"
+msgstr "Salvamento rápido"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick load"
+msgstr "Carregamento rápido"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be saved."
+msgstr "Não foi possível salvar o estado do jogo."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be loaded."
+msgstr "Não foi possível carregar o estado do jogo."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State saved"
+msgstr "Estado salvo"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State loaded"
+msgstr "Estado carregado"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No saved states for this game"
+msgstr "Nenhum estado salvo para este jogo"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open states folder"
+msgstr "Abrir a pasta de estados"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load recent state"
+msgstr "Carregar um estado recente"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Saving the state..."
+msgstr "Salvando o estado..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Load the state of %1?\n"
+"\n"
+"What you did in the game since then will be lost."
+msgstr ""
+"Carregar o estado de %1?\n"
+"\n"
+"O que você fez no jogo desde então será perdido."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load state"
+msgstr "Carregar estado"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Loading the state..."
+msgstr "Carregando o estado..."
+
 msgid "Ctrl + Shift + G · GPU capture"
 msgstr "Ctrl + Shift + G · Captura da GPU"
 

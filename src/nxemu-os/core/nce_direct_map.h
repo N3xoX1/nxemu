@@ -48,9 +48,10 @@ public:
     NceDirectMap(const NceDirectMap&) = delete;
     NceDirectMap& operator=(const NceDirectMap&) = delete;
 
-    /// Reserves the host windows that hold guest memory: the largest free range below the
-    /// kernel reservation that starts at 63 GiB, of at least min_low_size bytes, and
-    /// [448 GiB, 512 GiB). Returns false if they are not available.
+    /// Reserves the host windows that hold guest memory: [32 GiB, 63 GiB), up to the kernel
+    /// reservation, and [448 GiB, 512 GiB). When the first is in use or smaller than min_low_size,
+    /// the largest free range below 63 GiB replaces it, at an address that changes in each run.
+    /// Returns false if they are not available.
     bool Reserve(uint64_t min_low_size);
 
     /// Low window first, then high window.

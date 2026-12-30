@@ -4,6 +4,7 @@
 #include "core/hle/service/am/service/cradle_firmware_updater.h"
 #include "core/hle/service/am/service/global_state_controller.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::AM {
@@ -57,6 +58,10 @@ Result IGlobalStateController::OpenCradleFirmwareUpdater(
     LOG_INFO(Service_AM, "called");
     *out_cradle_firmware_updater = std::make_shared<ICradleFirmwareUpdater>(system);
     R_SUCCEED();
+}
+
+void IGlobalStateController::Serialize(SaveState::Archive& ar) {
+    ar.Own(m_hdcp_authentication_failed_event);
 }
 
 } // namespace Service::AM

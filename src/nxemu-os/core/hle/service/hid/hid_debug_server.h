@@ -21,6 +21,8 @@ public:
                              std::shared_ptr<HidFirmwareSettings> settings);
     ~IHidDebugServer() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result DeactivateTouchScreen();
     Result SetTouchScreenAutoPilotState(

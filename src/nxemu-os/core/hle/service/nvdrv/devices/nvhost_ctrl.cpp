@@ -18,6 +18,7 @@
 #include "core/hle/service/nvdrv/core/syncpoint_stoppable_wait.h"
 #include "core/hle/service/nvdrv/devices/ioctl_serialization.h"
 #include "core/hle/service/nvdrv/devices/nvhost_ctrl.h"
+#include "core/save_state/archive.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
 
@@ -491,6 +492,27 @@ void nvhost_ctrl::HostActionCallback(uint32_t slot, void * userData)
         event_.kevent->Signal();
     }
     event_.status.store(EventState::Signalled, std::memory_order_release);
+}
+
+void nvhost_ctrl::Serialize(SaveState::Archive& ar) {
+    std::unique_lock<std::mutex> lock = NvEventsLock();
+    for (uint32_t slot = 0; slot < MaxNvEvents; ++slot) {
+        InternalEvent& event = events[slot];
+        bool registered = event.registered;
+        ar(registered);
+        if (!registered) {
+            continue;
+        }
+        if (ar.IsLoading()) {
+            CreateNvEvent(slot);
+        }
+        ar.Own(*event.kevent);
+        ar(event.status, event.fails, event.assigned_syncpt, event.assigned_value);
+        if (ar.IsLoading() && event.status == EventState::Waiting) {
+            event.wait_handle = system.GetVideo().HostSyncpointRegisterAction(
+                event.assigned_syncpt, event.assigned_value, HostActionCallback, slot, this);
+        }
+    }
 }
 
 } // namespace Service::Nvidia::Devices

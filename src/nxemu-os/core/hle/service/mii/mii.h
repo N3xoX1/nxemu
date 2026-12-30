@@ -21,6 +21,9 @@ public:
 
     std::shared_ptr<MiiManager> GetMiiManager();
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     Result GetDatabaseService(Out<SharedPointer<IDatabaseService>> out_database_service);
 

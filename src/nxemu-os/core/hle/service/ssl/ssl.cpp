@@ -20,6 +20,7 @@
 #include "core/hle/service/ssl/ssl_backend.h"
 #include "core/internal_network/network.h"
 #include "core/internal_network/sockets.h"
+#include "core/save_state/archive.h"
 
 namespace Service::SSL {
 
@@ -577,6 +578,12 @@ public:
         RegisterHandlers(functions);
     }
 
+    void Serialize(SaveState::Archive& ar) {
+        if (shared_data->connection_count != 0) {
+            ar.Refuse("The game is connected to the Internet");
+        }
+    }
+
 private:
     SslVersion ssl_version;
     std::shared_ptr<SslContextSharedData> shared_data;
@@ -676,6 +683,10 @@ public:
         // clang-format on
 
         RegisterHandlers(functions);
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar(interface_version);
     }
 
 private:
@@ -781,6 +792,10 @@ public:
             {105, nullptr, "DumpCoverageProfile"},
         };
         RegisterHandlers(functions);
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar(interface_version);
     }
 
 private:

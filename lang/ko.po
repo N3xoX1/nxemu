@@ -4900,6 +4900,66 @@ msgstr ""
 "\n"
 "폴더를 여시겠습니까?"
 
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick save"
+msgstr "빠른 저장"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick load"
+msgstr "빠른 불러오기"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be saved."
+msgstr "게임 상태를 저장할 수 없습니다."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be loaded."
+msgstr "게임 상태를 불러올 수 없습니다."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State saved"
+msgstr "상태를 저장했습니다"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State loaded"
+msgstr "상태를 불러왔습니다"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No saved states for this game"
+msgstr "이 게임의 저장된 상태가 없습니다"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open states folder"
+msgstr "상태 폴더 열기"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load recent state"
+msgstr "최근 상태 불러오기"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Saving the state..."
+msgstr "상태 저장 중..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Load the state of %1?\n"
+"\n"
+"What you did in the game since then will be lost."
+msgstr ""
+"%1의 상태를 불러올까요?\n"
+"\n"
+"그 이후 게임에서 한 일은 사라집니다."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load state"
+msgstr "상태 불러오기"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Loading the state..."
+msgstr "상태를 불러오는 중..."
+
 msgid "Ctrl + Shift + G · GPU capture"
 msgstr "Ctrl + Shift + G · GPU 캡처"
 

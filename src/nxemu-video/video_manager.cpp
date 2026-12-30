@@ -19,6 +19,7 @@
 #include "yuzu_video_core/gpu_time_status.h"
 #include "yuzu_video_core/presentation_status.h"
 #include "yuzu_video_core/gpu.h"
+#include "yuzu_video_core/gpu_state.h"
 #include "yuzu_video_core/renderer_base.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include <nxemu-core/settings/identifiers.h>
@@ -26,6 +27,7 @@
 #include "yuzu_video_core/texture_cache/cpu_read_textures.h"
 #include "yuzu_video_core/textures/decoders.h"
 #include "common/polyfill_thread.h"
+#include "common/state_block.h"
 #include "nxemu-video/video_settings.h"
 #include <chrono>
 #include <cstdio>
@@ -721,6 +723,7 @@ bool VideoManager::CaptureLoadState(uint16_t type, const uint8_t * data, uint32_
         {
             if (channel->bind_id == bindId && channel->initialized)
             {
+                gpu.BindChannel(bindId);
                 result = VideoCapture::StateAccess::LoadChannel(*channel, payload.subspan(sizeof(int32_t)));
                 return;
             }
@@ -1134,4 +1137,36 @@ uint64_t VideoManager::InvalidateNceMemory(const uint8_t * pointer, uint64_t siz
         min_invalidated = std::min(min_invalidated, size + ahead);
     });
     return any ? min_invalidated : size;
+}
+
+bool VideoManager::WaitGpuIdle(uint32_t timeoutMs)
+{
+    return !impl->m_gpuCore || impl->m_gpuCore->WaitIdle(std::chrono::milliseconds{timeoutMs});
+}
+
+bool VideoManager::SaveGpuState(void (*write)(const uint8_t * data, uint64_t size, void * userData), void * userData, char * error, uint32_t errorSize)
+{
+    return Common::SaveStateBlock(write, userData, error, errorSize, [&](Common::StateArchive & ar) { Tegra::SerializeGpuState(*impl->m_gpuCore, impl->m_memoryManagerRegistry, ar); });
+}
+
+bool VideoManager::LoadGpuState(const uint8_t * data, uint64_t size, char * error, uint32_t errorSize)
+{
+    return Common::LoadStateBlock(data, size, error, errorSize, [&](Common::StateArchive & ar) { Tegra::SerializeGpuState(*impl->m_gpuCore, impl->m_memoryManagerRegistry, ar); });
+}
+
+void VideoManager::ResetGpuState()
+{
+    impl->m_gpuCore->RunOnGpuThread([&] { impl->m_memoryManagerRegistry.UnmapAll(); });
+}
+
+IChannelState * VideoManager::OpenChannel(int32_t bindId)
+{
+    for (std::shared_ptr<Tegra::Control::ChannelState> & channel : impl->m_gpuCore->ChannelStates())
+    {
+        if (channel->bind_id == bindId)
+        {
+            return new IChannelStatePtr(*impl->m_gpuCore, impl->m_memoryManagerRegistry, std::move(channel));
+        }
+    }
+    return nullptr;
 }

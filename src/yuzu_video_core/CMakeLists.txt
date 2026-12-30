@@ -264,6 +264,8 @@ add_library(video_core STATIC
     gpu.cpp
     gpu.h
     gpu_ticks.h
+    gpu_state.cpp
+    gpu_state.h
     gpu_thread.cpp
     gpu_thread.h
     guest_memory.h

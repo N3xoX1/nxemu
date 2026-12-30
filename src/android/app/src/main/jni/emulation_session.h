@@ -100,6 +100,10 @@ public:
     void Stop();
     void SetPaused(bool paused);
     bool IsPaused();
+    std::vector<int64_t> SaveStateTimes(); // of the running game, newest first
+    // They run until the work is done and return an error, or nothing. A game that was paused goes on after a load.
+    std::string SaveState();
+    std::string LoadState(int64_t time);
     void SetNativeWindow(ANativeWindow * native_window);
     void SurfaceDestroyed();
     void SurfaceChanged();
@@ -170,6 +174,14 @@ private:
     uint64_t m_module_generation = 0;
     std::mutex m_program_events_mutex;
     std::deque<ProgramEvent> m_program_events;
+
+    std::string RunStateWork(bool saving, int64_t time);
+    void SetPausedLocked(bool paused);
+
+    // Held while a state is saved or loaded, with m_mutex free: the interface goes on, but the modules stay loaded.
+    std::mutex m_state_work_mutex;
+    bool m_state_work = false;
+    bool m_paused_after_state_work = false;
 
     void CountPlayTime(uint64_t program_id);
     void PlayTimeTicker();

@@ -15,6 +15,7 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/set/system_settings_server.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::Mii {
@@ -62,6 +63,10 @@ public:
         m_set_sys = system.ServiceManager().GetService<Service::Set::ISystemSettingsServer>(
             "set:sys", true);
         manager->Initialize(metadata);
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar(metadata.interface_version, metadata.magic, metadata.update_counter);
     }
 
 private:

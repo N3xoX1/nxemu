@@ -36,6 +36,7 @@ public:
 
     void OnOpen(NvCore::SessionId session_id, DeviceFD fd) override;
     void OnClose(DeviceFD fd) override;
+    void Serialize(SaveState::Archive& ar) override;
 
     Kernel::KEvent* QueryEvent(uint32_t event_id) override;
 

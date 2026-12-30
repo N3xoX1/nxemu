@@ -8,6 +8,10 @@
 #include "core/audio/renderer/system.h"
 #include "core/hle/service/audio/errors.h"
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Core {
 class System;
 }
@@ -81,6 +85,8 @@ public:
      */
     Result RequestUpdate(std::span<const uint8_t> input, std::span<uint8_t> performance,
                          std::span<uint8_t> output);
+
+    void Serialize(Common::StateArchive& ar);
 
 private:
     /// System core

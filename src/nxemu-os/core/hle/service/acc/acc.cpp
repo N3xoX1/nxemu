@@ -18,6 +18,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/glue/glue_manager.h"
 #include "core/hle/service/server_manager.h"
+#include "core/save_state/archive.h"
 #include <cstdint>
 #include "module_common/log.h"
 #include "yuzu_common/fs/file.h"
@@ -28,6 +29,9 @@
 #include "common/swap.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
+
+template <>
+inline constexpr bool Common::IsStatePlain<Service::Glue::ApplicationLaunchProperty> = true;
 
 namespace Service::Account
 {
@@ -130,6 +134,9 @@ public:
 
         RegisterHandlers(functions);
     }
+
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     // The web applet asks for the Nintendo Account resource cache. NXEmu has no Nintendo
@@ -396,6 +403,9 @@ public:
             RegisterHandlers(editor_functions);
         }
     }
+
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
 
 protected:
     void Get(HLERequestContext & ctx)
@@ -699,6 +709,9 @@ public:
 
         RegisterHandlers(functions);
     }
+
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     void CheckAvailability(HLERequestContext & ctx)
@@ -1211,6 +1224,11 @@ void LoopProcess(Core::System & system)
     server_manager->RegisterNamedService("acc:u0", std::make_shared<ACC_U0>(module, profile_manager, system));
     server_manager->RegisterNamedService("acc:u1", std::make_shared<ACC_U1>(module, profile_manager, system));
     ServerManager::RunServer(std::move(server_manager));
+}
+
+void Module::Interface::Serialize(SaveState::Archive& ar) {
+    ar(application_info.launch_property, application_info.application_type);
+    ar.Shared(*profile_manager);
 }
 
 } // namespace Service::Account

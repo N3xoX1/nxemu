@@ -84,6 +84,10 @@ void I3dl2ReverbInfo::UpdateForCommandGeneration() {
     params->state = ParameterState::Updated;
 }
 
+void I3dl2ReverbInfo::Restart() {
+    reinterpret_cast<ParameterVersion1*>(parameter.data())->state = ParameterState::Initialized;
+}
+
 void I3dl2ReverbInfo::InitializeResultState(EffectResultState& result_state) {}
 
 void I3dl2ReverbInfo::UpdateResultState(EffectResultState& cpu_state,

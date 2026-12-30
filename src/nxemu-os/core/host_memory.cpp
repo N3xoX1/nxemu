@@ -1083,6 +1083,12 @@ public:
     [[nodiscard]] std::unique_lock<std::shared_mutex> LockHolePunchExclusive() const {
         return std::unique_lock<std::shared_mutex>{hole_punch_mutex};
     }
+
+    /// Whether nothing was ever written to this part of the file
+    bool IsUntouched(size_t physical_offset, size_t length) const {
+        const off_t data = lseek(fd, static_cast<off_t>(physical_offset), SEEK_DATA);
+        return data < 0 ? errno == ENXIO : static_cast<size_t>(data) >= physical_offset + length;
+    }
 #endif
 
 private:
@@ -1733,6 +1739,16 @@ bool HostMemory::ReleaseFreeBackingRange(size_t physical_offset, size_t length) 
                                       std::memory_order_release);
     }
     return true;
+}
+
+bool HostMemory::IsUntouched([[maybe_unused]] size_t physical_offset,
+                             [[maybe_unused]] size_t length) const {
+#ifdef __linux__
+    if (impl) {
+        return impl->IsUntouched(physical_offset, length);
+    }
+#endif
+    return false;
 }
 
 void HostMemory::ForgetBackingContents() {

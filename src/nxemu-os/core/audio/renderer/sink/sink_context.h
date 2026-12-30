@@ -8,6 +8,10 @@
 #include "core/audio/renderer/sink/sink_info_base.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace AudioCore::Renderer {
 /**
  * Manages output sinks.
@@ -36,6 +40,8 @@ public:
      * @return The number of sinks.
      */
     uint32_t GetCount() const;
+
+    void Serialize(Common::StateArchive& ar, std::span<MemoryPoolInfo> pools);
 
 private:
     /// Buffer of sink infos

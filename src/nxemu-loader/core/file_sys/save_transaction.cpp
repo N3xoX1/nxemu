@@ -8,10 +8,12 @@
 #include <chrono>
 #include <cstring>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
+#include "common/state_archive.h"
 #include "core/file_sys/savedata_factory.h"
 #include "core/file_sys/vfs/backing_read_traffic.h"
 #include "core/file_sys/vfs/vfs.h"
@@ -786,6 +788,87 @@ void SaveTransaction::Visit(const NodePtr & directory, const std::string & prefi
     }
 }
 
+void SaveChange::Serialize(Common::StateArchive & ar)
+{
+    ar(kind, path, data);
+}
+
+std::vector<SaveChange> SaveTransaction::Changes()
+{
+    std::vector<SaveChange> changes;
+    HostPaths current;
+    Visit(m_root, {}, [&](const NodePtr & node, const std::string & path) { current.emplace(Fold(path), HostEntry{path, node->is_directory}); });
+    // What is in a directory goes before it.
+    for (const auto & [key, committed] : std::views::reverse(m_committed_paths))
+    {
+        const HostPaths::const_iterator now = current.find(key);
+        if (now == current.end() || now->second.is_directory != committed.is_directory)
+        {
+            changes.push_back({committed.is_directory ? SaveChange::Kind::RemovedDirectory : SaveChange::Kind::RemovedFile, committed.path, {}});
+        }
+    }
+    uint64_t size = 0;
+    Visit(m_root, {}, [&](const NodePtr & node, const std::string & path) {
+        if (node->is_directory)
+        {
+            const HostPaths::const_iterator committed = m_committed_paths.find(Fold(path));
+            if (committed == m_committed_paths.end() || !committed->second.is_directory)
+            {
+                changes.push_back({SaveChange::Kind::Directory, path, {}});
+            }
+            return;
+        }
+        const std::optional<std::string> committed = node->committed ? std::optional(node->committed->path) : node->base;
+        if (!node->changed && committed == path && m_committed_paths.contains(Fold(path)))
+        {
+            return;
+        }
+        size += node->size;
+        if (size > MaxMemory)
+        {
+            throw Common::StateError("The game has too many changes in its save data");
+        }
+        SaveChange & change = changes.emplace_back(SaveChange{SaveChange::Kind::File, path, std::vector<uint8_t>(static_cast<size_t>(node->size))});
+        if (Read(node, change.data, 0) != change.data.size())
+        {
+            throw Common::StateError("The save data of the game cannot be read");
+        }
+    });
+    return changes;
+}
+
+// The game may have committed more since the state was saved. That stays: only the files and the empty
+// directories that the state names are removed or replaced.
+bool SaveTransaction::Change(const std::vector<SaveChange> & changes)
+{
+    return std::ranges::all_of(changes, [this](const SaveChange & change) {
+        const size_t name_start = change.path.rfind('/') + 1;
+        const std::string_view name = std::string_view(change.path).substr(name_start);
+        const NodePtr old = Find(m_root, change.path);
+        const bool is_directory = change.kind == SaveChange::Kind::RemovedDirectory || change.kind == SaveChange::Kind::Directory;
+        if (change.kind == SaveChange::Kind::RemovedFile || change.kind == SaveChange::Kind::RemovedDirectory)
+        {
+            if (old && old != m_root)
+            {
+                Remove(old->parent.lock(), old->name, is_directory, false);
+            }
+            return true;
+        }
+        if (old && old->is_directory != is_directory && !Remove(old->parent.lock(), old->name, old->is_directory, false))
+        {
+            LOG_WARNING(Service_FS, "Save {} has a newer directory {}, the file of the save state is left out", m_path, change.path);
+            return true;
+        }
+        const NodePtr parent = AddDirectory(m_root, std::string_view(change.path).substr(0, name_start));
+        if (is_directory)
+        {
+            return parent && AddDirectory(parent, name) != nullptr;
+        }
+        const NodePtr file = parent ? AddFile(parent, name) : nullptr;
+        return file && Write(file, change.data, 0) == change.data.size();
+    });
+}
+
 bool SaveTransaction::Prepare()
 {
     if (!m_dirty)
@@ -912,13 +995,92 @@ void SaveTransaction::Lost()
     m_dirty = true;
 }
 
+namespace
+{
+// Weak: the thread must have ended before the module is unloaded.
+struct Registry
+{
+    std::mutex mutex;
+    std::map<fs::path, std::weak_ptr<SaveStore>> stores;
+};
+
+Registry & Known()
+{
+    static Registry known;
+    return known;
+}
+
+std::vector<std::shared_ptr<SaveStore>> KnownStores()
+{
+    std::vector<std::shared_ptr<SaveStore>> stores;
+    std::scoped_lock lock(Known().mutex);
+    for (const auto & [root, known] : Known().stores)
+    {
+        if (std::shared_ptr<SaveStore> store = known.lock())
+        {
+            stores.push_back(std::move(store));
+        }
+    }
+    return stores;
+}
+} // namespace
+
+void SaveStore::SerializeAllChanges(Common::StateArchive & ar)
+{
+    const std::vector<std::shared_ptr<SaveStore>> stores = KnownStores();
+    ar.Expect(stores.size(), "folders of the save data");
+    for (const std::shared_ptr<SaveStore> & store : stores)
+    {
+        store->SerializeChanges(ar);
+    }
+}
+
+void SaveStore::ForgetAllChanges()
+{
+    for (const std::shared_ptr<SaveStore> & store : KnownStores())
+    {
+        store->ForgetChanges();
+    }
+}
+
+void SaveStore::SerializeChanges(Common::StateArchive & ar)
+{
+    std::map<std::string, std::vector<SaveChange>, std::less<>> changes;
+    std::scoped_lock lock(m_mutex);
+    if (ar.IsSaving())
+    {
+        for (const auto & [path, open] : m_open)
+        {
+            const std::shared_ptr<SaveTransaction> save = open.lock();
+            // Without a user its changes are dropped.
+            if (!save || save->m_use.expired())
+            {
+                continue;
+            }
+            std::scoped_lock save_lock(save->m_mutex);
+            if (save->m_dirty)
+            {
+                changes.emplace(path, save->Changes());
+            }
+        }
+    }
+    ar(changes);
+    if (ar.IsLoading())
+    {
+        m_loaded_changes = std::move(changes);
+    }
+}
+
+void SaveStore::ForgetChanges()
+{
+    std::scoped_lock lock(m_mutex);
+    m_loaded_changes.clear();
+}
+
 std::shared_ptr<SaveStore> SaveStore::Get(const fs::path & root)
 {
-    // Weak: the thread must have ended before the module is unloaded.
-    static std::mutex mutex;
-    static std::map<fs::path, std::weak_ptr<SaveStore>> stores;
-    std::scoped_lock lock(mutex);
-    std::weak_ptr<SaveStore> & known = stores[root.lexically_normal()];
+    std::scoped_lock lock(Known().mutex);
+    std::weak_ptr<SaveStore> & known = Known().stores[root.lexically_normal()];
     std::shared_ptr<SaveStore> store = known.lock();
     if (!store)
     {
@@ -1042,6 +1204,15 @@ VirtualDir SaveStore::Root(const std::shared_ptr<SaveTransaction> & save)
     std::shared_ptr<SaveTransaction::Use> use = save->m_use.lock();
     if (!use)
     {
+        if (const std::map<std::string, std::vector<SaveChange>, std::less<>>::node_type loaded = m_loaded_changes.extract(save->m_path))
+        {
+            std::scoped_lock lock(save->m_mutex);
+            if (!save->Change(loaded.mapped()))
+            {
+                LOG_ERROR(Service_FS, "Save {} cannot get the changes of the save state", save->m_path);
+                return nullptr;
+            }
+        }
         use = std::make_shared<SaveTransaction::Use>(SaveTransaction::Use{shared_from_this(), save});
         save->m_use = use;
     }

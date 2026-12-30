@@ -78,6 +78,10 @@
     <ClInclude Include="stb.h" />
     <ClInclude Include="std_string.h" />
     <ClInclude Include="stack_thread.h" />
+    <ClInclude Include="parallel_for.h" />
+    <ClInclude Include="state_archive.h" />
+    <ClInclude Include="state_block.h" />
+    <ClInclude Include="state_file.h" />
     <ClInclude Include="steady_clock.h" />
     <ClInclude Include="swap.h" />
     <ClInclude Include="thread.h" />
@@ -108,6 +112,8 @@
     <ClCompile Include="sha256.cpp" />
     <ClCompile Include="shell_open.cpp" />
     <ClCompile Include="spin_lock.cpp" />
+    <ClCompile Include="state_archive.cpp" />
+    <ClCompile Include="state_file.cpp" />
     <ClCompile Include="stb.cpp">
       <AdditionalIncludeDirectories>$(SolutionDir)src\3rd_party\stb;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>

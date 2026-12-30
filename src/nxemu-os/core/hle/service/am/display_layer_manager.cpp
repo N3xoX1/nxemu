@@ -11,6 +11,7 @@
 #include "core/hle/service/vi/shared_buffer_manager.h"
 #include "core/hle/service/vi/vi_results.h"
 #include "core/hle/service/vi/vi_types.h"
+#include "core/save_state/archive.h"
 
 namespace Service::AM {
 
@@ -56,6 +57,9 @@ void DisplayLayerManager::Finalize() {
     for (const auto& layer : m_managed_display_recording_layers) {
         m_manager_display_service->DestroyManagedLayer(layer);
     }
+
+    m_managed_display_layers.clear();
+    m_managed_display_recording_layers.clear();
 
     // Clean up shared layers.
     if (m_buffer_sharing_enabled) {
@@ -161,6 +165,11 @@ Result DisplayLayerManager::ClearAppletCaptureBuffer(int32_t fbshare_layer_index
     R_UNLESS(m_buffer_sharing_enabled, VI::ResultPermissionDenied);
     R_RETURN(m_display_service->GetContainer()->GetSharedBufferManager()->ClearAppletCaptureBuffer(
         fbshare_layer_index, color));
+}
+
+void DisplayLayerManager::Serialize(SaveState::Archive& ar) {
+    ar(m_managed_display_layers, m_managed_display_recording_layers, m_system_shared_buffer_id,
+       m_system_shared_layer_id, m_buffer_sharing_enabled, m_blending_enabled, m_visible);
 }
 
 } // namespace Service::AM

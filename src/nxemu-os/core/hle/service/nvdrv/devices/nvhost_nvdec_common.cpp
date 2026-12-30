@@ -15,6 +15,7 @@
 #include "core/hle/service/nvdrv/core/syncpoint_manager.h"
 #include "core/hle/service/nvdrv/devices/nvhost_nvdec_common.h"
 #include "core/memory.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::Nvidia::Devices {
@@ -259,6 +260,26 @@ Kernel::KEvent* nvhost_nvdec_common::QueryEvent(uint32_t event_id)
 {
     LOG_CRITICAL(Service_NVDRV, "Unknown HOSTX1 Event {}", event_id);
     return nullptr;
+}
+
+void nvhost_nvdec_common::SerializeCommon(SaveState::Archive& ar)
+{
+    ar(channel_syncpoint, nvmap_fd, submit_timeout, device_syncpoints);
+    core.SerializeReferences(ar, sessions);
+
+    std::vector<std::pair<NvCore::NvMap::Handle::Id, uint64_t>> pins;
+    for (const std::shared_ptr<NvCore::PinnedHandle>& lease : *mappings) {
+        pins.emplace_back(lease->Id(), lease->Address());
+    }
+    ar(pins);
+    if (ar.IsLoading()) {
+        std::shared_ptr<Mappings> loaded = std::make_shared<Mappings>();
+        for (const auto& [id, address] : pins) {
+            loaded->push_back(NvCore::PinnedHandle::Loaded(nvmap, id, address));
+        }
+        core.Host1xDeviceFile().mappings.Replace(this, loaded);
+        mappings = std::move(loaded);
+    }
 }
 
 } // namespace Service::Nvidia::Devices

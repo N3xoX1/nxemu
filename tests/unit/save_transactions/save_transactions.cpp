@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <random>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -31,6 +32,7 @@
 #include <unistd.h>
 #endif
 
+#include "common/state_archive.h"
 #include "core/file_sys/save_journal.h"
 #include "core/file_sys/save_transaction.h"
 #include "core/file_sys/vfs/vfs_real.h"
@@ -409,6 +411,120 @@ void DroppedWithoutCommit(const fs::path & path)
         Change(a, nand.Open(SaveB));
     }
     Check(nand.OnDisk(SaveA) == before && AsGuest(nand.Open(SaveA)) == before, "the save is that of the last commit");
+}
+
+// What a save state does with changes that the guest has not committed.
+void ChangesInAState(const fs::path & path)
+{
+    g_context = "changes in a state";
+    Nand nand(path);
+    nand.Restart();
+    MakeBase(nand);
+    const auto save = [&] {
+        Common::StateArchive ar;
+        nand.store->SerializeChanges(ar);
+        return ar.TakeData();
+    };
+    const auto load = [&](const std::vector<uint8_t> & state) {
+        Common::StateArchive ar{std::span<const uint8_t>(state)};
+        nand.store->SerializeChanges(ar);
+    };
+
+    VirtualDir a = nand.Open(SaveA);
+    VirtualDir b = nand.Open(SaveB);
+    const std::vector<uint8_t> unchanged = save();
+    const Contents base = AsGuest(a);
+    Change(a, b);
+    const Contents seen_a = AsGuest(a);
+    const Contents seen_b = AsGuest(b);
+    const std::vector<uint8_t> state = save();
+    Check(unchanged.size() < 100 && state.size() > 30000, "only changes are saved");
+    a.reset();
+    b.reset();
+    Check(save() == unchanged, "changes that were dropped are not saved");
+
+    // In the same run, with a commit that waits for its thread
+    a = nand.Open(SaveA);
+    Put(a, "later", Pattern(40000, 60));
+    Check(FileSys::CommitSaves({{a}}), "commit");
+    a.reset();
+    load(state);
+    a = nand.Open(SaveA);
+    Contents expected = seen_a;
+    expected["later"] = {false, Pattern(40000, 60)};
+    Check(AsGuest(a) == expected, "the changes come back, and the last commit stays");
+    Check(AsGuest(nand.Open(SaveB)) == seen_b, "in each save");
+    a.reset();
+    Check(!AsGuest(nand.Open(SaveA)).contains("new_file"), "without a commit they are dropped again");
+
+    // In another run
+    nand.store->ApplyCommits();
+    nand.Restart();
+    load(state);
+    a = nand.Open(SaveA);
+    Check(nand.Commit({a}), "commit");
+    Check(AsGuest(a) == expected && nand.OnDisk(SaveA) == expected, "a commit keeps them");
+    nand.store->ForgetChanges();
+    Check(AsGuest(nand.Open(SaveB)) != seen_b, "a save that was not opened gets none after the load");
+
+    // Taken after a commit that is not in the host files yet
+    Put(a, "slot1.sav", Pattern(500, 61));
+    Check(FileSys::CommitSaves({{a}}), "commit");
+    a->GetFile("later")->Rename("moved");
+    expected = AsGuest(a);
+    const std::vector<uint8_t> waiting = save();
+    a.reset();
+    nand.store->ApplyCommits();
+    nand.Restart();
+    load(waiting);
+    Check(AsGuest(nand.Open(SaveA)) == expected, "a new name after a commit");
+    Check(base != expected, "the test changes something");
+}
+
+// Files that become directories, and commits that are newer than the state
+void DirectoriesInAState(const fs::path & path)
+{
+    g_context = "directories in a state";
+    Nand nand(path);
+    nand.Restart();
+    VirtualDir a = nand.Open(SaveA);
+    Put(a, "swap", Pattern(100, 1));
+    Check(a->CreateSubdirectory("old") != nullptr && a->CreateSubdirectory("old/inner") != nullptr, "directories");
+    Put(a->GetSubdirectory("old"), "gone", Pattern(200, 2));
+    Put(a->GetSubdirectory("old")->GetSubdirectory("inner"), "gone", Pattern(300, 3));
+    Check(nand.Commit({a}), "commit");
+
+    // Not committed: the file is an empty directory now, and the directory is a file.
+    Check(a->DeleteFile("swap") && a->CreateSubdirectory("swap") != nullptr, "a file becomes a directory");
+    Check(a->DeleteSubdirectoryRecursive("old"), "remove");
+    Put(a, "old", Pattern(400, 4));
+    const Contents seen = AsGuest(a);
+    Common::StateArchive saving;
+    nand.store->SerializeChanges(saving);
+    const std::vector<uint8_t> state = saving.TakeData();
+    const auto load = [&] {
+        Common::StateArchive ar{std::span<const uint8_t>(state)};
+        nand.store->SerializeChanges(ar);
+    };
+    a.reset();
+    load();
+    a = nand.Open(SaveA);
+    Check(AsGuest(a) == seen, "the changes come back");
+    a.reset();
+
+    // The game goes on after the save, and commits a file in the directory that the state removed.
+    a = nand.Open(SaveA);
+    Put(a->GetSubdirectory("old"), "newer", Pattern(500, 5));
+    Put(a->GetSubdirectory("old")->GetSubdirectory("inner"), "newer", Pattern(600, 6));
+    Check(nand.Commit({a}), "commit");
+    a.reset();
+    load();
+    a = nand.Open(SaveA);
+    Check(a != nullptr, "the save opens");
+    const Contents loaded = AsGuest(a);
+    Check(loaded.contains("old/newer") && loaded.contains("old/inner/newer"), "newer files stay");
+    Check(!loaded.contains("old/gone") && !loaded.contains("old/inner/gone"), "files that the state removed go");
+    Check(loaded.at("swap") == seen.at("swap"), "the empty directory comes back");
 }
 
 void HostNames(const fs::path & path)
@@ -1156,6 +1272,8 @@ int main(int argc, char ** argv)
         ChangedBeforeApplied(path / "changed");
         Background(path / "thread");
         DroppedWithoutCommit(path / "dropped");
+        ChangesInAState(path / "changes");
+        DirectoriesInAState(path / "directories");
         HostNames(path / "names");
         RootStays(path / "root");
         EveryStop(path / "stops");

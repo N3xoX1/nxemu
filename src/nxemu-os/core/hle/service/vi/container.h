@@ -14,6 +14,10 @@
 
 union Result;
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::android {
 class BufferQueueProducer;
 }
@@ -37,6 +41,10 @@ public:
     ~Container();
 
     void OnTerminate();
+
+    // Whether nothing is being composed, once the emulated time is paused
+    bool IsIdle() const;
+    void Serialize(SaveState::Archive& ar);
 
     SharedBufferManager* GetSharedBufferManager();
 

@@ -20,6 +20,9 @@ public:
                                   std::shared_ptr<AlbumManager> album_manager);
     ~IAlbumControlService() override;
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     Result SetShimLibraryVersion(ShimLibraryVersion library_version,
                                  ClientAppletResourceUserId aruid);

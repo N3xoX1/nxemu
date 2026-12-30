@@ -10,6 +10,10 @@
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace AudioCore {
 class OutputListeners;
 }
@@ -32,6 +36,8 @@ public:
     explicit IAudioDevice(Core::System& system_, uint64_t applet_resource_user_id, uint32_t revision,
                           uint32_t device_num);
     ~IAudioDevice() override;
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     Result ListAudioDeviceName(

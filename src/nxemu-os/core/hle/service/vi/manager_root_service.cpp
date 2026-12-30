@@ -8,6 +8,7 @@
 #include "core/hle/service/vi/service_creator.h"
 #include "core/hle/service/vi/vi.h"
 #include "core/hle/service/vi/vi_types.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::VI {
@@ -33,6 +34,10 @@ Result IManagerRootService::GetDisplayService(
     LOG_DEBUG(Service_VI, "called");
     R_RETURN(GetApplicationDisplayService(out_application_display_service, system, m_container,
                                           Permission::Manager, policy));
+}
+
+void IManagerRootService::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*m_container);
 }
 
 } // namespace Service::VI

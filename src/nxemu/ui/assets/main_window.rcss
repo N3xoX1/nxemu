@@ -2777,6 +2777,33 @@ body.compact #profile .select-icon
     font-size: 18dp;
 }
 
+/* A short message at the bottom of the game, as when its state is saved */
+#game-message
+{
+    display: none;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 48dp;
+    z-index: 3;
+    justify-content: center;
+    pointer-events: none;
+}
+
+#game-message.shown
+{
+    display: flex;
+}
+
+#game-message div
+{
+    padding: 8dp 16dp;
+    border-radius: 8dp;
+    background-color: rgba(7, 11, 20, 215);
+    color: #e6ebf2;
+    font-size: 15dp;
+}
+
 /* How the game runs: a panel in the corner of it, that the game shows
    through. Its sizes are in em: its font size, which the user sets, is the
    size of all of it. */

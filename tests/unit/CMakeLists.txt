@@ -140,9 +140,11 @@ if(NOT MSVC)
 endif()
 nxemu_unit_test(test_audio_renderer_bounds LINUX)
 
-add_executable(test_lot1_lifecycle eden_lot1/lifecycle.cpp)
+add_executable(test_lot1_lifecycle eden_lot1/lifecycle.cpp
+    "${CMAKE_SOURCE_DIR}/src/common/state_archive.cpp")
 target_include_directories(test_lot1_lifecycle PRIVATE "${CMAKE_SOURCE_DIR}/src"
-    "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/fmt/include")
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
 target_link_libraries(test_lot1_lifecycle PRIVATE nxemu_test_support fmt::fmt)
 nxemu_unit_test(test_lot1_lifecycle LINUX)
 

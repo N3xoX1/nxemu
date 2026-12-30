@@ -4900,6 +4900,66 @@ msgstr ""
 "\n"
 "フォルダーを開きますか？"
 
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick save"
+msgstr "クイックセーブ"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick load"
+msgstr "クイックロード"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be saved."
+msgstr "ゲームの状態を保存できませんでした。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be loaded."
+msgstr "ゲームの状態を読み込めませんでした。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State saved"
+msgstr "状態を保存しました"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State loaded"
+msgstr "状態を読み込みました"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No saved states for this game"
+msgstr "このゲームの保存された状態はありません"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open states folder"
+msgstr "状態のフォルダーを開く"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load recent state"
+msgstr "最近の状態を読み込む"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Saving the state..."
+msgstr "状態を保存しています..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Load the state of %1?\n"
+"\n"
+"What you did in the game since then will be lost."
+msgstr ""
+"%1の状態を読み込みますか？\n"
+"\n"
+"それ以降にゲームで行ったことは失われます。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load state"
+msgstr "状態の読み込み"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Loading the state..."
+msgstr "状態を読み込んでいます..."
+
 msgid "Ctrl + Shift + G · GPU capture"
 msgstr "Ctrl + Shift + G · GPUキャプチャ"
 

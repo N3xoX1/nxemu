@@ -17,6 +17,10 @@ namespace Core::Memory {
 class Memory;
 }
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Kernel {
 
 class KernelCore;
@@ -56,6 +60,8 @@ public:
 
     Result Map(KProcessAddress address, size_t size, Svc::MemoryPermission map_perm);
     Result Unmap(KProcessAddress address, size_t size);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     std::optional<KPageGroup> m_page_group{};

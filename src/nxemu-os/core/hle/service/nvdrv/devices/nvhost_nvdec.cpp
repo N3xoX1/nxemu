@@ -5,8 +5,9 @@
 #include "core/core.h"
 #include "core/hle/service/nvdrv/core/container.h"
 #include "core/hle/service/nvdrv/devices/ioctl_serialization.h"
-#include "module_common/assert_format.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
+#include "module_common/assert_format.h"
 
 namespace Service::Nvidia::Devices
 {
@@ -100,6 +101,13 @@ void nvhost_nvdec::OnClose(DeviceFD fd)
     }
     // A game may open more than one stream for a video; it plays until the last one closes
     system.SetNVDECActive(!sessions.empty());
+}
+
+void nvhost_nvdec::Serialize(SaveState::Archive& ar) {
+    SerializeCommon(ar);
+    if (ar.IsLoading()) {
+        system.SetNVDECActive(!sessions.empty());
+    }
 }
 
 } // namespace Service::Nvidia::Devices

@@ -10,6 +10,7 @@
 #include "core/file_sys/fs_file.h"
 #include "core/file_sys/fs_filesystem.h"
 #include "core/hle/result.h"
+#include "common/state_archive.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <cstdint>
 #include <yuzu_common/fs/filesystem_interfaces.h>
@@ -57,6 +58,12 @@ public:
     {
         R_UNLESS(out != nullptr, ResultNullptrArgument);
         R_RETURN(this->DoGetEntryCount(out));
+    }
+
+    void Serialize(Common::StateArchive & ar)
+    {
+        ar(next_entry_index);
+        next_entry_index = std::min<uint64_t>(next_entry_index, entries.size());
     }
 
 private:

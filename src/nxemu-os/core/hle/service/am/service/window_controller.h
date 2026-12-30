@@ -15,6 +15,8 @@ public:
     explicit IWindowController(Core::System& system_, std::shared_ptr<Applet> applet);
     ~IWindowController() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result GetAppletResourceUserId(Out<AppletResourceUserId> out_aruid);
     Result GetAppletResourceUserIdOfCallerApplet(Out<AppletResourceUserId> out_aruid);

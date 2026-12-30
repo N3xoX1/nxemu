@@ -14,6 +14,8 @@ extern "C" {
 #endif
 }
 
+#include "common/state_archive.h"
+#include "module_common/assert_format.h"
 #include "common/bit_field.h"
 #include <cstdint>
 #include "module_common/assert_format.h"
@@ -77,6 +79,10 @@ void Vic::ProcessMethod(Method method, uint32_t argument) {
     default:
         break;
     }
+}
+
+void Vic::Serialize(Common::StateArchive& ar) {
+    ar(config_struct_address, output_surface_luma_address, output_surface_chroma_address);
 }
 
 void Vic::Execute() {
