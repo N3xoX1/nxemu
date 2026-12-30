@@ -57,7 +57,7 @@ bool MixInfo::Update(EdgeMatrix& edge_matrix, const InParameter& in_params,
         const auto& info{effect_context.GetInfo(i)};
         if (mix_id == info.GetMixId()) {
             const auto processing_order{info.GetProcessingOrder()};
-            if (processing_order > effect_count) {
+            if (processing_order < 0 || processing_order >= effect_count) {
                 break;
             }
             effect_order_buffer[processing_order] = i;
@@ -96,8 +96,10 @@ bool MixInfo::UpdateConnection(EdgeMatrix& edge_matrix, const InParameter& in_pa
                     splitter_context.GetDestinationData(in_params.dest_splitter_id, i)};
 
                 if (destination) {
-                    const auto destination_id{destination->GetMixId()};
-                    if (destination_id != UnusedMixId) {
+                    // The game gives this id, UnusedMixId is past the end too.
+                    const int32_t destination_id{destination->GetMixId()};
+                    if (destination_id >= 0 &&
+                        static_cast<uint32_t>(destination_id) < edge_matrix.GetNodeCount()) {
                         edge_matrix.Connect(mix_id, destination_id);
                     }
                 }

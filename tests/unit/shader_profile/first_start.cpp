@@ -120,6 +120,7 @@ struct OpenFile final : IVirtualFile {
         return length;
     }
     uint64_t WriteBytes(const uint8_t *, uint64_t, uint64_t) override { return 0; }
+    bool Flush() override { return true; }
     IVirtualDirectory * ExtractRomFS() override { return nullptr; }
     IVirtualDirectory * GetContainingDirectory() const override { return nullptr; }
     IVirtualFile * Duplicate() override { return new OpenFile(bytes); }
