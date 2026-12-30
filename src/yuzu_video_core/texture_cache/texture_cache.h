@@ -4207,7 +4207,6 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
     const uint64_t pending_serial = image.guest_readback_serial;
     ClearDirtySpans(image);
     InvalidateAliasPublications(image);
-    MarkHostContents(image);
     image.flags &= ~ImageFlagBits::CpuModified;
     if (False(image.flags & ImageFlagBits::Tracked))
     {
@@ -4223,22 +4222,19 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
         LOG_WARNING(HW_GPU, "MSAA image upload is not supported for format {}",
                     static_cast<uint32_t>(image.info.format));
         runtime.TransitionImageLayout(image);
-        return;
     }
-    if (True(image.flags & ImageFlagBits::AsynchronousDecode))
+    else if (True(image.flags & ImageFlagBits::AsynchronousDecode))
     {
         QueueAsyncDecode(image, image_id);
-        return;
     }
-    if (UploadPartialImageContents(image, pending_dirty, pending_serial)) {
-        return;
+    else if (!UploadPartialImageContents(image, pending_dirty, pending_serial) &&
+             !UploadInChunks(image))
+    {
+        AsyncBuffer staging = runtime.UploadStagingBuffer(MapSizeBytes(image));
+        UploadImageContents(image, staging);
+        runtime.InsertUploadMemoryBarrier();
     }
-    if (UploadInChunks(image)) {
-        return;
-    }
-    AsyncBuffer staging = runtime.UploadStagingBuffer(MapSizeBytes(image));
-    UploadImageContents(image, staging);
-    runtime.InsertUploadMemoryBarrier();
+    MarkHostContents(image);
 }
 
 template <class P>
@@ -4990,8 +4986,6 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
 
     const ImageId new_image_id = slot_images.insert(runtime, new_info, gpu_addr, cpu_addr);
     Image & new_image = slot_images[new_image_id];
-    // What follows fills it, or at least gives it its first layout
-    MarkHostContents(new_image);
     if (merges_rows)
     {
         new_image.flags |= ImageFlagBits::MergedRows;
@@ -5191,6 +5185,8 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
         UnregisterImage(copy_object.id);
         DeleteImage(copy_object.id);
     }
+    // Even without contents, this submission gives it its first layout
+    MarkHostContents(new_image);
 
     RegisterImage(new_image_id);
     return new_image_id;
@@ -6937,6 +6933,7 @@ void TextureCache<P>::SynchronizeMsaaDepthAliases(ImageId image_id) {
         if (!runtime.CopyDepthToMSAAAlias(image, source)) {
             return;
         }
+        MarkHostContents(image);
         SetImageModificationTick(image, newest_tick);
         NotifyNativeImageModification(image, image_id);
         image.flags |= ImageFlagBits::GpuModified;
@@ -7008,7 +7005,6 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
     if (copies.empty()) {
         return;
     }
-    MarkHostContents(dst);
     if (coherence_manager && coherence_manager->DependenciesEnabled()) [[unlikely]]
     {
         Coherence::PhysicalDependencyTracker & deps = coherence_manager->Dependencies();
@@ -7051,13 +7047,17 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
     const SurfaceType src_format_type = GetFormatType(src.info.format);
     if (src_format_type == dst_format_type)
     {
-        return runtime.CopyImage(dst, src, copies);
+        runtime.CopyImage(dst, src, copies);
+        MarkHostContents(dst);
+        return;
     }
     UNIMPLEMENTED_IF(dst.info.type != ImageType::e2D);
     UNIMPLEMENTED_IF(src.info.type != ImageType::e2D);
     if (runtime.ShouldReinterpret(dst, src))
     {
-        return runtime.ReinterpretImage(dst, src, copies);
+        runtime.ReinterpretImage(dst, src, copies);
+        MarkHostContents(dst);
+        return;
     }
     for (const ImageCopy & copy : copies)
     {
@@ -7113,6 +7113,7 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
 
         runtime.ConvertImage(dst_framebuffer, dst_view, src_view);
     }
+    MarkHostContents(dst);
 }
 
 template <class P>

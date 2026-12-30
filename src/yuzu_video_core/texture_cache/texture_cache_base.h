@@ -965,7 +965,8 @@ private:
                                   const SubresourceRange* write = nullptr, uint32_t width = 0);
     void MarkModification(ImageBase& image, ImageId image_id, const SubresourceRange* write = nullptr,
                           uint32_t width = 0);
-    /// Note that a command recorded now fills the image
+    /// Note that the submission being recorded fills the image. Call it after the commands:
+    /// recording them can submit what came before, to get memory for them.
     void MarkHostContents(ImageBase& image);
     /// Queue a preemptive readback once per batch for CPU-observed images.
     void QueuePreemptiveDownload(ImageBase& image, ImageId image_id);

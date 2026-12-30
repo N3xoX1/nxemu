@@ -340,6 +340,7 @@ uint32_t IndexSize(IndexFormat format) {
 
 /// Buffer index of the push constants of vulkan_vtg_indirect.comp, after its four buffers.
 constexpr uint32_t VTG_INDIRECT_PARAMS_INDEX = 4;
+static_assert(VTG_INDIRECT_PARAMS_INDEX < Scheduler::UPLOAD_COMPUTE_BUFFERS);
 
 } // Anonymous namespace
 

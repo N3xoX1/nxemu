@@ -162,6 +162,9 @@ class Scheduler : Common::NonCopyable, Common::NonMoveable {
     friend class CommandContext;
 
 public:
+    /// Buffer slots of the kernels recorded with RecordUploadCompute
+    static constexpr uint32_t UPLOAD_COMPUTE_BUFFERS = 5;
+
     explicit Scheduler(const Device& device);
     ~Scheduler();
 
@@ -454,6 +457,7 @@ public:
     /// and before the current main command buffer, WITHOUT closing the open render
     /// pass. Only valid when every GPU resource read by the kernel was written in a
     /// strictly earlier submission (tick < CurrentTick()) or uploaded via RecordUpload.
+    /// The kernel can bind buffers below UPLOAD_COMPUTE_BUFFERS, and no textures or samplers.
     template <typename T>
         requires std::is_invocable_v<T, ComputeEncoder&>
     void RecordUploadCompute(T&& command) {

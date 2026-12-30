@@ -908,12 +908,103 @@ void WrittenInSubmission() {
     Check(!f.cache->AreViewsWrittenInSubmission(none), "the null texture is never written");
 }
 
+/// Taking memory for an upload or a copy can submit the work recorded before it. What fills the
+/// texture is then in the submission that follows.
+void WrittenAfterSubmit() {
+    const auto written = [](Fixture& f, uint32_t index) {
+        std::array<ImageViewInOut, 1> views{{{.index = index}}};
+        f.cache->SynchronizeGraphicsDescriptors();
+        f.cache->FillGraphicsImageViews<false>(views);
+        return f.cache->AreViewsWrittenInSubmission(views);
+    };
+    {
+        Fixture f;
+        f.runtime.out_of_staging = true;
+        f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TEXTURE_HEIGHT));
+        Check(written(f, 0) && f.runtime.finishes != 0, "a new texture, after its staging buffer");
+        f.runtime.Flush();
+        f.cache->WriteMemory(f.memory.gpu.GpuToCpuAddress(SHARED_ADDRESS).value(), 0x1000);
+        Check(written(f, 0), "a changed texture, after its staging buffer");
+        f.runtime.Flush();
+        Check(!written(f, 0), "the next submission finds it filled");
+    }
+    {
+        // A target of one layer is copied to the array that replaces it
+        Fixture f;
+        f.targets.colors[0] =
+            Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+        f.targets.colors[0].height = NATIVE_HEIGHT;
+        f.BindTargets();
+        f.cache->MarkRenderTargetsWritten(1, false);
+        f.UnbindTargets();
+        f.runtime.Flush();
+        TICEntry layers = MakeTexture(SHARED_ADDRESS, NATIVE_HEIGHT);
+        layers.texture_type.Assign(Tegra::Texture::TextureType::Texture2DArray);
+        layers.depth_minus_1.Assign(1);
+        f.WriteTexture(0, layers);
+        f.runtime.out_of_staging = true;
+        const uint32_t copies = f.runtime.copies;
+        Check(written(f, 0) && f.runtime.copies != copies, "an image that replaces others");
+    }
+    {
+        // An alias of a target is copied from it
+        Fixture f;
+        videoSettings.resolution_info = {};
+        f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TEXTURE_HEIGHT));
+        Check(written(f, 0), "a new texture");
+        f.targets.colors[0] =
+            Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+        f.BindTargets();
+        f.cache->MarkRenderTargetsWritten(1, false);
+        f.UnbindTargets();
+        f.runtime.Flush();
+        f.runtime.out_of_staging = true;
+        const uint32_t copies = f.runtime.copies;
+        Check(written(f, 0) && f.runtime.copies != copies, "an alias, after its staging buffer");
+    }
+}
+
+/// One depth buffer mapped at two GPU addresses, as 1x and as MSAA: the MSAA texture is filled from
+/// the 1x target
+void WrittenDepthAlias() {
+    constexpr GPUVAddr msaa_address = 0x80000000;
+    Fixture f;
+    videoSettings.resolution_info = {};
+    f.memory.gpu.Map(msaa_address, f.memory.gpu.GpuToCpuAddress(SHARED_ADDRESS).value(), 0x200000);
+    TICEntry depth = MakeTexture(msaa_address, TARGET_HEIGHT / 2);
+    depth.format.Assign(Tegra::Texture::TextureFormat::Z32);
+    depth.r_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+    depth.g_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+    depth.b_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+    depth.a_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+    depth.width_minus_one.Assign(WIDTH / 2 - 1);
+    depth.msaa_mode.Assign(Tegra::Texture::MsaaMode::Msaa2x2);
+    f.WriteTexture(0, depth);
+    const auto written = [&] {
+        std::array<ImageViewInOut, 1> views{{{.index = 0}}};
+        f.cache->SynchronizeGraphicsDescriptors();
+        f.cache->FillGraphicsImageViews<false>(views);
+        return f.cache->AreViewsWrittenInSubmission(views);
+    };
+    Check(written(), "a new texture");
+    f.targets.depth = Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::D32_FLOAT);
+    f.BindTargets();
+    f.cache->MarkRenderTargetsWritten(0, true);
+    f.UnbindTargets();
+    f.runtime.Flush();
+    const uint32_t copies = f.runtime.depth_alias_copies;
+    Check(written(), "the MSAA texture is filled from the target");
+    Check(f.runtime.depth_alias_copies == copies + 1, "by one copy");
+    f.runtime.Flush();
+    Check(!written() && f.runtime.depth_alias_copies == copies + 1, "once");
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 26> SCENARIOS{{
+constexpr std::array<Scenario, 28> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -940,6 +1031,8 @@ constexpr std::array<Scenario, 26> SCENARIOS{{
     {"evicted_reupload_and_account", EvictedReuploadAndAccount},
     {"pass_kept_at_barrier", PassKeptAtBarrier},
     {"written_in_submission", WrittenInSubmission},
+    {"written_after_submit", WrittenAfterSubmit},
+    {"written_depth_alias", WrittenDepthAlias},
 }};
 
 } // namespace

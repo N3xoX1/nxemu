@@ -235,13 +235,13 @@ public:
         return record_epoch != context_epoch || pass_begin_pending;
     }
 
-    /// Marks that the latest recorded command already established an execution barrier
-    /// from all earlier pipeline stages to ALL_COMMANDS_BIT.
     /// Stages the barrier at the end of the open pass waits for, on top of its attachments.
     void WaitAtPassEnd(VkPipelineStageFlags stages) noexcept {
         pass_end_stages |= stages;
     }
 
+    /// Marks that the latest recorded command already established an execution barrier
+    /// from all earlier pipeline stages to ALL_COMMANDS_BIT.
     void MarkExecutionIdle() noexcept {
         execution_idle_epoch = record_epoch;
     }
