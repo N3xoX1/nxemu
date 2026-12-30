@@ -8,7 +8,8 @@
 #if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
 #include <arm_neon.h>
 #elif defined(__x86_64__) || defined(_M_X64)
-#include "nxemu-audio/renderer/simd_x64.h"
+#include "common/x64/cpu_detect.h"
+#include <immintrin.h>
 #endif
 
 namespace
@@ -42,6 +43,9 @@ inline int32_t Fir8Tap(const int16_t * samples, const float * coeffs) noexcept
 #else
 #define NXEMU_RESAMPLE_ISA(isa) __attribute__((target(isa), noinline))
 #endif
+
+using ResampleKernel = void (*)(int32_t *, const int16_t *, const float *, const Common::FixedPoint<49, 15> &,
+                                Common::FixedPoint<49, 15> &, uint32_t) noexcept;
 
 inline int32_t HSum4Sse2(__m128i v) noexcept
 {
@@ -446,7 +450,7 @@ static void ResampleNormalQuality(std::span<int32_t> output, std::span<const int
         fraction.clear_int();
     }
 #elif defined(__x86_64__) || defined(_M_X64)
-    static const auto kernel = AudioCore::Renderer::X64Simd::DetectFeatures().sse41 ? Resample4TapSse41 : Resample4TapSse2;
+    static const ResampleKernel kernel = Common::GetCPUCaps().sse4_1 ? Resample4TapSse41 : Resample4TapSse2;
     kernel(output.data(), input.data(), lut.data(), sample_rate_ratio, fraction, samples_to_write);
 #else
     uint32_t read_index{0};
@@ -1012,7 +1016,7 @@ static void ResampleHighQuality(std::span<int32_t> output, std::span<const int16
         fraction.clear_int();
     }
 #elif defined(__x86_64__) || defined(_M_X64)
-    static const auto kernel = AudioCore::Renderer::X64Simd::DetectFeatures().avx2 ? Resample8TapAvx2 : Resample8TapSse2;
+    static const ResampleKernel kernel = Common::GetCPUCaps().avx2 ? Resample8TapAvx2 : Resample8TapSse2;
     kernel(output.data(), input.data(), lut.data(), sample_rate_ratio, fraction, samples_to_write);
 #else
     uint32_t read_index{0};

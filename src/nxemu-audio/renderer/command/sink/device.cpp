@@ -11,7 +11,7 @@
 #if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
 #include <arm_neon.h>
 #elif defined(__x86_64__) || defined(_M_X64)
-#include "nxemu-audio/renderer/simd_x64.h"
+#include <immintrin.h>
 #endif
 
 namespace

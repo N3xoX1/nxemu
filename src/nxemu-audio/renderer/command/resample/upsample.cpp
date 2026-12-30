@@ -13,7 +13,8 @@
 #if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
 #include <arm_neon.h>
 #elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
-#include "nxemu-audio/renderer/simd_x64.h"
+#include "common/x64/cpu_detect.h"
+#include <immintrin.h>
 #endif
 
 namespace
@@ -82,7 +83,7 @@ inline void GatherHistoryWindow(const UpsamplerState & state, int32_t (&window)[
 {
     const uint32_t start = (state.history_output_index + 11U) % UpsamplerState::HistorySize;
     const uint32_t first_len = UpsamplerState::HistorySize - start;
-    const auto * raw = reinterpret_cast<const int32_t *>(state.history.data());
+    const int32_t * raw = reinterpret_cast<const int32_t *>(state.history.data());
     std::memcpy(window, raw + start, first_len * sizeof(int32_t));
     if (start > 0)
     {
@@ -94,51 +95,57 @@ inline void GatherHistoryWindow(const UpsamplerState & state, int32_t (&window)[
     window[23] = 0;
 }
 
-inline int32_t InterpolateFromWindow(const int32_t (&window)[24], const UpsampleKernel & kernel) noexcept
+inline int64_t Dot20Portable(const int32_t * h, const int32_t * k) noexcept
 {
     int64_t sum = 0;
+    for (int i = 0; i < 20; ++i)
+    {
+        sum += static_cast<int64_t>(h[i]) * static_cast<int64_t>(k[i]);
+    }
+    return sum;
+}
+
 #if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+inline int64_t Dot20Neon(const int32_t * h, const int32_t * k) noexcept
+{
     int64x2_t acc0 = vdupq_n_s64(0);
     int64x2_t acc1 = vdupq_n_s64(0);
     for (int i = 0; i < 20; i += 4)
     {
-        const int32x4_t vh = vld1q_s32(window + i);
-        const int32x4_t vk = vld1q_s32(kernel.data() + i);
+        const int32x4_t vh = vld1q_s32(h + i);
+        const int32x4_t vk = vld1q_s32(k + i);
         acc0 = vmlal_s32(acc0, vget_low_s32(vh), vget_low_s32(vk));
         acc1 = vmlal_high_s32(acc1, vh, vk);
     }
-    sum = vaddvq_s64(vaddq_s64(acc0, acc1));
-#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
-    static const auto dot_fn = []() -> int64_t (*)(const int32_t *, const int32_t *) noexcept {
-        const auto f = AudioCore::Renderer::X64Simd::DetectFeatures();
-        if (f.avx2)
-        {
-            return Dot20Avx2;
-        }
-        if (f.sse41)
-        {
-            return Dot20Sse41;
-        }
-        return nullptr;
-    }();
-    if (dot_fn)
-    {
-        sum = dot_fn(window, kernel.data());
-    }
-    else
-    {
-        for (int i = 0; i < 20; ++i)
-        {
-            sum += static_cast<int64_t>(window[i]) * static_cast<int64_t>(kernel[i]);
-        }
-    }
-#else
-    for (int i = 0; i < 20; ++i)
-    {
-        sum += static_cast<int64_t>(window[i]) * static_cast<int64_t>(kernel[i]);
-    }
+    return vaddvq_s64(vaddq_s64(acc0, acc1));
+}
 #endif
-    return static_cast<int32_t>(static_cast<uint64_t>(sum) >> (8 + 15));
+
+using DotKernel = int64_t (*)(const int32_t *, const int32_t *) noexcept;
+
+DotKernel SelectDot20() noexcept
+{
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    return Dot20Neon;
+#elif defined(__x86_64__) || defined(_M_X64)
+    const Common::CPUCaps & caps = Common::GetCPUCaps();
+    if (caps.avx2)
+    {
+        return Dot20Avx2;
+    }
+    if (caps.sse4_1)
+    {
+        return Dot20Sse41;
+    }
+    return Dot20Portable;
+#else
+    return Dot20Portable;
+#endif
+}
+
+inline int32_t InterpolateFromWindow(const int32_t (&window)[24], const UpsampleKernel & kernel, DotKernel dot) noexcept
+{
+    return static_cast<int32_t>(static_cast<uint64_t>(dot(window, kernel.data())) >> (8 + 15));
 }
 } // namespace
 
@@ -262,6 +269,8 @@ static void SrcProcessFrame(std::span<int32_t> output, std::span<const int32_t> 
         return;
     }
 
+    static const DotKernel dot_kernel = SelectDot20();
+    const DotKernel dot = dot_kernel;
     uint32_t read_index{0};
     alignas(32) int32_t window[24];
     bool window_valid = false;
@@ -286,7 +295,7 @@ static void SrcProcessFrame(std::span<int32_t> output, std::span<const int32_t> 
                     GatherHistoryWindow(*state, window);
                     window_valid = true;
                 }
-                output[write_index] = InterpolateFromWindow(window, Kernel15);
+                output[write_index] = InterpolateFromWindow(window, Kernel15, dot);
                 break;
 
             case 2:
@@ -295,7 +304,7 @@ static void SrcProcessFrame(std::span<int32_t> output, std::span<const int32_t> 
                     GatherHistoryWindow(*state, window);
                     window_valid = true;
                 }
-                output[write_index] = InterpolateFromWindow(window, Kernel24);
+                output[write_index] = InterpolateFromWindow(window, Kernel24, dot);
                 break;
 
             case 3:
@@ -304,7 +313,7 @@ static void SrcProcessFrame(std::span<int32_t> output, std::span<const int32_t> 
                     GatherHistoryWindow(*state, window);
                     window_valid = true;
                 }
-                output[write_index] = InterpolateFromWindow(window, Kernel33);
+                output[write_index] = InterpolateFromWindow(window, Kernel33, dot);
                 break;
 
             case 4:
@@ -313,7 +322,7 @@ static void SrcProcessFrame(std::span<int32_t> output, std::span<const int32_t> 
                     GatherHistoryWindow(*state, window);
                     window_valid = true;
                 }
-                output[write_index] = InterpolateFromWindow(window, Kernel42);
+                output[write_index] = InterpolateFromWindow(window, Kernel42, dot);
                 break;
 
             case 5:
@@ -322,7 +331,7 @@ static void SrcProcessFrame(std::span<int32_t> output, std::span<const int32_t> 
                     GatherHistoryWindow(*state, window);
                     window_valid = true;
                 }
-                output[write_index] = InterpolateFromWindow(window, Kernel51);
+                output[write_index] = InterpolateFromWindow(window, Kernel51, dot);
                 break;
             }
             state->sample_index = static_cast<uint8_t>((state->sample_index + 1) % 6);
@@ -347,7 +356,7 @@ static void SrcProcessFrame(std::span<int32_t> output, std::span<const int32_t> 
                     GatherHistoryWindow(*state, window);
                     window_valid = true;
                 }
-                output[write_index] = InterpolateFromWindow(window, Kernel24);
+                output[write_index] = InterpolateFromWindow(window, Kernel24, dot);
                 break;
 
             case 2:
@@ -356,7 +365,7 @@ static void SrcProcessFrame(std::span<int32_t> output, std::span<const int32_t> 
                     GatherHistoryWindow(*state, window);
                     window_valid = true;
                 }
-                output[write_index] = InterpolateFromWindow(window, Kernel42);
+                output[write_index] = InterpolateFromWindow(window, Kernel42, dot);
                 break;
             }
             state->sample_index = static_cast<uint8_t>((state->sample_index + 1) % 3);
@@ -381,14 +390,14 @@ static void SrcProcessFrame(std::span<int32_t> output, std::span<const int32_t> 
                     GatherHistoryWindow(*state, window);
                     window_valid = true;
                 }
-                output[write_index] = InterpolateFromWindow(window, Kernel42);
+                output[write_index] = InterpolateFromWindow(window, Kernel42, dot);
                 break;
 
             case 2:
                 PushSample(*state, input[read_index++]);
                 GatherHistoryWindow(*state, window);
                 window_valid = true;
-                output[write_index] = InterpolateFromWindow(window, Kernel24);
+                output[write_index] = InterpolateFromWindow(window, Kernel24, dot);
                 break;
             }
             state->sample_index = static_cast<uint8_t>((state->sample_index + 1) % 3);

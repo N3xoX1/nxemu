@@ -11,7 +11,8 @@
 #if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
 #include <arm_neon.h>
 #elif defined(__x86_64__) || defined(_M_X64)
-#include "nxemu-audio/renderer/simd_x64.h"
+#include "common/x64/cpu_detect.h"
+#include <immintrin.h>
 #endif
 
 namespace
@@ -210,9 +211,9 @@ void DownMix6chTo2chCommand::Process(const CommandListProcessor & processor)
                                     const int32_t *, const int32_t *, const int32_t *,
                                     const int32_t *, uint32_t, int32_t, int32_t, int32_t, int32_t) noexcept;
         static const Kernel kernel = []() noexcept -> Kernel {
-            const auto f = AudioCore::Renderer::X64Simd::DetectFeatures();
-            if (f.avx2) return DownMix6chTo2chAvx2;
-            if (f.sse41) return DownMix6chTo2chSse41;
+            const Common::CPUCaps & caps = Common::GetCPUCaps();
+            if (caps.avx2) return DownMix6chTo2chAvx2;
+            if (caps.sse4_1) return DownMix6chTo2chSse41;
             return nullptr;
         }();
         if (kernel != nullptr)

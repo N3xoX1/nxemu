@@ -4,6 +4,8 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <algorithm>
 #include <chrono>
@@ -22,13 +24,13 @@ inline void Check(bool ok, const char* message) {
 
 template <class Before, class After>
 void Compare(const char* name, size_t count, size_t operations, Before before, After after) {
-    const auto expected = before();
+    const decltype(before()) expected = before();
     Check(expected == after(), name);
     std::array<double, 9> old_ns{}, new_ns{};
     auto time = [&](auto& fn) {
-        const auto start = Clock::now();
-        const auto sum = fn();
-        const auto elapsed = Clock::now() - start;
+        const Clock::time_point start = Clock::now();
+        const decltype(fn()) sum = fn();
+        const Clock::duration elapsed = Clock::now() - start;
         Check(sum == expected, name);
         return std::chrono::duration<double, std::nano>(elapsed).count() / operations;
     };
@@ -70,28 +72,71 @@ int32_t Reference(std::span<int32_t> output, std::span<const int32_t> input, flo
     return sample.to_int();
 }
 
+using AudioCore::Renderer::GainDetail::Kernel;
+
+// All the kernels that this CPU can run, not only the one that ApplyGain takes.
+template <size_t Q, bool Accumulate>
+std::vector<Kernel> Kernels() {
+    namespace Detail = AudioCore::Renderer::GainDetail;
+#if defined(__aarch64__) || defined(_M_ARM64)
+    return {Detail::Neon<Q, Accumulate>};
+#elif defined(__x86_64__) || defined(_M_X64)
+    std::vector<Kernel> kernels;
+    if (Common::GetCPUCaps().sse4_1) kernels.push_back(Detail::Sse41<Q, Accumulate>);
+    if (Common::GetCPUCaps().avx2) kernels.push_back(Detail::Avx2<Q, Accumulate>);
+    return kernels;
+#else
+    return {};
+#endif
+}
+
+template <size_t Q, bool Accumulate>
+void TestKernels() {
+    std::mt19937 rng{46};
+    std::array<int32_t, 64> input{}, start{};
+    for (const Kernel kernel : Kernels<Q, Accumulate>()) {
+        for (uint32_t n = 8; n <= input.size(); ++n) {
+            for (int32_t& sample : input) sample = static_cast<int32_t>(rng());
+            for (int32_t& sample : start) sample = static_cast<int32_t>(rng());
+            input[0] = INT32_MIN;
+            input[1] = INT32_MAX;
+            for (const int32_t gain : {0, 1 << 15, -(1 << 15), 1 << 23, 123456789, -INT32_MAX}) {
+                for (const int32_t step : {0, -3, 977}) {
+                    std::array<int32_t, 64> expected = start, actual = start;
+                    const int32_t last = AudioCore::Renderer::GainDetail::Portable<Q, Accumulate>(
+                        expected.data(), input.data(), n, static_cast<uint64_t>(int64_t{gain}),
+                        static_cast<uint64_t>(int64_t{step}));
+                    if (!std::in_range<int32_t>(int64_t{gain} + int64_t{step} * n)) continue;
+                    Check(kernel(actual.data(), input.data(), n, gain, step) == last && expected == actual,
+                          "a gain kernel differs from the portable one");
+                }
+            }
+        }
+    }
+}
+
 template <size_t Q, bool Accumulate>
 void Test() {
     std::mt19937 rng{45};
     std::array<int32_t, 257> input{}, expected{}, actual{};
     for (uint32_t n = 0; n <= 256; ++n) {
-        for (auto& sample : input) sample = static_cast<int32_t>(rng());
-        for (auto& sample : expected) sample = static_cast<int32_t>(rng());
+        for (int32_t& sample : input) sample = static_cast<int32_t>(rng());
+        for (int32_t& sample : expected) sample = static_cast<int32_t>(rng());
         input[0] = INT32_MIN;
         input[1] = INT32_MAX;
         for (float volume : {0.0f, 1.0f, -1.0f, 0.667f, -0.75f, 1024.0f, -1024.5f}) {
             for (float step : {0.0f, -0.001f, 0.015f}) {
                 // Very wide Q23 gains need smaller samples to keep the reference
                 // fixed-point operations inside the signed 64-bit domain.
-                auto source = input;
+                std::array<int32_t, 257> source = input;
                 if (Q == 23 && std::abs(volume) > 256) {
-                    for (auto& x : source) x /= 8;
+                    for (int32_t& x : source) x /= 8;
                 }
                 const bool inplace = n % 2 && std::abs(volume) < 2;
                 actual = expected;
-                const auto ref = Reference<Q, Accumulate>(expected, inplace ? expected : source,
+                const int32_t ref = Reference<Q, Accumulate>(expected, inplace ? expected : source,
                                                             volume, step, n);
-                const auto out = ApplyGain<Q, Accumulate>(actual, inplace ? actual : source,
+                const int32_t out = ApplyGain<Q, Accumulate>(actual, inplace ? actual : source,
                                                             volume, step, n);
                 Check(ref == out && expected == actual, "gain, tail and final sample");
             }
@@ -99,11 +144,11 @@ void Test() {
     }
     // Partial overlap, including a write that feeds the next input sample.
     for (size_t shift : {1U, 5U}) {
-        for (auto& sample : expected) sample = static_cast<int32_t>(rng()) / 512;
+        for (int32_t& sample : expected) sample = static_cast<int32_t>(rng()) / 512;
         actual = expected;
-        const auto ref = Reference<Q, Accumulate>(std::span{expected}.subspan(shift), expected,
+        const int32_t ref = Reference<Q, Accumulate>(std::span{expected}.subspan(shift), expected,
                                                    0.86f, -0.003f, 240);
-        const auto out = ApplyGain<Q, Accumulate>(std::span{actual}.subspan(shift), actual,
+        const int32_t out = ApplyGain<Q, Accumulate>(std::span{actual}.subspan(shift), actual,
                                                    0.86f, -0.003f, 240);
         Check(ref == out && expected == actual, "overlapping channels");
     }
@@ -114,7 +159,7 @@ template <size_t Q>
 void Measure(const char* label, uint32_t n) {
     std::mt19937 rng{55};
     std::array<int32_t, 240> input{};
-    for (auto& x : input) x = static_cast<int32_t>(rng()) / 256;
+    for (int32_t& x : input) x = static_cast<int32_t>(rng()) / 256;
     const auto run = [&](auto fn) {
         std::array<int32_t, 240> output{};
         uint64_t sum = 0;
@@ -130,6 +175,10 @@ void Measure(const char* label, uint32_t n) {
 } // namespace
 
 int main(int argc, char** argv) {
+    TestKernels<15, false>();
+    TestKernels<15, true>();
+    TestKernels<23, false>();
+    TestKernels<23, true>();
     Test<15, false>();
     Test<15, true>();
     Test<23, false>();
