@@ -273,6 +273,8 @@ add_library(video_core STATIC
     lock_order.h
     lru_cache.h
     memory_budget.h
+    mapping_changes.cpp
+    mapping_changes.h
     memory_manager.cpp
     memory_manager.h
     multi_level_page_table.cpp

@@ -61,6 +61,9 @@ public:
         return bindless_heap.get();
     }
 
+    /// In device memory: large clears would otherwise read all their zeros over the bus
+    [[nodiscard]] StagingBufferRef ZeroStagingBuffer(size_t size);
+
     void ReleaseBindlessView(VideoCommon::ImageViewId id, bool immediate) {
         if (bindless_heap) {
             bindless_heap->ReleaseImageView(id.index, immediate);

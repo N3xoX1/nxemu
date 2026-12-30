@@ -540,6 +540,9 @@
     <ClInclude Include="pointer_windows.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="mapping_changes.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="memory_manager.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -1149,6 +1152,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="pointer_windows.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="mapping_changes.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="memory_manager.cpp">

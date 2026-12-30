@@ -149,6 +149,7 @@ class Host1x;
 } // namespace Host1x
 
 class MemoryManager;
+struct MappingChange;
 
 /// Locks of the decode thread and of the GPU thread, see GPU::LockExecution
 struct ExecutionLock {
@@ -335,6 +336,9 @@ public:
     /// Excludes command recording/compositing while guest GPU mappings change.
     /// Never hold this lock while enqueueing and waiting for a GPU-thread request.
     ExecutionLock LockExecution();
+
+    /// Changes a GPU address space for the commands submitted after this call
+    void ChangeMapping(const MappingChange& change);
 
     /// Work queue from the decode thread to the GPU thread
     VideoCommon::GPUThread::BackQueue& BackQueue();

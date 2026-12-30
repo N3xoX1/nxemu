@@ -39,6 +39,9 @@ namespace Host1x
 class Host1x;
 }
 
+struct MappingChange;
+enum class MappingEffect;
+
 class MemoryManager final {
 public:
     explicit MemoryManager(Tegra::Host1x::Host1x & host1x, uint64_t address_space_bits_ = 40,
@@ -146,6 +149,11 @@ public:
     boost::container::small_vector<std::pair<DAddr, std::size_t>, 32> GetSubmappedDeviceRange(
         GPUVAddr gpu_addr, std::size_t size) const;
 
+    /// To call after Map, MapSparse and Unmap. One call can end several of them.
+    void FinishChanges();
+
+    [[nodiscard]] MappingEffect EffectOf(const MappingChange& change) const;
+
     GPUVAddr Map(GPUVAddr gpu_addr, DAddr dev_addr, std::size_t size,
                  PTEKind kind = PTEKind::INVALID, bool is_big_pages = true);
     GPUVAddr MapSparse(GPUVAddr gpu_addr, std::size_t size, bool is_big_pages = true);
@@ -227,6 +235,8 @@ private:
 
     inline bool IsBigPageContinuous(size_t big_page_index) const;
     inline void SetBigPageContinuous(size_t big_page_index, bool value);
+    /// Whether a big page of device memory is one piece of host memory
+    bool IsHostContinuous(DAddr dev_addr) const;
 
     template <bool is_gpu_address>
     void GetSubmappedRangeImpl(

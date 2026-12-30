@@ -269,6 +269,9 @@ public:
     virtual void ModifyGPUMemory(size_t as_id, GPUVAddr addr, uint64_t size,
                                  bool preserve_contents = false) = 0;
 
+    /// Called once the changes announced by ModifyGPUMemory are made. One call can end several.
+    virtual void FinishGPUMemoryChanges() {}
+
     /// Notify the host renderer to wait for previous primitive and compute operations.
     virtual void WaitForIdle() = 0;
 

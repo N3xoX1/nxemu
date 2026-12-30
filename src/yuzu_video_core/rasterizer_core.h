@@ -431,6 +431,11 @@ public:
         Self().Textures().UnmapGPUMemory(as_id, addr, size, preserve_contents);
     }
 
+    void FinishGPUMemoryChanges() override {
+        std::scoped_lock lock{Self().Textures().mutex};
+        Self().Textures().UpdateSparseImages();
+    }
+
     // Signals to the guest. PrepareGuestSignal records what the guest may read after one.
 
     void SignalFence(std::function<void()>&& func) override {

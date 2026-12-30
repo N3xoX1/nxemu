@@ -1738,6 +1738,20 @@ bool TextureCacheRuntime::CopyDepthToMSAAAlias(Image& dst, Image& src) {
     return true;
 }
 
+StagingBufferRef TextureCacheRuntime::ZeroStagingBuffer(size_t size) {
+    const StagingBufferRef staging = staging_pool.Request(size, MemoryUsage::DeviceLocal);
+    scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.Record([buffer = staging.buffer, offset = staging.offset,
+                      size = Common::AlignUp(size, sizeof(uint32_t))](vk::CommandBuffer cmdbuf) {
+        cmdbuf.FillBuffer(buffer, offset, size, 0);
+        const VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr,
+                                      VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT};
+        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                               barrier);
+    });
+    return staging;
+}
+
 uint64_t TextureCacheRuntime::GetDeviceLocalMemory() const {
     return device.GetDeviceLocalMemory();
 }

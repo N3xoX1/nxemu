@@ -15,6 +15,7 @@
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/invalidation_accumulator.h"
 #include "yuzu_video_core/coherence/physical_dependencies.h"
+#include "yuzu_video_core/mapping_changes.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/renderer_base.h"
@@ -112,6 +113,25 @@ inline bool MemoryManager::IsBigPageContinuous(size_t big_page_index) const
     const uint64_t entry_mask = big_page_continuous[big_page_index / continuous_bits];
     const size_t sub_index = big_page_index % continuous_bits;
     return ((entry_mask >> sub_index) & 0x1ULL) != 0;
+}
+
+bool MemoryManager::IsHostContinuous(DAddr dev_addr) const
+{
+    uintptr_t base_ptr{reinterpret_cast<uintptr_t>(memory.GetPointer<uint8_t>(dev_addr))};
+    if (base_ptr == 0)
+    {
+        return false;
+    }
+    for (DAddr page = dev_addr + page_size; page < dev_addr + big_page_size; page += page_size)
+    {
+        base_ptr += page_size;
+        const uintptr_t next_ptr = reinterpret_cast<uintptr_t>(memory.GetPointer<uint8_t>(page));
+        if (next_ptr == 0 || base_ptr != next_ptr)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 inline void MemoryManager::SetBigPageContinuous(size_t big_page_index, bool value)
@@ -233,26 +253,7 @@ GPUVAddr MemoryManager::BigPageTableOp(GPUVAddr gpu_addr, [[maybe_unused]] DAddr
             const DAddr current_dev_addr = dev_addr + offset;
             const std::size_t index = PageEntryIndex<true>(current_gpu_addr);
             big_page_table_dev[index] = static_cast<uint32_t>(current_dev_addr >> cpu_page_bits);
-            const bool is_continuous = ([&] {
-                uintptr_t base_ptr{
-                    reinterpret_cast<uintptr_t>(memory.GetPointer<uint8_t>(current_dev_addr))};
-                if (base_ptr == 0)
-                {
-                    return false;
-                }
-                for (DAddr start_cpu = current_dev_addr + page_size;
-                     start_cpu < current_dev_addr + big_page_size; start_cpu += page_size)
-                {
-                    base_ptr += page_size;
-                    uintptr_t next_ptr = reinterpret_cast<uintptr_t>(memory.GetPointer<uint8_t>(start_cpu));
-                    if (next_ptr == 0 || base_ptr != next_ptr)
-                    {
-                        return false;
-                    }
-                }
-                return true;
-            })();
-            SetBigPageContinuous(index, is_continuous);
+            SetBigPageContinuous(index, IsHostContinuous(current_dev_addr));
         }
 
     }
@@ -392,6 +393,48 @@ void MemoryManager::Unmap(GPUVAddr gpu_addr, std::size_t size)
         PrepareSmallPageMapping(last_start, end - last_start);
         PageTableOp<EntryType::Free>(last_start, 0, end - last_start, PTEKind::INVALID);
     }
+}
+
+void MemoryManager::FinishChanges()
+{
+    rasterizer->FinishGPUMemoryChanges();
+}
+
+MappingEffect MemoryManager::EffectOf(const MappingChange& change) const
+{
+    if (change.type == MappingChange::Type::Unmap)
+    {
+        return MappingEffect::RemovesMemory;
+    }
+    const bool maps_memory = change.type == MappingChange::Type::Map;
+    MappingEffect effect = maps_memory ? MappingEffect::None : MappingEffect::KeepsMemory;
+    const GPUVAddr end = change.gpu_addr + change.size;
+    for (GPUVAddr addr = change.gpu_addr; addr < end;)
+    {
+        const EntryType big_entry = GetEntry<true>(addr);
+        const bool is_big = big_entry != EntryType::SmallPages;
+        const EntryType entry = is_big ? big_entry : GetEntry<false>(addr);
+        if (entry != EntryType::Mapped)
+        {
+            effect = MappingEffect::KeepsMemory;
+        }
+        else
+        {
+            const DAddr dev_addr = change.dev_addr + (addr - change.gpu_addr);
+            if (!maps_memory || GpuToCpuAddress(addr) != dev_addr)
+            {
+                return MappingEffect::RemovesMemory;
+            }
+            if (is_big != change.is_big_pages || GetPageKind(addr) != change.kind ||
+                (is_big && IsBigPageContinuous(PageEntryIndex<true>(addr)) !=
+                               IsHostContinuous(dev_addr & ~big_page_mask)))
+            {
+                effect = MappingEffect::KeepsMemory;
+            }
+        }
+        addr = is_big ? (addr & ~big_page_mask) + big_page_size : addr + page_size;
+    }
+    return effect;
 }
 
 std::optional<DAddr> MemoryManager::GpuToCpuAddress(GPUVAddr gpu_addr) const
