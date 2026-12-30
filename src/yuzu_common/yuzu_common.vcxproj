@@ -50,7 +50,6 @@
     <ClInclude Include="param_package.h" />
     <ClInclude Include="socket_types.h" />
     <ClInclude Include="string_util.h" />
-    <ClInclude Include="thread_worker.h" />
     <ClInclude Include="typed_address.h" />
   </ItemGroup>
   <ItemGroup>

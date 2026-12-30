@@ -16,7 +16,7 @@
 #include <vector>
 
 #include <cstdint>
-#include "yuzu_common/thread_worker.h"
+#include "common/thread_worker.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_shader_recompiler/frontend/ir/value.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"

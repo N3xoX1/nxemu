@@ -25,10 +25,10 @@
 
 #include "common/bit_cast.h"
 #include "common/cityhash.h"
+#include "common/thread_worker.h"
 #include "module_common/assert_format.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/thread_worker.h"
 #include "common/virtual_buffer.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/environment.h"
