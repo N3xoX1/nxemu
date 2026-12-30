@@ -11,13 +11,18 @@
 #include "yuzu_video_core/engines/fermi_2d.h"
 #include "yuzu_video_core/engines/kepler_memory.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
+#include "yuzu_video_core/texture_cache/tile_blocks.h"
 #include "yuzu_video_core/textures/decoders.h"
 
 #include <array>
 #include <cstring>
+#include <deque>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 IModuleNotification* g_notify{};
 IModuleSettings* g_settings{};
@@ -824,13 +829,14 @@ void EvictedReuploadAndAccount() {
 }
 
 /// The game adds, removes and moves pages of a large sparse texture between draws, the first one
-/// too: the image stays, holds what its memory has, and knows which images share this memory
-void SparsePages() {
-    constexpr GPUVAddr address = 0x4000000;
-    constexpr uint32_t width = 2048;
-    constexpr uint32_t height = 1024;
+/// too: the image stays, holds what its memory has, and knows which images share this memory.
+/// The texture is made of 128 pages.
+void ChangeSparsePages(const TICEntry& sparse, VideoCommon::Extent3D num_blocks,
+                       uint32_t bytes_per_block,
+                       const std::optional<VideoCommon::TileLayout>& tile_layout) {
+    const GPUVAddr address = sparse.Address();
     constexpr uint64_t page_size = 0x10000;
-    constexpr uint32_t pages = width * height * 4 / page_size;
+    constexpr uint32_t pages = 128;
     constexpr uint32_t slots = pages + 16;
     constexpr uint32_t shared_slot = 3;
     constexpr uint32_t unmapped = ~0U;
@@ -839,6 +845,7 @@ void SparsePages() {
     VideoCommon::Coherence::Manager coherence;
     f.cache->SetCoherenceManager(&coherence);
     TestBackend::Image::keeps_texels = true;
+    TestBackend::Image::tile_layout = tile_layout;
     for (uint32_t i = 0; i < slots * page_size; i += 4) {
         const uint32_t value = i * 2654435761U + 1;
         std::memcpy(f.memory.physical.bytes.data() + SHARED_ADDRESS + i, &value, sizeof(value));
@@ -848,8 +855,6 @@ void SparsePages() {
     small.block_height.Assign(3);
     small.width_minus_one.Assign(255);
     f.WriteTexture(1, small);
-    TICEntry sparse = MakeTexture(address, height);
-    sparse.width_minus_one.Assign(width - 1);
     f.WriteTexture(0, sparse);
 
     std::array<uint32_t, pages> slot_of;
@@ -882,6 +887,15 @@ void SparsePages() {
     uint32_t linked_rounds = 0;
     uint32_t moved_starts = 0;
     DAddr last_start = 0;
+    // What the GPU read, and what it should have
+    std::deque<std::pair<std::vector<uint8_t>, std::vector<uint8_t>>> reads;
+    const auto submit = [&f, &reads] {
+        f.runtime.Flush();
+        for (const auto& [read, memory] : reads) {
+            Check(read == memory, "the image holds its memory, and zeros elsewhere");
+        }
+        reads.clear();
+    };
     for (uint32_t round = 0; round < 60; ++round) {
         for (uint32_t change = round == 0 ? 0 : 1 + random(12); change > 0; --change) {
             const uint32_t page = random(3) == 0 ? random(8) : random(pages);
@@ -913,11 +927,20 @@ void SparsePages() {
             first_image = view.image_id;
         }
         Check(view.image_id == first_image, "the texture keeps its image");
+        Check(image.tiles.has_value() == tile_layout.has_value(), "the host tiles are used");
 
         f.memory.gpu.ReadBlock(address, guest.data(), guest.size());
-        Tegra::Texture::UnswizzleTexture(expected, guest, 4, width, height, 1, BLOCK_HEIGHT, 0);
-        Check(std::memcmp(image.texels.data(), expected.data(), expected.size()) == 0,
-              "the image holds its memory, and zeros elsewhere");
+        Tegra::Texture::UnswizzleTexture(expected, guest, bytes_per_block, num_blocks.width,
+                                         num_blocks.height, num_blocks.depth, sparse.block_height,
+                                         sparse.block_depth, 1U << sparse.tile_width_spacing);
+        image.Read(reads.emplace_back(std::vector<uint8_t>{}, expected).first);
+        if (random(3) == 0) {
+            submit();
+        }
+        if (image.tiles) {
+            const uint32_t used = image.tiles->BoundBytes() / image.tiles->Layout().tile_bytes;
+            Check(used < image.tiles->Count(), "only the tiles in use have memory");
+        }
 
         const auto start = std::ranges::find_if(slot_of, [](uint32_t s) { return s != unmapped; });
         const DAddr start_address = SHARED_ADDRESS + *start * page_size;
@@ -938,7 +961,128 @@ void SparsePages() {
     }
     Check(linked_rounds > 10 && linked_rounds < 50, "the small texture was shared and not shared");
     Check(moved_starts > 10, "the first page moved");
+    submit();
+    // The collector removes the image, then the GPU ends the submissions that use it
+    for (uint32_t frame = 0; frame < 800; ++frame) {
+        f.cache->TickFrame();
+        f.runtime.Flush();
+    }
+    Check(f.runtime.tile_gpu.pages_in_use == 0, "all the memory of the tiles is given back");
     TestBackend::Image::keeps_texels = false;
+    TestBackend::Image::tile_layout.reset();
+}
+
+constexpr GPUVAddr SPARSE_ADDRESS = 0x4000000;
+
+void SparsePages() {
+    TICEntry texture = MakeTexture(SPARSE_ADDRESS, 1024);
+    texture.width_minus_one.Assign(2047);
+    ChangeSparsePages(texture, {2048, 1024, 1}, 4, std::nullopt);
+}
+
+TICEntry MakeCompressedTexture() {
+    TICEntry texture = MakeTexture(SPARSE_ADDRESS, 2048);
+    texture.format.Assign(Tegra::Texture::TextureFormat::BC7U);
+    texture.width_minus_one.Assign(4095);
+    return texture;
+}
+
+/// A host without tiles for the format
+void SparsePagesCompressed() {
+    ChangeSparsePages(MakeCompressedTexture(), {1024, 512, 1}, 16, std::nullopt);
+}
+
+void SparseTiles() {
+    ChangeSparsePages(MakeCompressedTexture(), {1024, 512, 1}, 16,
+                      VideoCommon::TileLayout{{256, 256, 1}, 0x10000, 1});
+}
+
+/// `spacing` 2 gives the pages the shape of the tiles
+void ChangeVolume(uint32_t spacing) {
+    TICEntry texture = MakeTexture(SPARSE_ADDRESS, 256);
+    texture.format.Assign(Tegra::Texture::TextureFormat::DXT1);
+    texture.texture_type.Assign(Tegra::Texture::TextureType::Texture3D);
+    texture.width_minus_one.Assign(1023);
+    texture.depth_minus_1.Assign(63);
+    texture.block_height.Assign(1);
+    texture.block_depth.Assign(4);
+    texture.tile_width_spacing.Assign(spacing);
+    ChangeSparsePages(texture, {256, 64, 64}, 8,
+                      VideoCommon::TileLayout{{128, 64, 16}, 0x10000, 1});
+}
+
+void SparseVolume() {
+    ChangeVolume(0);
+}
+
+void SparseVolumeAlignedPages() {
+    ChangeVolume(2);
+}
+
+/// Tiles of the levels, up to those too small for them
+void ImageTilesOfLevels() {
+    VideoCommon::ImageInfo info;
+    info.format = VideoCore::Surface::PixelFormat::BC7_UNORM;
+    info.type = VideoCommon::ImageType::e2D;
+    info.size = {1000, 600, 1};
+    info.resources = {.levels = 10, .layers = 3};
+    VideoCommon::ImageTiles tiles{info, {{256, 256, 1}, 0x10000, 2}};
+    constexpr uint32_t per_layer = 4 * 3 + 2 * 2;
+    Check(tiles.Count() == per_layer * 3, "tiles of two levels and three layers");
+    const VideoCommon::ImageTile last = tiles.At(per_layer * 2 - 1);
+    Check(last.level == 1 && last.layer == 1 && last.position == VideoCommon::Offset3D{1, 1, 0} &&
+              last.offset == VideoCommon::Offset3D{256, 256, 0} &&
+              last.extent == VideoCommon::Extent3D{244, 44, 1},
+          "the last tile stops at the end of its level");
+    std::vector<uint32_t> all(tiles.Count());
+    std::iota(all.begin(), all.end(), 0U);
+    const auto copies = tiles.ClearCopies(all);
+    const auto change = tiles.Update(copies);
+    Check(change.added == all && change.removed.empty() && tiles.BoundBytes() == all.size() * 65536,
+          "the copies over all the tiles need all of them");
+    const std::array kept{copies[5], copies[per_layer + 13]};
+    const auto fewer = tiles.Update(kept);
+    Check(fewer.added.empty() && fewer.removed.size() == all.size() - 2 && tiles.IsBound(5) &&
+              tiles.IsBound(per_layer + 13),
+          "the others lose their memory");
+    tiles.Remove(5);
+    tiles.Remove(5);
+    Check(!tiles.IsBound(5) && tiles.BoundBytes() == 65536, "a tile without memory left");
+    const auto tail = tiles.ClearTailCopies();
+    Check(tail.size() == 8 * 3 && tail[0].image_extent == VideoCommon::Extent3D{250, 150, 1} &&
+              tail[0].buffer_row_length == 252 && tail[7].image_extent.width == 1 &&
+              tail[8].image_subresource.base_layer == 1,
+          "the small levels are cleared whole");
+}
+
+void MemoryBlocksOfTiles() {
+    using Run = VideoCommon::TileBlocks::Run;
+    VideoCommon::TileBlocks blocks;
+    Check(!blocks.Allocate(1), "no memory without a block");
+    Check(blocks.AddBlock() == 0 && !blocks.Allocate(65) && !blocks.Allocate(0),
+          "a run fits in a block");
+    const Run whole = blocks.Allocate(64).value_or(Run{});
+    Check(whole.first == 0 && whole.count == 64 && !blocks.Allocate(1),
+          "a run can fill its block");
+    Check(blocks.Free(whole) && blocks.NumEmpty() == 1, "the block is empty again");
+
+    std::vector<Run> runs;
+    for (uint32_t i = 0; i < 64; ++i) {
+        runs.push_back(blocks.Allocate(1).value_or(Run{}));
+        Check(runs.back() && runs.back().first == i, "each tile has its own place");
+    }
+    Check(!blocks.Free(runs[10]) && !blocks.Free(runs[12]) && !blocks.Free(runs[13]),
+          "the block still has tiles");
+    Check(blocks.AddBlock() == 1, "a second block");
+    const Run two = blocks.Allocate(2).value_or(Run{});
+    const Run three = blocks.Allocate(3).value_or(Run{});
+    Check(two.block == 0 && two.first == 12 && two.count == 2 && three.block == 1 &&
+              three.count == 3,
+          "a run takes the first hole that is long enough");
+    Check(blocks.Free(three), "the second block is empty");
+    blocks.RemoveBlock(1);
+    Check(blocks.NumEmpty() == 0 && !blocks.Allocate(3), "a removed block has no memory");
+    Check(blocks.AddBlock() == 1, "its number is used again");
 }
 
 struct Scenario {
@@ -946,7 +1090,7 @@ struct Scenario {
     void (*run)();
 };
 
-constexpr std::array<Scenario, 25> SCENARIOS{{
+constexpr std::array<Scenario, 31> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -972,6 +1116,12 @@ constexpr std::array<Scenario, 25> SCENARIOS{{
     {"evicted_overlaps_are_spread", EvictedOverlapsAreSpread},
     {"evicted_reupload_and_account", EvictedReuploadAndAccount},
     {"sparse_pages", SparsePages},
+    {"sparse_pages_compressed", SparsePagesCompressed},
+    {"sparse_tiles", SparseTiles},
+    {"sparse_volume", SparseVolume},
+    {"sparse_volume_aligned_pages", SparseVolumeAlignedPages},
+    {"image_tiles_of_levels", ImageTilesOfLevels},
+    {"memory_blocks_of_tiles", MemoryBlocksOfTiles},
 }};
 
 } // namespace

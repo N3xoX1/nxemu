@@ -202,12 +202,10 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
     return image_ci;
 }
 
-[[nodiscard]] vk::Image MakeImage(const Device& device, const MemoryAllocator& allocator,
-                                  StagingBufferPool& staging_pool, const ImageInfo& info,
-                                  std::span<const VkFormat> view_formats) {
-    if (info.type == ImageType::Buffer) {
-        return vk::Image{};
-    }
+/// Calls create(create_info) for the image
+template <typename Func>
+[[nodiscard]] auto WithImageCreateInfo(const Device& device, const ImageInfo& info,
+                                       std::span<const VkFormat> view_formats, Func&& create) {
     VkImageCreateInfo image_ci = MakeImageCreateInfo(device, info);
     const VkImageFormatListCreateInfo image_format_list = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO,
@@ -224,18 +222,31 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
             image_ci.pNext = &image_format_list;
         }
     }
-    if (vk::Image image = allocator.TryCreateImage(image_ci)) {
-        return image;
+    return create(image_ci);
+}
+
+[[nodiscard]] vk::Image MakeImage(const Device& device, const MemoryAllocator& allocator,
+                                  StagingBufferPool& staging_pool, const ImageInfo& info,
+                                  std::span<const VkFormat> view_formats) {
+    if (info.type == ImageType::Buffer) {
+        return vk::Image{};
     }
-    // As for the guest buffers: the staging pool holds most of the memory that can be freed now
-    static uint32_t logged{};
-    if (logged++ < 32) {
-        LOG_WARNING(Render_Vulkan,
-                    "No memory for a {}x{} image; freeing staging buffers and retrying",
-                    image_ci.extent.width, image_ci.extent.height);
-    }
-    staging_pool.ReleaseMemory();
-    return allocator.CreateImage(image_ci);
+    return WithImageCreateInfo(
+        device, info, view_formats, [&](const VkImageCreateInfo& image_ci) -> vk::Image {
+            if (vk::Image image = allocator.TryCreateImage(image_ci)) {
+                return image;
+            }
+            // As for the guest buffers: the staging pool holds most of the memory that can be freed
+            // now
+            static uint32_t logged{};
+            if (logged++ < 32) {
+                LOG_WARNING(Render_Vulkan,
+                            "No memory for a {}x{} image; freeing staging buffers and retrying",
+                            image_ci.extent.width, image_ci.extent.height);
+            }
+            staging_pool.ReleaseMemory();
+            return allocator.CreateImage(image_ci);
+        });
 }
 
 [[nodiscard]] vk::ImageView MakeStorageView(const vk::Device& device, uint32_t level, VkImage image,
@@ -973,8 +984,8 @@ void BlitScale(Scheduler& scheduler, VkImage src_image, VkImage dst_image, const
     }
 }
 
-void RecordInitialLayout(Scheduler& scheduler, VkImage image, VkImageAspectFlags aspect_mask) {
-    const VkImageMemoryBarrier barrier{
+VkImageMemoryBarrier InitialLayoutBarrier(VkImage image, VkImageAspectFlags aspect_mask) {
+    return VkImageMemoryBarrier{
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
         .pNext = nullptr,
         .srcAccessMask = VK_ACCESS_NONE,
@@ -992,8 +1003,11 @@ void RecordInitialLayout(Scheduler& scheduler, VkImage image, VkImageAspectFlags
             .layerCount = VK_REMAINING_ARRAY_LAYERS,
         },
     };
+}
+
+void RecordInitialLayout(Scheduler& scheduler, VkImage image, VkImageAspectFlags aspect_mask) {
     scheduler.RequestOutsideRenderPassOperationContext();
-    scheduler.Record([barrier](vk::CommandBuffer cmdbuf) {
+    scheduler.Record([barrier = InitialLayoutBarrier(image, aspect_mask)](vk::CommandBuffer cmdbuf) {
         cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
                                VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, barrier);
     });
@@ -1935,12 +1949,9 @@ void TextureCacheRuntime::TickFrame() {
 }
 
 Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu_addr_,
-             DAddr cpu_addr_)
+             DAddr cpu_addr_, bool with_tiles)
     : VideoCommon::ImageBase(info_, gpu_addr_, cpu_addr_), scheduler{&runtime_.scheduler},
-      runtime{&runtime_}, original_image(MakeImage(runtime_.device, runtime_.memory_allocator,
-                                                   runtime_.staging_pool, info,
-                                                   runtime->ViewFormats(info.format))),
-      aspect_mask(ImageAspectMask(info.format)) {
+      runtime{&runtime_}, aspect_mask(ImageAspectMask(info.format)) {
     if (IsPixelFormatASTC(info.format) && !runtime->device.IsOptimalAstcSupported()) {
         switch (videoSettings.accelerate_astc) {
         case AstcDecodeMode::Gpu:
@@ -1962,6 +1973,20 @@ Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu
     if (IsPixelFormatBCn(info.format) && !runtime->device.IsOptimalBcnSupported()) {
         flags |= VideoCommon::ImageFlagBits::Converted;
         flags |= VideoCommon::ImageFlagBits::CostlyLoad;
+    }
+    const std::span<const VkFormat> formats = runtime->ViewFormats(info.format);
+    if (with_tiles && False(flags & VideoCommon::ImageFlagBits::Converted)) {
+        tiled_image = WithImageCreateInfo(
+            runtime->device, info, formats, [this](const VkImageCreateInfo& image_ci) {
+                return scheduler->GetTileMemory().CreateImage(image_ci, original_image);
+            });
+    }
+    if (tiled_image) {
+        tiles.emplace(info, tiled_image->layout);
+        tiled_image->pages.resize(tiles->Count());
+    } else {
+        original_image = MakeImage(runtime->device, runtime->memory_allocator,
+                                   runtime->staging_pool, info, formats);
     }
     if (runtime->device.HasDebuggingToolAttached()) {
         original_image.SetObjectNameEXT(VideoCommon::Name(*this).c_str());
@@ -1985,6 +2010,55 @@ Image::~Image() {
         // Drop the TIR scratch with its target, also so a reused handle starts clean.
         runtime->ReleaseTirColorScratch(*original_image);
         runtime->ReleaseTirColorScratch(*scaled_image);
+    }
+    if (tiled_image) {
+        scheduler->GetTileMemory().Release(*tiled_image, scheduler->CurrentTick());
+    }
+}
+
+void Image::BindTiles(std::span<const uint32_t> indices) {
+    TileMemory& memory = scheduler->GetTileMemory();
+    boost::container::small_vector<uint32_t, 64> added;
+    for (const uint32_t index : indices) {
+        if (memory.Map(*tiled_image, index, tiles->At(index))) {
+            added.push_back(index);
+        } else if (tiled_image->pages[index] == nullptr) {
+            tiles->Remove(index);
+        }
+    }
+    // The memory is there before all the commands of the submission: its zeros must be too
+    boost::container::small_vector<VideoCommon::BufferImageCopy, 16> copies =
+        tiles->ClearCopies(added);
+    const bool is_initialized = std::exchange(initialized, true);
+    if (!is_initialized) {
+        const auto tail_copies = tiles->ClearTailCopies();
+        copies.insert(copies.end(), tail_copies.begin(), tail_copies.end());
+    }
+    if (copies.empty()) {
+        if (!is_initialized) {
+            scheduler->RecordWithUploadBuffer(
+                [barrier = InitialLayoutBarrier(current_image, aspect_mask)](
+                    vk::CommandBuffer, vk::CommandBuffer upload_cmdbuf) {
+                    upload_cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                                                  VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, barrier);
+                });
+        }
+        return;
+    }
+    const StagingBufferRef zeros = runtime->UploadStagingBuffer(tiled_image->layout.tile_bytes);
+    std::ranges::fill(zeros.mapped_span, uint8_t{0});
+    scheduler->RecordWithUploadBuffer(
+        [buffer = zeros.buffer, image = current_image, aspect = aspect_mask, is_initialized,
+         vk_copies = TransformBufferImageCopies(copies, zeros.offset, aspect_mask)](
+            vk::CommandBuffer, vk::CommandBuffer upload_cmdbuf) {
+            CopyBufferToImage(upload_cmdbuf, buffer, image, aspect, is_initialized, vk_copies);
+        });
+}
+
+void Image::UnbindTiles(std::span<const uint32_t> indices) {
+    for (const uint32_t index : indices) {
+        scheduler->GetTileMemory().Unmap(*tiled_image, index, tiles->At(index),
+                                         scheduler->CurrentTick());
     }
 }
 

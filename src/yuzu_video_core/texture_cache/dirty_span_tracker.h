@@ -14,6 +14,8 @@ namespace VideoCommon {
 struct DirtyByteSpan {
     uint32_t begin{};
     uint32_t end{};
+
+    bool operator==(const DirtyByteSpan&) const = default;
 };
 
 /// Byte ranges of an image written by the GPU thread since its last upload, relative to its base

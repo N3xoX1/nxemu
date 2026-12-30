@@ -1888,8 +1888,76 @@ void TextureCacheRuntime::AccelerateImageUpload(
 // Image
 // ---------------------------------------------------------------------------
 
+namespace {
+
+// Block metrics of the data that's actually in the staging buffer. Do NOT take
+// these from info.format for a Converted image, the shared cache already
+// rewrote the staging span into the host format while info.format still
+// describes the guest's. Metal wants bytesPerRow and bytesPerImage in bytes, so
+// getting it wrong shears every converted texture and misplaces every array
+// layer past the first. The converted layout is 1x1 texels of
+// ConvertedBytesPerBlock, the same oracle that sized the staging buffer, except
+// for ASTC recompressed to BC which gives real 4x4 blocks.
+struct StagingLayout {
+    uint32_t bytes_per_block;
+    uint32_t block_width;
+    uint32_t block_height;
+};
+
+[[nodiscard]] StagingLayout StagingLayoutOf(const VideoCommon::ImageInfo& info,
+                                            VideoCommon::ImageFlagBits flags) {
+    using VideoCore::Surface::BytesPerBlock;
+    using VideoCore::Surface::DefaultBlockHeight;
+    using VideoCore::Surface::DefaultBlockWidth;
+
+    if (False(flags & VideoCommon::ImageFlagBits::Converted)) {
+        return {BytesPerBlock(info.format), DefaultBlockWidth(info.format),
+                DefaultBlockHeight(info.format)};
+    }
+
+    const AstcRecompression recompression = videoSettings.astc_recompression;
+    if (VideoCore::Surface::IsPixelFormatASTC(info.format) &&
+        recompression != AstcRecompression::Uncompressed) {
+        // Recompressed instead of decoded, so real BC blocks come out.
+        return {recompression == AstcRecompression::Bc1 ? 8u : 16u, 4u, 4u};
+    }
+    return {VideoCommon::ConvertedBytesPerBlock(info.format), 1u, 1u};
+}
+
+/// Copies the data of a staging buffer into a texture
+void EncodeBufferCopies(auto* encoder, MTL::Texture* target, MTL::Buffer* buffer, uint64_t offset,
+                        const StagingLayout& layout, MTL::BlitOption options,
+                        std::span<const VideoCommon::BufferImageCopy> copies) {
+    for (const VideoCommon::BufferImageCopy& copy : copies) {
+        // Metal wants bytes, not texels, and whole blocks for compressed
+        // formats. The row length MUST come from buffer_row_length, which
+        // describes the source buffer. Taking the stride from image_extent
+        // shears the upload into diagonal bands.
+        const uint32_t row_texels =
+            copy.buffer_row_length != 0 ? copy.buffer_row_length : copy.image_extent.width;
+        const uint32_t image_texels =
+            copy.buffer_image_height != 0 ? copy.buffer_image_height : copy.image_extent.height;
+        const uint32_t blocks_across = (row_texels + layout.block_width - 1) / layout.block_width;
+        const uint32_t blocks_down = (image_texels + layout.block_height - 1) / layout.block_height;
+        const NS::UInteger bytes_per_row = blocks_across * layout.bytes_per_block;
+        const NS::UInteger bytes_per_image = bytes_per_row * blocks_down;
+
+        for (int32_t layer = 0; layer < copy.image_subresource.num_layers; ++layer) {
+            encoder->copyFromBuffer(
+                buffer, offset + copy.buffer_offset + layer * bytes_per_image, bytes_per_row,
+                bytes_per_image,
+                MTL::Size::Make(copy.image_extent.width, copy.image_extent.height,
+                                copy.image_extent.depth),
+                target, copy.image_subresource.base_layer + layer,
+                copy.image_subresource.base_level, ToOrigin(copy.image_offset), options);
+        }
+    }
+}
+
+} // Anonymous namespace
+
 Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu_addr_,
-             DAddr cpu_addr_)
+             DAddr cpu_addr_, bool with_tiles)
     : VideoCommon::ImageBase(info_, gpu_addr_, cpu_addr_), runtime{&runtime_} {
     ScopedAutoreleasePool pool;
 
@@ -1946,7 +2014,16 @@ Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu
     texture_usage = UsageFor(info, format_info);
     descriptor->setUsage(texture_usage);
 
-    texture = runtime->memory_allocator.CreateTexture(descriptor, MemoryUsage::DeviceLocal);
+    if (with_tiles && samples == 1 && False(flags & VideoCommon::ImageFlagBits::Converted) &&
+        VideoCommon::HostRowScale(info, runtime->MaxImageDimension()) == 1) {
+        tiled_texture = runtime->scheduler.GetTileMemory().CreateTexture(descriptor, texture);
+    }
+    if (tiled_texture) {
+        tiles.emplace(info, tiled_texture->layout);
+        tiled_texture->pages.resize(tiles->Count());
+    } else {
+        texture = runtime->memory_allocator.CreateTexture(descriptor, MemoryUsage::DeviceLocal);
+    }
     descriptor->release();
 
     if (!texture) {
@@ -1971,8 +2048,54 @@ Image::~Image() {
         runtime->scheduler.KeepAlive(stencil_read_view.get(), stencil_read_view.get());
         runtime->scheduler.KeepAlive(scaled_stencil_read_view.get(),
                                      scaled_stencil_read_view.get());
+        if (tiled_texture) {
+            runtime->scheduler.GetTileMemory().Release(*tiled_texture,
+                                                       runtime->scheduler.CurrentTick());
+        }
         runtime->scheduler.KeepAlive(texture.get(), texture.get());
         runtime->scheduler.KeepAlive(scaled_texture.get(), scaled_texture.get());
+    }
+}
+
+void Image::BindTiles(std::span<const uint32_t> indices) {
+    TileMemory& memory = runtime->scheduler.GetTileMemory();
+    boost::container::small_vector<uint32_t, 64> added;
+    for (const uint32_t index : indices) {
+        if (memory.Map(*tiled_texture, index, tiles->At(index))) {
+            added.push_back(index);
+        } else if (!tiled_texture->pages[index]) {
+            tiles->Remove(index);
+        }
+    }
+    // The memory is there before all the commands of the submission: its zeros must be too
+    boost::container::small_vector<VideoCommon::BufferImageCopy, 16> copies =
+        tiles->ClearCopies(added);
+    if (!std::exchange(is_tail_cleared, true)) {
+        const auto tail_copies = tiles->ClearTailCopies();
+        copies.insert(copies.end(), tail_copies.begin(), tail_copies.end());
+    }
+    if (copies.empty()) {
+        return;
+    }
+    const StagingBufferRef zeros = runtime->UploadStagingBuffer(tiled_texture->layout.tile_bytes);
+    if (zeros.buffer == nullptr || zeros.mapped_span.empty()) {
+        return;
+    }
+    std::ranges::fill(zeros.mapped_span, uint8_t{0});
+    MemoryAllocator::FlushRange(zeros.buffer, zeros.offset, zeros.mapped_span.size());
+    runtime->scheduler.RecordUpload(
+        [target = texture.get(), buffer = zeros.buffer, offset = zeros.offset,
+         layout = StagingLayoutOf(info, flags),
+         copies = std::move(copies)](Scheduler&, MTL4::ComputeCommandEncoder* encoder) {
+            EncodeBufferCopies(encoder, target, buffer, offset, layout, MTL::BlitOptionNone,
+                               copies);
+        });
+}
+
+void Image::UnbindTiles(std::span<const uint32_t> indices) {
+    for (const uint32_t index : indices) {
+        runtime->scheduler.GetTileMemory().Unmap(*tiled_texture, index, tiles->At(index),
+                                                 runtime->scheduler.CurrentTick());
     }
 }
 
@@ -2005,40 +2128,6 @@ MTL::Texture* Image::StencilReadView() {
 }
 
 namespace {
-
-// Block metrics of the data that's actually in the staging buffer. Do NOT take
-// these from info.format for a Converted image, the shared cache already
-// rewrote the staging span into the host format while info.format still
-// describes the guest's. Metal wants bytesPerRow and bytesPerImage in bytes, so
-// getting it wrong shears every converted texture and misplaces every array
-// layer past the first. The converted layout is 1x1 texels of
-// ConvertedBytesPerBlock, the same oracle that sized the staging buffer, except
-// for ASTC recompressed to BC which gives real 4x4 blocks.
-struct StagingLayout {
-    uint32_t bytes_per_block;
-    uint32_t block_width;
-    uint32_t block_height;
-};
-
-[[nodiscard]] StagingLayout StagingLayoutOf(const VideoCommon::ImageInfo& info,
-                                            VideoCommon::ImageFlagBits flags) {
-    using VideoCore::Surface::BytesPerBlock;
-    using VideoCore::Surface::DefaultBlockHeight;
-    using VideoCore::Surface::DefaultBlockWidth;
-
-    if (False(flags & VideoCommon::ImageFlagBits::Converted)) {
-        return {BytesPerBlock(info.format), DefaultBlockWidth(info.format),
-                DefaultBlockHeight(info.format)};
-    }
-
-    const AstcRecompression recompression = videoSettings.astc_recompression;
-    if (VideoCore::Surface::IsPixelFormatASTC(info.format) &&
-        recompression != AstcRecompression::Uncompressed) {
-        // Recompressed instead of decoded, so real BC blocks come out.
-        return {recompression == AstcRecompression::Bc1 ? 8u : 16u, 4u, 4u};
-    }
-    return {VideoCommon::ConvertedBytesPerBlock(info.format), 1u, 1u};
-}
 
 bool RangesOverlap(const SubresourceRange& a, const SubresourceRange& b) {
     const bool levels = a.base.level < b.base.level + b.extent.levels &&
@@ -2076,7 +2165,8 @@ void Image::UploadMemoryImpl(MTL::Buffer* buffer, uint64_t offset,
     // A freshly created, non-MSAA texture uploaded from CPU staging memory has no
     // prior readers or writers in this submission, so the copy can run on Metal 4's
     // upload command buffer without ending the active render pass (TBDR store/reload).
-    const bool can_reorder = from_cpu_staging && !has_gpu_history && samples == 1 &&
+    // The zeros of new tiles are already there, and must stay before the contents.
+    const bool can_reorder = from_cpu_staging && !tiles && !has_gpu_history && samples == 1 &&
                              !was_rescaled && attachment_write_tick == 0 && gpu_write_tick == 0 &&
                              !True(flags & VideoCommon::ImageFlagBits::GpuModified) &&
                              !videoSettings.disable_buffer_reorder;
@@ -2119,7 +2209,8 @@ void Image::UploadMemoryImpl(MTL::Buffer* buffer, uint64_t offset,
     boost::container::small_vector<VideoCommon::BufferImageCopy, 8> owned(copies.begin(),
                                                                           copies.end());
     MTL::Texture* dst = staging ? staging.get() : texture.get();
-    const auto [bytes_per_block, block_width, block_height] = StagingLayoutOf(info, flags);
+    const StagingLayout layout = StagingLayoutOf(info, flags);
+    const uint32_t bytes_per_block = layout.bytes_per_block;
 
     // The staging span is fully written by now. Publishing the whole region is
     // coarse but correct, and a no-op on unified memory.
@@ -2302,55 +2393,22 @@ void Image::UploadMemoryImpl(MTL::Buffer* buffer, uint64_t offset,
         return;
     }
 
-    const auto encode_copies = [](auto* encoder, MTL::Texture* target, MTL::Buffer* src_buf,
-                                  uint64_t src_off, uint32_t bpb, uint32_t bw, uint32_t bh, MTL::BlitOption opts,
-                                  const boost::container::small_vector<
-                                      VideoCommon::BufferImageCopy, 8>& cps) {
-        for (const VideoCommon::BufferImageCopy& copy : cps) {
-            // Metal wants bytes, not texels, and whole blocks for compressed
-            // formats. The row length MUST come from buffer_row_length, which
-            // describes the source buffer. Taking the stride from image_extent
-            // shears the upload into diagonal bands.
-            const uint32_t row_texels =
-                copy.buffer_row_length != 0 ? copy.buffer_row_length : copy.image_extent.width;
-            const uint32_t image_texels =
-                copy.buffer_image_height != 0 ? copy.buffer_image_height : copy.image_extent.height;
-            const uint32_t blocks_across = (row_texels + bw - 1) / bw;
-            const uint32_t blocks_down = (image_texels + bh - 1) / bh;
-            const NS::UInteger bytes_per_row = blocks_across * bpb;
-            const NS::UInteger bytes_per_image = bytes_per_row * blocks_down;
-
-            for (int32_t layer = 0; layer < copy.image_subresource.num_layers; ++layer) {
-                encoder->copyFromBuffer(
-                    src_buf, src_off + copy.buffer_offset + layer * bytes_per_image, bytes_per_row,
-                    bytes_per_image,
-                    MTL::Size::Make(copy.image_extent.width, copy.image_extent.height,
-                                    copy.image_extent.depth),
-                    target, copy.image_subresource.base_layer + layer,
-                    copy.image_subresource.base_level, ToOrigin(copy.image_offset), opts);
-            }
-        }
-    };
-
     if (can_reorder) {
         runtime->scheduler.RecordUpload(
-            [dst, buffer, offset, bytes_per_block, block_width, block_height, blit_options,
-             encode_copies, copies = std::move(owned)](Scheduler&,
-                                                       MTL4::ComputeCommandEncoder* encoder) {
-                encode_copies(encoder, dst, buffer, offset, bytes_per_block, block_width,
-                              block_height, blit_options, copies);
+            [dst, buffer, offset, layout, blit_options,
+             copies = std::move(owned)](Scheduler&, MTL4::ComputeCommandEncoder* encoder) {
+                EncodeBufferCopies(encoder, dst, buffer, offset, layout, blit_options, copies);
             });
     } else {
         runtime->scheduler.RequestOutsideRenderPassOperationContext();
-        runtime->scheduler.Record([dst, buffer, offset, bytes_per_block, block_width, block_height,
-                                   blit_options, encode_copies,
+        runtime->scheduler.Record([dst, buffer, offset, layout, blit_options,
                                    copies = std::move(owned)](CommandContext& context) {
             BlitEncoder encoder = context.RequestBlit();
             if (encoder == nullptr) {
                 return;
             }
-            encode_copies(encoder.operator->(), dst, buffer, offset, bytes_per_block, block_width,
-                          block_height, blit_options, copies);
+            EncodeBufferCopies(encoder.operator->(), dst, buffer, offset, layout, blit_options,
+                               copies);
         });
     }
 

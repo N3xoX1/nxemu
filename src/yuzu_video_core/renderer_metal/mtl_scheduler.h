@@ -27,6 +27,7 @@
 #include "yuzu_video_core/renderer_metal/mtl_encoder.h"
 #include "yuzu_video_core/renderer_metal/mtl_master_semaphore.h"
 #include "yuzu_video_core/renderer_metal/mtl_render_pass_state.h"
+#include "yuzu_video_core/renderer_metal/mtl_tile_memory.h"
 #include "yuzu_video_core/upload_order_tracker.h"
 #include "yuzu_video_core/written_buffers.h"
 
@@ -355,6 +356,11 @@ public:
     /// transient a recorded command refers to is a UAF without this.
     void KeepAlive(NS::Object* object, const MTL::Allocation* allocation = nullptr);
 
+    /// Memory of the texture tiles, changed between submissions
+    [[nodiscard]] TileMemory& GetTileMemory() const noexcept {
+        return *tile_memory;
+    }
+
     [[nodiscard]] MasterSemaphore& GetMasterSemaphore() const noexcept {
         return *master_semaphore;
     }
@@ -507,6 +513,7 @@ private:
     const Device& device;
 
     std::unique_ptr<MasterSemaphore> master_semaphore;
+    std::unique_ptr<TileMemory> tile_memory;
 
     /// MTL4 splits buffer from allocator: the allocator owns the memory commands encode into
     /// and is reset once the GPU is done with it, the buffer is a reusable handle.

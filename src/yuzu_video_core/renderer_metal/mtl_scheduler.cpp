@@ -132,7 +132,8 @@ void CommandContext::InvalidateRenderCache() const {
 }
 
 Scheduler::Scheduler(const Device& device_)
-    : device{device_}, master_semaphore{std::make_unique<MasterSemaphore>(device_)} {
+    : device{device_}, master_semaphore{std::make_unique<MasterSemaphore>(device_)},
+      tile_memory{std::make_unique<TileMemory>(device_)} {
     CreateMetal4Bindings();
     AcquireNewChunk();
     AllocateNewCommandBuffer();
@@ -586,6 +587,9 @@ uint64_t Scheduler::FlushLocked(std::unique_lock<std::mutex>& lock,
             // MTL4 executes buffers within a commit array in order.
             MTL4::CommandBuffer* const upload_buf = WorkerFinishUpload();
             const uint64_t carried = pending_signal_tick.load(std::memory_order_relaxed);
+            tile_memory->Submit(device.GetMTL4Queue(), signal_tick, [this](uint64_t used) {
+                return master_semaphore->IsFree(used);
+            });
             master_semaphore->SignalAndCommitMTL4(
                 device.GetMTL4Queue(), mtl4_command_buffer.get(), signal_tick,
                 carried, encoder.opened, upload_buf);

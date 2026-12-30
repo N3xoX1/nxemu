@@ -59,6 +59,7 @@ Scheduler::Scheduler(const Device& device_, StateTracker& state_tracker_)
       master_semaphore{std::make_unique<MasterSemaphore>(device)},
       command_pool{std::make_unique<CommandPool>(*master_semaphore, device)},
       gpu_timer{std::make_unique<GpuTimer>(device, *master_semaphore)},
+      tile_memory{std::make_unique<TileMemory>(device, *master_semaphore)},
       pending_compute{std::make_unique<PendingComputeTracker>()} {
     AcquireNewChunk();
     AllocateWorkerCommandBuffer();
@@ -469,7 +470,7 @@ uint64_t Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wa
     const uint64_t signal_value = master_semaphore->NextTick();
     // Does not open the upload command buffer: it is submitted only when a command used it
     auto submit = [signal_semaphore, wait_semaphore, signal_value,
-                   this](vk::CommandBuffer cmdbuf, vk::CommandBuffer) {
+                   tile_binds = tile_memory->Take(signal_value), this](vk::CommandBuffer cmdbuf, vk::CommandBuffer) {
         static constexpr VkMemoryBarrier WRITE_BARRIER{
             .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
             .pNext = nullptr,
@@ -508,7 +509,8 @@ uint64_t Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wa
 
         std::scoped_lock lock{device.QueueMutex()};
         switch (const VkResult result = master_semaphore->SubmitQueue(
-                    cmdbuf, upload_cmdbuf, signal_semaphore, wait_semaphore, signal_value)) {
+                    cmdbuf, upload_cmdbuf, signal_semaphore, wait_semaphore, signal_value,
+                    tile_memory->Submit(tile_binds, signal_value))) {
         case VK_SUCCESS:
             break;
         case VK_ERROR_DEVICE_LOST:

@@ -225,6 +225,10 @@ bool TextureCache<P>::IsCoveredByNewerWrites(ImageId id, const ImageBase & image
 template <class P>
 uint64_t TextureCache<P>::ImageBaseBytes(const ImageBase & image) noexcept
 {
+    if (image.tiles)
+    {
+        return image.tiles->BoundBytes();
+    }
     uint64_t tentative_size = std::max(image.guest_size_bytes, image.unswizzled_size_bytes);
     if ((IsPixelFormatASTC(image.info.format) &&
          True(image.flags & ImageFlagBits::AcceleratedUpload)) ||
@@ -4535,6 +4539,7 @@ template <class P>
 bool TextureCache<P>::UploadSparseImage(Image& image, const DirtySpanTracker& dirty_spans,
                                         uint64_t readback_serial) {
     if (!coherence_manager || !CanUploadSparsePages(image)) {
+        ASSERT_MSG(!image.tiles, "An image with tiles must be uploaded by pages");
         image.uploaded_spans.reset();
         return false;
     }
@@ -4566,6 +4571,14 @@ bool TextureCache<P>::UploadSparseImage(Image& image, const DirtySpanTracker& di
             mapped.push_back({begin, begin + static_cast<uint32_t>(size)});
         }
     }
+    if (image.tiles) {
+        UpdateTiles(image, mapped);
+        if (!image.uploaded_spans) {
+            // New tiles are full of zeros: nothing to clear
+            image.uploaded_spans.emplace();
+            changed.MarkFull();
+        }
+    }
     const SparseUploadPlan plan = PlanSparseUpload(image.info, image.guest_size_bytes, changed,
                                                    mapped, image.uploaded_spans);
     ClearSpans(image, plan.cleared);
@@ -4573,6 +4586,40 @@ bool TextureCache<P>::UploadSparseImage(Image& image, const DirtySpanTracker& di
     image.uploaded_spans = std::move(mapped);
     runtime.InsertUploadMemoryBarrier();
     return true;
+}
+
+template <class P>
+bool TextureCache<P>::WantsTiles(const ImageInfo& info, GPUVAddr gpu_addr) const {
+    // Among those CanUploadSparsePages takes, only compressed images: they are never rendered to
+    constexpr uint64_t min_size = 4_MiB;
+    const uint64_t size = CalculateGuestSizeInBytes(info);
+    if (!coherence_manager || size < min_size || info.num_samples != 1 ||
+        DefaultBlockWidth(info.format) == 1 || images_without_tiles.contains(gpu_addr) ||
+        !PlanUnswizzleImageRows(gpu_addr, info, 0, 1).layout_valid) {
+        return false;
+    }
+    uint64_t mapped_size = 0;
+    for (const auto& [address, segment_size] : gpu_memory->GetSubmappedRange(gpu_addr, size)) {
+        mapped_size += segment_size;
+    }
+    return mapped_size <= size / 2;
+}
+
+template <class P>
+void TextureCache<P>::UpdateTiles(Image& image, std::span<const DirtyByteSpan> mapped) {
+    if (image.uploaded_spans && std::ranges::equal(*image.uploaded_spans, mapped)) {
+        return;
+    }
+    const uint64_t old_bytes = ImageBaseBytes(image);
+    const UnswizzlePlan plan = PlanUnswizzleImageSpans(image.gpu_addr, image.info, mapped);
+    const ImageTiles::Change change = image.tiles->Update(plan.copies);
+    image.UnbindTiles(change.removed);
+    image.BindTiles(change.added);
+    if (True(image.flags & ImageFlagBits::Registered)) {
+        const uint64_t added_bytes = ImageBaseBytes(image) - old_bytes; // Can wrap around
+        tracked_texture_bytes += added_bytes;
+        total_used_memory += added_bytes;
+    }
 }
 
 template <class P>
@@ -4743,7 +4790,20 @@ ImageViewId TextureCache<P>::CreateImageView(const TICEntry & config)
     }
     const uint32_t layer_offset = config.BaseLayer() * info.layer_stride;
     const GPUVAddr image_gpu_addr = config.Address() - layer_offset;
-    const ImageId image_id = FindOrInsertImage(info, image_gpu_addr);
+    ImageId image_id = FindOrInsertImage(info, image_gpu_addr);
+    if (image_id && slot_images[image_id].tiles && info.type != slot_images[image_id].info.type)
+        [[unlikely]]
+    {
+        // Not every host can read a slice of a 3D image with tiles as a 2D one
+        images_without_tiles.insert(slot_images[image_id].gpu_addr);
+        if (True(slot_images[image_id].flags & ImageFlagBits::Tracked))
+        {
+            UntrackImage(slot_images[image_id], image_id);
+        }
+        UnregisterImage(image_id);
+        DeleteImage(image_id);
+        image_id = FindOrInsertImage(info, image_gpu_addr);
+    }
     if (!image_id)
     {
         return NULL_IMAGE_VIEW_ID;
@@ -5290,18 +5350,21 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
         }
     }
 
-    const ImageId new_image_id = slot_images.insert(runtime, new_info, gpu_addr, cpu_addr);
+    // Buffers of the game mapped side by side are not next to each other in device memory: without
+    // the flag, the image would be registered and tracked over memory that is not its own.
+    // An image without any memory keeps its made-up address: it has no part to track.
+    const size_t new_size_bytes = CalculateGuestSizeInBytes(new_info);
+    const bool is_sparse = !gpu_memory->IsContinuousRange(gpu_addr, new_size_bytes) &&
+                           gpu_memory->GpuToCpuAddress(gpu_addr, new_size_bytes);
+    const bool with_tiles = is_sparse && !merges_rows && WantsTiles(new_info, gpu_addr);
+    const ImageId new_image_id =
+        slot_images.insert(runtime, new_info, gpu_addr, cpu_addr, with_tiles);
     Image & new_image = slot_images[new_image_id];
     if (merges_rows)
     {
         new_image.flags |= ImageFlagBits::MergedRows;
     }
-
-    // Buffers of the game mapped side by side are not next to each other in device memory: without
-    // the flag, the image would be registered and tracked over memory that is not its own.
-    // An image without any memory keeps its made-up address: it has no part to track.
-    if (!gpu_memory->IsContinuousRange(new_image.gpu_addr, new_image.guest_size_bytes) &&
-        gpu_memory->GpuToCpuAddress(new_image.gpu_addr, new_image.guest_size_bytes))
+    if (is_sparse)
     {
         new_image.flags |= ImageFlagBits::Sparse;
     }

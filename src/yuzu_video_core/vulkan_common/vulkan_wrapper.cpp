@@ -170,6 +170,7 @@ void Load(VkDevice device, DeviceDispatch& dld) noexcept {
     X(vkGetEventStatus);
     X(vkGetFenceStatus);
     X(vkGetImageMemoryRequirements);
+    X(vkGetImageSparseMemoryRequirements);
     X(vkGetPipelineCacheData);
     X(vkGetMemoryFdKHR);
 #ifdef _WIN32
@@ -180,6 +181,7 @@ void Load(VkDevice device, DeviceDispatch& dld) noexcept {
     X(vkGetPipelineExecutableStatisticsKHR);
     X(vkGetSemaphoreCounterValue);
     X(vkMapMemory);
+    X(vkQueueBindSparse);
     X(vkQueueSubmit);
     X(vkResetFences);
     X(vkResetQueryPool);
@@ -295,6 +297,7 @@ bool Load(VkInstance instance, InstanceDispatch& dld) noexcept {
     X(vkDestroySurfaceKHR);
     X(vkGetPhysicalDeviceFeatures2);
     X(vkGetPhysicalDeviceProperties2);
+    X(vkGetPhysicalDeviceSparseImageFormatProperties);
     X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR);
     X(vkGetPhysicalDeviceSurfaceFormatsKHR);
     X(vkGetPhysicalDeviceSurfacePresentModesKHR);
@@ -743,6 +746,15 @@ Fence Device::CreateFence(const VkFenceCreateInfo& ci) const {
     return Fence(object, handle, *dld);
 }
 
+Image Device::TryCreateSparseImage(const VkImageCreateInfo& ci,
+                                   VmaAllocator allocator) const noexcept {
+    VkImage object;
+    if (dld->vkCreateImage(handle, &ci, nullptr, &object) != VK_SUCCESS) {
+        return Image{};
+    }
+    return Image(object, handle, allocator, nullptr, *dld);
+}
+
 DescriptorPool Device::CreateDescriptorPool(const VkDescriptorPoolCreateInfo& ci) const {
     VkDescriptorPool object;
     Check(dld->vkCreateDescriptorPool(handle, &ci, nullptr, &object));
@@ -886,6 +898,15 @@ VkMemoryRequirements Device::GetImageMemoryRequirements(VkImage image) const noe
     return requirements;
 }
 
+std::vector<VkSparseImageMemoryRequirements> Device::GetImageSparseMemoryRequirements(
+    VkImage image) const {
+    uint32_t count = 0;
+    dld->vkGetImageSparseMemoryRequirements(handle, image, &count, nullptr);
+    std::vector<VkSparseImageMemoryRequirements> requirements(count);
+    dld->vkGetImageSparseMemoryRequirements(handle, image, &count, requirements.data());
+    return requirements;
+}
+
 std::vector<VkPipelineExecutablePropertiesKHR> Device::GetPipelineExecutablePropertiesKHR(
     VkPipeline pipeline) const {
     const VkPipelineInfoKHR info{
@@ -953,6 +974,17 @@ VkFormatProperties PhysicalDevice::GetFormatProperties(VkFormat format) const no
     VkFormatProperties properties;
     dld->vkGetPhysicalDeviceFormatProperties(physical_device, format, &properties);
     return properties;
+}
+
+bool PhysicalDevice::SupportsSparseImage(const VkImageCreateInfo& ci) const noexcept {
+    if (!dld->vkGetPhysicalDeviceSparseImageFormatProperties) {
+        return false;
+    }
+    uint32_t count = 0;
+    dld->vkGetPhysicalDeviceSparseImageFormatProperties(physical_device, ci.format, ci.imageType,
+                                                        ci.samples, ci.usage, ci.tiling, &count,
+                                                        nullptr);
+    return count != 0;
 }
 
 std::vector<VkExtensionProperties> PhysicalDevice::EnumerateDeviceExtensionProperties() const {

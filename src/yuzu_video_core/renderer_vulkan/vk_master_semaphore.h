@@ -13,6 +13,7 @@
 #include <cstdint>
 #include "common/polyfill_thread.h"
 #include "yuzu_video_core/gpu_ticks.h"
+#include "yuzu_video_core/renderer_vulkan/vk_tile_memory.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace Vulkan {
@@ -37,12 +38,18 @@ public:
 
     /// Submits the device graphics queue, updating the tick as necessary
     VkResult SubmitQueue(vk::CommandBuffer& cmdbuf, VkCommandBuffer upload_cmdbuf,
-                         VkSemaphore signal_semaphore, VkSemaphore wait_semaphore, uint64_t host_tick);
+                         VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
+                         uint64_t host_tick, TimelinePoint tile_binds = {});
+
+    /// Signaled with each tick, or null when the ticks use fences
+    [[nodiscard]] VkSemaphore TimelineSemaphore() const noexcept {
+        return *semaphore;
+    }
 
 private:
     VkResult SubmitQueueTimeline(vk::CommandBuffer& cmdbuf, VkCommandBuffer upload_cmdbuf,
                                  VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
-                                 uint64_t host_tick);
+                                 uint64_t host_tick, TimelinePoint tile_binds);
     /// Submits a batch. When it runs out of memory, submits it again without its commands so
     /// its tick, fence and semaphores are still signaled in queue order.
     VkResult SubmitOrSignal(const VkSubmitInfo& submit_info, VkFence fence, uint64_t host_tick);

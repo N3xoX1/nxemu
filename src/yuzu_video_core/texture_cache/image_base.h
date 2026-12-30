@@ -15,6 +15,7 @@
 #include "yuzu_video_core/coherence/resource_identity.h"
 #include "yuzu_video_core/texture_cache/dirty_span_tracker.h"
 #include "yuzu_video_core/texture_cache/image_info.h"
+#include "yuzu_video_core/texture_cache/image_tiles.h"
 #include "yuzu_video_core/texture_cache/image_view_info.h"
 #include "yuzu_video_core/texture_cache/readback_schedule.h"
 #include "yuzu_video_core/texture_cache/types.h"
@@ -148,6 +149,10 @@ struct ImageBase {
     // The parts of a sparse image that had memory at the last upload: the others are cleared, as
     // pages without memory read as zero. Empty when what the others hold is not known.
     std::optional<std::vector<DirtyByteSpan>> uploaded_spans;
+
+    // Set by a host that gave the image no memory of its own, only to the tiles in use. Reads of
+    // the other tiles return zero, and writes to them do nothing.
+    std::optional<ImageTiles> tiles;
 
     ImageFlagBits flags = ImageFlagBits::CpuModified;
 

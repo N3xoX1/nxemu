@@ -19,6 +19,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
 #include "yuzu_video_core/renderer_vulkan/vk_render_pass_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
+#include "yuzu_video_core/renderer_vulkan/vk_tile_memory.h"
 #include "yuzu_video_core/texture_cache/image_view_base.h"
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -225,8 +226,9 @@ public:
 
 class Image : public VideoCommon::ImageBase {
 public:
+    /// With `with_tiles`, only the tiles given to BindTiles have memory, when the device can do it
     explicit Image(TextureCacheRuntime&, const VideoCommon::ImageInfo& info, GPUVAddr gpu_addr,
-                   DAddr cpu_addr);
+                   DAddr cpu_addr, bool with_tiles = false);
     explicit Image(const VideoCommon::NullImageParams&);
 
     ~Image();
@@ -258,6 +260,11 @@ public:
 
     /// Whether downloads read depth and stencil apart and pack them into the guest's D24S8 texels.
     [[nodiscard]] bool CanPackDepthStencil() const;
+
+    /// Gives memory full of zeros to tiles. The first call makes the image ready for use.
+    void BindTiles(std::span<const uint32_t> indices);
+
+    void UnbindTiles(std::span<const uint32_t> indices);
 
     [[nodiscard]] VkImage Handle() const noexcept {
         return current_image;
@@ -301,6 +308,8 @@ private:
     TextureCacheRuntime* runtime{};
 
     vk::Image original_image;
+    /// Of original_image, when it has tiles
+    std::unique_ptr<TiledImage> tiled_image;
     std::vector<vk::ImageView> storage_image_views;
     VkImageAspectFlags aspect_mask = 0;
     bool initialized = false;

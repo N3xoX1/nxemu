@@ -851,6 +851,12 @@ private:
     /// Uploads sorted guest ranges in chunks. The plan must handle the layout of the image.
     void UploadSpansInChunks(Image& image, std::span<const DirtyByteSpan> spans);
 
+    /// Whether a new sparse image is worth memory for its tiles in use only
+    bool WantsTiles(const ImageInfo& info, GPUVAddr gpu_addr) const;
+
+    /// Gives memory to the tiles of the image that these sorted guest ranges touch
+    void UpdateTiles(Image& image, std::span<const DirtyByteSpan> mapped);
+
     /// Whether UploadSparseImage handles the image
     bool CanUploadSparsePages(const Image& image) const;
 
@@ -1378,6 +1384,8 @@ private:
     // Join caching
     boost::container::small_vector<ImageId, 4> join_overlap_ids;
     std::unordered_set<ImageId> join_overlaps_found;
+    /// Addresses of the images read in a way that those with tiles do not allow
+    std::unordered_set<GPUVAddr> images_without_tiles;
     boost::container::small_vector<ImageId, 4> join_left_aliased_ids;
     boost::container::small_vector<ImageId, 4> join_right_aliased_ids;
     std::unordered_set<ImageId> join_ignore_textures;
