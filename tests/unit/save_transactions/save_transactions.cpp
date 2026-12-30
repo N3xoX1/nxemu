@@ -433,6 +433,21 @@ void HostNames(const fs::path & path)
     Check(AsGuest(nand.Open(SaveA)) == seen, "names outside of ASCII");
 }
 
+// "..", "." and an empty name lead back to the directory itself, which must stay.
+void RootStays(const fs::path & path)
+{
+    fs::remove_all(path);
+    fs::create_directories(path / "root" / "child");
+    std::shared_ptr<FileSys::RealVfsFilesystem> vfs = std::make_shared<FileSys::RealVfsFilesystem>();
+    const VirtualDir root = vfs->OpenDirectory((path / "root").string(), VirtualFileOpenMode::ReadWrite);
+    for (const char * const name : {"..", ".", "", "child/..", "../.."})
+    {
+        Check(!root->DeleteSubdirectoryRecursive(name) && fs::exists(path / "root" / "child"), std::string("the root is deleted through \"") + name + "\"");
+        Check(!root->DeleteSubdirectory(name) && fs::exists(path / "root"), std::string("the empty root is deleted through \"") + name + "\"");
+    }
+    Check(root->DeleteSubdirectoryRecursive("child") && !fs::exists(path / "root" / "child"), "a real subdirectory is not deleted");
+}
+
 // Stops a commit before each of its changes to a host file, and checks the save after a restart.
 void EveryStop(const fs::path & path)
 {
@@ -1142,6 +1157,7 @@ int main(int argc, char ** argv)
         Background(path / "thread");
         DroppedWithoutCommit(path / "dropped");
         HostNames(path / "names");
+        RootStays(path / "root");
         EveryStop(path / "stops");
         EndedProcess(fs::absolute(argv[0]).string(), path / "process");
         EndedWithThread(fs::absolute(argv[0]).string(), path / "process_thread");

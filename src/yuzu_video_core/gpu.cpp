@@ -42,6 +42,7 @@
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/renderer_base.h"
 #include "yuzu_video_core/shader_notify.h"
+#include "yuzu_video_core/texture_cache/cpu_read_textures.h"
 #include "video_settings.h"
 
 namespace Tegra
@@ -113,11 +114,12 @@ private:
 struct GPU::Impl :
     public ICacheInvalidator
 {
-    explicit Impl(ISystemModules & modules, GPU & gpu_, Tegra::Host1x::Host1x & host1x_, bool is_async_, bool use_nvdec_) :
+    explicit Impl(ISystemModules & modules, GPU & gpu_, Tegra::Host1x::Host1x & host1x_, bool is_async_, bool use_nvdec_, std::shared_ptr<VideoCommon::CpuReadTextures> cpu_read_textures_) :
         m_modules(modules),
         gpu{gpu_},
         host1x{host1x_}, use_nvdec{use_nvdec_},
         shader_notify{std::make_unique<VideoCore::ShaderNotify>()},
+        cpu_read_textures{std::move(cpu_read_textures_)},
         is_async{is_async_},
         scheduler{std::make_unique<Control::Scheduler>(gpu)}, gpu_thread{gpu_, is_async_}
     {
@@ -754,6 +756,7 @@ struct GPU::Impl :
     int32_t new_channel_id{1};
     /// Shader build notifier
     std::unique_ptr<VideoCore::ShaderNotify> shader_notify;
+    std::shared_ptr<VideoCommon::CpuReadTextures> cpu_read_textures;
     /// When true, we are about to shut down emulation session, so terminate outstanding tasks
     std::atomic_bool shutting_down{};
 
@@ -797,8 +800,8 @@ struct GPU::Impl :
     VideoCommon::GPUThread::ThreadManager gpu_thread;
 };
 
-GPU::GPU(ISystemModules & modules, Tegra::Host1x::Host1x & host1x, bool is_async, bool use_nvdec) :
-    impl{std::make_unique<Impl>(modules, *this, host1x, is_async, use_nvdec)}
+GPU::GPU(ISystemModules & modules, Tegra::Host1x::Host1x & host1x, bool is_async, bool use_nvdec, std::shared_ptr<VideoCommon::CpuReadTextures> cpu_read_textures) :
+    impl{std::make_unique<Impl>(modules, *this, host1x, is_async, use_nvdec, std::move(cpu_read_textures))}
 {
 }
 
@@ -942,6 +945,11 @@ VideoCore::ShaderNotify & GPU::ShaderNotify()
 const VideoCore::ShaderNotify & GPU::ShaderNotify() const
 {
     return impl->ShaderNotify();
+}
+
+VideoCommon::CpuReadTextures * GPU::CpuReadTextures()
+{
+    return impl->cpu_read_textures.get();
 }
 
 void GPU::RequestComposite(std::vector<Tegra::FramebufferConfig> && layers, std::vector<Service::Nvidia::NvFence> && fences)

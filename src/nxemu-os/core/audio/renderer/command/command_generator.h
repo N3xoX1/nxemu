@@ -110,6 +110,12 @@ public:
         return performance_manager;
     }
 
+    /// Whether the voice plays into a mix that exists. The game gives the id.
+    bool HasMix(const VoiceInfo& voice_info) const;
+
+    /// Whether the voice plays into a splitter that exists. The game gives the id.
+    bool HasSplitter(const VoiceInfo& voice_info) const;
+
     /**
      * Generate a data source command.
      * These are the basis for all audio output.

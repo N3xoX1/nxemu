@@ -182,17 +182,16 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
                     static_cast<uint8_t>(process.GetPageTable().GetAddressSpaceWidth());
                 NxCpu::Aot::BackgroundTierOptions tier_opts;
                 // RunThread samples scheduler entries, not every guest call.
-                const auto threshold = [](const char* name, uint32_t fallback, bool allow_zero = false) {
+                const auto threshold = [](const char* name, uint32_t fallback) {
                     if (const char* value = std::getenv(name)) {
                         const char* end = value + std::strlen(value);
                         uint32_t n{};
                         std::from_chars_result result = std::from_chars(value, end, n);
-                        if (result.ec == std::errc{} && result.ptr == end && (allow_zero || n)) return n;
+                        if (result.ec == std::errc{} && result.ptr == end && n) return n;
                     }
                     return fallback;
                 };
                 tier_opts.hot_threshold = threshold("NXEMU_AOT_HOT_THRESHOLD", 16);
-                tier_opts.late_threshold = threshold("NXEMU_AOT_LATE_THRESHOLD", 128, true);
                 tier_opts.max_tracked = threshold("NXEMU_AOT_MAX_TRACKED", 262144);
                 tier_opts.chain_threshold = threshold("NXEMU_AOT_CHAIN_THRESHOLD", 2);
                 tier_opts.cache_dir = AotCacheDir();

@@ -4899,3 +4899,30 @@ msgstr ""
 "レポートはこのコンピューターにのみ保存されます。ログと一緒に送ると問題の修正に役立ちますが、ユーザー名などの個人情報が含まれている場合があります。\n"
 "\n"
 "フォルダーを開きますか？"
+
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr "Ctrl + Shift + G · GPUキャプチャ"
+
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr "GPU · 新しくキャプチャするにはNXEmuを再起動してください"
+
+msgid "GPU · Resume the game before capturing"
+msgstr "GPU · キャプチャする前にゲームを再開してください"
+
+msgid "GPU · Capture unavailable"
+msgstr "GPU · キャプチャを利用できません"
+
+msgid "GPU · Cannot start capture"
+msgstr "GPU · キャプチャを開始できません"
+
+msgid "GPU · Recording… Keep playing"
+msgstr "GPU · 記録中… そのままプレイしてください"
+
+msgid "GPU · Capture interrupted, check the log"
+msgstr "GPU · キャプチャが中断されました。ログを確認してください"
+
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr "GPU · NxEmu Captures GPUにフレームを保存しました (%1)"
+
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr "ホームフォルダーにGPUキャプチャ用のフォルダーを作成できません。"

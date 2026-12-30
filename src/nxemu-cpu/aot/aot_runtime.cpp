@@ -665,7 +665,7 @@ AotBackgroundTier::AotBackgroundTier(BackgroundTierOptions opts, CompileCallback
       m_compile_fn(std::move(compile_fn)),
       m_arena(m_opts.code_arena_bytes, AotSlotTable::kMaxSlots * sizeof(uint64_t)),
       m_store(m_opts.cache_dir, m_opts.cache_config, m_opts.max_ram_cache_bytes),
-      m_profiler(m_opts.hot_threshold, m_opts.max_tracked, m_opts.chain_threshold, m_opts.late_threshold),
+      m_profiler(m_opts.hot_threshold, m_opts.max_tracked, m_opts.chain_threshold),
       m_slot_table(m_arena.SlotBase()),
       m_trap_heads(std::make_unique<TrapHead[]>(m_arena.Base() ? m_arena.CapacityBytes() / kTrapBucketBytes + 1 : 0)) {
     const uint32_t nworkers = std::max<uint32_t>(1, m_opts.worker_threads);
@@ -771,8 +771,9 @@ bool AotBackgroundTier::SummariesHoldLocked(const AotEntry& entry) const {
     std::lock_guard slock(m_summary_mutex);
     return std::all_of(entry.summary_deps.begin(), entry.summary_deps.end(), [&](const auto& dep) {
         const std::unordered_map<uint64_t, AotCalleeSummary>::const_iterator it = m_summaries.find(dep.first);
-        // Nothing published there: the slot waits for code that keeps to it
-        return it == m_summaries.end() || it->second.Preserves(dep.second);
+        if (it != m_summaries.end()) return it->second.Preserves(dep.second);
+        // Nothing published there: the slot waits for code that keeps to it. Code without a summary never does
+        return !dep.second.Valid() || !m_dispatch.Lookup(dep.first);
     });
 }
 
@@ -1017,11 +1018,8 @@ bool AotBackgroundTier::LoadEntry(const RegisteredModule& module, AotEntry&& e) 
     }
     const uint64_t guest_pc = base + e.module_offset;
     if (m_dispatch.Lookup(guest_pc)) return false;  // compiled while it waited
-    // Relocate persisted intra-module summary_deps offsets to live guest PCs.
-    for (auto& [dep_pc, _] : e.summary_deps) {
-        if (dep_pc >= size) return false;
-        dep_pc += base;
-    }
+    // A callee can be in another module: PublishEntry and the slots check what is published there, now or later
+    for (auto& [dep_pc, _] : e.summary_deps) dep_pc += base;
     std::shared_ptr<AotEntry> shared = std::make_shared<AotEntry>(std::move(e));
     if (!PublishEntry(guest_pc, base, shared)) return false;
     m_store.PutShared(module.key, std::move(shared));
@@ -1744,15 +1742,17 @@ void AotBackgroundTier::WorkerLoop() {
         const bool recheck = !job.from_recipe && !job.checked_sites.empty();
         const bool replace = recheck || job.from_profile || job.from_summary || job.from_hot_pgo;
         const bool wanted = !replace || MergeChecks(job) || job.from_profile || job.from_summary || job.from_hot_pgo;
+        // Asked twice, or a resume adapter was bound there while it waited
+        const bool present = !replace && m_dispatch.Lookup(job.guest_pc);
         bool resumed = false;
-        if (!replace && (m_opts.cache_config.ir_options & IrOptResumeEntries)) {
+        if (!replace && !present && (m_opts.cache_config.ir_options & IrOptResumeEntries)) {
             std::lock_guard lock(m_placed_mutex);
             resumed = m_generation.load() == generation && BindResume(job.guest_pc);
         }
         // Only the compilation runs below the guest threads. They wait for the locks taken before
         // and after it: a starved worker holding one would stop the game.
         LowerWorker();
-        const bool ok = wanted && !resumed && m_compile_fn && m_compile_fn(job, entry) && !entry.code.empty();
+        const bool ok = wanted && !present && !resumed && m_compile_fn && m_compile_fn(job, entry) && !entry.code.empty();
 #ifdef _WIN32
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
 #endif
@@ -1765,12 +1765,6 @@ void AotBackgroundTier::WorkerLoop() {
             // A failed job has no reliable list of guest ranges.
             stale = !ok || m_changes[generation % m_changes.size()].Affects(job.guest_pc, job.module_base, entry);
         }
-        const auto can_cache_entry = [&](const AotEntry& ent) {
-            for (const auto& [dep_pc, _] : ent.summary_deps) {
-                if (dep_pc < job.module_base || dep_pc >= job.module_base + job.module_size) return false;
-            }
-            return true;
-        };
         // A callee was republished in the meantime
         const bool outdated = ok && !stale && !SummariesHoldLocked(entry);
         std::shared_ptr<AotEntry> shared = ok && !stale && !outdated ? std::make_shared<AotEntry>(std::move(entry)) : nullptr;
@@ -1780,8 +1774,8 @@ void AotBackgroundTier::WorkerLoop() {
             if (outdated && live != m_live.end()) QueueForSummaryLocked(job.guest_pc);
             if (shared && live != m_live.end()) {
                 if (PublishEntry(job.guest_pc, job.module_base, shared)) {
-                    if (can_cache_entry(*shared)) {
-                        m_store.PutShared(job.module_key, std::move(shared));
+                    m_store.PutShared(job.module_key, std::move(shared));
+                    {
                         std::lock_guard dlock(m_dirty_mutex);
                         m_dirty_modules[job.module_key] = true;
                     }
@@ -1793,11 +1787,13 @@ void AotBackgroundTier::WorkerLoop() {
         } else if (resumed) {
             // Already published under the placement lock. Any intervening
             // invalidation revoked it together with its owner.
-        } else if (stale || outdated) {
+        } else if (present && m_dispatch.Lookup(job.guest_pc)) {
+            m_profiler.MarkCompiled(job.guest_pc);
+        } else if (stale || outdated || present) {
             m_profiler.Retry(job.guest_pc);
         } else if (shared && PublishEntry(job.guest_pc, job.module_base, shared)) {
-            if (can_cache_entry(*shared)) {
-                m_store.PutShared(job.module_key, std::move(shared));
+            m_store.PutShared(job.module_key, std::move(shared));
+            {
                 std::lock_guard dlock(m_dirty_mutex);
                 m_dirty_modules[job.module_key] = true;
             }

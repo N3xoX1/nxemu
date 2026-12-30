@@ -122,6 +122,7 @@ private:
     uint64_t diff_bytes = 0;
     uint64_t file_bytes = 0;
     bool finished = false;
+    bool interactive = false;     // One file per desktop app launch
     bool waiting = false;          // Hot start not triggered yet
     uint64_t start_frame = 0;      // frame:N trigger, 0 = hotkey
     uint64_t waited_frames = 0;

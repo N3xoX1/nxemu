@@ -26,20 +26,22 @@ public:
     }
 
     void Lock() {
-        if (this->IsLockedByCurrentThread()) {
+        // No guest context switch can occur between disabling dispatch and unlock.
+        KThread* const current = GetCurrentThreadPointer(m_kernel);
+        if (m_owner_thread == current) {
             // If we already own the lock, the lock count should be > 0.
             // For debug, ensure this is true.
             ASSERT(m_lock_count > 0);
         } else {
             // Otherwise, we want to disable scheduling and acquire the spinlock.
-            SchedulerType::DisableScheduling(m_kernel);
+            SchedulerType::DisableScheduling(*current);
             m_spin_lock.Lock();
 
             ASSERT(m_lock_count == 0);
             ASSERT(m_owner_thread == nullptr);
 
             // Take ownership of the lock.
-            m_owner_thread = GetCurrentThreadPointer(m_kernel);
+            m_owner_thread = current;
         }
 
         // Increment the lock count.

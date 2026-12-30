@@ -4899,3 +4899,30 @@ msgstr ""
 "报告只保留在此计算机上。将其与日志一起发送有助于解决问题，但其中可能包含用户名等个人数据。\n"
 "\n"
 "是否打开所在文件夹？"
+
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr "Ctrl + Shift + G · GPU 捕获"
+
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr "GPU · 重新启动 NXEmu 以进行新的捕获"
+
+msgid "GPU · Resume the game before capturing"
+msgstr "GPU · 请先继续游戏再捕获"
+
+msgid "GPU · Capture unavailable"
+msgstr "GPU · 捕获不可用"
+
+msgid "GPU · Cannot start capture"
+msgstr "GPU · 无法开始捕获"
+
+msgid "GPU · Recording… Keep playing"
+msgstr "GPU · 正在记录… 请继续游戏"
+
+msgid "GPU · Capture interrupted, check the log"
+msgstr "GPU · 捕获中断，请查看日志"
+
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr "GPU · 帧已保存到 NxEmu Captures GPU (%1)"
+
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr "无法在您的主文件夹中创建 GPU 捕获文件夹。"
