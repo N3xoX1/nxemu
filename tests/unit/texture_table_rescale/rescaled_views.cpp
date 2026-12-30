@@ -463,6 +463,58 @@ void ReadBackTarget() {
           "a new draw protects the target again");
 }
 
+/// A game that reuses the memory of a target with another layer stride leaves two images at one
+/// address. A blit gives no stride, so both fit.
+void BlitOfReusedMemory() {
+    Fixture f;
+    videoSettings.resolution_info = {};
+    std::array<TargetsBlock::Surface, 2> targets{};
+    for (uint32_t i = 0; i < targets.size(); ++i) {
+        targets[i] = Fixture::MakeSurface(SHARED_ADDRESS,
+                                          VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+        targets[i].height = NATIVE_HEIGHT;
+        targets[i].layers = 2;
+        targets[i].layer_stride = NATIVE_LAYER_STRIDE * (i + 1);
+    }
+    const auto draw = [&](uint32_t index) {
+        f.targets.colors[0] = targets[index];
+        f.BindTargets();
+        const ImageViewId view = f.cache->CurrentRenderTargets().color_buffer_ids[0];
+        return f.cache->GetImageView(view).image_id;
+    };
+    const VideoCommon::IR::BlitSurface source{
+        .address = SHARED_ADDRESS,
+        .format = VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM,
+        .width = WIDTH,
+        .height = NATIVE_HEIGHT,
+        .depth = 1,
+        .block_height = BLOCK_HEIGHT,
+    };
+    VideoCommon::IR::BlitSurface destination = source;
+    destination.address = OTHER_ADDRESS;
+    const auto blit_source = [&](VideoCommon::IR::BlitFilter filter) {
+        const VideoCommon::IR::BlitConfig config{
+            .operation = VideoCommon::IR::BlitOperation::SrcCopy,
+            .filter = filter,
+            .must_accelerate = true,
+            .dst_x1 = WIDTH,
+            .dst_y1 = NATIVE_HEIGHT,
+            .src_x1 = WIDTH,
+            .src_y1 = NATIVE_HEIGHT,
+        };
+        Check(f.cache->BlitImage(destination, source, config), "the blit runs on the GPU");
+        return f.runtime.blit_source;
+    };
+    using VideoCommon::IR::BlitFilter;
+    const VideoCommon::ImageId first = draw(0);
+    const VideoCommon::ImageId second = draw(1);
+    Check(first != second, "another layer stride makes another image");
+    Check(blit_source(BlitFilter::Bilinear) == second, "a filtered blit reads the last target");
+    Check(blit_source(BlitFilter::Point) == second, "so does a blit without a filter");
+    Check(draw(0) == first, "the first image is still there");
+    Check(blit_source(BlitFilter::Bilinear) == first, "the target drawn again is the last one");
+}
+
 /// GPU addresses that follow each other over two far apart parts of device memory
 struct SplitMemory {
     static constexpr GPUVAddr ADDRESS = 0x4000000;
@@ -1090,7 +1142,7 @@ struct Scenario {
     void (*run)();
 };
 
-constexpr std::array<Scenario, 31> SCENARIOS{{
+constexpr std::array<Scenario, 32> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -1110,6 +1162,7 @@ constexpr std::array<Scenario, 31> SCENARIOS{{
     {"wrapped_size", WrappedSize},
     {"oversized_target", OversizedTarget},
     {"read_back_target", ReadBackTarget},
+    {"blit_of_reused_memory", BlitOfReusedMemory},
     {"evicted_overlap", EvictedOverlap},
     {"evicted_covered_overlap", EvictedCoveredOverlap},
     {"evicted_overlaps_stay_under_the_limit", EvictedOverlapsStayUnderTheLimit},

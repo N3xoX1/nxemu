@@ -104,6 +104,18 @@ void TestRoundTripAndMismatch() {
     assert(DeserializeModule(blob.data(), blob.size(), superset_cfg, key, loaded, &stats));
     assert(loaded.size() == 3);
 
+    // EVEX XMM pins need both DQ and VL, even on a host with AVX-512F.
+    AotCacheConfig evex = superset_cfg;
+    evex.host_isa_flags |= IsaAvx512DQ | IsaAvx512VL;
+    std::vector<uint8_t> evex_blob;
+    assert(SerializeModule(evex, key, orig, evex_blob));
+    for (const HostIsaFlags missing : {IsaAvx512DQ, IsaAvx512VL}) {
+        AotCacheConfig partial = evex;
+        partial.host_isa_flags &= ~missing;
+        assert(!DeserializeModule(evex_blob.data(), evex_blob.size(), partial, key, loaded, &stats));
+        assert(stats.header_valid && !stats.config_matched);
+    }
+
     // Subset host ISA (host lacks AVX2) MUST reject
     AotCacheConfig subset_cfg = cfg;
     subset_cfg.host_isa_flags &= ~IsaAvx2;

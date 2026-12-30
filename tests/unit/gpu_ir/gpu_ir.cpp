@@ -539,8 +539,7 @@ void TestDepthClip() {
         }
         if (clamp_near && clamp_far) {
             Check((block.clip_depth != 0) == geometry_clips, "clamped pixels are not clipped");
-            Check((block.clamp_pixel_depth != 0) == !zero_to_one,
-                  "only the range of the viewport is clamped to");
+            Check(block.clamp_pixel_depth == 1, "the pixel clamp holds with depth_0_to_1 too");
         }
         const bool moved = block.depth_clamp != zero.depth_clamp ||
                            block.clip_depth != zero.clip_depth ||

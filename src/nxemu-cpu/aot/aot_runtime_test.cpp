@@ -487,6 +487,24 @@ void TestWaiterRaisesWorker() {
 }
 #endif
 
+// A game with many functions: every site is found, and few other addresses need the lock
+void TestResumeFilter() {
+    constexpr uint64_t kBase = 0x80000000, kSites = 200000, kStride = 20;
+    ResumeFilter filter;
+    assert(!filter.MayContain(kBase));
+    for (uint64_t i = 0; i < kSites; ++i) filter.Insert(kBase + i * kStride);
+    size_t wrong = 0;
+    for (uint64_t i = 0; i < kSites; ++i) {
+        assert(filter.MayContain(kBase + i * kStride));
+        wrong += filter.MayContain(kBase + i * kStride + 8);
+    }
+    std::printf("resume filter: %.1f %% wrong hits with %llu sites\n", 100.0 * wrong / kSites,
+                static_cast<unsigned long long>(kSites));
+    assert(wrong < kSites * 15 / 100);
+    filter.Clear();
+    for (uint64_t i = 0; i < kSites; ++i) assert(!filter.MayContain(kBase + i * kStride));
+}
+
 // The functions of a big disk cache must not use up the tracking: what the cache lacks still has to compile
 void TestBigCacheKeepsPromoting() {
     const std::filesystem::path dir = std::filesystem::temp_directory_path() / "nxemu_aot_big_cache_test";
@@ -664,6 +682,7 @@ int main() {
 #ifdef _WIN32
     TestWaiterRaisesWorker();
 #endif
+    TestResumeFilter();
     TestReplacedCopyDropsResumes();
     TestPromotionExecuteAndSecondBoot();
     TestRecipeRebuild();
