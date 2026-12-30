@@ -23,43 +23,27 @@ bool InputController::SetVibration(InputDeviceIndex device, const InputVibration
         .high_frequency = vibration_value.high_frequency,
     };
 
-    if (index < m_lastVibrationValue.size())
-    {
-        if (m_lastVibrationValue[index] == vibration)
-        {
-            return inputSettings.vibration_enabled;
-        }
-        m_lastVibrationValue[index] = vibration;
-    }
-
-    if (!inputSettings.vibration_enabled)
-    {
-        return false;
-    }
-
     const InputPlayer & player = inputSettings.players[m_playerIndex];
     const float strength = static_cast<float>(player.vibration_strength) / 100.0f;
+    const bool enabled = inputSettings.vibration_enabled && player.vibration_enabled;
 
-    if (!player.vibration_enabled)
+    if (index < m_vibrationFilters.size())
     {
-        return false;
+        const bool limit_rate = enabled && !inputSettings.enable_accurate_vibrations;
+        switch (m_vibrationFilters[index].Check(vibration, std::chrono::steady_clock::now(), limit_rate))
+        {
+        case VibrationFilter::Verdict::Duplicate:
+            return inputSettings.vibration_enabled;
+        case VibrationFilter::Verdict::TooSoon:
+            return false;
+        case VibrationFilter::Verdict::Send:
+            break;
+        }
     }
 
-    if (!inputSettings.enable_accurate_vibrations && index < m_lastVibrationTimepoint.size())
+    if (!enabled)
     {
-        using std::chrono::duration_cast;
-        using std::chrono::milliseconds;
-        using std::chrono::steady_clock;
-
-        const steady_clock::time_point now = steady_clock::now();
-
-        // Filter out non-zero vibrations that are within 15 ms of each other
-        if ((vibration.low_amplitude != 0.0f || vibration.high_amplitude != 0.0f) && duration_cast<milliseconds>(now - m_lastVibrationTimepoint[index]) < milliseconds(15))
-        {
-            return false;
-        }
-
-        m_lastVibrationTimepoint[index] = now;
+        return false;
     }
 
     // Exponential amplification is too strong at low strengths, so below 0.7 it's linear
