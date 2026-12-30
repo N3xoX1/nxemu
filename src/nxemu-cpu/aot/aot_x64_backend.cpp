@@ -1163,8 +1163,7 @@ void OwnCompiler::EmitHleMemcpy(Label& generic, bool is_memmove) {
 
     // > 64 bytes: 128-byte unrolled loop (2 x zmm or 4 x ymm) + overlapping 64-byte tail
     c.L(gt64);
-    static const Xbyak::util::Cpu cpu;
-    const bool has_avx512 = cpu.has(Xbyak::util::Cpu::tAVX512F);
+    const bool has_avx512 = HostHasFastAvx512Zmm();
     c.mov(r9, rsi);
     if (opts.preempt_check) {
         c.cmp(r9, 262144);
@@ -1437,8 +1436,8 @@ void OwnCompiler::EmitHleMemset(Label& generic) {
 
     // > 64 bytes: 128-byte unrolled loop (2 x zmm or 4 x ymm) + overlapping 64-byte tail
     c.L(gt64);
-    static const Xbyak::util::Cpu cpu;
-    if (cpu.has(Xbyak::util::Cpu::tAVX512F)) {
+    const bool has_avx512 = HostHasFastAvx512Zmm();
+    if (has_avx512) {
         c.vinserti64x4(zmm0, zmm0, ymm0, 1);
     }
     c.mov(r9, rsi);
@@ -1446,7 +1445,7 @@ void OwnCompiler::EmitHleMemset(Label& generic) {
     c.jb(tail64, CodeGenerator::T_NEAR);
     c.align(16);
     c.L(loop128);
-    if (cpu.has(Xbyak::util::Cpu::tAVX512F)) {
+    if (has_avx512) {
         access(); c.vmovdqu64(zword[rcx], zmm0);
         access(); c.vmovdqu64(zword[rcx + 64], zmm0);
     } else {
@@ -2468,6 +2467,7 @@ void OwnCompiler::EmitHleMutexLock(Label& generic) {
         CompareHalt(c);
         c.jb(generic, CodeGenerator::T_NEAR);
     }
+    hle_fast_entry_off = c.getSize();
     // Unaligned mutex address falls back to guest code (which handles AArch64 alignment / page crossing).
     c.test(bl, 3);
     c.jnz(generic, CodeGenerator::T_NEAR);
@@ -2510,6 +2510,7 @@ void OwnCompiler::EmitHleMutexUnlock(Label& generic) {
         CompareHalt(c);
         c.jb(generic, CodeGenerator::T_NEAR);
     }
+    hle_fast_entry_off = c.getSize();
     c.test(bl, 3);
     c.jnz(generic, CodeGenerator::T_NEAR);
     c.mov(rax, qword[r15 + (hle_os_mutex.use_tpidrro ? kStTpidrro : kStTpidr)]);
@@ -2553,6 +2554,7 @@ void OwnCompiler::EmitHleTicksToNs(Label& generic) {
         CompareHalt(c);
         c.jb(generic, CodeGenerator::T_NEAR);
     }
+    hle_fast_entry_off = c.getSize();
     for (u8 g = 0; g < hle_os_clock.num_got_checks; ++g) {
         const NxCpu::Aot::IrInterp::OsClockInfo::GotCheck& gc = hle_os_clock.got_checks[g];
         if (gc.addr <= UINT32_MAX) c.mov(eax, static_cast<u32>(gc.addr));
@@ -2768,13 +2770,15 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         next_emitted_block[emit_order[idx]] = static_cast<int>(emit_order[idx + 1]);
     }
 
-    // Dual fast AOT->AOT entry: finite acyclic small leaf functions keep the standard entry halt poll
+    // Dual fast AOT->AOT entry: finite acyclic leaf functions keep the standard entry halt poll
     // for dispatcher/BLR/host callers, while direct BL slots enter right after it with zero overhead.
+    // Inline FPCR guards fall straight through into the body instead of taking a backward tail jump.
     const bool has_hle_early = hle_kind != HleKind::None;
+    const bool inline_fpcr = !host_entry && fn.needs_default_fpcr && !has_hle_early;
     const bool can_fast_entry = !host_entry && opts.preempt_check && !has_calls && !any_loop_fn &&
-                                !has_tail_or_indirect && !has_hle_early && !fn.needs_default_fpcr &&
+                                !has_tail_or_indirect && !has_hle_early &&
                                 !(0 < is_loop_header.size() && is_loop_header[0]) &&
-                                fn.byte_loop == ByteLoop::None && total_guest_insts <= 64 && !fn.blocks.empty();
+                                fn.byte_loop == ByteLoop::None && total_guest_insts <= 192 && !fn.blocks.empty();
 
     // Inline prologue at offset 0 for guest functions (avoids `jmp labels[0]` on every call).
     // If zero_frame ends up true, entry_offset skips the 7-byte `sub rsp, imm32`.
@@ -2806,6 +2810,28 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
             });
             fast_entry_off = c.getSize();
         }
+        if (inline_fpcr) {
+            if (!can_fast_entry) {
+                c.align(16);
+                nosub_off = c.getSize();
+            }
+            Label fpcr_entry_cold;
+            if (fma_fz0_used) {
+                c.cmp(dword[r15 + offsetof(AotGuestState, fpcr)], 0);
+            } else {
+                c.test(dword[r15 + offsetof(AotGuestState, fpcr)], ~0x01000000u);
+            }
+            c.jnz(fpcr_entry_cold, CodeGenerator::T_NEAR);
+            const u64 entry_pc = fn.entry;
+            deferred.push_back([this, fpcr_entry_cold, entry_pc]() mutable {
+                c.L(fpcr_entry_cold);
+                c.mov(rax, entry_pc);
+                c.mov(qword[r15 + kStPC], rax);
+                SetExit(AotExitFpcr);
+                c.xor_(eax, eax);
+                c.jmp(epi_raw, CodeGenerator::T_NEAR);
+            });
+        }
         if (needs_entry_prologue) {
             LoadLocalPins();
             if (use_self_entry) {
@@ -2815,7 +2841,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
                 sub_rsp_patches.push_back(c.getSize());
                 c.sub(rsp, 0x12345678);
             }
-        } else if (!can_fast_entry) {
+        } else if (!can_fast_entry && !inline_fpcr) {
             c.align(16);  // keep labels[0] 16-byte aligned for zero_frame entry
         }
         labels0_off = c.getSize();
@@ -2958,6 +2984,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         for (int r = 0; r < 6; ++r) {
             c.vmovups(ptr[rsp + 8 + kXmmSave + 16 * r], X(r));
         }
+        SaveEvexPins(8);
         c.ret();
         c.L(cold_restore_thunk);
         for (int k = 0; k < 7; ++k) {
@@ -2966,6 +2993,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
         for (int r = 0; r < 6; ++r) {
             c.vmovups(X(r), ptr[rsp + 8 + kXmmSave + 16 * r]);
         }
+        RestoreEvexPins(8);
         c.ret();
     }
 
@@ -2996,7 +3024,7 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
             entry_offset = std_entry_nosub_off;
             fast_entry_offset = fast_entry_off;
         } else {
-            entry_offset = needs_entry_prologue ? nosub_off : labels0_off;
+            entry_offset = (needs_entry_prologue || inline_fpcr) ? nosub_off : labels0_off;
             fast_entry_offset = entry_offset;
         }
     } else if (!host_entry) {
@@ -3113,9 +3141,9 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
             break;
         }
         entry_offset = hle_off;
-        fast_entry_offset = hle_off;
+        fast_entry_offset = hle_fast_entry_off ? hle_fast_entry_off : hle_off;
     }
-    if (!host_entry && fn.needs_default_fpcr) {
+    if (!host_entry && fn.needs_default_fpcr && has_hle) {
         // Every external entry, including slot/indirect calls, passes this guard.
         // Supports FPCR = 0 (and FPCR = FZ unless FPCR==0 FMA chaining is active); unwind to Dynarmic otherwise.
         c.align(16);
@@ -3347,7 +3375,9 @@ std::string OwnCompiler::Run(size_t& entry_offset, size_t& code_size, u32& traps
             for (const LocalGprPin& p : local_gpr_pins) hg |= static_cast<uint16_t>(1u << p.host);
             for (const LocalQPin& p : local_q_pins) hx |= static_cast<uint16_t>(1u << p.host);
             for (const BorrowedScratchXmm& b : borrowed_scratch_xmms) hx |= static_cast<uint16_t>(1u << b.host);
-            for (const XmmGprPin& p : xmm_gpr_pins) hx |= static_cast<uint16_t>(1u << p.host_xmm);
+            for (const XmmGprPin& p : xmm_gpr_pins) {
+                if (p.host_xmm < 16) hx |= static_cast<uint16_t>(1u << p.host_xmm);
+            }
             if (wt_map_reg >= 0) hg |= static_cast<uint16_t>(1u << wt_map_reg);
             for (const PinRegion& reg : regions) {
                 for (int h = 0; h < 16; ++h) {
@@ -3562,6 +3592,12 @@ bool EmitCheckedAccessThunk(std::vector<u8>& out_code, CheckedAccessFn redo) {
         c.mov(ptr[rsp + offsetof(PortableContext, Rip)], rax);
         c.mov(rbp, rsp);
         c.and_(rsp, -16);
+        // The access goes through C++ that may copy memory with these registers
+        const bool evex = HostHasEvexXmm();
+        if (evex) {
+            c.sub(rsp, kEvexSaveSize);
+            for (int r = 0; r < 8; ++r) c.vmovaps(ptr[rsp + 16 * r], Xmm(16 + r));
+        }
 #ifdef _WIN32
         c.sub(rsp, 32);
         c.mov(rcx, rbp);
@@ -3570,6 +3606,12 @@ bool EmitCheckedAccessThunk(std::vector<u8>& out_code, CheckedAccessFn redo) {
 #endif
         c.mov(rax, reinterpret_cast<uint64_t>(redo));
         c.call(rax);
+#ifdef _WIN32
+        c.add(rsp, 32);
+#endif
+        if (evex) {
+            for (int r = 0; r < 8; ++r) c.vmovaps(Xmm(16 + r), ptr[rsp + 16 * r]);
+        }
         c.mov(rsp, rbp);
         c.mov(rax, ptr[rsp + offsetof(PortableContext, Rip)]);
         c.mov(ptr[rsp + kFrame + 8], rax);

@@ -20,6 +20,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <sys/mman.h>
 #endif
 
 #include "dynarmic/frontend/A64/decoder/a64.h"
@@ -270,9 +272,21 @@ struct Runner {
 #ifdef _WIN32
             if (fastmem == fastmem_unchecked) {
                 arena = static_cast<u8*>(VirtualAlloc(nullptr, unchecked_reservation, MEM_RESERVE, PAGE_NOACCESS));
-                VirtualAlloc(arena, arena_size, MEM_COMMIT, PAGE_READWRITE);
+                if (!arena || !VirtualAlloc(arena, arena_size, MEM_COMMIT, PAGE_READWRITE)) {
+                    return;
+                }
             } else {
                 arena = static_cast<u8*>(VirtualAlloc(nullptr, arena_size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+            }
+#else
+            // Keep a guard region after the arena for the faulting JIT path.
+            void* mapping = mmap(nullptr, unchecked_reservation, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0);
+            if (mapping == MAP_FAILED) {
+                return;
+            }
+            arena = static_cast<u8*>(mapping);
+            if (mprotect(arena, arena_size, PROT_READ | PROT_WRITE) != 0) {
+                return;
             }
 #endif
             conf.fastmem_pointer = arena;
@@ -308,6 +322,10 @@ struct Runner {
         if (write_track_virtual) {
             VirtualFree(write_track, 0, MEM_RELEASE);
             write_track = nullptr;
+        }
+#else
+        if (arena) {
+            munmap(arena, unchecked_reservation);
         }
 #endif
         delete[] write_track;
@@ -391,6 +409,13 @@ extern "C"
         }
     }
     Runner a(variant_a, fastmem, true), b(variant_b, fastmem), probe(0, 0);
+    if (fastmem && (!a.jit || !b.jit || !a.arena || !b.arena)) {
+        std::fprintf(rep, "Cannot allocate the fastmem test arena on this host\n");
+        if (rep != stdout) {
+            std::fclose(rep);
+        }
+        return -1;
+    }
     // An instruction alone, to drop encodings the translator rejects (reserved fields, unallocated)
     const auto valid = [&](u32 inst, const char* fn) {
         probe.env.code = {inst, svc0};

@@ -6,6 +6,9 @@
 #include <cstdint>
 
 #include "common/thread.h"
+#if defined(__x86_64__) || defined(_M_X64)
+#include "common/x64/cpu_detect.h"
+#endif
 #include "module_common/log.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/audio_renderer.h"
 #include "nxemu-audio/common/common.h"
@@ -15,6 +18,10 @@ AdspAudioRenderer::AdspAudioRenderer(IAudioHost & host_, AudioSink & sink_) :
     host{host_},
     sink{sink_}
 {
+#if defined(__x86_64__) || defined(_M_X64)
+    // The first call can take 30 ms, more than the audio thread has for a frame.
+    Common::GetCPUCaps();
+#endif
 }
 
 AdspAudioRenderer::~AdspAudioRenderer()

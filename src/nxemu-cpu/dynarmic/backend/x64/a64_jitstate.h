@@ -63,6 +63,8 @@ struct A64JitState {
     u32 fpsr_exc = 0;
     u32 fpsr_qc = 0;
     u32 fpcr = 0;
+    // Pre-encoded, since indirect branches vastly outnumber FPCR writes.
+    u64 fpcr_descriptor = 0;
     u32 GetFpcr() const;
     u32 GetFpsr() const;
     void SetFpcr(u32 value);
@@ -81,9 +83,7 @@ struct A64JitState {
     u64 core_processor_id = 0;
 
     u64 GetUniqueHash() const noexcept {
-        const u64 fpcr_u64 = static_cast<u64>(fpcr & A64::LocationDescriptor::fpcr_mask) << A64::LocationDescriptor::fpcr_shift;
-        const u64 pc_u64 = pc & A64::LocationDescriptor::pc_mask;
-        return pc_u64 | fpcr_u64;
+        return (pc & A64::LocationDescriptor::pc_mask) | fpcr_descriptor;
     }
 };
 
