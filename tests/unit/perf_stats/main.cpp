@@ -43,7 +43,7 @@ int main() {
     for (unsigned refresh = 1; refresh <= 3; ++refresh) {
         Present(stats, 5);
         stats.MeasureGameFrames(true);
-        const auto results = stats.GetAndResetStats(std::chrono::microseconds{refresh * 1000});
+        const PerfStatsResults results = stats.GetAndResetStats(std::chrono::microseconds{refresh * 1000});
         // The first frame has no previous one to be timed from.
         const std::uint32_t expected = refresh == 1 ? 4 : 5;
         Check(stats.GameFrameTimes(times, 1024) == expected, "number of frame times");
@@ -62,7 +62,7 @@ int main() {
     {
         using namespace std::chrono_literals;
         Common::GameFrameTrace<3> trace;
-        const auto start = decltype(trace)::Clock::time_point{};
+        const Common::GameFrameTrace<3>::Clock::time_point start = decltype(trace)::Clock::time_point{};
         trace.Record(start);
         trace.Record(start + 16ms);
         trace.Restart();
@@ -70,16 +70,16 @@ int main() {
         trace.Record(start + 6033ms);
         trace.Record(start + 6113ms);
         trace.Record(start + 6153ms);
-        const auto timings = trace.Samples();
+        const std::span<const double> timings = trace.Samples();
         Check(timings.size() == 3 && timings[0] == 16 && timings[1] == 33 && timings[2] == 80,
               "first frame, pause, clock conversion and capture limit");
 
         std::array<float, 1000> frames{};
         std::mt19937 rng{2026};
-        for (auto& ms : frames) ms = (1 + rng() % 600) / 10.0f;
+        for (float& ms : frames) ms = (1 + rng() % 600) / 10.0f;
         Check(Common::LowFrameRates(frames, 0) == std::array<double, 2>{}, "empty ring");
         for (size_t count = 1; count <= frames.size(); ++count) {
-            auto sorted = frames;
+            std::array<float, 1000> sorted = frames;
             std::sort(sorted.begin(), sorted.begin() + count, std::greater<float>{});
             const auto expected = [&](size_t share) {
                 const size_t n = std::max<size_t>(1, count / share);

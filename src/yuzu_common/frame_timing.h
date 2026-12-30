@@ -39,8 +39,8 @@ public:
 
     void Record(Clock::time_point now) noexcept {
         if (count.load(std::memory_order_relaxed) >= Capacity) return;
-        const auto stamp = now.time_since_epoch().count();
-        const auto before = previous.exchange(stamp, std::memory_order_relaxed);
+        const Clock::rep stamp = now.time_since_epoch().count();
+        const Clock::rep before = previous.exchange(stamp, std::memory_order_relaxed);
         if (before == Unset || stamp <= before) return;
         const size_t index = count.fetch_add(1, std::memory_order_relaxed);
         if (index >= Capacity) return;
@@ -54,7 +54,7 @@ public:
     }
 
 private:
-    static constexpr auto Unset = Clock::duration::min().count();
+    static constexpr Clock::rep Unset = Clock::duration::min().count();
     std::atomic<Clock::rep> previous{Unset};
     std::atomic<size_t> count{};
     std::array<double, Capacity> samples{};

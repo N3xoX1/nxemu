@@ -35,9 +35,9 @@ PerfStats::PerfStats(uint64_t title_id_) : title_id(title_id_) {
 
 PerfStats::~PerfStats() {
     if (frame_trace && !frame_trace->Samples().empty()) {
-        const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+        const std::chrono::milliseconds::rep timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
-        const auto path = Common::FS::GetYuzuPath(Common::FS::YuzuPath::LogDir) /
+        const std::filesystem::path path = Common::FS::GetYuzuPath(Common::FS::YuzuPath::LogDir) /
                           fmt::format("game-frames-{:016X}-{}.csv", title_id, timestamp);
         if (Common::FS::CreateParentDir(path)) {
             Common::FS::IOFile file(path, Common::FS::FileAccessMode::Write,
@@ -80,7 +80,7 @@ void PerfStats::EndGameFrame() {
     if (!measure && !frame_trace) {
         return;
     }
-    const auto stamp = Clock::now();
+    const Clock::time_point stamp = Clock::now();
     if (frame_trace) {
         frame_trace->Record(stamp);
     }
@@ -151,7 +151,7 @@ PerfStatsResults PerfStats::GetAndResetStats(microseconds current_system_time_us
     const auto interval = duration_cast<DoubleSecs>(now - reset_point).count();
 
     const auto system_us_per_second = (current_system_time_us - reset_point_system_us) / interval;
-    const auto current_frames = static_cast<double>(game_frames.exchange(0, std::memory_order_relaxed));
+    const double current_frames = static_cast<double>(game_frames.exchange(0, std::memory_order_relaxed));
     const auto current_fps = current_frames / interval;
     const Clock::rep last_frame = last_game_frame.load(std::memory_order_relaxed);
     const Clock::duration longest_frame{

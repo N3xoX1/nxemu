@@ -36,7 +36,7 @@ int main() {
     constexpr int cycles = 50000;
     std::array<std::thread, 4> workers;
     int count = 0;
-    for (auto& worker : workers) {
+    for (std::thread& worker : workers) {
         worker = std::thread{[&] {
             for (int i = 0; i < cycles; ++i) {
                 if (i % 2 == 0) {
@@ -52,7 +52,7 @@ int main() {
             }
         }};
     }
-    for (auto& worker : workers) {
+    for (std::thread& worker : workers) {
         worker.join();
     }
     std::printf("Protected increments: %d\n", count);

@@ -4916,3 +4916,30 @@ msgstr ""
 "Het rapport blijft op deze computer. Het kan helpen het probleem op te lossen als je het samen met het logboek verstuurt, maar het kan persoonlijke gegevens bevatten, zoals je gebruikersnaam.\n"
 "\n"
 "De map openen?"
+
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr "Ctrl + Shift + G · GPU-opname"
+
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr "GPU · Start NXEmu opnieuw voor een nieuwe opname"
+
+msgid "GPU · Resume the game before capturing"
+msgstr "GPU · Hervat het spel voor de opname"
+
+msgid "GPU · Capture unavailable"
+msgstr "GPU · Opname niet beschikbaar"
+
+msgid "GPU · Cannot start capture"
+msgstr "GPU · Kan de opname niet starten"
+
+msgid "GPU · Recording… Keep playing"
+msgstr "GPU · Bezig met opnemen… Speel verder"
+
+msgid "GPU · Capture interrupted, check the log"
+msgstr "GPU · Opname onderbroken, bekijk het logboek"
+
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr "GPU · Frames opgeslagen in NxEmu Captures GPU (%1)"
+
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr "Kan de map voor GPU-opnamen niet aanmaken in je persoonlijke map."

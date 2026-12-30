@@ -614,9 +614,9 @@ void MainWindow::HandleEvent(const SDL_Event & event)
 
 void MainWindow::CaptureNotice(const std::string & text, uint64_t duration)
 {
-    if (auto * notice = m_document->GetElementById("gpu-capture"))
+    if (Rml::Element* notice = m_document->GetElementById("gpu-capture"))
     {
-        notice->SetInnerRML(text);
+        notice->SetInnerRML(Rml::StringUtilities::EncodeRml(text));
         notice->SetClass("shown", !text.empty());
     }
     m_captureNoticeUntil = duration ? SDL_GetTicks() + duration : 0;
@@ -635,7 +635,7 @@ void MainWindow::TriggerGpuCapture()
         CaptureNotice(Tr("GPU · Resume the game before capturing"), 4000);
         return;
     }
-    const auto & path = m_launchOptions.gpuCapture;
+    const std::filesystem::path& path = m_launchOptions.gpuCapture;
     std::error_code ec;
     if (!std::filesystem::is_regular_file(path, ec))
     {
@@ -645,8 +645,8 @@ void MainWindow::TriggerGpuCapture()
     // Keep the last guest picture before the hot-start flush changes GPU timing.
     // This is the applet layer, without the desktop overlay or post-processing.
     uint32_t width{}, height{};
-    auto pixels = ReadGamePicture(m_session.Modules().Video(), width, height);
-    auto trigger = path;
+    std::vector<uint8_t> pixels = ReadGamePicture(m_session.Modules().Video(), width, height);
+    std::filesystem::path trigger = path;
     trigger += ".start";
     if (!std::ofstream(trigger).is_open())
     {
@@ -678,8 +678,8 @@ void MainWindow::UpdateGpuCapture()
     }
     if (m_captureState != CaptureState::Recording || now < m_capturePollAt) return;
     m_capturePollAt = now + 200;
-    auto done = m_launchOptions.gpuCapture;
-    auto failed = done;
+    std::filesystem::path done = m_launchOptions.gpuCapture;
+    std::filesystem::path failed = done;
     done += ".done";
     failed += ".error";
     std::error_code ec;
@@ -689,10 +689,17 @@ void MainWindow::UpdateGpuCapture()
         m_captureState = CaptureState::Finished;
         CaptureNotice(Tr("GPU · Saved frames in NxEmu Captures GPU (%1)", {std::to_string(frames)}), 9000);
     }
-    else if (std::filesystem::exists(failed, ec) || !m_session.IsRunning())
+    else if (std::filesystem::exists(failed, ec))
     {
         m_captureState = CaptureState::Finished;
         CaptureNotice(Tr("GPU · Capture interrupted, check the log"), 9000);
+    }
+    else if (!m_session.IsRunning() && !m_session.ReleasePending())
+    {
+        // The recorder writes the frames it has when a stopped game releases its modules.
+        // It had none, and is ready for the next game.
+        m_captureState = CaptureState::Idle;
+        CaptureNotice({});
     }
 }
 

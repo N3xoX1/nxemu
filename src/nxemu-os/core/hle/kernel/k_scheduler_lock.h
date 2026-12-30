@@ -27,7 +27,7 @@ public:
 
     void Lock() {
         // No guest context switch can occur between disabling dispatch and unlock.
-        auto* const current = GetCurrentThreadPointer(m_kernel);
+        KThread* const current = GetCurrentThreadPointer(m_kernel);
         if (m_owner_thread == current) {
             // If we already own the lock, the lock count should be > 0.
             // For debug, ensure this is true.
