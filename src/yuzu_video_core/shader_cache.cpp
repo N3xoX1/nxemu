@@ -63,7 +63,7 @@ ShaderCache::ShaderCache(Tegra::MaxwellDeviceMemoryManager& device_memory_)
 
 bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
     VideoCommon::IR::DirtyState::Flags& dirty{graphics->dirty.flags};
-    // Removed shaders are freed: the stages that used them must be looked up again
+    // Removed shaders drop out of the cache: look the stages up again on the next draw
     const bool stale = shader_infos_stale.load(std::memory_order_relaxed) &&
                        shader_infos_stale.exchange(false, std::memory_order_acquire);
     if (!dirty[VideoCommon::Dirty::Shaders] && !stale && stage_engine == graphics) {
@@ -103,7 +103,7 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
             last_shaders_valid = false;
             return false;
         }
-        const ShaderInfo* shader_info{TryGet(*cpu_shader_addr)};
+        std::shared_ptr<const ShaderInfo> shader_info{TryGet(*cpu_shader_addr)};
         if (!shader_info) {
             GraphicsEnvironment env{*graphics, *gpu_memory, program, *ir_draw, base_addr, start_address};
             shader_info = MakeShaderInfo(env, *cpu_shader_addr);
@@ -114,8 +114,8 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
                 return false;
             }
         }
-        shader_infos[index] = shader_info;
         unique_hashes[index] = shader_info->unique_hash;
+        shader_infos[index] = std::move(shader_info);
     }
     geometry_stages_write_memory = false;
     for (size_t index = 0; index < static_cast<size_t>(VideoCommon::IR::ProgramSlot::Fragment); ++index) {
@@ -126,7 +126,8 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
     return true;
 }
 
-const ShaderInfo* ShaderCache::ComputeShader(const VideoCommon::IR::ComputeCommand& qmd) {
+std::shared_ptr<const ShaderInfo> ShaderCache::ComputeShader(
+    const VideoCommon::IR::ComputeCommand& qmd) {
     const GPUVAddr program_base{qmd.program_base};
     const GPUVAddr shader_addr{program_base + qmd.program_start};
     const std::optional<DAddr> cpu_shader_addr{gpu_memory->GpuToCpuAddress(shader_addr)};
@@ -134,7 +135,7 @@ const ShaderInfo* ShaderCache::ComputeShader(const VideoCommon::IR::ComputeComma
         LOG_ERROR(HW_GPU, "Invalid GPU address for shader 0x{:016x}", shader_addr);
         return nullptr;
     }
-    if (const ShaderInfo* const shader = TryGet(*cpu_shader_addr)) {
+    if (std::shared_ptr<const ShaderInfo> shader = TryGet(*cpu_shader_addr)) {
         return shader;
     }
     ComputeEnvironment env{qmd, *gpu_memory, program_base, qmd.program_start};
@@ -159,7 +160,7 @@ void ShaderCache::GetGraphicsEnvironments(GraphicsEnvironments& result,
     }
 }
 
-ShaderInfo* ShaderCache::TryGet(DAddr addr) const {
+std::shared_ptr<const ShaderInfo> ShaderCache::TryGet(DAddr addr) const {
     std::scoped_lock lock{lookup_mutex};
 
     const std::unordered_map<uint64_t, std::unique_ptr<Entry>>::const_iterator it = lookup_cache.find(addr);
@@ -169,7 +170,7 @@ ShaderInfo* ShaderCache::TryGet(DAddr addr) const {
     return it->second->data;
 }
 
-void ShaderCache::Register(std::unique_ptr<ShaderInfo> data, DAddr addr, size_t size) {
+void ShaderCache::Register(std::shared_ptr<const ShaderInfo> data, DAddr addr, size_t size) {
     std::scoped_lock lock{invalidation_mutex, lookup_mutex};
 
     const DAddr addr_end = addr + size;
@@ -186,14 +187,12 @@ void ShaderCache::Register(std::unique_ptr<ShaderInfo> data, DAddr addr, size_t 
     }
     // Before the entry is visible, so an invalidation never skips its pages
     device_memory.RegisterFlushCacheRegion(addr, size, VideoCommon::CacheType::ShaderCache);
-    Entry* const entry = NewEntry(addr, addr_end, data.get());
+    Entry* const entry = NewEntry(addr, addr_end, std::move(data));
 
     const uint64_t page_end = (addr_end + YUZU_PAGESIZE - 1) >> YUZU_PAGEBITS;
     for (uint64_t page = addr >> YUZU_PAGEBITS; page < page_end; ++page) {
         invalidation_cache[page].push_back(entry);
     }
-
-    storage.push_back(std::move(data));
 
     device_memory.UpdatePagesCachedCount(addr, size, 1);
 }
@@ -219,21 +218,20 @@ void ShaderCache::RemovePendingShaders() {
     marked_for_removal.erase(std::unique(marked_for_removal.begin(), marked_for_removal.end()),
                              marked_for_removal.end());
 
-    boost::container::small_vector<ShaderInfo*, 16> removed_shaders;
+    boost::container::small_vector<std::shared_ptr<const ShaderInfo>, 16> removed_shaders;
+    {
+        std::scoped_lock lock{lookup_mutex};
+        for (Entry* const entry : marked_for_removal) {
+            removed_shaders.push_back(std::move(entry->data));
 
-    std::scoped_lock lock{lookup_mutex};
-    for (Entry* const entry : marked_for_removal) {
-        removed_shaders.push_back(entry->data);
-
-        const std::unordered_map<uint64_t, std::unique_ptr<Entry>>::iterator it = lookup_cache.find(entry->addr_start);
-        ASSERT(it != lookup_cache.end());
-        lookup_cache.erase(it);
-    }
-    marked_for_removal.clear();
-
-    if (!removed_shaders.empty()) {
-        shader_infos_stale.store(true, std::memory_order_release);
-        RemoveShadersFromStorage(removed_shaders);
+            const std::unordered_map<uint64_t, std::unique_ptr<Entry>>::iterator it = lookup_cache.find(entry->addr_start);
+            ASSERT(it != lookup_cache.end());
+            lookup_cache.erase(it);
+        }
+        marked_for_removal.clear();
+        if (!removed_shaders.empty()) {
+            shader_infos_stale.store(true, std::memory_order_release);
+        }
     }
 }
 
@@ -276,37 +274,21 @@ void ShaderCache::UnmarkMemory(Entry* entry) {
     device_memory.UpdatePagesCachedCount(addr, size, -1);
 }
 
-void ShaderCache::RemoveShadersFromStorage(std::span<ShaderInfo*> removed_shaders) {
-    // A linear search is as fast as a binary search for a few pointers. Above that,
-    // the cost of each storage entry grows with the batch, so sort and search instead.
-    // The cost per entry does not depend on the storage size, so the limit is fixed.
-    constexpr size_t linear_limit = 16;
-    if (removed_shaders.size() <= linear_limit) {
-        std::erase_if(storage, [&removed_shaders](const std::unique_ptr<ShaderInfo>& shader) {
-            return std::ranges::find(removed_shaders, shader.get()) != removed_shaders.end();
-        });
-    } else {
-        const std::less<ShaderInfo *> less = std::less<ShaderInfo*>{};
-        std::ranges::sort(removed_shaders, less);
-        std::erase_if(storage, [&removed_shaders, less](const std::unique_ptr<ShaderInfo>& shader) {
-            return std::ranges::binary_search(removed_shaders, shader.get(), less);
-        });
-    }
-}
-
-ShaderCache::Entry* ShaderCache::NewEntry(DAddr addr, DAddr addr_end, ShaderInfo* data) {
-    std::unique_ptr<Entry> entry = std::make_unique<Entry>(Entry{addr, addr_end, data});
+ShaderCache::Entry* ShaderCache::NewEntry(DAddr addr, DAddr addr_end,
+                                          std::shared_ptr<const ShaderInfo> data) {
+    std::unique_ptr<Entry> entry = std::make_unique<Entry>(Entry{addr, addr_end, std::move(data)});
     Entry* const entry_pointer = entry.get();
 
     lookup_cache.emplace(addr, std::move(entry));
     return entry_pointer;
 }
 
-const ShaderInfo* ShaderCache::MakeShaderInfo(GenericEnvironment& env, DAddr cpu_addr) try {
-    std::unique_ptr<ShaderInfo> info = std::make_unique<ShaderInfo>();
+std::shared_ptr<const ShaderInfo> ShaderCache::MakeShaderInfo(GenericEnvironment& env, DAddr cpu_addr) try {
+    std::shared_ptr<ShaderInfo> info = std::make_shared<ShaderInfo>();
     if (const std::optional<uint64_t> cached_hash{env.Analyze()}) {
         info->unique_hash = *cached_hash;
         info->size_bytes = env.CachedSizeBytes();
+        info->code = env.ShareAnalyzedCode();
     } else {
         // Slow path, not really hit on commercial games
         // Build a control flow graph to get the real shader size
@@ -314,10 +296,9 @@ const ShaderInfo* ShaderCache::MakeShaderInfo(GenericEnvironment& env, DAddr cpu
         ReadProgramCode(pools, env, env.StartAddress());
         info->unique_hash = env.CalculateHash();
         info->size_bytes = env.ReadSizeBytes();
+        info->code = env.ShareCachedCode(info->size_bytes);
     }
     const size_t size_bytes{info->size_bytes};
-    const ShaderInfo* const result{info.get()};
-    info->code = env.ShareCachedCode(info->size_bytes);
     if (env.ShaderStage() == Shader::Stage::VertexB) {
         info->vertex_input_type_mask = DeclaredInputTypeMask(env.SPH());
     }
@@ -329,8 +310,8 @@ const ShaderInfo* ShaderCache::MakeShaderInfo(GenericEnvironment& env, DAddr cpu
             WritesGuestMemory(code.subspan(HEADER_WORDS),
                               env.StartAddress() + static_cast<uint32_t>(sizeof(Shader::ProgramHeader)));
     }
-    Register(std::move(info), cpu_addr, size_bytes);
-    return result;
+    Register(info, cpu_addr, size_bytes);
+    return info;
 } catch (const Shader::Exception& exception) {
     LOG_DEBUG(HW_GPU, "Could not analyze shader at 0x{:x}: {}", cpu_addr, exception.what());
     return nullptr;

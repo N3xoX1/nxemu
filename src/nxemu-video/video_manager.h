@@ -14,6 +14,7 @@ public:
     VideoManager(IRenderWindow & window, ISystemModules & modules);
     ~VideoManager();
 
+    void SystemReady(IFunctionHooks & functionHooks);
     void EmulationStarting();
     void EmulationStopping(bool wait);
 

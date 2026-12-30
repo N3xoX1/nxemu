@@ -39,6 +39,9 @@ struct Cache {
     bool LastCommitUnprotected() const { return last_unprotected; }
     bool PendingDownloadsProtected() const { return protects_pending; }
     void AccumulateFlushes() {}
+    bool pending_for_cpu{};
+    bool ReadsBackForCpu() const { return pending_for_cpu; }
+    void QueueDownloadsForCpu() { pending |= std::exchange(pending_for_cpu, false); }
     void NotifyWFI() {
         pending |= std::exchange(pending_on_presync, false);
     }
@@ -441,6 +444,25 @@ void CheckAttachedCallback() {
     assert(completed == 2 && manager.host_fences == 1);
 }
 
+void CheckFenceWaitsForCopyItQueues(bool exact_readback) {
+    Settings::exact_readback.store(exact_readback);
+    VideoCore::RasterizerInterface rasterizer;
+    Tegra::GPU gpu;
+    Cache textures, buffers, queries;
+    Manager manager{rasterizer, gpu, textures, buffers, queries};
+    std::atomic<unsigned> completed{};
+    textures.pending_for_cpu = true;
+    manager.SignalFence([&] {
+        assert(textures.result.load(std::memory_order_acquire) == 42);
+        ++completed;
+    });
+    assert(manager.host_fences == 1 && rasterizer.flushes == 1);
+    assert(completed == 0);
+    manager.SignalGpu();
+    manager.WaitForFence();
+    assert(completed == 1);
+}
+
 void BenchmarkEmpty() {
     Settings::exact_readback.store(false);
     VideoCore::RasterizerInterface rasterizer;
@@ -550,6 +572,7 @@ int main(int argc, char** argv) {
             CheckUnfencedReport(exact_readback, force);
         }
         CheckCheckpointReadback(exact_readback);
+        CheckFenceWaitsForCopyItQueues(exact_readback);
         CheckProtectedReadback(exact_readback);
         CheckUnprotectedTextureReadback(exact_readback);
         CheckProtectedBufferWithUnprotectedTexture(exact_readback);

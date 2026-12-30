@@ -4916,3 +4916,30 @@ msgstr ""
 "Der Bericht bleibt auf diesem Computer. Zusammen mit dem Protokoll gesendet, kann er helfen, das Problem zu beheben. Er kann aber persönliche Daten wie Ihren Benutzernamen enthalten.\n"
 "\n"
 "Seinen Ordner öffnen?"
+
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr "Strg + Umschalt + G · GPU-Aufnahme"
+
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr "GPU · Starten Sie NXEmu für eine neue Aufnahme neu"
+
+msgid "GPU · Resume the game before capturing"
+msgstr "GPU · Setzen Sie das Spiel vor der Aufnahme fort"
+
+msgid "GPU · Capture unavailable"
+msgstr "GPU · Aufnahme nicht verfügbar"
+
+msgid "GPU · Cannot start capture"
+msgstr "GPU · Aufnahme kann nicht gestartet werden"
+
+msgid "GPU · Recording… Keep playing"
+msgstr "GPU · Aufnahme läuft… Spielen Sie weiter"
+
+msgid "GPU · Capture interrupted, check the log"
+msgstr "GPU · Aufnahme unterbrochen, siehe Protokoll"
+
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr "GPU · Bilder in NxEmu Captures GPU gespeichert (%1)"
+
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr "Der Ordner für GPU-Aufnahmen konnte nicht in Ihrem Benutzerordner erstellt werden."

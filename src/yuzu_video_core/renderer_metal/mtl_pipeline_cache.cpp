@@ -2713,7 +2713,7 @@ GraphicsPipeline* PipelineCache::BuiltPipeline(GraphicsPipeline* pipeline,
 
 ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::ComputeCommand& command) {
     PublishBackgroundBuilds();
-    const VideoCommon::ShaderInfo* const shader = ComputeShader(command);
+    const std::shared_ptr<const VideoCommon::ShaderInfo> shader = ComputeShader(command);
     if (shader == nullptr) {
         return nullptr;
     }
@@ -2749,7 +2749,7 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
         const GPUVAddr program_base{command.program_base};
         VideoCommon::ComputeEnvironment env{command, *gpu_memory, program_base,
                                             command.program_start};
-        env.SetCachedSize(shader->size_bytes);
+        env.SetCachedCode(shader->code, shader->size_bytes);
         const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Shaders};
         std::unique_ptr<ComputePipeline> built =
             CreateComputePipeline(main_pools, compute_key, env, true, &command);
@@ -3478,11 +3478,11 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::BuildGraphicsNumericVariant(
 
 std::unique_ptr<ComputePipeline> PipelineCache::BuildComputeNumericVariant(
     const ComputePipelineCacheKey& key, const VideoCommon::IR::ComputeCommand& command) {
-    const VideoCommon::ShaderInfo* const shader = ComputeShader(command);
+    const std::shared_ptr<const VideoCommon::ShaderInfo> shader = ComputeShader(command);
     VideoCommon::ComputeEnvironment env{command, *gpu_memory, command.program_base,
                                         command.program_start};
     if (shader != nullptr) {
-        env.SetCachedSize(shader->size_bytes);
+        env.SetCachedCode(shader->code, shader->size_bytes);
     }
     return CreateComputePipeline(main_pools, key, env, false, &command, true);
 }

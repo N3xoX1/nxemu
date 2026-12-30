@@ -210,6 +210,7 @@ Result FSP_SRV::OpenFileSystemWithPatch(OutInterface<IFileSystem> out_interface,
 
     R_UNLESS(type == FileSystemProxyType::Manual, FileSys::ResultTargetNotFound);
 
+    R_UNLESS(romfs_controller, FileSys::ResultTargetNotFound);
     IVirtualFilePtr manual_romfs(romfs_controller->OpenRomFS(open_program_id, StorageId::None, LoaderContentRecordType::HtmlDocument));
 
     IVirtualFilePtr patched_romfs;
@@ -252,6 +253,7 @@ Result FSP_SRV::CreateSaveDataFileSystem(CreateSaveDataFileSystemRequest request
     LOG_DEBUG(Service_FS, "called save_struct = {}", DebugInfo(request.attribute));
 
     IVirtualDirectoryPtr save_data_dir;
+    R_UNLESS(save_data_controller, FileSys::ResultTargetNotFound);
     R_RETURN(save_data_controller->CreateSaveData(save_data_dir.GetAddressForSet(), request.creation_info.space_id, request.attribute) ? ResultSuccess : FileSys::ResultTargetNotFound);
 }
 
@@ -260,6 +262,7 @@ Result FSP_SRV::CreateSaveDataFileSystemBySystemSaveDataId(SaveDataAttribute sav
     LOG_DEBUG(Service_FS, "called save_struct = {}", DebugInfo(save_struct));
 
     IVirtualDirectoryPtr save_data_dir;
+    R_UNLESS(save_data_controller, FileSys::ResultTargetNotFound);
     R_RETURN(save_data_controller->CreateSaveData(save_data_dir.GetAddressForSet(), SaveDataSpaceId::System, save_struct) ? ResultSuccess : FileSys::ResultTargetNotFound);
 }
 
@@ -277,6 +280,7 @@ Result FSP_SRV::OpenSaveDataFileSystem(OutInterface<IFileSystem> out_interface, 
     LOG_INFO(Service_FS, "called.");
 
     IVirtualDirectoryPtr dir;
+    R_UNLESS(save_data_controller, FileSys::ResultTargetNotFound);
     R_TRY(save_data_controller->OpenSaveData(dir.GetAddressForSet(), space_id, attribute) ? ResultSuccess : FileSys::ResultTargetNotFound);
 
     StorageId id{};
@@ -421,6 +425,7 @@ Result FSP_SRV::OpenDataStorageByCurrentProcess(OutInterface<IStorage> out_inter
 
     if (!romfs)
     {
+        R_UNLESS(romfs_controller, FileSys::ResultTargetNotFound);
         IVirtualFilePtr current_romfs(romfs_controller->OpenRomFSCurrentProcess());
         if (!current_romfs)
         {
@@ -437,6 +442,7 @@ Result FSP_SRV::OpenDataStorageByCurrentProcess(OutInterface<IStorage> out_inter
 Result FSP_SRV::OpenDataStorageByDataId(OutInterface<IStorage> out_interface, StorageId storage_id, uint32_t unknown, uint64_t title_id)
 {
     LOG_DEBUG(Service_FS, "called with storage_id={:02X}, unknown={:08X}, title_id={:016X}", storage_id, unknown, title_id);
+    R_UNLESS(romfs_controller, FileSys::ResultTargetNotFound);
     IVirtualFilePtr data(romfs_controller->OpenRomFS(title_id, storage_id, LoaderContentRecordType::Data));
     if (!data)
     {
@@ -469,6 +475,7 @@ Result FSP_SRV::OpenDataStorageWithProgramIndex(OutInterface<IStorage> out_inter
     constexpr uint64_t BaseTitleIdMask = 0xFFFFFFFFFFFFE000ULL;
     const uint64_t target_program_id = (program_id & BaseTitleIdMask) + program_index;
 
+    R_UNLESS(romfs_controller, FileSys::ResultTargetNotFound);
     IVirtualFilePtr base_romfs(romfs_controller->OpenRomFS(target_program_id, StorageId::None, LoaderContentRecordType::Program));
     if (!base_romfs)
     {
@@ -490,6 +497,7 @@ Result FSP_SRV::OpenDataStorageWithProgramIndex(OutInterface<IStorage> out_inter
 Result FSP_SRV::DisableAutoSaveDataCreation()
 {
     LOG_DEBUG(Service_FS, "called");
+    R_UNLESS(save_data_controller, FileSys::ResultTargetNotFound);
     save_data_controller->SetAutoCreate(false);
     R_SUCCEED();
 }

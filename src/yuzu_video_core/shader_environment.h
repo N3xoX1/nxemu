@@ -70,6 +70,9 @@ public:
 
     void SetCachedCode(std::shared_ptr<const std::vector<uint64_t>> code_, size_t size_bytes);
 
+    /// The code whose hash Analyze returned. The CPU may have written other code since.
+    std::shared_ptr<const std::vector<uint64_t>> ShareAnalyzedCode();
+
     std::shared_ptr<const std::vector<uint64_t>> ShareCachedCode(size_t size_bytes);
 
     void SetQueryRecording(bool enabled) noexcept { recording_queries=enabled; }

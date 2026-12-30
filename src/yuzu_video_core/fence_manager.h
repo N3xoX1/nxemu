@@ -180,6 +180,10 @@ private:
         // readback even when no guest report was pending. Decide whether a real
         // GPU fence is needed only after that work has been materialized.
         query_cache.PrepareAsyncFlushes();
+        if (texture_cache.ReadsBackForCpu()) {
+            std::scoped_lock lock{texture_cache.mutex};
+            texture_cache.QueueDownloadsForCpu();
+        }
         const bool should_flush = ShouldFlush();
         CommitAsyncFlushes();
         // Read after the commit, which can leave a rare readback unprotected

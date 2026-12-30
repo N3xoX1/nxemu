@@ -1,5 +1,9 @@
 set(_nxemu_rmlui_backends "${CMAKE_SOURCE_DIR}/external/rmlui/Backends")
 
+option(NXEMU_GPU_CAPTURE_UI "Arm an interactive GPU capture on desktop startup" OFF)
+if(NXEMU_GPU_CAPTURE_UI)
+    set_property(SOURCE ui_application.cpp APPEND PROPERTY COMPILE_DEFINITIONS NXEMU_GPU_CAPTURE_UI)
+endif()
 
 # The RmlUi frontend. Everything here is shared by all platforms, apart from
 # the few window conventions macOS needs set natively.

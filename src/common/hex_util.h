@@ -41,6 +41,11 @@ template <std::size_t Size, bool le = false>
     ASSERT_MSG(Size * 2 <= str.size(), "Invalid string size");
 
     std::array<uint8_t, Size> out{};
+    if (str.size() < Size * 2)
+    {
+        // The assert only logs in a release build.
+        return out;
+    }
     if constexpr (le)
     {
         for (std::size_t index = Size; index-- > 0;)

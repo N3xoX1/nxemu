@@ -310,6 +310,12 @@ void GenericEnvironment::SetCachedCode(std::shared_ptr<const std::vector<uint64_
     shared_code = std::move(code_);
 }
 
+std::shared_ptr<const std::vector<uint64_t>> GenericEnvironment::ShareAnalyzedCode() {
+    code.resize(CachedSizeWords());
+    shared_code = std::make_shared<const std::vector<uint64_t>>(std::move(code));
+    return shared_code;
+}
+
 std::shared_ptr<const std::vector<uint64_t>> GenericEnvironment::ShareCachedCode(size_t size_bytes) {
     // size_bytes includes the final instruction. Share exactly this range
     // until ShaderCache invalidates this ShaderInfo.
