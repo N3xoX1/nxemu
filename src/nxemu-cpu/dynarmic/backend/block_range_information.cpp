@@ -46,7 +46,10 @@ void BlockRangeInformation<ProgramCounterType>::ErasePages(P first, P last, IR::
         if (page != skip_page) {
             if (const typename tsl::robin_map<P, std::vector<Range>>::iterator it = page_buckets.find(page); it != page_buckets.end()) {
                 std::vector<Range>& bucket = it.value();
-                std::erase_if(bucket, [&](const Range& entry) { return entry.location == location; });
+                // A descriptor may also have an independent registration in this bucket.
+                std::erase_if(bucket, [&](const Range& entry) {
+                    return entry.location == location && entry.first == first && entry.last == last;
+                });
                 if (bucket.empty()) {
                     page_buckets.erase(it);
                 }

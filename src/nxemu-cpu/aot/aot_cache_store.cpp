@@ -445,7 +445,11 @@ uint32_t DetectHostIsaFlags() {
         if (regs[1] & (1 << 3)) flags |= IsaBmi1;
         if (regs[1] & (1 << 8)) flags |= IsaBmi2;
         if ((flags & IsaAvx) && (regs[2] & (1 << 8))) flags |= IsaGfni;
-        if ((xcr0 & 0xE6) == 0xE6 && (regs[1] & (1 << 16))) flags |= IsaAvx512F;
+        if ((flags & IsaAvx) && (xcr0 & 0xE6) == 0xE6 && (regs[1] & (1 << 16))) {
+            flags |= IsaAvx512F;
+            if (regs[1] & (1u << 17)) flags |= IsaAvx512DQ;
+            if (regs[1] & (1u << 31)) flags |= IsaAvx512VL;
+        }
     }
     cpuid(static_cast<int>(0x80000000u), 0);
     if (static_cast<uint32_t>(regs[0]) >= 0x80000001u) {

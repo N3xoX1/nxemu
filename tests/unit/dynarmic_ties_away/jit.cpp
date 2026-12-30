@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <limits>
 #include <vector>
+#include <xmmintrin.h>
 
 namespace {
 
@@ -25,6 +26,15 @@ void Require(bool ok, const char* message) {
 struct A64Env final : Dynarmic::A64::UserCallbacks {
     Dynarmic::A64::Jit* jit{};
     std::vector<std::uint32_t> code;
+
+    unsigned compiled = 0;
+    void OnCompilation(bool begin) override {
+        if (!begin) {
+            ++compiled;
+            // Deliberately leave a host precision flag on the dispatcher miss.
+            _mm_setcsr(_mm_getcsr() | _MM_EXCEPT_INEXACT);
+        }
+    }
 
     std::optional<std::uint32_t> MemoryReadCode(Dynarmic::A64::VAddr vaddr) override {
         const size_t idx = static_cast<size_t>(vaddr / 4);
@@ -50,6 +60,24 @@ struct A64Env final : Dynarmic::A64::UserCallbacks {
     void MemoryWrite64(Dynarmic::A64::VAddr, std::uint64_t) override { std::abort(); }
     void MemoryWrite128(Dynarmic::A64::VAddr, Dynarmic::A64::Vector) override { std::abort(); }
 };
+
+// A branch to a cold target can call the compiler while guest MXCSR is live.
+void TestCompilationPreservesFpsr() {
+    A64Env env;
+    env.code = {0xd61f0020, 0xd4000001}; // BR X1, then SVC #0
+    Dynarmic::A64::UserConfig config{};
+    config.callbacks = &env;
+    config.enable_cycle_counting = false;
+    config.notify_compilation = true;
+    Dynarmic::A64::Jit jit{config};
+    env.jit = &jit;
+    jit.SetPC(0);
+    jit.SetRegister(1, 4);
+    jit.SetFpsr(2);
+    jit.Run();
+    Require(env.compiled >= 2, "expected a cold indirect target");
+    Require(jit.GetFpsr() == 2, "host compilation changed guest FPSR");
+}
 
 struct A32Env final : Dynarmic::A32::UserCallbacks {
     Dynarmic::A32::Jit* jit{};
@@ -232,6 +260,7 @@ void TestA64VectorFrinta() {
 }  // namespace
 
 int main() {
+    TestCompilationPreservesFpsr();
     TestScalarFallbackUnderRegisterPressure();
     TestA32VectorVrintaSubnormalSetsIdc();
     TestA64VectorFrinta();

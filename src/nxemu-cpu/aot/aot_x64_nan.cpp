@@ -910,12 +910,13 @@ void OwnCompiler::EmitNanLanesThunk(bool wide) {
 void OwnCompiler::EmitNanFmaThunk() {
     c.align(16);
     c.L(nan_fma_thunk);
-    const int sub_sz = zero_frame ? kColdSubZero : kColdSubFramed;
+    const int sub_sz = ColdSub();
     c.sub(rsp, sub_sz);
     for (int k = 0; k < 7; ++k) {
         c.mov(qword[rsp + kGprSave + 8 * k], R(kVolatileGpr[k]));
     }
     c.vmovups(ptr[rsp + kXmmSave + 16 * 5], xmm5);
+    SaveEvexPins();
     c.vmovups(ptr[rsp + kNanBuf + 0], xmm0);
     c.vmovups(ptr[rsp + kNanBuf + 16], xmm1);
     c.vmovups(ptr[rsp + kNanBuf + 32], xmm2);
@@ -928,6 +929,7 @@ void OwnCompiler::EmitNanFmaThunk() {
     c.call(qword[r15 + kStNan]);
     c.vmovups(xmm2, ptr[rsp + kNanBuf + 48]);
     c.vmovups(xmm5, ptr[rsp + kXmmSave + 16 * 5]);
+    RestoreEvexPins();
     for (int k = 0; k < 7; ++k) {
         c.mov(R(kVolatileGpr[k]), qword[rsp + kGprSave + 8 * k]);
     }

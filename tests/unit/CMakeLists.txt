@@ -160,13 +160,6 @@ if(ARCHITECTURE_x86_64)
     if(TARGET zstd::zstd)
         list(APPEND _cpu_x64_libs zstd::zstd)
     endif()
-    # Exercise the JIT objects shipped in the CPU module, including its Release flags.
-    add_executable(test_dynarmic_regalloc dynarmic_regalloc/jit.cpp
-        $<TARGET_OBJECTS:nxemu-cpu>)
-    target_include_directories(test_dynarmic_regalloc PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
-    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common module_common fmt merry::mcl ${_cpu_x64_libs})
-    nxemu_unit_test(test_dynarmic_regalloc LINUX)
-
     add_executable(test_dynarmic_ties_away dynarmic_ties_away/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_ties_away PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
@@ -206,6 +199,13 @@ if(ARCHITECTURE_x86_64)
 endif()
 
 if(ARCHITECTURE_x86_64 OR ARCHITECTURE_arm64)
+    # Exercise the JIT objects shipped in the CPU module, including its Release flags.
+    add_executable(test_dynarmic_regalloc dynarmic_regalloc/jit.cpp
+        $<TARGET_OBJECTS:nxemu-cpu>)
+    target_include_directories(test_dynarmic_regalloc PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_dynarmic_regalloc PRIVATE common yuzu_common module_common fmt merry::mcl ${_cpu_x64_libs})
+    nxemu_unit_test(test_dynarmic_regalloc LINUX)
+
     add_executable(test_dynarmic_side_exits dynarmic_side_exits/jit.cpp
         $<TARGET_OBJECTS:nxemu-cpu>)
     target_include_directories(test_dynarmic_side_exits PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
