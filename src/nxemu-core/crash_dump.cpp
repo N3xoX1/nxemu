@@ -76,6 +76,7 @@ void MakeRoom(const std::filesystem::path& directory) {
 
 #ifdef _WIN32
 constexpr DWORD WriteTimeoutMs = 30000;
+constexpr size_t ExtendedRegistersRoom = 64 * 1024;
 
 using MiniDumpWriteDumpFn = decltype(&MiniDumpWriteDump);
 
@@ -87,7 +88,9 @@ struct DumpWriter {
     wchar_t directory[MAX_PATH] = {};
     wchar_t path[MAX_PATH] = {};
     DWORD thread_id = 0;
-    EXCEPTION_POINTERS* exception = nullptr;
+    EXCEPTION_POINTERS exception = {};
+    CONTEXT registers = {};
+    char extended_registers[ExtendedRegistersRoom] = {};
     bool written = false;
 };
 DumpWriter writer;
@@ -101,7 +104,7 @@ DWORD WINAPI WriteRequestedDump(void*) {
     const HANDLE file = CreateFileW(writer.path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                     FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file != INVALID_HANDLE_VALUE) {
-        MINIDUMP_EXCEPTION_INFORMATION information{writer.thread_id, writer.exception, FALSE};
+        MINIDUMP_EXCEPTION_INFORMATION information{writer.thread_id, &writer.exception, FALSE};
         // Stacks and what they point to, not the whole memory: that would hold the game's.
         const MINIDUMP_TYPE type = static_cast<MINIDUMP_TYPE>(
             MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules |
@@ -513,7 +516,11 @@ const wchar_t* WriteCrashDump(_EXCEPTION_POINTERS* exception) {
                    writer.directory, now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
                    now.wSecond);
         writer.thread_id = GetCurrentThreadId();
-        writer.exception = exception;
+        // Windows 10 always reads the extended registers behind these, even past the end of the stack,
+        // and then writes no dump. The copy has room behind it, but does not hold them.
+        writer.registers = *exception->ContextRecord;
+        writer.registers.ContextFlags &= ~(CONTEXT_XSTATE & ~CONTEXT_AMD64);
+        writer.exception = {exception->ExceptionRecord, &writer.registers};
         SetEvent(writer.requested);
     }
     const bool finished = WaitForSingleObject(writer.finished, WriteTimeoutMs) == WAIT_OBJECT_0;
