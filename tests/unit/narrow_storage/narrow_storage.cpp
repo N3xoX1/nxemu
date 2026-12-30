@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <set>
 #include <string>
 #include <vector>
@@ -32,7 +33,7 @@ struct Features {
 };
 
 struct Access {
-    bool u8, u16, load;
+    bool u8, u16, load, words;
 };
 
 std::vector<uint32_t> Compile(const Features& features, const Access& access) {
@@ -58,6 +59,12 @@ std::vector<uint32_t> Compile(const Features& features, const Access& access) {
         narrow(IR::Opcode::LoadStorageS16, IR::Opcode::WriteStorageS16, 12);
     }
 
+    if (access.words) {
+        const IR::Value vector = emit(IR::Opcode::LoadStorage128, {binding, ir.Imm32(16)});
+        emit(IR::Opcode::WriteStorage32, {binding, ir.Imm32(16), ir.Imm32(1)});
+        emit(IR::Opcode::WriteStorage128, {binding, ir.Imm32(32), vector});
+    }
+
     IR::Program program{};
     program.stage = Shader::Stage::Compute;
     program.workgroup_size = {1, 1, 1};
@@ -70,6 +77,9 @@ std::vector<uint32_t> Compile(const Features& features, const Access& access) {
     }
     if (access.u16) {
         program.info.used_storage_buffer_types |= IR::Type::U16;
+    }
+    if (access.words) {
+        program.info.used_storage_buffer_types |= IR::Type::U32 | IR::Type::U32x4;
     }
     program.info.storage_buffers_descriptors.push_back({
         .cbuf_index = 0,
@@ -91,6 +101,38 @@ std::vector<uint32_t> Compile(const Features& features, const Access& access) {
     Shader::RuntimeInfo runtime{};
     Shader::Backend::Bindings bindings{};
     return Shader::Backend::SPIRV::EmitSPIRV(profile, runtime, program, bindings);
+}
+
+// A written buffer that is declared once per type must be Aliased: a driver may otherwise assume that
+// a write through one type does not change what the others read (Pokemon Legends Z-A on AMD). A
+// buffer declared once must not, as it can cost speed.
+std::string InspectAliases(const std::vector<uint32_t>& words) {
+    std::map<uint32_t, uint32_t> bindings;
+    std::set<uint32_t> aliased, storage;
+    for (size_t i = 5; i < words.size(); i += words[i] >> 16) {
+        const auto op = static_cast<spv::Op>(words[i] & 0xffff);
+        const uint32_t* const w = words.data() + i;
+        if (op == spv::Op::OpDecorate && static_cast<spv::Decoration>(w[2]) == spv::Decoration::Binding) {
+            bindings[w[1]] = w[3];
+        } else if (op == spv::Op::OpDecorate &&
+                   static_cast<spv::Decoration>(w[2]) == spv::Decoration::Aliased) {
+            aliased.insert(w[1]);
+        } else if (op == spv::Op::OpVariable &&
+                   static_cast<spv::StorageClass>(w[3]) == spv::StorageClass::StorageBuffer) {
+            storage.insert(w[2]);
+        }
+    }
+    for (const uint32_t variable : storage) {
+        size_t sharing = 0;
+        for (const uint32_t other : storage) {
+            sharing += bindings[other] == bindings[variable] ? 1 : 0;
+        }
+        if (aliased.contains(variable) != (sharing > 1)) {
+            return sharing > 1 ? "a binding with several types is not Aliased"
+                               : "a binding with one type is Aliased";
+        }
+    }
+    return {};
 }
 
 // Checks the ids that the narrow storage paths can leave undefined.
@@ -168,9 +210,9 @@ int main() {
     for (uint32_t bits = 0; bits < 32; ++bits) {
         const Features features{(bits & 1) != 0, (bits & 2) != 0, (bits & 4) != 0,
                                 (bits & 8) != 0, (bits & 16) != 0};
-        for (uint32_t access_bits = 1; access_bits < 8; ++access_bits) {
+        for (uint32_t access_bits = 1; access_bits < 16; ++access_bits) {
             const Access access{(access_bits & 1) != 0, (access_bits & 2) != 0,
-                                (access_bits & 4) != 0};
+                                (access_bits & 4) != 0, (access_bits & 8) != 0};
             const bool native8 = features.int8 && features.storage8 && features.aliasing;
             const bool native16 = features.int16 && features.storage16 && features.aliasing;
             const std::string name = "narrow_storage_f" + std::to_string(bits) + "_a" +
@@ -180,6 +222,9 @@ int main() {
             try {
                 const std::vector<uint32_t> words = Compile(features, access);
                 error = Inspect(words, has_narrow_types);
+                if (error.empty()) {
+                    error = InspectAliases(words);
+                }
                 if (error.empty() && !Validate(words, name)) {
                     error = "spirv-val rejected the module";
                 }
