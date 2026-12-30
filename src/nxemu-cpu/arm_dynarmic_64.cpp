@@ -781,7 +781,7 @@ aot_entry:
                 {
                     // The GPU may publish its map between the two reads: a count without its map would
                     // send compiled code to a null bitmap. Both maps or neither, each within its own size.
-                    auto & mem = m_process.GetMemory();
+                    IMemory& mem = m_process.GetMemory();
                     uint64_t read_pages = 0, write_pages = 0;
                     const uint64_t * read_bits = mem.GpuHeldPages(false, read_pages);
                     const uint64_t * write_bits = mem.GpuHeldPages(true, write_pages);

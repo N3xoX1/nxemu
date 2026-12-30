@@ -286,7 +286,7 @@ static void EmitGetElement(oaknut::CodeGenerator&, EmitContext& ctx, IR::Inst* i
         // Move() the entire FPR slot (including any still-live 128-bit source vector) into a GPR.
         constexpr IR::Opcode write_op =
             size == 32 ? IR::Opcode::A64WriteMemory32 : IR::Opcode::A64WriteMemory64;
-        const auto next = std::next(IR::Block::iterator{*inst});
+        const IR::Block::iterator next = std::next(IR::Block::iterator{*inst});
         if (index == 0 && inst->UseCount() == 1 && next != ctx.block.end() &&
             next->GetOpcode() == write_op && !next->GetArg(2).IsImmediate() &&
             next->GetArg(2).GetInst() == inst && args[0].IsInFpr()) {

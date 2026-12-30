@@ -649,8 +649,8 @@ void A64AddressSpace::EmitPrelude() {
         code.BR(X0);
 
         const auto fn = [](A64AddressSpace& self, A64JitState& context, StackLayout& stack_layout) -> CodePtr {
-            const auto location = context.GetLocationDescriptor();
-            const auto target = self.GetOrEmitWhileRunning(location, stack_layout);
+            const IR::LocationDescriptor location = context.GetLocationDescriptor();
+            const CodePtr target = self.GetOrEmitWhileRunning(location, stack_layout);
             if (self.dispatch) {
                 self.DispatchSlot(location.Value()) = {location.Value(), target};
             }

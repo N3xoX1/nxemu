@@ -37,7 +37,7 @@ protected:
     }
     void InvalidateDispatchEntry(IR::LocationDescriptor location) override {
         if (!dispatch) return;
-        auto& entry = DispatchSlot(location.Value());
+        DispatchEntry& entry = DispatchSlot(location.Value());
         if (entry.tag == location.Value()) {
             entry = {};
         }

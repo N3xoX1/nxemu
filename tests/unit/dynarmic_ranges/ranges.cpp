@@ -30,11 +30,11 @@ void Check() {
         index.AddRange(span, LocationDescriptor{id});
     };
     const auto verify = [&](const icl::interval_set<PC>& invalidation) {
-        const auto actual = index.InvalidateRanges(invalidation);
+        const tsl::robin_set<LocationDescriptor> actual = index.InvalidateRanges(invalidation);
         tsl::robin_set<LocationDescriptor> expected;
         // Upstream removes intersecting ranges from every page on invalidation.
         std::erase_if(records, [&](const Record& record) {
-            for (const auto& range : invalidation) {
+            for (const Interval& range : invalidation) {
                 if (!icl::is_empty(record.span) && icl::first(range) <= icl::last(record.span) &&
                     icl::first(record.span) <= icl::last(range)) {
                     expected.insert(record.location);
@@ -45,7 +45,7 @@ void Check() {
         });
         if (actual != expected) {
             std::fprintf(stderr, "Invalidation mismatch for %zu-bit PC\n", sizeof(PC) * 8);
-            for (const auto& range : invalidation) {
+            for (const Interval& range : invalidation) {
                 std::fprintf(stderr, "Range %llu to %llu\n",
                              static_cast<unsigned long long>(icl::first(range)),
                              static_cast<unsigned long long>(icl::last(range)));
@@ -97,17 +97,17 @@ void Measure(unsigned stride, unsigned length, bool shuffle) {
         std::shuffle(starts.begin(), starts.end(), std::mt19937{121});
     }
     BlockRangeInformation<u64> index;
-    const auto begin = Clock::now();
-    for (const auto i : starts) {
+    const Clock::time_point begin = Clock::now();
+    for (const u64 i : starts) {
         const u64 start = i * stride;
         index.AddRange(Interval::closed(start, start + length - 1), LocationDescriptor{start});
     }
-    const auto added = Clock::now();
+    const Clock::time_point added = Clock::now();
     size_t matches = 0;
-    for (const auto i : starts) {
+    for (const u64 i : starts) {
         matches += index.InvalidateRanges(icl::interval_set<u64>{Interval::closed(i * stride, i * stride + 3)}).size();
     }
-    const auto end = Clock::now();
+    const Clock::time_point end = Clock::now();
     std::printf("stride %4u, length %3u, shuffle %d, add %.2f ns, query %.2f ns, total %zu\n",
                 stride, length, shuffle, std::chrono::duration<double, std::nano>(added - begin).count() / count,
                 std::chrono::duration<double, std::nano>(end - added).count() / count, matches);

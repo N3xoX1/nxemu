@@ -109,7 +109,7 @@ void TestRoundTripAndMismatch() {
     evex.host_isa_flags |= IsaAvx512DQ | IsaAvx512VL;
     std::vector<uint8_t> evex_blob;
     assert(SerializeModule(evex, key, orig, evex_blob));
-    for (const auto missing : {IsaAvx512DQ, IsaAvx512VL}) {
+    for (const HostIsaFlags missing : {IsaAvx512DQ, IsaAvx512VL}) {
         AotCacheConfig partial = evex;
         partial.host_isa_flags &= ~missing;
         assert(!DeserializeModule(evex_blob.data(), evex_blob.size(), partial, key, loaded, &stats));

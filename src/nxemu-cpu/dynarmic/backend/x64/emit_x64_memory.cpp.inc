@@ -276,7 +276,7 @@ void AxxEmitX64::EmitMemoryWrite(AxxEmitContext& ctx, IR::Inst* inst) {
         disp.reset();
     }
 
-    const auto write_callback = write_fallbacks[std::make_tuple(ordered, bitsize, vaddr.getIdx(), value_idx)];
+    void (*const write_callback)() = write_fallbacks[std::make_tuple(ordered, bitsize, vaddr.getIdx(), value_idx)];
 
     std::optional<Xbyak::Reg64> track_page, track_map;
     if (fastmem_marker && conf.write_track_map && !ctx.write_track_skip.contains(inst)) {
@@ -319,7 +319,7 @@ void AxxEmitX64::EmitMemoryWrite(AxxEmitContext& ctx, IR::Inst* inst) {
         }
 
         ctx.deferred_emits.emplace_back([=, this, &ctx] {
-            auto wrapped_fn = write_callback;
+            void (*wrapped_fn)() = write_callback;
             if (from_xmm) {
                 wrapped_fn = code.getCurr<void (*)()>();
                 if constexpr (bitsize == 32) {

@@ -724,7 +724,7 @@ void EmitX64::EmitFPVectorEqual16(EmitContext& ctx, IR::Inst* inst) {
 
     if (code.HasHostFeature(HostFeature::F16C | HostFeature::AVX) && !ctx.FPCR(fpcr_controlled).AHP() && !ctx.FPCR(fpcr_controlled).FZ16()) {
         // The fallback below counts the arguments itself: counting them twice breaks the allocator.
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm a = ctx.reg_alloc.UseXmm(args[0]);
         const Xbyak::Xmm b = ctx.reg_alloc.UseXmm(args[1]);
         const Xbyak::Xmm lo_a = ctx.reg_alloc.ScratchXmm();

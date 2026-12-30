@@ -42,14 +42,14 @@ struct Environment final : UserCallbacks {
     std::vector<std::pair<VAddr, std::uint64_t>> writes;
     Jit* jit{};
     void Put(VAddr pc, std::initializer_list<std::uint32_t> ops) {
-        for (auto op : ops) {
+        for (std::uint32_t op : ops) {
             code[pc] = op;
             pc += 4;
         }
     }
     void Loop(VAddr pc, std::initializer_list<std::uint32_t> body) {
         Put(pc, body);
-        const auto n = static_cast<std::uint32_t>(body.size() + 1);
+        const std::uint32_t n = static_cast<std::uint32_t>(body.size() + 1);
         Put(pc + body.size() * 4, {Sub, 0xb5000000U | ((-n & 0x7ffff) << 5), Svc}); // cbnz x0,pc
     }
     std::optional<std::uint32_t> MemoryReadCode(VAddr addr) override {
@@ -78,7 +78,7 @@ struct Environment final : UserCallbacks {
     void MemoryWrite128(VAddr, Vector) override { std::abort(); }
 
     void Run(VAddr pc, size_t count) {
-        const auto previous = stops;
+        const size_t previous = stops;
         jit->SetPC(pc);
         jit->SetRegister(0, count);
         jit->ClearHalt(CpuHaltReason::SupervisorCall);
@@ -90,8 +90,8 @@ struct Environment final : UserCallbacks {
         Run(pc, 4);
         const size_t initial = compilations;
         std::array<double, 9> ns{};
-        for (auto& sample : ns) {
-            const auto start = steady_clock::now();
+        for (double& sample : ns) {
+            const steady_clock::time_point start = steady_clock::now();
             Run(pc, count);
             sample = duration<double, std::nano>(steady_clock::now() - start).count() / count;
         }
@@ -220,11 +220,11 @@ void Test(bool benchmark, bool dump, bool limit_neon) {
     jit.SetRegister(1, 0x5000);
     e.Run(0x4000, 100);
     if (benchmark) e.Measure("call-return", 0x4000);
-    for (auto fpcr : {0x400000, 0x800000, 0}) {
+    for (int fpcr : {0x400000, 0x800000, 0}) {
         jit.SetRegister(3, fpcr);
         e.Run(0x6000, 0);
         Check(jit.GetRegister(4) == static_cast<unsigned>(fpcr), "FPCR change");
-        const auto initial = e.compilations;
+        const size_t initial = e.compilations;
         e.Run(0x4000, 5);
         Check((e.compilations != initial) == (fpcr != 0), "FPCR dispatch key");
     }
@@ -272,7 +272,7 @@ void Test(bool benchmark, bool dump, bool limit_neon) {
         Words input{0, 1U << (i % 32), (1U << (i % 32)) - 1, static_cast<std::uint32_t>(rng())};
         jit.SetVector(1, std::bit_cast<Vector>(input));
         e.Run(0xb000, 0);
-        for (auto& x : input) x = std::countl_zero(x);
+        for (std::uint32_t& x : input) x = std::countl_zero(x);
         Check(jit.GetVector(0) == std::bit_cast<Vector>(input), "CLZ");
     }
     Check(jit.GetFpsr() == 0, "integer CLZ changed FPSR");
@@ -318,7 +318,7 @@ void Test(bool benchmark, bool dump, bool limit_neon) {
             // The final store in the group takes the slow path. Its return
             // must still mark the preceding in-range store on the last page.
             checked.writes.clear();
-            const auto end = checked.memory.size();
+            const size_t end = checked.memory.size();
             other.SetRegister(1, end - 24);
             checked.Run(0x1000, 0);
             Check(!std::memcmp(checked.memory.data() + end - 8, d3.data(), 8), "last direct store");
@@ -329,7 +329,7 @@ void Test(bool benchmark, bool dump, bool limit_neon) {
     }
     if (dump) {
         for (VAddr pc : {0x8000, 0x9000, 0xa000, 0x10000, 0x15000, 0x18000}) e.Run(pc, 2);
-        for (const auto& line : jit.Disassemble()) std::puts(line.c_str());
+        for (const std::string& line : jit.Disassemble()) std::puts(line.c_str());
     }
 }
 } // namespace

@@ -440,7 +440,7 @@ void A64EmitX64::PlanWriteTracking(A64EmitContext& ctx) const {
         const IR::Opcode op = inst.GetOpcode();
         if (const s64 bytes = PlainWriteBytes(op); bytes != 0) {
             const auto [write_base, offset] = SplitAddress(inst.GetArg(1));
-            const auto acc = inst.GetArg(3).GetAccType();
+            const IR::AccType acc = inst.GetArg(3).GetAccType();
             const bool plain = acc == IR::AccType::NORMAL || acc == IR::AccType::VEC ||
                                acc == IR::AccType::STREAM || acc == IR::AccType::VECSTREAM;
             if (!plain || write_base == nullptr || !ShouldFastmem(ctx, &inst)) {

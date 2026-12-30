@@ -152,14 +152,14 @@ size_t HostLocInfo::GetMaxBitWidth() const {
 }
 
 void HostLocInfo::RetireValues() {
-    for (auto* value : values) {
+    for (IR::Inst* value : values) {
         value->RetireHostLocation();
     }
     values.clear();
 }
 
 void HostLocInfo::Relocate(HostLoc loc) {
-    for (auto* value : values) {
+    for (IR::Inst* value : values) {
         value->SetHostLocation(static_cast<int>(loc));
     }
 }

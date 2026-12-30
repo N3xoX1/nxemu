@@ -122,7 +122,7 @@ void HostLocInfo::UpdateUses() {
     uses_this_inst = 0;
 
     if (accumulated_uses == expected_uses) {
-        for (const auto* value : values) {
+        for (const IR::Inst* value : values) {
             value->RetireHostLocation();
         }
         values.clear();
@@ -203,7 +203,7 @@ void RegAlloc::DefineAsExisting(IR::Inst* inst, Argument& arg) {
     }
 
     const HostLoc location = *ValueLocation(arg.value.GetInst());
-    auto& info = ValueInfo(location);
+    HostLocInfo& info = ValueInfo(location);
     Bind(inst, location);
     info.values.push_back(inst);
     info.expected_uses += inst->UseCount();
@@ -212,7 +212,7 @@ void RegAlloc::DefineAsExisting(IR::Inst* inst, Argument& arg) {
 void RegAlloc::DefineAsRegister(IR::Inst* inst, oaknut::Reg reg) {
     ASSERT(!ValueLocation(inst));
     const HostLoc location{reg.is_vector() ? HostLoc::Kind::Fpr : HostLoc::Kind::Gpr, reg.index()};
-    auto& info = ValueInfo(location);
+    HostLocInfo& info = ValueInfo(location);
     Bind(inst, location);
     ASSERT(info.IsCompletelyEmpty());
     info.values.push_back(inst);
@@ -230,9 +230,9 @@ void RegAlloc::Bind(const IR::Inst* value, HostLoc location) {
 }
 
 void RegAlloc::Move(HostLocInfo& source, HostLoc destination) {
-    auto& target = ValueInfo(destination);
+    HostLocInfo& target = ValueInfo(destination);
     target = std::exchange(source, {});
-    for (const auto* value : target.values) {
+    for (const IR::Inst* value : target.values) {
         Bind(value, destination);
     }
 }
@@ -454,7 +454,7 @@ int RegAlloc::AllocateRegister(const std::array<HostLocInfo, 32>& regs, const st
 
     std::array<int, 32> candidates;
     ASSERT(order.size() <= candidates.size());
-    const auto end = std::copy_if(order.begin(), order.end(), candidates.begin(),
+    const std::array<int, 32>::iterator end = std::copy_if(order.begin(), order.end(), candidates.begin(),
                                   [&](int i) { return regs[i].MaybeAllocatable(); });
     ASSERT(end != candidates.begin());
 
@@ -488,7 +488,10 @@ void RegAlloc::ReadWriteFlags(Argument& read, IR::Inst* write) {
     ASSERT(current_location);
 
     if (current_location->kind == HostLoc::Kind::Flags) {
-        if (!flags.IsOneRemainingUse()) {
+        if (flags.IsOneRemainingUse()) {
+            // This read is the last one, so the flags are free for the value written below.
+            flags.UpdateUses();
+        } else {
             SpillFlags();
         }
     } else if (current_location->kind == HostLoc::Kind::Gpr) {
@@ -585,8 +588,8 @@ std::optional<HostLoc> RegAlloc::ValueLocation(const IR::Inst* value) {
     const int slot = value->GetHostLocation();
 #ifndef NDEBUG
     for (int i = 0; i < HostLoc::SpillBase + static_cast<int>(SpillCount); ++i) {
-        const auto location = HostLoc::FromSlot(i);
-        const auto& info = ValueInfo(location);
+        const HostLoc location = HostLoc::FromSlot(i);
+        const HostLocInfo& info = ValueInfo(location);
         ASSERT(info.Contains(value) == (slot == i));
     }
 #endif
@@ -611,7 +614,7 @@ HostLocInfo& RegAlloc::ValueInfo(HostLoc host_loc) {
 }
 
 HostLocInfo& RegAlloc::ValueInfo(const IR::Inst* value) {
-    const auto location = ValueLocation(value);
+    const std::optional<HostLoc> location = ValueLocation(value);
     ASSERT(location);
     return ValueInfo(*location);
 }

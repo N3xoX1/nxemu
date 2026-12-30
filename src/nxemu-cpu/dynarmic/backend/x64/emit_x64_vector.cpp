@@ -275,7 +275,7 @@ void EmitX64::EmitVectorGetElement64(EmitContext& ctx, IR::Inst* inst) {
     if (index == 0) {
         // A store consumes only the low lane. Keep the original XMM as
         // the source rather than extracting to a GPR and storing from there.
-        const auto next = std::next(IR::Block::iterator{*inst});
+        const IR::Block::iterator next = std::next(IR::Block::iterator{*inst});
         if (!BaselineLoadsAndImmediates() && inst->UseCount() == 1 && next != ctx.block.end() &&
             next->GetOpcode() == IR::Opcode::A64WriteMemory64 && !next->GetArg(2).IsImmediate() &&
             next->GetArg(2).GetInst() == inst && args[0].IsInXmm()) {
@@ -639,7 +639,7 @@ static constexpr T VShift(T x, T y) {
 
 void EmitX64::EmitVectorArithmeticVShift8(EmitContext& ctx, IR::Inst* inst) {
     if (UseNeonAVX512(code, HostFeature::AVX512BW)) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm src = ctx.reg_alloc.UseScratchXmm(args[0]);
         const Xbyak::Xmm shift = ctx.reg_alloc.UseScratchXmm(args[1]);
         const Xbyak::Xmm t0 = ctx.reg_alloc.ScratchXmm();
@@ -672,7 +672,7 @@ void EmitX64::EmitVectorArithmeticVShift8(EmitContext& ctx, IR::Inst* inst) {
     }
 
     if (code.HasHostFeature(HostFeature::AVX2)) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm src = ctx.reg_alloc.UseScratchXmm(args[0]);
         const Xbyak::Xmm shift = ctx.reg_alloc.UseScratchXmm(args[1]);
         const Xbyak::Xmm t0 = ctx.reg_alloc.ScratchXmm();
@@ -753,7 +753,7 @@ void EmitX64::EmitVectorArithmeticVShift16(EmitContext& ctx, IR::Inst* inst) {
     }
 
     if (code.HasHostFeature(HostFeature::AVX2)) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
 
         const Xbyak::Xmm result = ctx.reg_alloc.UseScratchXmm(args[0]);
         const Xbyak::Xmm left_shift = ctx.reg_alloc.UseScratchXmm(args[1]);
@@ -857,7 +857,7 @@ void EmitX64::EmitVectorArithmeticVShift64(EmitContext& ctx, IR::Inst* inst) {
     }
 
     if (code.HasHostFeature(HostFeature::AVX2)) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
 
         const Xbyak::Xmm result = ctx.reg_alloc.UseScratchXmm(args[0]);
         const Xbyak::Xmm left_shift = ctx.reg_alloc.UseScratchXmm(args[1]);
@@ -1289,10 +1289,10 @@ void EmitX64::EmitVectorCountLeadingZeros32(EmitContext& ctx, IR::Inst* inst) {
     // Split each lane so both CVTDQ2PS conversions are exact for every
     // rounding mode and cannot set the guest inexact flag. The larger biased
     // exponent gives the top set bit. Clamp to 126 for the all-zero case.
-    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
-    const auto lo = ctx.reg_alloc.UseScratchXmm(args[0]);
-    const auto hi = ctx.reg_alloc.ScratchXmm();
-    const auto result = ctx.reg_alloc.ScratchXmm();
+    RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
+    const Xbyak::Xmm lo = ctx.reg_alloc.UseScratchXmm(args[0]);
+    const Xbyak::Xmm hi = ctx.reg_alloc.ScratchXmm();
+    const Xbyak::Xmm result = ctx.reg_alloc.ScratchXmm();
     code.movdqa(hi, lo);
     code.psrld(hi, 16);
     code.pand(lo, code.BConst<32>(xword, 0xffff));
@@ -2094,7 +2094,7 @@ void EmitX64::EmitVectorLogicalVShift8(EmitContext& ctx, IR::Inst* inst) {
     }
 
     if (UseNeonAVX512(code, HostFeature::AVX512BW)) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm src = ctx.reg_alloc.UseScratchXmm(args[0]);
         const Xbyak::Xmm shift = ctx.reg_alloc.UseScratchXmm(args[1]);
         const Xbyak::Xmm t0 = ctx.reg_alloc.ScratchXmm();
@@ -2125,7 +2125,7 @@ void EmitX64::EmitVectorLogicalVShift8(EmitContext& ctx, IR::Inst* inst) {
     }
 
     if (code.HasHostFeature(HostFeature::AVX2)) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm src = ctx.reg_alloc.UseScratchXmm(args[0]);
         const Xbyak::Xmm shift = ctx.reg_alloc.UseScratchXmm(args[1]);
         const Xbyak::Xmm t0 = ctx.reg_alloc.ScratchXmm();
@@ -2197,7 +2197,7 @@ void EmitX64::EmitVectorLogicalVShift16(EmitContext& ctx, IR::Inst* inst) {
     }
 
     if (code.HasHostFeature(HostFeature::AVX2)) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
 
         const Xbyak::Xmm result = ctx.reg_alloc.UseScratchXmm(args[0]);
         const Xbyak::Xmm left_shift = ctx.reg_alloc.UseScratchXmm(args[1]);
@@ -2360,7 +2360,7 @@ void EmitX64::EmitVectorMaxS64(EmitContext& ctx, IR::Inst* inst) {
     }
 
     if (code.HasHostFeature(HostFeature::SSE42)) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
 
         const Xbyak::Xmm x = ctx.reg_alloc.UseScratchXmm(args[0]);
         const Xbyak::Xmm y = ctx.reg_alloc.UseXmm(args[1]);
@@ -2450,7 +2450,7 @@ void EmitX64::EmitVectorMaxU64(EmitContext& ctx, IR::Inst* inst) {
     }
 
     if (code.HasHostFeature(HostFeature::SSE42)) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
 
         const Xbyak::Xmm x = ctx.reg_alloc.UseScratchXmm(args[0]);
         const Xbyak::Xmm y = ctx.reg_alloc.UseXmm(args[1]);
@@ -2539,7 +2539,7 @@ void EmitX64::EmitVectorMinS64(EmitContext& ctx, IR::Inst* inst) {
     }
 
     if (code.HasHostFeature(HostFeature::SSE42)) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
 
         const Xbyak::Xmm x = ctx.reg_alloc.UseXmm(args[0]);
         const Xbyak::Xmm y = ctx.reg_alloc.UseScratchXmm(args[1]);
@@ -2634,7 +2634,7 @@ void EmitX64::EmitVectorMinU64(EmitContext& ctx, IR::Inst* inst) {
     }
 
     if (code.HasHostFeature(HostFeature::SSE42)) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
 
         const Xbyak::Xmm x = ctx.reg_alloc.UseXmm(args[0]);
         const Xbyak::Xmm y = ctx.reg_alloc.UseScratchXmm(args[1]);
@@ -3649,7 +3649,7 @@ static D PolynomialMultiply(T lhs, T rhs) {
 void EmitX64::EmitVectorPolynomialMultiply8(EmitContext& ctx, IR::Inst* inst) {
     if (code.HasHostFeature(HostFeature::AVX)) {
         // Branchless unrolled Horner evaluation of GF(2)[x] mod x^8 using pure VEX ops.
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm xmm_a = ctx.reg_alloc.UseXmm(args[0]);
         const Xbyak::Xmm xmm_b = ctx.reg_alloc.UseScratchXmm(args[1]);
         const Xbyak::Xmm result = ctx.reg_alloc.ScratchXmm();
@@ -3710,7 +3710,7 @@ void EmitX64::EmitVectorPolynomialMultiply8(EmitContext& ctx, IR::Inst* inst) {
 void EmitX64::EmitVectorPolynomialMultiplyLong8(EmitContext& ctx, IR::Inst* inst) {
     if (code.HasHostFeature(HostFeature::AVX)) {
         // Branchless unrolled Horner evaluation of 8 x (u8 * u8 -> u16) over GF(2)[x].
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm xmm_a = ctx.reg_alloc.UseScratchXmm(args[0]);
         const Xbyak::Xmm xmm_b = ctx.reg_alloc.UseScratchXmm(args[1]);
         const Xbyak::Xmm result = ctx.reg_alloc.ScratchXmm();
@@ -4302,11 +4302,11 @@ static void EmitVectorRoundedShift(BlockOfCode& code, EmitContext& ctx, IR::Inst
         return;
     }
 
-    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
-    const auto data = ctx.reg_alloc.UseScratchXmm(args[0]);
-    const auto count = ctx.reg_alloc.UseScratchXmm(args[1]);
-    const auto left = ctx.reg_alloc.ScratchXmm();
-    const auto mask = ctx.reg_alloc.ScratchXmm();
+    RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
+    const Xbyak::Xmm data = ctx.reg_alloc.UseScratchXmm(args[0]);
+    const Xbyak::Xmm count = ctx.reg_alloc.UseScratchXmm(args[1]);
+    const Xbyak::Xmm left = ctx.reg_alloc.ScratchXmm();
+    const Xbyak::Xmm mask = ctx.reg_alloc.ScratchXmm();
     if constexpr (bits == 8) {
         if (word_shifts) {
             // Widen all 16 bytes, then truncate (not saturate) the shifted words.
@@ -4323,9 +4323,9 @@ static void EmitVectorRoundedShift(BlockOfCode& code, EmitContext& ctx, IR::Inst
             code.vzeroupper();
         } else {
             // Pure AVX2: widen low and high 8 bytes into 8x32-bit YMM lanes and pack back.
-            const auto hi_data = ctx.reg_alloc.ScratchXmm();
-            const auto hi_count = ctx.reg_alloc.ScratchXmm();
-            const auto lo_pack = ctx.reg_alloc.ScratchXmm();
+            const Xbyak::Xmm hi_data = ctx.reg_alloc.ScratchXmm();
+            const Xbyak::Xmm hi_count = ctx.reg_alloc.ScratchXmm();
+            const Xbyak::Xmm lo_pack = ctx.reg_alloc.ScratchXmm();
             const Xbyak::Ymm y_lo_data{lo_pack.getIdx()};
             const Xbyak::Ymm y_hi_data{hi_data.getIdx()};
             const Xbyak::Ymm y_count{hi_count.getIdx()};
@@ -4367,8 +4367,8 @@ static void EmitVectorRoundedShift(BlockOfCode& code, EmitContext& ctx, IR::Inst
         } else {
             // AVX2 variable shifts operate on dwords. Process odd and even
             // halfwords independently, then keep the low 16 bits of each.
-            const auto odd_data = ctx.reg_alloc.ScratchXmm();
-            const auto odd_count = ctx.reg_alloc.ScratchXmm();
+            const Xbyak::Xmm odd_data = ctx.reg_alloc.ScratchXmm();
+            const Xbyak::Xmm odd_count = ctx.reg_alloc.ScratchXmm();
             code.vpsrld(odd_count, count, 16);
             if constexpr (is_signed) {
                 code.vpsrad(odd_data, data, 16);
@@ -5227,7 +5227,7 @@ void EmitX64::EmitVectorSignedSaturatedNarrowToSigned32(EmitContext& ctx, IR::In
 
 void EmitX64::EmitVectorSignedSaturatedNarrowToSigned64(EmitContext& ctx, IR::Inst* inst) {
     if (!UseReferenceNeon()) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm src = ctx.reg_alloc.UseXmm(args[0]);
         const Xbyak::Xmm lo = ctx.reg_alloc.ScratchXmm();
         const Xbyak::Xmm hi = ctx.reg_alloc.ScratchXmm();
@@ -5325,7 +5325,7 @@ void EmitX64::EmitVectorSignedSaturatedNarrowToUnsigned32(EmitContext& ctx, IR::
 
 void EmitX64::EmitVectorSignedSaturatedNarrowToUnsigned64(EmitContext& ctx, IR::Inst* inst) {
     if (!UseReferenceNeon()) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm src = ctx.reg_alloc.UseXmm(args[0]);
         const Xbyak::Xmm lo = ctx.reg_alloc.ScratchXmm();
         const Xbyak::Xmm hi = ctx.reg_alloc.ScratchXmm();
@@ -5568,11 +5568,12 @@ static bool TryEmitVectorSignedSaturatedShiftLeftUnsigned(BlockOfCode& code, Emi
             return false;
         }
     }
-    auto args = ctx.reg_alloc.GetArgumentInfo(inst);
-    const u8 shift = args[1].GetImmediateU8();
+    // Before GetArgumentInfo, which the fallback calls again.
+    const u8 shift = inst->GetArg(1).GetU8();
     if (shift >= esize) {
         return false;
     }
+    RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
 
     const Xbyak::Xmm data = ctx.reg_alloc.UseXmm(args[0]);
     const Xbyak::Xmm neg = ctx.reg_alloc.ScratchXmm();
@@ -6535,7 +6536,7 @@ void EmitX64::EmitVectorUnsignedSaturatedAccumulateSigned64(EmitContext& ctx, IR
 
 void EmitX64::EmitVectorUnsignedSaturatedNarrow16(EmitContext& ctx, IR::Inst* inst) {
     if (!UseReferenceNeon() && code.HasHostFeature(HostFeature::SSE41)) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm src = ctx.reg_alloc.UseXmm(args[0]);
         const Xbyak::Xmm sat = ctx.reg_alloc.ScratchXmm();
         const Xbyak::Xmm dest = ctx.reg_alloc.ScratchXmm();
@@ -6569,7 +6570,7 @@ void EmitX64::EmitVectorUnsignedSaturatedNarrow16(EmitContext& ctx, IR::Inst* in
 
 void EmitX64::EmitVectorUnsignedSaturatedNarrow32(EmitContext& ctx, IR::Inst* inst) {
     if (!UseReferenceNeon() && code.HasHostFeature(HostFeature::SSE41)) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm src = ctx.reg_alloc.UseXmm(args[0]);
         const Xbyak::Xmm sat = ctx.reg_alloc.ScratchXmm();
         const Xbyak::Xmm dest = ctx.reg_alloc.ScratchXmm();
@@ -6603,7 +6604,7 @@ void EmitX64::EmitVectorUnsignedSaturatedNarrow32(EmitContext& ctx, IR::Inst* in
 
 void EmitX64::EmitVectorUnsignedSaturatedNarrow64(EmitContext& ctx, IR::Inst* inst) {
     if (!UseReferenceNeon()) {
-        auto args = ctx.reg_alloc.GetArgumentInfo(inst);
+        RegAlloc::ArgumentInfo args = ctx.reg_alloc.GetArgumentInfo(inst);
         const Xbyak::Xmm src = ctx.reg_alloc.UseXmm(args[0]);
         const Xbyak::Xmm dest = ctx.reg_alloc.ScratchXmm();
         const Xbyak::Xmm sat_mask = ctx.reg_alloc.ScratchXmm();

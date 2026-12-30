@@ -4384,8 +4384,8 @@ AOT_TEST_NOINLINE void TestEvexPinsAcrossCallbacks(const std::filesystem::path& 
         };
     };
     const uint64_t access_pc = kBase + 0x100, clock_pc = kBase + 0x200;
-    const auto access = program(0xFD400020u);  // ldr d0, [x1]
-    const auto clock = program(0xD53BE027u);   // mrs x7, cntpct_el0
+    const std::array<uint32_t, 8> access = program(0xFD400020u);  // ldr d0, [x1]
+    const std::array<uint32_t, 8> clock = program(0xD53BE027u);   // mrs x7, cntpct_el0
     std::memcpy(mem + access_pc, access.data(), sizeof(access));
     std::memcpy(mem + clock_pc, clock.data(), sizeof(clock));
     const auto read = [&](uint64_t pc) -> std::optional<uint32_t> {

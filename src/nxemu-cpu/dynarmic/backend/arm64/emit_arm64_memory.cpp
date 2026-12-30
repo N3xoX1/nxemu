@@ -445,8 +445,8 @@ void InlinePageTableEmitReadMemory(oaknut::CodeGenerator& code, EmitContext& ctx
 
 template<std::size_t bitsize>
 CodePtr EmitMemoryStrFpr(oaknut::CodeGenerator& code, int value_idx, oaknut::XReg Xbase, oaknut::XReg Xoffset, bool extend32 = false) {
-    const auto index_ext = extend32 ? oaknut::IndexExt::UXTW : oaknut::IndexExt::LSL;
-    const auto Roffset = extend32 ? oaknut::RReg{Xoffset.toW()} : oaknut::RReg{Xoffset};
+    const oaknut::IndexExt index_ext = extend32 ? oaknut::IndexExt::UXTW : oaknut::IndexExt::LSL;
+    const oaknut::RReg Roffset = extend32 ? oaknut::RReg{Xoffset.toW()} : oaknut::RReg{Xoffset};
     CodePtr fastmem_location = code.xptr<CodePtr>();
     if constexpr (bitsize == 32) {
         code.STR(oaknut::SReg{value_idx}, Xbase, Roffset, index_ext);
@@ -464,8 +464,8 @@ void InlinePageTableEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ct
     const bool ordered = IsOrdered(args[3].GetImmediateAccType());
     if constexpr (bitsize == 32 || bitsize == 64) {
         if (!ordered && args[2].IsInFpr()) {
-            auto Xaddr = ctx.reg_alloc.ReadX(args[1]);
-            auto Fvalue = [&] {
+            RAReg<oaknut::XReg> Xaddr = ctx.reg_alloc.ReadX(args[1]);
+            RAReg<std::conditional_t<bitsize == 32, oaknut::SReg, oaknut::DReg>> Fvalue = [&] {
                 if constexpr (bitsize == 32) {
                     return ctx.reg_alloc.ReadS(args[2]);
                 } else {
@@ -629,8 +629,8 @@ void FastmemEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::I
     const bool ordered = IsOrdered(args[3].GetImmediateAccType());
     if constexpr (bitsize == 32 || bitsize == 64) {
         if (!ordered && args[2].IsInFpr()) {
-            auto Xaddr = ctx.reg_alloc.ReadX(args[1]);
-            auto Fvalue = [&] {
+            RAReg<oaknut::XReg> Xaddr = ctx.reg_alloc.ReadX(args[1]);
+            RAReg<std::conditional_t<bitsize == 32, oaknut::SReg, oaknut::DReg>> Fvalue = [&] {
                 if constexpr (bitsize == 32) {
                     return ctx.reg_alloc.ReadS(args[2]);
                 } else {
@@ -643,7 +643,7 @@ void FastmemEmitWriteMemory(oaknut::CodeGenerator& code, EmitContext& ctx, IR::I
 
             SharedLabel fallback = GenSharedLabel(), end = GenSharedLabel();
             const auto [Xbase, Xoffset] = FastmemEmitVAddrLookup<bitsize>(code, ctx, Xaddr, fallback);
-            const auto fastmem_location = EmitMemoryStrFpr<bitsize>(code, Fvalue->index(), Xbase, Xoffset, ShouldExt32(ctx));
+            const CodePtr fastmem_location = EmitMemoryStrFpr<bitsize>(code, Fvalue->index(), Xbase, Xoffset, ShouldExt32(ctx));
 
             ctx.deferred_emits.emplace_back([&code, &ctx, inst, marker, Xaddr = *Xaddr, Fvalue = *Fvalue, fallback, end, fastmem_location] {
                 ctx.ebi.fastmem_patch_info.push_back(FastmemPatchEntry{
