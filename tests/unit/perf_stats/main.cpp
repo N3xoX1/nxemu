@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Frame times of the performance overlay: measured for as long as the overlay asks for them.
 #include "core/perf_stats.h"
+#include "core/performance_capture.h"
 #include "os_settings.h"
 
 #include <cstdio>
@@ -31,7 +32,8 @@ void Present(Core::PerfStats& stats, unsigned frames) {
 } // namespace
 
 int main() {
-    static Core::PerfStats stats; // an hour of frame times, too large for the stack
+    static PerformanceCaptureSharedState capture;
+    static Core::PerfStats stats{capture}; // an hour of frame times, too large for the stack
     float times[1024];
 
     Present(stats, 3);

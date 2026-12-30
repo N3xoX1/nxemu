@@ -175,6 +175,7 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
         }
         if (can_skip) {
             ++frame_skipped_draws;
+            PERF_CAPTURE_ADD(gpu.PerformanceCaptureState(), pipeline_async_skipped_draws, 1);
             return;
         }
         pipeline = pipeline_cache.WaitForCurrentGraphicsPipeline();

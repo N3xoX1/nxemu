@@ -103,6 +103,10 @@ private:
         ExitFullscreen,
         ToggleHideUi,
         TogglePerformance,
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+        TogglePerformanceCapture,
+        DumpKernelState,
+#endif
         ToggleDockedMode,
         ResetWindowSize720p,
         ResetWindowSize900p,
@@ -268,6 +272,12 @@ private:
     void StopGame();
     bool ShowSettingsPage(SettingsPage page);
     void SetTitle(const std::string & game);
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    void TogglePerformanceCapture();
+    void StopPerformanceCapture();
+    void UpdateCaptureTitle();
+    static void CaptureSettingChanged(const char * setting, void * userData);
+#endif
     void ShowVersion();
     void SyncWindowState();
     bool AttachVideo();
@@ -382,6 +392,11 @@ private:
     bool m_menuDirty = true;
     unsigned m_hotkeyRevision = 0;
     uint64_t m_lastMeasure = 0;
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    std::string m_gameTitle;
+    bool m_captureRunning = false;
+    bool m_captureSaveFailed = false;
+#endif
     std::string m_speedText;
     int m_hiddenFrame = 0;
     uint64_t m_mouseMovedAt = 0;

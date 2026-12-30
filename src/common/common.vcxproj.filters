@@ -111,6 +111,9 @@
     <ClInclude Include="path_finder.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="performance_capture.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="process_barrier.h">
       <Filter>Header Files</Filter>
     </ClInclude>

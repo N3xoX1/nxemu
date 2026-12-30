@@ -18,6 +18,9 @@ enum class HotkeyId
     Stop,
     DockedMode,
     SpeedLimit,
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    PerformanceCapture,
+#endif
 };
 
 namespace Hotkeys
@@ -55,6 +58,9 @@ inline constexpr Info kAll[] = {
     {HotkeyId::Stop, "StopEmulation", TrMark("Stop the game"), true},
     {HotkeyId::DockedMode, "ToggleDockedMode", TrMark("Docked or handheld"), true},
     {HotkeyId::SpeedLimit, "ToggleSpeedLimit", TrMark("Change speed"), true},
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    {HotkeyId::PerformanceCapture, "PerformanceCapture", "Performance capture", true},
+#endif
 };
 
 Shortcut Default(HotkeyId id);

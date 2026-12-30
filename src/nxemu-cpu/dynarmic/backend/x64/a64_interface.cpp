@@ -7,6 +7,9 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+#include <chrono>
+#endif
 #include <shared_mutex>
 #include <thread>
 #include <vector>
@@ -47,6 +50,9 @@ static RunCodeCallbacks GenRunCodeCallbacks(A64::UserCallbacks* cb, CodePtr (*Lo
         std::make_unique<ArgCallback>(DevirtualizeFromState<&A64::UserCallbacks::AddTicks>(cb, offsetof(A64JitState, core_callbacks))),
         std::make_unique<ArgCallback>(DevirtualizeFromState<&A64::UserCallbacks::GetTicksRemaining>(cb, offsetof(A64JitState, core_callbacks))),
         conf.enable_cycle_counting,
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+        static_cast<int>(offsetof(A64JitState, diagnostic_guest_entered)),
+#endif
     };
 }
 
@@ -170,6 +176,11 @@ public:
     CpuHaltReason Run() {
         ASSERT(!is_executing);
         HandleHalt(static_cast<CpuHaltReason>(Atomic::Load(&jit_state.halt_reason)));
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+        diagnostics = {};
+        jit_state.diagnostic_guest_entered = 0;
+        diagnostics.halt_before_lookup = Atomic::Load(&jit_state.halt_reason);
+#endif
 
         is_executing = true;
         SCOPE_EXIT {
@@ -196,7 +207,13 @@ public:
                 return GetCurrentBlock();
             }();
 
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+            diagnostics.halt_before_entry = Atomic::Load(&jit_state.halt_reason);
+#endif
             hr = block_of_code.RunCode(&jit_state, current_code_ptr);
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+            diagnostics.guest_entered = jit_state.diagnostic_guest_entered;
+#endif
         }
 
         HandleHalt(hr);
@@ -207,6 +224,10 @@ public:
     CpuHaltReason Step() {
         ASSERT(!is_executing);
         HandleHalt(static_cast<CpuHaltReason>(Atomic::Load(&jit_state.halt_reason)));
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+        diagnostics = {};
+        jit_state.diagnostic_guest_entered = 0;
+#endif
 
         is_executing = true;
         SCOPE_EXIT {
@@ -220,6 +241,9 @@ public:
                 LeaveJit();
             };
             hr = block_of_code.StepCode(&jit_state, GetCurrentSingleStep());
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+            diagnostics.guest_entered = jit_state.diagnostic_guest_entered;
+#endif
         }
 
         HandleHalt(hr);
@@ -470,6 +494,9 @@ private:
 
         // JIT Compile. Reuse the IR block so cold compilation does not allocate a large
         // instruction arena for every guest block.
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+        const auto compile_start = std::chrono::steady_clock::now();
+#endif
         IR::Block& ir_block = shared->ir_block;
         const auto get_code = [this](u64 vaddr) { return conf.callbacks->MemoryReadCode(vaddr); };
         const auto descriptor = A64::LocationDescriptor{current_location};
@@ -493,6 +520,9 @@ private:
         } else {
             A64::Translate(ir_block, descriptor, get_code, options);
         }
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+        const auto translate_end = std::chrono::steady_clock::now();
+#endif
         if (log_block) {
             block_log.ir_after_translation = ir_block.size();
         }
@@ -513,7 +543,19 @@ private:
         if (!conf.HasOptimization(OptimizationFlag::DisableVerification)) {
             Optimization::VerificationPass(ir_block);
         }
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+        const auto optimize_end = std::chrono::steady_clock::now();
+#endif
         const CodePtr entrypoint = emitter.Emit(ir_block, log_block ? &block_log : nullptr).entrypoint;
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+        const auto emit_end = std::chrono::steady_clock::now();
+        const auto ns = [](auto elapsed) { return std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed).count(); };
+        diagnostics.compile_ns += ns(emit_end - compile_start);
+        diagnostics.translate_ns += ns(translate_end - compile_start);
+        diagnostics.optimize_ns += ns(optimize_end - translate_end);
+        diagnostics.emit_ns += ns(emit_end - optimize_end);
+        ++diagnostics.compiled_blocks;
+#endif
         if (log_block) {
             conf.callbacks->OnBlockCompiled(descriptor.PC(), FormatA64BlockLog(ir_block, block_log));
         }
@@ -522,6 +564,11 @@ private:
     }
 
     bool is_executing = false;
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+public:
+    RunDiagnostics diagnostics{};
+private:
+#endif
     SharedCodeCache::Core core_link;
 
     const UserConfig conf;
@@ -621,6 +668,11 @@ Jit::~Jit() = default;
 CpuHaltReason Jit::Run() {
     return impl->Run();
 }
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+RunDiagnostics Jit::GetRunDiagnostics() const {
+    return impl->diagnostics;
+}
+#endif
 
 CpuHaltReason Jit::Step() {
     return impl->Step();

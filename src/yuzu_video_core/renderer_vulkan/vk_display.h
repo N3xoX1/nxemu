@@ -70,6 +70,11 @@ public:
         return swapchain;
     }
 
+    /// Swapchains made since the last call, for the performance capture.
+    uint32_t TakeSwapchainRecreations() {
+        return swapchain_recreations.exchange(0, std::memory_order_relaxed);
+    }
+
     /// Attachment is fixed before the game renderer and its threads start.
     bool HasInterface() const {
         return interface_attached;
@@ -152,6 +157,7 @@ private:
     std::mutex interface_mutex;
     /// The UI thread needs present_mutex: the next frame of the game lets it pass.
     std::atomic<bool> interface_resizing{};
+    std::atomic<uint32_t> swapchain_recreations{};
     WindowSystemInfo window_info;
     const void* presented_window{};
     bool blit_supported{};

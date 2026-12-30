@@ -2,6 +2,7 @@
 #include <mutex>
 #include <nxemu-module-spec/operating_system.h>
 #include "core/core.h"
+#include "core/performance_capture.h"
 #include "emu_thread.h"
 
 class OSManager :
@@ -38,6 +39,12 @@ public:
     IEmulatedController & GetEmulatedController(NpadIdType index) override;
     NpadStyleSet GetSupportedStyleTag() const override;
     PerfStatsResults GetAndResetPerfStats() override;
+    PerformanceCaptureSharedState& GetPerformanceCaptureSharedState() override;
+    void SetPerformanceCaptureDevice(const char * model, const char * driver) override;
+    bool IsPerformanceCaptureActive() const override;
+    bool StartPerformanceCapture(const PerformanceCaptureConfig & config) override;
+    bool StopPerformanceCapture(char * output_path, uint32_t output_path_size) override;
+    void InvalidatePerformanceCapture(PerformanceInvalidation reason) override;
     uint64_t DuplicateResidentMemory() override;
     bool LoadCheats(uint64_t process_id, const uint8_t build_id[32],
                     uint64_t main_address, uint64_t main_size,
@@ -61,6 +68,7 @@ public:
     void RegisterExitCallback(ExitCallback callback, void * userData) override;
     void ExportUserChannel(UserChannelEntryCallback callback, void * userData) override;
     void PushUserChannelEntry(const uint8_t * data, uint32_t size) override;
+    void DumpKernelState() override;
     void SetFrameStepAddress(uint64_t address) override;
 
 private:
@@ -71,6 +79,7 @@ private:
     static void DockedModeChanged(const char * setting, void * userData);
     bool CreateApplicationProcess(uint64_t codeSize, const IProgramMetadata & metaData, uint64_t aslr_space_start, uint64_t & baseAddress, uint64_t & processID, bool is_hbl);
 
+    Core::PerformanceCapture m_performanceCapture;
     Core::System m_coreSystem;
     ISystemModules & m_modules;
     Kernel::KProcess * m_applicationProcess;

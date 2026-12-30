@@ -83,6 +83,9 @@ Shortcut Hotkeys::Default(HotkeyId id)
     case HotkeyId::Stop: return {SDLK_F5};
     case HotkeyId::DockedMode: return {SDLK_F10};
     case HotkeyId::SpeedLimit: return {SDLK_U, true};
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    case HotkeyId::PerformanceCapture: return {SDLK_F9};
+#endif
     }
     return {};
 }

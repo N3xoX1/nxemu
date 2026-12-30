@@ -15,6 +15,7 @@
 #include <array>
 #include <cstdint>
 #include "yuzu_video_core/renderer_vulkan/native_pipeline_build_queue.h"
+#include "common/performance_capture.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/descriptor_lookup.h"
 #include "yuzu_video_core/numeric_type_variants.h"
@@ -55,6 +56,7 @@ public:
                              PipelineStatistics* pipeline_statistics,
                              VideoCore::ShaderNotify* shader_notify, const Shader::Info& info,
                              vk::ShaderModule spv_module, StagingBufferPool& staging_pool,
+                             PerformanceCaptureSharedState& capture,
                              NativePipelineBuildQueue* inline_limit = nullptr);
 
     ComputePipeline& operator=(ComputePipeline&&) noexcept = delete;
@@ -112,6 +114,7 @@ private:
                                    const VideoCommon::RuntimeTextureTable& table);
 
     const Device& device;
+    PerformanceCaptureSharedState& capture;
     vk::PipelineCache& pipeline_cache;
     GuestDescriptorQueue& guest_descriptor_queue;
     CompactStageInfo info;

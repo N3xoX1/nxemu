@@ -58,6 +58,14 @@ if(ANDROID)
     add_link_options("LINKER:-z,max-page-size=16384" "LINKER:-z,common-page-size=16384")
 endif()
 
+option(NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+       "Enable performance capture instrumentation" OFF)
+if(NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION)
+    add_compile_definitions(NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION=1)
+else()
+    add_compile_definitions(NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION=0)
+endif()
+
 # ============================================================
 # Architecture detection
 # ============================================================

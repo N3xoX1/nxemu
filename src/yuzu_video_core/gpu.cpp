@@ -21,6 +21,7 @@
 #include "frontend/emu_window.h"
 #include "module_common/log.h"
 #include "yuzu_common/nvdata.h"
+#include "common/performance_capture.h"
 #include "common/polyfill_thread.h"
 #include "common/asserts.h"
 #include "yuzu_video_core/address_types.h"
@@ -117,7 +118,8 @@ struct GPU::Impl :
     explicit Impl(ISystemModules & modules, GPU & gpu_, Tegra::Host1x::Host1x & host1x_, bool is_async_, bool use_nvdec_, std::shared_ptr<VideoCommon::CpuReadTextures> cpu_read_textures_) :
         m_modules(modules),
         gpu{gpu_},
-        host1x{host1x_}, use_nvdec{use_nvdec_},
+        host1x{host1x_},
+        performance_capture_state{&modules.OperatingSystem().GetPerformanceCaptureSharedState()}, use_nvdec{use_nvdec_},
         shader_notify{std::make_unique<VideoCore::ShaderNotify>()},
         cpu_read_textures{std::move(cpu_read_textures_)},
         is_async{is_async_},
@@ -284,6 +286,7 @@ struct GPU::Impl :
     void WaitForSyncOperation(const uint64_t fence)
     {
         Common::LockOrder::Wait(this, Common::LockOrder::GpuExecution);
+        PERF_CAPTURE_SCOPE(*performance_capture_state, host_sync_wait_call);
         std::unique_lock lck{sync_request_mutex};
         sync_request_cv.wait(lck, [this, fence] {
             return CurrentSyncRequestFence() >= fence || sync_requests_dropped;
@@ -747,6 +750,7 @@ struct GPU::Impl :
     ISystemModules & m_modules;
     GPU & gpu;
     Host1x::Host1x & host1x;
+    PerformanceCaptureSharedState* performance_capture_state;
 
     std::mutex shutdown_mutex;
     std::mutex cdma_mutex;
@@ -1002,6 +1006,13 @@ bool GPU::IsAsync() const
 bool GPU::UseNvdec() const
 {
     return impl->UseNvdec();
+}
+
+PerformanceCaptureSharedState& GPU::PerformanceCaptureState() { return *impl->performance_capture_state; }
+
+void GPU::SetPerformanceCaptureDevice(const char* model, const char* driver)
+{
+    impl->m_modules.OperatingSystem().SetPerformanceCaptureDevice(model, driver);
 }
 
 void GPU::RendererFrameEndNotify()

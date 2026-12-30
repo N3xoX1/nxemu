@@ -18,6 +18,7 @@
 #include "yuzu_video_core/frame_log.h"
 #include <cstdint>
 #include "yuzu_video_core/parallel_readback_copy.h"
+#include "common/performance_capture.h"
 #include "common/scope_exit.h"
 #include "common/thread.h"
 #include "yuzu_video_core/gpu.h"
@@ -53,7 +54,7 @@ public:
                           TQueryCache& query_cache_, TScheduler& scheduler_)
         : rasterizer{rasterizer_}, syncpoint_manager{gpu_.Host1x().GetSyncpointManager()},
           texture_cache{texture_cache_}, buffer_cache{buffer_cache_}, query_cache{query_cache_},
-          scheduler{scheduler_},
+          scheduler{scheduler_}, capture{gpu_.PerformanceCaptureState()},
           fence_thread{[this](std::stop_token token) { ReleaseThreadFunc(token); }} {}
 
     ~FenceManager() {
@@ -131,12 +132,15 @@ public:
     }
 
     // Explicit synchronization remains blocking at every GPU accuracy level.
-    void WaitForFence() {
+    void WaitForFence(bool track_smo = true) {
         Common::LockOrder::Wait(this, Common::LockOrder::FenceThread);
+        PERF_CAPTURE_SCOPE(capture, fence_wait_call);
+        const uint64_t smo_capture_epoch = track_smo ? PERF_CAPTURE_EPOCH(capture) : 0;
         // Fence submission has one GPU-thread producer; keep its waiter alive through notify_one.
         wait_finished.store(false, std::memory_order_relaxed);
 
-        const bool completed_inline = SubmitFence({}, true, true, &wait_finished);
+        const bool completed_inline =
+            SubmitFence({}, true, true, &wait_finished, track_smo, smo_capture_epoch);
         if (completed_inline) {
             return;
         }
@@ -151,7 +155,7 @@ public:
         // A guest may poll a query before submitting its next command list.
         // The forced asynchronous path already submits a fence in WaitForFence().
         if (force) {
-            WaitForFence();
+            WaitForFence(false);
         } else if (query_cache.HasUnfencedReports()) {
             SignalReference();
         }
@@ -174,8 +178,9 @@ private:
         waiter->notify_one();
     }
 
-    bool SubmitFence(std::function<void()>&& func, bool force_delay,
-                     bool allow_stub_fast_path, std::atomic<bool>* waiter) {
+    bool SubmitFence(std::function<void()>&& func, bool force_delay, bool allow_stub_fast_path,
+                     std::atomic<bool>* waiter, [[maybe_unused]] bool track_smo = false,
+                     [[maybe_unused]] uint64_t smo_capture_epoch = 0) {
         // Preparing query writes can checkpoint an active counter and enqueue a
         // readback even when no guest report was pending. Decide whether a real
         // GPU fence is needed only after that work has been materialized.
@@ -185,6 +190,9 @@ private:
             texture_cache.QueueDownloadsForCpu();
         }
         const bool should_flush = ShouldFlush();
+        if (auto w = PERF_CAPTURE_WRITE(capture)) {
+            w.Add(should_flush ? PerformanceCounter::fence_should_flush_true : PerformanceCounter::fence_should_flush_false);
+        }
         CommitAsyncFlushes();
         // Read after the commit, which can leave a rare readback unprotected
         const bool unprotected_image_flush = HasUnprotectedImageFlushes();
@@ -209,6 +217,12 @@ private:
             !fence_in_flight;
 
         if (can_complete_stub_inline) {
+            if (track_smo) {
+                if (auto w = PERF_CAPTURE_WRITE_EPOCH(capture, smo_capture_epoch)) {
+                    w.Add(PerformanceCounter::smo_requests);
+                    w.Add(PerformanceCounter::smo_stub_inline);
+                }
+            }
             std::deque<std::function<void()>> operations = std::move(uncommitted_operations);
             if (func) {
                 operations.emplace_back(std::move(func));
@@ -235,6 +249,13 @@ private:
             return true;
         }
 
+        if (track_smo) {
+            if (auto w = PERF_CAPTURE_WRITE_EPOCH(capture, smo_capture_epoch)) {
+                w.Add(PerformanceCounter::smo_requests);
+                w.Add(should_flush ? PerformanceCounter::smo_real_fences
+                                   : PerformanceCounter::smo_stub_queued);
+            }
+        }
         if (delay_fence && func) {
             uncommitted_operations.emplace_back(std::move(func));
         }
@@ -254,6 +275,7 @@ private:
         if (!delay_fence && func) {
             func();
         }
+        PERF_CAPTURE_MAX(capture, fence_queue_depth_max, queue.size());
         if (delay_fence) {
             // Count through the last delayed signal, including an entry already
             // owned by the worker. Later inline-only queue entries cannot keep
@@ -261,6 +283,7 @@ private:
             pending_delayed_fences = queue.size() + (fence_in_flight ? 1 : 0);
         }
         if (should_flush) {
+            PERF_CAPTURE_ADD(capture, fence_flush_requests, 1);
             rasterizer.FlushCommands();
         }
         lock.unlock();
@@ -355,6 +378,7 @@ private:
     TBufferCache& buffer_cache;
     TQueryCache& query_cache;
     TScheduler& scheduler;
+    PerformanceCaptureSharedState& capture;
 
     std::deque<std::function<void()>> uncommitted_operations;
     std::deque<Entry> queue;

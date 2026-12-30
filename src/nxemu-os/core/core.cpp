@@ -202,7 +202,7 @@ struct System::Impl {
         exit_locked = false;
         exit_requested = false;
 
-        perf_stats = std::make_unique<PerfStats>(title_id);
+        perf_stats = std::make_unique<PerfStats>(modules.OperatingSystem().GetPerformanceCaptureSharedState(), title_id);
 
         // Reset counters and set time origin to current frame
         GetAndResetPerfStats();
@@ -252,6 +252,10 @@ struct System::Impl {
         service_manager.reset();
         core_timing.ClearPendingEvents();
         audio_core.reset();
+        if (modules.OperatingSystem().IsPerformanceCaptureActive()) {
+            modules.OperatingSystem().InvalidatePerformanceCapture(PerformanceInvalidation::Shutdown);
+            modules.OperatingSystem().StopPerformanceCapture(nullptr, 0);
+        }
         perf_stats.reset();
         kernel.Shutdown();
         stop_event = {};

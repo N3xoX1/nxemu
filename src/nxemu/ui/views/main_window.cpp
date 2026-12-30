@@ -12,6 +12,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <optional>
 #include <common/path.h>
 #include <common/stb.h>
@@ -325,6 +326,70 @@ void SetSpeedMode(SpeedMode mode)
     settings.SetBool(NXOsSetting::UseSpeedLimit, mode == SpeedMode::Limited);
 }
 
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+// A change of one of these while a capture runs makes it compare two configurations
+constexpr const char * kCaptureSettings[] = {
+    NXCpuSetting::GameCpuAccuracy,
+    NXCpuSetting::GameCpuBackend,
+    NXCpuSetting::CpuDebugMode,
+    NXCpuSetting::CpuoptBlockLinking,
+    NXCpuSetting::CpuoptConstProp,
+    NXCpuSetting::CpuoptContextElimination,
+    NXCpuSetting::CpuoptFastDispatcher,
+    NXCpuSetting::CpuoptFastmem,
+    NXCpuSetting::CpuoptFastmemExclusives,
+    NXCpuSetting::CpuoptIgnoreMemoryAborts,
+    NXCpuSetting::CpuoptMiscIr,
+    NXCpuSetting::CpuoptPageTables,
+    NXCpuSetting::CpuoptRecompileExclusives,
+    NXCpuSetting::CpuoptReduceMisalignChecks,
+    NXCpuSetting::CpuoptReturnStackBuffer,
+    NXCpuSetting::CpuoptUnsafeFastmemCheck,
+    NXCpuSetting::CpuoptUnsafeIgnoreGlobalMonitor,
+    NXCpuSetting::CpuoptUnsafeIgnoreStandardFpcr,
+    NXCpuSetting::CpuoptUnsafeInaccurateNan,
+    NXCpuSetting::CpuoptUnsafeReduceFpError,
+    NXCpuSetting::CpuoptUnsafeUnfuseFma,
+    NXCpuSetting::NceEnabled,
+    NXOsSetting::GameDockedMode,
+    NXOsSetting::GameMemoryLayout,
+    NXOsSetting::GameSpeedLimit,
+    NXOsSetting::GameUseMultiCore,
+    NXOsSetting::GameCpuHleSynchronization,
+    NXOsSetting::UseSpeedLimit,
+    NXVideoSetting::GameASTCRecompressionMethod,
+    NXCoreSetting::GameGpuAccuracy,
+    NXVideoSetting::GameAnisotropicFiltering,
+    NXVideoSetting::GameAntiAliasing,
+    NXVideoSetting::GameAstcDecodeMode,
+    NXVideoSetting::GameBarrierFeedbackLoops,
+    NXCoreSetting::GameDmaAccuracy,
+    NXVideoSetting::GameEnableAsynchronousPresentation,
+    NXVideoSetting::GameEnableReactiveFlushing,
+    NXVideoSetting::GameFSPSharpness,
+    NXVideoSetting::GameFastGPUTime,
+    NXVideoSetting::GameForceMaximumClocks,
+    NXVideoSetting::GraphicsAPI,
+    NXVideoSetting::GameNvdecEmulation,
+    NXVideoSetting::GameResolutionSetup,
+    NXVideoSetting::ResolutionUpFactor,
+    NXVideoSetting::GameScalingFilter,
+    NXVideoSetting::GameGpuCommandSynchronization,
+    NXVideoSetting::GameSyncToFramerateOfVideoPlayback,
+    NXVideoSetting::GameUseAsynchronousGPUEmulation,
+    NXVideoSetting::GameUseAsynchronousShaderBuilding,
+    NXVideoSetting::GameUseDiskPipelineCache,
+    NXVideoSetting::GameUseVulkanPipelineCache,
+    NXVideoSetting::GameVRAMUsageMode,
+    NXVideoSetting::GameVSyncMode,
+    NXVideoSetting::VulkanDevice,
+    NXOsSetting::UncappedPresent,
+    NXVideoSetting::GameBackgroundGpuReadbacks,
+    NXVideoSetting::GameSkipReadbackWait,
+    NXVideoSetting::GameSplitGpuThread,
+};
+#endif
+
 // The grid keeps padding on its left for the ring of the selected card: the cards only have
 // what is left of its width.
 float GridPadding(Rml::Element * grid)
@@ -346,6 +411,9 @@ const MainWindow::HotkeyAction MainWindow::kHotkeyActions[] = {
     {HotkeyId::Stop, Action::Stop},
     {HotkeyId::DockedMode, Action::ToggleDockedMode},
     {HotkeyId::SpeedLimit, Action::ToggleSpeedLimit},
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    {HotkeyId::PerformanceCapture, Action::TogglePerformanceCapture},
+#endif
 };
 
 MainWindow::MainWindow(UiWindow & window, EmulatorSession & session, GameLibrary & library, std::filesystem::path assetDir) :
@@ -364,6 +432,12 @@ MainWindow::~MainWindow()
 {
     if(m_shaderProfileDialog)m_shaderProfileDialog->CancelAndWait();
     SettingsStore::GetInstance().UnregisterCallback(NXUISetting::EnableDiscordPresence, DiscordSettingChanged, this);
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    for (const char * const setting : kCaptureSettings)
+    {
+        SettingsStore::GetInstance().UnregisterCallback(setting, CaptureSettingChanged, this);
+    }
+#endif
     m_session.SetListener(nullptr);
     m_session.SetAppletHosts(nullptr, nullptr, nullptr);
     m_session.SetWebBrowser(nullptr);
@@ -470,6 +544,12 @@ bool MainWindow::Create()
     RefreshFirmwareVersion();
     RefreshProfiles();
     SettingsStore::GetInstance().RegisterCallback(NXUISetting::EnableDiscordPresence, DiscordSettingChanged, this);
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    for (const char * const setting : kCaptureSettings)
+    {
+        SettingsStore::GetInstance().RegisterCallback(setting, CaptureSettingChanged, this);
+    }
+#endif
     UpdateDiscord();
     ApplyLibraryOptions();
     ApplyIconSize();
@@ -1145,12 +1225,24 @@ void MainWindow::Run(Action action)
     case Action::Exit: RequestQuit(); break;
     case Action::PauseOrContinue: m_session.TogglePause(); break;
     case Action::Stop: StopGame(); break;
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    case Action::TogglePerformanceCapture: TogglePerformanceCapture(); break;
+    case Action::DumpKernelState:
+        if (m_session.IsValid() && m_session.IsRunning())
+        {
+            m_session.Modules().OperatingSystem().DumpKernelState();
+        }
+        break;
+#endif
     case Action::Restart:
         if (m_session.IsValid() && m_session.IsRunning())
         {
             const std::string path = SettingsStore::GetInstance().GetString(NXCoreSetting::GameFile);
             if (!path.empty() && ConfirmStop(Tr("Restart")))
             {
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+                StopPerformanceCapture();
+#endif
                 m_session.Stop();
                 OpenGame(path);
             }
@@ -1790,6 +1882,10 @@ void MainWindow::RebuildMenu()
     }));
     emulation.push_back(MenuItem::Separator());
     emulation.push_back(check(Action::TogglePerformance, Tr("Show performance"), uiSettings.showPerformance));
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    emulation.push_back(action(Action::TogglePerformanceCapture, m_captureRunning ? "Stop performance capture" : "Start performance capture", playing));
+    emulation.push_back(action(Action::DumpKernelState, "Dump kernel state", playing));
+#endif
     emulation.push_back(MenuItem::Separator());
     emulation.push_back(check(Action::ToggleStartGamesInFullscreen, Tr("Start games in fullscreen"), uiSettings.startGamesInFullscreen));
     emulation.push_back(check(Action::ToggleStartGamesWithUiHidden, Tr("Start games with UI hidden"), uiSettings.startGamesWithUiHidden));
@@ -3174,6 +3270,10 @@ void MainWindow::SyncPhase()
             m_gamesDirty = true;
             m_hideUi = false;
             m_window.SetFullscreen(false);
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+            m_captureRunning = false;
+            m_captureSaveFailed = false;
+#endif
             SetTitle({});
             if (wasGameShown && m_launchOptions.exitOnStop)
             {
@@ -3390,7 +3490,137 @@ void MainWindow::SetTitle(const std::string & game)
     m_document->SetClass("has-game", !game.empty());
     ShowVersion();
     m_window.SetTitle("NXEmu " + std::string(VER_FILE_VERSION_STR) + (game.empty() ? std::string() : " - " + game));
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+    m_gameTitle = game;
+    UpdateCaptureTitle();
+#endif
 }
+
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+void MainWindow::CaptureSettingChanged(const char * /*setting*/, void * userData)
+{
+    EmulatorSession & session = static_cast<MainWindow *>(userData)->m_session;
+    if (session.IsValid())
+    {
+        session.Modules().OperatingSystem().InvalidatePerformanceCapture(PerformanceInvalidation::ConfigurationChanged);
+    }
+}
+
+void MainWindow::UpdateCaptureTitle()
+{
+    const std::string state = m_captureRunning      ? " | PERFORMANCE CAPTURE ACTIVE"
+                              : m_captureSaveFailed ? " | PERFORMANCE CAPTURE: SAVE FAILED"
+                                                    : "";
+    SetText("title-text", m_gameTitle + state);
+    m_window.SetTitle("NXEmu " + std::string(VER_FILE_VERSION_STR) + (m_gameTitle.empty() ? std::string() : " - " + m_gameTitle) + state);
+    m_menuDirty = true;
+}
+
+void MainWindow::StopPerformanceCapture()
+{
+    if (!m_session.IsValid() || !m_session.Modules().OperatingSystem().IsPerformanceCaptureActive())
+    {
+        return;
+    }
+    m_captureRunning = false;
+    char path[1024] = {};
+    m_captureSaveFailed = !m_session.Modules().OperatingSystem().StopPerformanceCapture(path, static_cast<uint32_t>(std::size(path)));
+    UpdateCaptureTitle();
+    if (m_captureSaveFailed)
+    {
+        g_notify->DisplayError("Capture could not be saved. Press F9 to retry before closing the game. See the log for details.", "Performance Capture");
+        return;
+    }
+    LOG_INFO(Frontend, "Performance capture saved to {}", static_cast<const char *>(path));
+}
+
+void MainWindow::TogglePerformanceCapture()
+{
+    if (!m_session.IsValid() || !m_session.IsRunning() || m_session.IsLaunching())
+    {
+        return;
+    }
+    IOperatingSystem & os = m_session.Modules().OperatingSystem();
+    if (os.IsPerformanceCaptureActive())
+    {
+        StopPerformanceCapture();
+        return;
+    }
+
+    const SettingsStore & settings = SettingsStore::GetInstance();
+    PerformanceCaptureConfig config{};
+    config.renderer_backend = settings.GetInt(NXVideoSetting::GraphicsAPI);
+    config.gpu_accuracy = static_cast<int32_t>(EffectiveGpuAccuracy(true));
+    config.dma_accuracy = settings.GetInt(NXCoreSetting::GpuDmaAccuracy);
+    config.vsync_mode = settings.GetInt(NXVideoSetting::GameVSyncMode);
+    config.vulkan_device = settings.GetInt(NXVideoSetting::VulkanDevice);
+    config.cpu_backend = settings.GetInt(NXCpuSetting::GameCpuBackend);
+    config.cpu_accuracy = settings.GetInt(NXCpuSetting::GameCpuAccuracy);
+    config.docked_mode = settings.GetInt(NXOsSetting::GameDockedMode);
+    config.memory_layout = settings.GetInt(NXOsSetting::GameMemoryLayout);
+    config.speed_limit = settings.GetInt(NXOsSetting::GameSpeedLimit);
+    config.astc_decode_mode = settings.GetInt(NXVideoSetting::GameAstcDecodeMode);
+    config.nvdec_emulation = settings.GetInt(NXVideoSetting::GameNvdecEmulation);
+    config.resolution_setup = settings.GetInt(NXVideoSetting::GameResolutionSetup);
+    config.scaling_filter = settings.GetInt(NXVideoSetting::GameScalingFilter);
+    config.anti_aliasing = settings.GetInt(NXVideoSetting::GameAntiAliasing);
+    config.anisotropic_filtering = settings.GetInt(NXVideoSetting::GameAnisotropicFiltering);
+    config.astc_recompression = settings.GetInt(NXVideoSetting::GameASTCRecompressionMethod);
+    config.vram_usage_mode = settings.GetInt(NXVideoSetting::GameVRAMUsageMode);
+    config.fsr_sharpness = settings.GetInt(NXVideoSetting::GameFSPSharpness);
+    config.resolution_factor = settings.GetFloat(NXVideoSetting::ResolutionUpFactor);
+    const char * const cpu_option_settings[] = {
+        NXCpuSetting::CpuDebugMode,
+        NXCpuSetting::CpuoptPageTables,
+        NXCpuSetting::CpuoptBlockLinking,
+        NXCpuSetting::CpuoptReturnStackBuffer,
+        NXCpuSetting::CpuoptFastDispatcher,
+        NXCpuSetting::CpuoptContextElimination,
+        NXCpuSetting::CpuoptConstProp,
+        NXCpuSetting::CpuoptMiscIr,
+        NXCpuSetting::CpuoptReduceMisalignChecks,
+        NXCpuSetting::CpuoptFastmem,
+        NXCpuSetting::CpuoptFastmemExclusives,
+        NXCpuSetting::CpuoptRecompileExclusives,
+        NXCpuSetting::CpuoptIgnoreMemoryAborts,
+        NXCpuSetting::CpuoptUnsafeUnfuseFma,
+        NXCpuSetting::CpuoptUnsafeReduceFpError,
+        NXCpuSetting::CpuoptUnsafeIgnoreStandardFpcr,
+        NXCpuSetting::CpuoptUnsafeInaccurateNan,
+        NXCpuSetting::CpuoptUnsafeFastmemCheck,
+        NXCpuSetting::CpuoptUnsafeIgnoreGlobalMonitor,
+    };
+    for (size_t index = 0; index < std::size(cpu_option_settings); ++index)
+    {
+        config.cpu_options_mask |= static_cast<uint64_t>(settings.GetBool(cpu_option_settings[index]))
+                                   << index;
+    }
+    config.nce_enabled = settings.GetBool(NXCpuSetting::NceEnabled);
+    config.gpu_command_synchronization = settings.GetBool(NXVideoSetting::GameGpuCommandSynchronization);
+    config.use_speed_limit = settings.GetBool(NXOsSetting::UseSpeedLimit);
+    config.use_multi_core = settings.GetBool(NXOsSetting::GameUseMultiCore);
+    config.cpu_hle_synchronization_requested = settings.GetBool(NXOsSetting::GameCpuHleSynchronization);
+    config.async_gpu = settings.GetBool(NXVideoSetting::GameUseAsynchronousGPUEmulation);
+    config.async_presentation = settings.GetBool(NXVideoSetting::GameEnableAsynchronousPresentation);
+    config.async_shader_building = settings.GetBool(NXVideoSetting::GameUseAsynchronousShaderBuilding);
+    config.disk_pipeline_cache = settings.GetBool(NXVideoSetting::GameUseDiskPipelineCache);
+    config.vulkan_pipeline_cache = settings.GetBool(NXVideoSetting::GameUseVulkanPipelineCache);
+    config.force_maximum_clocks = settings.GetBool(NXVideoSetting::GameForceMaximumClocks);
+    config.reactive_flushing = settings.GetBool(NXVideoSetting::GameEnableReactiveFlushing);
+    config.fast_gpu_time = settings.GetBool(NXVideoSetting::GameFastGPUTime);
+    config.sync_to_video_framerate =
+        settings.GetBool(NXVideoSetting::GameSyncToFramerateOfVideoPlayback);
+    config.barrier_feedback_loops = settings.GetBool(NXVideoSetting::GameBarrierFeedbackLoops);
+
+    m_captureRunning = os.StartPerformanceCapture(config);
+    m_captureSaveFailed = false;
+    UpdateCaptureTitle();
+    if (!m_captureRunning)
+    {
+        g_notify->DisplayError("Capture could not start. Resume the game and check the log for details.", "Performance Capture");
+    }
+}
+#endif
 
 void MainWindow::ShowVersion()
 {
@@ -3521,6 +3751,12 @@ void MainWindow::MeasureGame()
     {
         IOperatingSystem & os = m_session.Modules().OperatingSystem();
         IVideo & video = m_session.Modules().Video();
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+        if ((SDL_GetWindowFlags(m_window.Handle()) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0)
+        {
+            os.InvalidatePerformanceCapture(PerformanceInvalidation::Hidden);
+        }
+#endif
         m_longestMeasured = m_performance->Shown();
         m_gpuTimeMeasured = m_longestMeasured && PerformanceOverlay::Has(PerformanceItem::GpuTime);
         machine = m_longestMeasured && PerformanceOverlay::WantsMachine();
@@ -3653,6 +3889,9 @@ void MainWindow::StopGame()
     }
     else if (m_session.IsRunning() && (m_session.ImportingShaders() || ConfirmStop(Tr("NXEmu - Stop Emulation"))))
     {
+#if NXEMU_ENABLE_PERF_CAPTURE_INSTRUMENTATION
+        StopPerformanceCapture();
+#endif
         m_session.Stop();
     }
 }
