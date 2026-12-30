@@ -321,6 +321,8 @@ public:
     void NoteFloatTrap(uintptr_t rip);
     static void CheckedAccess(Fault::PortableContext* ctx) noexcept;
     bool ContainsCodeAddress(const void* p) const noexcept { return m_arena.Contains(p); }
+    const uint8_t* ArenaBase() const noexcept { return m_arena.Base(); }
+    size_t ArenaCapacity() const noexcept { return m_arena.CapacityBytes(); }
 
     // Waits until all currently queued background jobs finish (useful for tests/shutdown).
     void WaitIdle();

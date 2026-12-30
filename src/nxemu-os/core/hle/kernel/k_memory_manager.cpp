@@ -13,6 +13,7 @@
 
 #include "common/alignment.h"
 #include "common/asserts.h"
+#include "yuzu_common/guest_write_journal.h"
 #include "common/scope_exit.h"
 #include <cstdint>
 #include "core/core.h"
@@ -69,10 +70,13 @@ void KMemoryManager::CommitBackingPages(KPhysicalAddress address, size_t num_pag
 
 void KMemoryManager::ReleaseFreeBacking() {
 #if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
-    static const bool enabled = [] {
-        const char* const flag = std::getenv("NXEMU_FREE_RELEASE");
-        return flag == nullptr || std::strcmp(flag, "0") != 0;
+    // Read from the process environment: the Diag menu of the window sets it
+    static const bool enabled = Common::GuestWriteJournal::EnvFlag("NXEMU_FREE_RELEASE", true);
+    static const bool logged = [] {
+        LOG_INFO(HW_Memory, "[diag] free memory release: {}", enabled ? "on" : "off");
+        return true;
     }();
+    (void)logged;
     if (!enabled || !m_has_dirty_free_granules.load(std::memory_order_acquire)) {
         return;
     }

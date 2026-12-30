@@ -20,6 +20,7 @@
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include "common/scope_exit.h"
+#include "yuzu_video_core/guest_write_diag.h"
 #include "video_settings.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/gpu.h"
@@ -339,8 +340,18 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
                 uint64_t value = static_cast<uint64_t>(payload);
                 std::memcpy(pointer_timestamp, &timestamp, sizeof(timestamp));
                 std::memcpy(pointer, &value, sizeof(value));
+                // The pointers were resolved just above: nothing can be stale here
+                Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::QueryTimestamp, 0,
+                                                  reinterpret_cast<uint64_t>(pointer_timestamp), &timestamp,
+                                                  sizeof(timestamp), cpu_addr + 8);
+                Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::QueryWrite, 0,
+                                                  reinterpret_cast<uint64_t>(pointer), &value, sizeof(value),
+                                                  cpu_addr);
             } else {
                 std::memcpy(pointer, &payload, sizeof(payload));
+                Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::QueryWrite, 0,
+                                                  reinterpret_cast<uint64_t>(pointer), &payload, sizeof(payload),
+                                                  cpu_addr);
             }
             if (tracking) [[unlikely]] {
                 coherence_manager->Dependencies().PublishQuery(
@@ -550,14 +561,31 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
         // Validate each half's physical mapping independently (supports cross-page 16B reports).
         uint8_t* const current_ptr = impl->device_memory.template GetPointer<uint8_t>(cpu_addr);
         if (pointer == nullptr || current_ptr != pointer) [[unlikely]] {
+            if (pointer != nullptr) {
+                // Reports the stale write; it is dropped either way
+                DiagDelayedWrite(impl->device_memory, cpu_addr, pointer, &query_base->value,
+                                 with_timestamp ? sizeof(uint64_t) : sizeof(uint32_t),
+                                 Common::GuestWriteJournal::Source::QueryWrite);
+            }
             skip_mask = static_cast<uint16_t>(skip_mask | (with_timestamp ? 0x00FFU : 0x000FU));
         }
         if (with_timestamp) {
             uint8_t* const current_ts = impl->device_memory.template GetPointer<uint8_t>(cpu_addr + 8);
             if (pointer_timestamp == nullptr || current_ts != pointer_timestamp) [[unlikely]] {
+                if (pointer_timestamp != nullptr) {
+                    const uint64_t stale_timestamp = 0;
+                    DiagDelayedWrite(impl->device_memory, cpu_addr + 8, pointer_timestamp,
+                                     &stale_timestamp, sizeof(stale_timestamp),
+                                     Common::GuestWriteJournal::Source::QueryTimestamp);
+                }
                 skip_mask = static_cast<uint16_t>(skip_mask | 0xFF00U);
             }
         }
+        const auto journal = [&](DAddr address, uint8_t* host, const void* data, size_t size,
+                                 Common::GuestWriteJournal::Source source) {
+            Common::GuestWriteJournal::Record(source, 0, reinterpret_cast<uint64_t>(host), data, size,
+                                              address);
+        };
         if ((skip_mask & full_mask) == full_mask) [[unlikely]] {
             return;
         }
@@ -566,24 +594,36 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
                 uint64_t timestamp = impl->gpu.GetTicks();
                 std::memcpy(pointer_timestamp, &timestamp, sizeof(timestamp));
                 std::memcpy(pointer, &query_base->value, sizeof(query_base->value));
+                journal(cpu_addr + 8, pointer_timestamp, &timestamp, sizeof(timestamp),
+                        Common::GuestWriteJournal::Source::QueryTimestamp);
+                journal(cpu_addr, pointer, &query_base->value, sizeof(query_base->value),
+                        Common::GuestWriteJournal::Source::QueryWrite);
             } else {
                 uint32_t value = static_cast<uint32_t>(query_base->value);
                 std::memcpy(pointer, &value, sizeof(value));
+                journal(cpu_addr, pointer, &value, sizeof(value),
+                        Common::GuestWriteJournal::Source::QueryWrite);
             }
         } else if (with_timestamp) {
             if ((skip_mask & 0xFF00U) != 0xFF00U) {
                 uint64_t timestamp = impl->gpu.GetTicks();
                 WriteUnmaskedBytes(pointer_timestamp, reinterpret_cast<const uint8_t*>(&timestamp),
                                    static_cast<uint16_t>(skip_mask >> 8), sizeof(timestamp));
+                journal(cpu_addr + 8, pointer_timestamp, &timestamp, sizeof(timestamp),
+                        Common::GuestWriteJournal::Source::QueryTimestamp);
             }
             if ((skip_mask & 0x00FFU) != 0x00FFU) {
                 WriteUnmaskedBytes(pointer, reinterpret_cast<const uint8_t*>(&query_base->value),
                                    static_cast<uint16_t>(skip_mask & 0x00FFU), sizeof(query_base->value));
+                journal(cpu_addr, pointer, &query_base->value, sizeof(query_base->value),
+                        Common::GuestWriteJournal::Source::QueryWrite);
             }
         } else {
             uint32_t value = static_cast<uint32_t>(query_base->value);
             WriteUnmaskedBytes(pointer, reinterpret_cast<const uint8_t*>(&value),
                                static_cast<uint16_t>(skip_mask & 0x000FU), sizeof(value));
+            journal(cpu_addr, pointer, &value, sizeof(value),
+                    Common::GuestWriteJournal::Source::QueryWrite);
         }
         if (pending) [[unlikely]] {
             coherence_manager->Dependencies().PublishQuery(
@@ -1463,6 +1503,8 @@ bool QueryCacheBase<Traits>::SemiFlushQueryDirty(QueryCacheBase<Traits>::QueryLo
                 WriteUnmaskedBytes(ptr, reinterpret_cast<const uint8_t*>(&query_base->value),
                                    static_cast<uint16_t>(skip_mask & 0x00FFU), sizeof(query_base->value));
             }
+            Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::QueryWrite, 0,
+                                               reinterpret_cast<uint64_t>(ptr), &query_base->value, sizeof(query_base->value), query_base->guest_address);
             return false;
         }
         uint32_t value_l = static_cast<uint32_t>(query_base->value);
@@ -1472,6 +1514,8 @@ bool QueryCacheBase<Traits>::SemiFlushQueryDirty(QueryCacheBase<Traits>::QueryLo
             WriteUnmaskedBytes(ptr, reinterpret_cast<const uint8_t*>(&value_l),
                                static_cast<uint16_t>(skip_mask & 0x000FU), sizeof(value_l));
         }
+        Common::GuestWriteJournal::Record(Common::GuestWriteJournal::Source::QueryWrite, 0,
+                                               reinterpret_cast<uint64_t>(ptr), &value_l, sizeof(value_l), query_base->guest_address);
         return false;
     }
     return True(query_base->flags & QueryFlagBits::IsHostManaged) &&

@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <nxemu-module-spec/base.h>
+#include <yuzu_common/guest_write_journal.h>
 #include <common/asserts.h>
 
 extern IModuleSettings * g_settings;
@@ -170,27 +171,16 @@ bool IsFastmemEnabled()
 
 bool IsAotTierEnabled()
 {
-    if (const char * env = std::getenv("NXEMU_AOT_TIER"))
-    {
-        return env[0] != '\0' && env[0] != '0';
-    }
-    return cpuSettings.cpuopt_aot_tier;
+    return Common::GuestWriteJournal::EnvFlag("NXEMU_AOT_TIER", false);
 }
 
 bool IsAotRecompEnabled()
 {
-    if (const char * env = std::getenv("NXEMU_AOT_STRICT"))
+    if (Common::GuestWriteJournal::EnvFlag("NXEMU_AOT_STRICT", false))
     {
-        if (env[0] != '\0' && env[0] != '0')
-        {
-            return false;
-        }
+        return false;
     }
-    if (const char * env = std::getenv("NXEMU_AOT_RECOMP"))
-    {
-        return env[0] != '\0' && env[0] != '0';
-    }
-    return cpuSettings.cpuopt_aot_recomp;
+    return Common::GuestWriteJournal::EnvFlag("NXEMU_AOT_RECOMP", false);
 }
 
 #if defined(NXEMU_HAS_NCE) && defined(__APPLE__)

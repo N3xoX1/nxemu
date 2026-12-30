@@ -200,6 +200,10 @@
       <div id="cheats-menu" class="select" title="Cheats">
         <div>Cheats</div>
       </div>
+      <div id="diag-menu" class="select" title="Auto-bisect diagnostics: advances to the next step after each crash (AOT off)">
+        <div id="diag-menu-text">Diag</div>
+        <img class="select-arrow" src="images/chevron-down.png" />
+      </div>
       <div id="speed-settings" class="select" title="Speed settings">
         <img class="select-icon" src="images/bolt.png" />
         <div id="speed-settings-text" />

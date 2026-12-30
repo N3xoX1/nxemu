@@ -13,6 +13,7 @@
 #include <module_common/log.h>
 #include <yuzu_common/page_table.h>
 #include <common/asserts.h>
+#include "yuzu_common/guest_write_journal.h"
 
 using namespace Common::Literals;
 
@@ -316,48 +317,22 @@ std::shared_ptr<Dynarmic::A32::Jit> ArmDynarmic32::MakeJit(IKernelProcess & proc
     }
     else
     {
-        // Unsafe optimizations
-        if (cpuSettings.cpu_accuracy == CpuAccuracy::Unsafe)
-        {
-            config.unsafe_optimizations = true;
-            if (cpuSettings.cpuopt_unsafe_unfuse_fma)
-            {
-                config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_UnfuseFMA;
-            }
-            if (cpuSettings.cpuopt_unsafe_reduce_fp_error)
-            {
-                config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_ReducedErrorFP;
-            }
-            if (cpuSettings.cpuopt_unsafe_ignore_standard_fpcr)
-            {
-                config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_IgnoreStandardFPCRValue;
-            }
-            if (cpuSettings.cpuopt_unsafe_inaccurate_nan)
-            {
-                config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_InaccurateNaN;
-            }
-            if (cpuSettings.cpuopt_unsafe_ignore_global_monitor)
-            {
-                config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_IgnoreGlobalMonitor;
-            }
-        }
+        // Test build: force Automatic CPU accuracy so the crash reproduces regardless of saved settings.
+        config.unsafe_optimizations = true;
+        config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_UnfuseFMA;
+        config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_IgnoreStandardFPCRValue;
+        config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_InaccurateNaN;
+        config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_IgnoreGlobalMonitor;
+    }
 
-        // Curated optimizations
-        if (cpuSettings.cpu_accuracy == CpuAccuracy::Auto)
-        {
-            config.unsafe_optimizations = true;
-            config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_UnfuseFMA;
-            config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_IgnoreStandardFPCRValue;
-            config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_InaccurateNaN;
-            config.optimizations |= Dynarmic::OptimizationFlag::Unsafe_IgnoreGlobalMonitor;
-        }
-
-        // Paranoia mode for debugging optimizations
-        if (cpuSettings.cpu_accuracy == CpuAccuracy::Paranoid)
-        {
-            config.unsafe_optimizations = false;
-            config.optimizations = Dynarmic::no_optimizations;
-        }
+    // Diag menu (test builds), as in the A64 JIT
+    if (Common::GuestWriteJournal::EnvFlag("NXEMU_DIAG_JIT_GLOBAL_MONITOR", false))
+    {
+        config.optimizations &= ~Dynarmic::OptimizationFlag::Unsafe_IgnoreGlobalMonitor;
+    }
+    if (Common::GuestWriteJournal::EnvFlag("NXEMU_DIAG_JIT_FUSED_FMA", false))
+    {
+        config.optimizations &= ~Dynarmic::OptimizationFlag::Unsafe_UnfuseFMA;
     }
 
     return std::make_unique<Dynarmic::A32::Jit>(config);
