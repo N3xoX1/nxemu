@@ -314,7 +314,8 @@ static std::pair<uint32_t, GetAddrInfoError> GetAddrInfoRequestImpl(HLERequestCo
     }
 
     const bool passive = ctx.CanReadBuffer(2) && HasPassiveHint(ctx.ReadBuffer(2));
-    auto res = Network::GetAddressInfo(host, service, passive);
+    const Common::Expected<std::vector<Network::AddrInfo>, Network::GetAddrInfoError> res =
+        Network::GetAddressInfo(host, service, passive);
     if (!res.has_value()) {
         return {0, Translate(res.error())};
     }

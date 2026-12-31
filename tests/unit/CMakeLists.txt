@@ -623,6 +623,9 @@ add_executable(test_local_address local_address/local_address.cpp
 target_include_directories(test_local_address PRIVATE $<TARGET_PROPERTY:nxemu-os,INCLUDE_DIRECTORIES>)
 target_link_libraries(test_local_address PRIVATE nxemu_test_support yuzu_common common fmt::fmt Threads::Threads
     $<$<BOOL:${WIN32}>:ws2_32> $<$<BOOL:${WIN32}>:iphlpapi>)
+if(UNIX)
+    target_compile_definitions(test_local_address PRIVATE YUZU_UNIX=1)
+endif()
 nxemu_unit_test(test_local_address)
 
 # Patch sets (.nxpatch): in-place and cave sites, relocation of PC-relative cave words, whole-set rejection.

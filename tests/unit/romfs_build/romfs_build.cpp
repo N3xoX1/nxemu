@@ -8,6 +8,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/file_sys/fsmitm_romfsbuild.h"
@@ -71,7 +72,7 @@ int main() {
         names.push_back(std::move(name));
     }
     FileSys::RomFSBuildContext context{std::make_shared<FileSys::VectorVfsDirectory>(files)};
-    const auto parts{context.Build()};
+    const std::vector<std::pair<uint64_t, FileSys::VirtualFile>> parts{context.Build()};
 
     std::vector<uint8_t> image;
     uint64_t end{};
