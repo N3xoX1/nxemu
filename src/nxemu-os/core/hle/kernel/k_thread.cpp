@@ -469,14 +469,15 @@ void KThread::PostDestroy(uintptr_t arg) {
 }
 
 void KThread::Finalize() {
+    // If the thread has a local region, delete it. This goes first: once its threads are unregistered, the
+    // load of a save state clears the regions of the process.
+    if (m_tls_address != 0) {
+        ASSERT(m_parent->DeleteThreadLocalRegion(m_tls_address).IsSuccess());
+    }
+
     // If the thread has an owner process, unregister it.
     if (m_parent != nullptr) {
         m_parent->UnregisterThread(this);
-    }
-
-    // If the thread has a local region, delete it.
-    if (m_tls_address != 0) {
-        ASSERT(m_parent->DeleteThreadLocalRegion(m_tls_address).IsSuccess());
     }
 
     // Release any waiters.

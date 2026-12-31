@@ -378,6 +378,8 @@ public:
     /// Physical pages whose content a state does not hold, because it belongs to this run of the
     /// emulator: the code of the modules, and the objects of the kernel.
     std::vector<std::pair<KPhysicalAddress, size_t>> MemoryOutsideStates();
+    /// The pages of thread local regions that a failed load left, whose threads were not made
+    void FreeLeftThreadLocalPages();
     void SerializeMemory(SaveState::Archive & ar);
     void Serialize(SaveState::Archive & ar);
     void StartLoadedThreads();

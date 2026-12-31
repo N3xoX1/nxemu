@@ -149,6 +149,7 @@ void KProcess::Finalize()
 {
     // Delete the process local region.
     this->DeleteThreadLocalRegion(m_plr_address);
+    this->FreeLeftThreadLocalPages();
 
     // Get the used memory size.
     const size_t used_memory_size = this->GetUsedNonSystemUserPhysicalMemorySize();

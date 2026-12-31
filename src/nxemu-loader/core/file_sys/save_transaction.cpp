@@ -511,6 +511,19 @@ void SaveTransaction::Touch(SaveNode & node)
     m_dirty = true;
 }
 
+bool SaveTransaction::IsInFile(std::string_view path) const
+{
+    for (size_t end = path.find('/'); end != std::string_view::npos; end = path.find('/', end + 1))
+    {
+        const NodePtr node = Find(m_root, path.substr(0, end));
+        if (node && !node->is_directory)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 SaveTransaction::NodePtr SaveTransaction::AddDirectory(const NodePtr & directory, std::string_view path)
 {
     if (!IsAttached(directory))
@@ -852,8 +865,8 @@ std::vector<SaveChange> SaveTransaction::Changes()
     return changes;
 }
 
-// The game may have committed more since the state was saved. That stays: only the files and the empty
-// directories that the state names are removed or replaced.
+// The game may have committed more since the state was saved. That stays: only the files that the state names
+// are replaced, and only they and the empty directories that it names are removed.
 bool SaveTransaction::Change(const std::vector<SaveChange> & changes)
 {
     return std::ranges::all_of(changes, [this](const SaveChange & change) {
@@ -869,9 +882,14 @@ bool SaveTransaction::Change(const std::vector<SaveChange> & changes)
             }
             return true;
         }
-        if (old && old->is_directory != is_directory && !Remove(old->parent.lock(), old->name, old->is_directory, false))
+        if (name.empty())
         {
-            LOG_WARNING(Service_FS, "Save {} has a newer directory {}, the file of the save state is left out", m_path, change.path);
+            return false;
+        }
+        // What the state replaced was removed above. So what is in the way is newer.
+        if ((old && old->is_directory != is_directory) || IsInFile(change.path))
+        {
+            LOG_WARNING(Service_FS, "Save {} has something newer in the place of {}, which the save state has", m_path, change.path);
             return true;
         }
         const NodePtr parent = AddDirectory(m_root, std::string_view(change.path).substr(0, name_start));

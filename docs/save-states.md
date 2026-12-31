@@ -97,7 +97,7 @@ States are for a short time: the normal saves of the game are the ones to keep.
 
 `SaveState::Manager::Load`:
 
-1. The header is checked: same game, same version, as much memory, at the same addresses. Then the console
+1. The header is checked: same game, same version, same mods that add code, as much memory, at the same addresses. Then the console
    comes to rest and the changes of the save data are read. Nothing is lost yet if this fails.
 2. The threads, handles and devices of the running game end. The
    process stays, with its compiled code.
@@ -117,6 +117,7 @@ those changes (`SaveStore::SerializeChanges`), so it can be taken between two of
 game goes on and commits all of them. Files that the game had not changed keep the content of the last
 commit. A load drops the changes that the running game has not committed. What the game committed after
 the state was made stays: only the files, and the empty directories, that the state removed are removed.
+When it made a file where the state has a directory, or the other way round, the newer one is kept.
 
 A game that has files open in its temporary storage can only be loaded in the run that saved the state,
 because this storage is emptied at each start.

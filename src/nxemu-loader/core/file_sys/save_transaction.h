@@ -102,6 +102,8 @@ private:
     bool CanMove(const SaveNode & node, const std::string & relative) const;
 
     NodePtr Find(const NodePtr & directory, std::string_view path) const;
+    // Whether something above the path is a file
+    bool IsInFile(std::string_view path) const;
     NodePtr AddDirectory(const NodePtr & directory, std::string_view path);
     NodePtr AddFile(const NodePtr & directory, std::string_view name);
     bool Remove(const NodePtr & directory, std::string_view name, bool is_directory, bool recursive);

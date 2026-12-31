@@ -477,6 +477,8 @@ nxinterface ISystemloader
     virtual bool RestoreSaveBackup(const SaveBackupInfo & backup) = 0;
     // The directory of a game's save data in the NAND, UTF-8, as a zip file. The files in the directory are compressed, those in the zip are as the game wrote them.
     virtual bool ExportSaveData(const char * saveDirectory, const char * zipPath) = 0;
+    // Of the code that the patch sets and the function hooks added to the running game
+    virtual uint64_t AddedCodeHash() const = 0;
     virtual void OnHookedCall(uint32_t index, uint64_t * arguments) = 0;
 };
 

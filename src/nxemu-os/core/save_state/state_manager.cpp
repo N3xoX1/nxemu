@@ -40,7 +40,7 @@ namespace
 {
 // Raise it when anything in a state changes, so that the states of other builds are refused while the game
 // still runs. The parts that have a version of their own (Archive::Section) can do without.
-constexpr std::uint32_t StateFormat = 2;
+constexpr std::uint32_t StateFormat = 3;
 
 // The streams of the file, next to the pages of the memory (see MemoryImage)
 constexpr const char * HeaderStream = "header";
@@ -67,6 +67,8 @@ void Manager::SerializeHeader(Common::StateArchive & ar)
         ar.Expect(m_system.GetApplicationProcessProgramID(), "it is a state of another game");
         const Core::System::CurrentBuildProcessID & build = m_system.GetApplicationProcessBuildID();
         ar.Expect(std::vector<std::uint8_t>(build.begin(), build.end()), "the version of the game changed");
+        // This code is in the memory of the game, but the branches to it are in its modules, which a state leaves out.
+        ar.Expect(m_system.GetSystemloader().AddedCodeHash(), "the mods changed, or a setting that patches the game");
         // A phone or a Mac can run the code of the game with patches, and have larger memory pages.
         ar.Expect(m_system.ApplicationProcess()->GetCodeSize(), "it is a state of another kind of device, or the mods changed");
         ar.Expect(Kernel::KMemoryManager::GuestPagesPerHostPage(), "it is a state of another kind of device");

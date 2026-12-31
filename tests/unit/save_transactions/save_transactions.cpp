@@ -563,6 +563,50 @@ void DirectoriesInAState(const fs::path & path)
     Check(loaded.contains("old/newer") && loaded.contains("old/inner/newer"), "newer files stay");
     Check(!loaded.contains("old/gone") && !loaded.contains("old/inner/gone"), "files that the state removed go");
     Check(loaded.at("swap") == seen.at("swap"), "the empty directory comes back");
+    a.reset();
+
+    // New in the state, and then the game commits the other kind under the same name, or a file above it.
+    a = nand.Open(SaveA);
+    Check(a->CreateSubdirectory("new_directory") != nullptr && a->CreateSubdirectory("above") != nullptr, "directories");
+    Put(a, "new_file", Pattern(700, 7));
+    Put(a->GetSubdirectory("above"), "inside", Pattern(800, 8));
+    Common::StateArchive conflicting;
+    nand.store->SerializeChanges(conflicting);
+    const std::vector<uint8_t> conflicts = conflicting.TakeData();
+    a.reset();
+    a = nand.Open(SaveA);
+    Put(a, "new_directory", Pattern(900, 9));
+    Put(a, "above", Pattern(1000, 10));
+    Check(a->CreateSubdirectory("new_file") != nullptr, "directory");
+    Check(nand.Commit({a}), "commit");
+    const Contents newer = AsGuest(a);
+    a.reset();
+    Common::StateArchive ar{std::span<const uint8_t>(conflicts)};
+    nand.store->SerializeChanges(ar);
+    a = nand.Open(SaveA);
+    Check(a != nullptr, "the save opens when something newer is in the way");
+    Check(AsGuest(a) == newer, "what the game committed later is never removed");
+}
+
+// A state that is damaged but has the right checksums
+void EmptyNamesInAState(const fs::path & path)
+{
+    g_context = "empty names in a state";
+    Nand nand(path);
+    nand.Restart();
+    for (const FileSys::SaveChange::Kind kind : {FileSys::SaveChange::Kind::File, FileSys::SaveChange::Kind::Directory, FileSys::SaveChange::Kind::RemovedFile, FileSys::SaveChange::Kind::RemovedDirectory})
+    {
+        std::map<std::string, std::vector<FileSys::SaveChange>, std::less<>> changes;
+        changes[SaveA].push_back({kind, "", {}});
+        Common::StateArchive saving;
+        saving(changes);
+        const std::vector<uint8_t> state = saving.TakeData();
+        Common::StateArchive ar{std::span<const uint8_t>(state)};
+        nand.store->SerializeChanges(ar);
+        const bool removes = kind == FileSys::SaveChange::Kind::RemovedFile || kind == FileSys::SaveChange::Kind::RemovedDirectory;
+        Check((nand.Open(SaveA) != nullptr) == removes, "the root stays");
+        nand.store->ForgetChanges();
+    }
 }
 
 void HostNames(const fs::path & path)
@@ -1733,6 +1777,7 @@ int main(int argc, char ** argv)
         DroppedWithoutCommit(path / "dropped");
         ChangesInAState(path / "changes");
         DirectoriesInAState(path / "directories");
+        EmptyNamesInAState(path / "empty_names");
         HostNames(path / "names");
         RootStays(path / "root");
         EveryStop(path / "stops");

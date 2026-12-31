@@ -21,6 +21,7 @@
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/renderer_base.h"
+#include "yuzu_video_core/texture_cache/cpu_read_textures.h"
 
 namespace Tegra
 {
@@ -89,6 +90,11 @@ void Serialize(GPU & gpu, MemoryManagerRegistry & address_spaces, Common::StateA
         {
             SerializeChannel(gpu, address_spaces, ar.IsSaving() ? channel : nullptr, ar);
         }
+    });
+    ar.Section("textures the CPU reads", 1, [&](uint32_t) {
+        VideoCommon::CpuReadTextures not_followed;
+        VideoCommon::CpuReadTextures * const textures = gpu.CpuReadTextures();
+        ar(textures ? *textures : not_followed);
     });
     ar.Section("video decoders", 1, [&](uint32_t) { gpu.SerializeVideoDecoders(ar); });
 }

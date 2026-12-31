@@ -166,17 +166,7 @@ void KProcess::ResetToLoad()
         R_ASSERT(DeleteThreadLocalRegion(m_plr_address));
         m_plr_address = 0;
     }
-    // A load that failed can leave pages whose threads were not made.
-    for (TLPTree * const tree : {&m_fully_used_tlp_tree, &m_partially_used_tlp_tree})
-    {
-        while (!tree->empty())
-        {
-            KThreadLocalPage & page = *tree->begin();
-            tree->erase(tree->begin());
-            R_ASSERT(page.Finalize());
-            KThreadLocalPage::Free(m_kernel, &page);
-        }
-    }
+    FreeLeftThreadLocalPages();
 
     for (SharedMemoryInfoList::iterator it = m_shared_memory_list.begin(); it != m_shared_memory_list.end();)
     {
@@ -193,6 +183,20 @@ void KProcess::ResetToLoad()
     m_pinned_threads = {};
     m_exception_thread = nullptr;
     R_ASSERT(InitializeHandleTable(m_capabilities.GetHandleTableSize()));
+}
+
+void KProcess::FreeLeftThreadLocalPages()
+{
+    for (TLPTree * const tree : {&m_fully_used_tlp_tree, &m_partially_used_tlp_tree})
+    {
+        while (!tree->empty())
+        {
+            KThreadLocalPage & page = *tree->begin();
+            tree->erase(tree->begin());
+            R_ASSERT(page.Finalize());
+            KThreadLocalPage::Free(m_kernel, &page);
+        }
+    }
 }
 
 std::vector<std::pair<KPhysicalAddress, std::size_t>> KProcess::MemoryOutsideStates()

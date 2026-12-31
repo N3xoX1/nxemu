@@ -97,6 +97,7 @@ struct StubSystemLoader : public ISystemloader
     uint32_t GetSaveBackups(uint64_t programId, const uint8_t * userId, SaveBackupInfo * backups, uint32_t maxCount) override { return {}; }
     bool RestoreSaveBackup(const SaveBackupInfo & backup) override { return {}; }
     bool ExportSaveData(const char * saveDirectory, const char * zipPath) override { return {}; }
+    uint64_t AddedCodeHash() const override { return {}; }
     void OnHookedCall(uint32_t index, uint64_t * arguments) override {}
 };
 

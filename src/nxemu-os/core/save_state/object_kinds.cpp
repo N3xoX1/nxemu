@@ -47,6 +47,16 @@ constexpr ObjectKind process_kind{
     .make = [](Archive & ar) -> KAutoObject * { return &ar.Graph().Process(); },
 };
 
+// An object gives its place in the limit of its process back when it goes, also after a load that failed. A
+// load that works ends with the counts of the state.
+void CountObject(const KProcess & process, LimitableResource resource)
+{
+    if (!process.GetResourceLimit()->Reserve(resource, 1))
+    {
+        throw Common::StateError("The system has no room left for the objects of the game");
+    }
+}
+
 constexpr ObjectKind thread_kind{
     .name = "thread",
     .matches = [](ObjectGraph & graph, KAutoObject & object) {
@@ -54,7 +64,10 @@ constexpr ObjectKind thread_kind{
         return thread && thread->GetOwnerKProcess() == &graph.Process();
     },
     .describe = DescribeNothing,
-    .make = [](Archive & ar) -> KAutoObject * { return KThread::CreateToLoad(ar.Graph().System(), ar.Graph().Process()); },
+    .make = [](Archive & ar) -> KAutoObject * {
+        CountObject(ar.Graph().Process(), LimitableResource::ThreadCountMax);
+        return KThread::CreateToLoad(ar.Graph().System(), ar.Graph().Process());
+    },
     .content = [](Archive & ar, KAutoObject & object) { As<KThread>(object).Serialize(ar); },
     .release = [](KAutoObject & object) { object.Close(); },
 };
@@ -68,6 +81,7 @@ constexpr ObjectKind event_kind{
     .describe = DescribeNothing,
     .make = [](Archive & ar) -> KAutoObject * {
         KernelCore & kernel = ar.Graph().System().Kernel();
+        CountObject(ar.Graph().Process(), LimitableResource::EventCountMax);
         KEvent * const event = KEvent::Create(kernel);
         event->Initialize(&ar.Graph().Process());
         KEvent::Register(kernel, event);
@@ -171,6 +185,7 @@ constexpr ObjectKind transfer_memory_kind{
     .describe = [](Archive & ar, KAutoObject & object) { As<KTransferMemory>(object).Serialize(ar); },
     .make = [](Archive & ar) -> KAutoObject * {
         KernelCore & kernel = ar.Graph().System().Kernel();
+        CountObject(ar.Graph().Process(), LimitableResource::TransferMemoryCountMax);
         KTransferMemory * const memory = KTransferMemory::Create(kernel);
         memory->Serialize(ar);
         KTransferMemory::Register(kernel, memory);
@@ -197,11 +212,7 @@ const ObjectKind * KindNamed(const std::string & name)
 
 KSession * CreateSession(KernelCore & kernel)
 {
-    // The session gives it back when it goes.
-    if (!GetCurrentProcess(kernel).GetResourceLimit()->Reserve(LimitableResource::SessionCountMax, 1))
-    {
-        throw Common::StateError("The system has no session left");
-    }
+    CountObject(GetCurrentProcess(kernel), LimitableResource::SessionCountMax);
     KSession * const session = KSession::Create(kernel);
     session->Initialize(nullptr, 0);
     KSession::Register(kernel, session);
