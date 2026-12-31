@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 
 #include "yuzu_shader_recompiler/frontend/ampere/direct/visitor.h"
 #include "yuzu_shader_recompiler/program_header.h"
@@ -21,21 +22,45 @@ void Visitor::IPA() {
     Require(Bits(79, 1) == 0, "IPA interpolation mode");
     Require(VReg(32) == IR::Reg::RZ, "IPA offset register");
     Require(Bits(81, 3) == 7, "IPA predicate result");
-    // Bits 24-31 are zero in every IPA seen (Mesa NAK leaves them clear too)
-    Require(Bits(24, 8) == 0, "IPA bits 24-31");
-    const IR::Attribute attribute{static_cast<IR::Attribute>(Bits(64, 8))};
-    IR::F32 value = ir.GetAttribute(attribute);
-    if (IR::IsGeneric(attribute)) {
-        const ProgramHeader& sph{env.SPH()};
-        const uint32_t attr_index{IR::GenericAttributeIndex(attribute)};
+    // Bits 24-31: a uniform register added to the attribute address (nvdisasm: a[UR4+0x84]).
+    // 0 names UR0, which none of the OoT and DK Bananza programs ever write (compilers allocate
+    // uniform registers from UR4), so it is read as no index, as are URZ (0x3f) and 0xff.
+    const uint32_t index_field = Bits(24, 8);
+    const bool indexed = index_field != 0 && index_field != 0x3f && index_field != 0xff;
+    Require(index_field < 0x40 || index_field == 0xff, "IPA index register");
+    const ProgramHeader& sph{env.SPH()};
+    // The components of an input share their mode, which the header may only give for some
+    const auto input_mode = [&](uint32_t attr_index) {
         const std::array input_map{sph.ps.GenericInputMap(attr_index)};
-        // The components of an input share their mode, which the header may only give for some
         const auto used = std::ranges::find_if(input_map,
                                                [](PixelImap imap) { return imap != PixelImap::Unused; });
-        const PixelImap mode = used != input_map.end() ? *used : PixelImap::Perspective;
-        if (mode == PixelImap::Perspective) {
-            value = ir.FPMul(value, ir.GetAttribute(IR::Attribute::PositionW));
+        return used != input_map.end() ? std::optional<PixelImap>{*used} : std::nullopt;
+    };
+    const IR::Attribute attribute{static_cast<IR::Attribute>(Bits(64, 8))};
+    IR::F32 value;
+    bool perspective = false;
+    if (indexed) {
+        // Any declared generic input may be addressed: they must agree on perspective
+        Require(IR::IsGeneric(attribute), "IPA indexed system value");
+        std::optional<bool> all_perspective;
+        for (uint32_t index = 0; index < IR::NUM_GENERICS; ++index) {
+            if (const auto mode = input_mode(index)) {
+                const bool is_perspective = *mode == PixelImap::Perspective;
+                Require(!all_perspective || *all_perspective == is_perspective, "IPA indexed mixed modes");
+                all_perspective = is_perspective;
+            }
         }
+        perspective = all_perspective.value_or(true);
+        value = ir.GetAttributeIndexed(ir.IAdd(X(UReg(24)), ir.Imm32(Bits(64, 8) * 4)));
+    } else {
+        value = ir.GetAttribute(attribute);
+        if (IR::IsGeneric(attribute)) {
+            perspective = input_mode(IR::GenericAttributeIndex(attribute)).value_or(PixelImap::Perspective) ==
+                          PixelImap::Perspective;
+        }
+    }
+    if (perspective) {
+        value = ir.FPMul(value, ir.GetAttribute(IR::Attribute::PositionW));
     }
     F(Dst(), value);
 }

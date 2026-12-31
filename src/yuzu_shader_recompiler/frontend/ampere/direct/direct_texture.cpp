@@ -388,7 +388,29 @@ void Visitor::TXQ() {
 }
 
 void Visitor::TXD() {
-    Unsupported("TXD");
+    // TXD (0xb6c), a sample with explicit gradients, 2D (1) or ARRAY_2D (5) only. Its values do
+    // not follow the TEX list: ptxas (sm_86, tex.grad) puts x, y and then the layer in Ra..Ra+2
+    // (the layer clamped to 0xffff first, so its low 16 bits count) and the gradients in
+    // Rb..Rb+3 interleaved: dPdx.x, dPdy.x, dPdx.y, dPdy.y, the order the IR takes them. Only the
+    // seen form: no offsets, level clamp or half results (bits 76-89 as 0x001e0000), .NODEP at 90.
+    CheckCommon(*this);
+    Require((insn.words[2] & ~(0xfffu | (1u << 26))) == 0x001e0000u && Bits(59, 2) == 0, "TXD mode");
+    const uint32_t dimension = Bits(61, 3);
+    Require(dimension == 1 || dimension == 5, "TXD dimension");
+    const bool array = dimension == 5;
+    const IR::Reg a = VReg(24);
+    const IR::Reg b = VReg(32);
+    const IR::F32 x = ir.BitCast<IR::F32>(X(a));
+    const IR::F32 y = ir.BitCast<IR::F32>(X(Next(a, 1)));
+    const IR::Value coords = array ? ir.CompositeConstruct(x, y, ir.ConvertUToF(32, 16, X(Next(a, 2))))
+                                   : ir.CompositeConstruct(x, y);
+    const auto gradient = [&](int i) { return ir.BitCast<IR::F32>(X(Next(b, i))); };
+    const IR::Value derivatives = ir.CompositeConstruct(gradient(0), gradient(1), gradient(2), gradient(3));
+    IR::TextureInstInfo info{};
+    info.type.Assign(array ? Shader::TextureType::ColorArray2D : Shader::TextureType::Color2D);
+    info.num_derivatives.Assign(2);
+    const IR::Value sample = ir.ImageGradient(*FixedHandle(*this), coords, derivatives, {}, {}, info);
+    WriteResults(*this, sample, Bits(72, 4), false);
 }
 
 // Surface instructions (SULD.P 0xb97, SUST.P 0xb9b), with the descriptor in a constant buffer
