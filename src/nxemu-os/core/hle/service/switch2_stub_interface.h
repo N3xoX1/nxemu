@@ -35,7 +35,6 @@ public:
 
 inline void ReturnSwitch2StubInterface(Core::System& system, HLERequestContext& ctx, std::string_view owner) {
     const char* name = ISwitch2StubInterface::InternName(fmt::format("{}{}::{}", SWITCH2_STUB_PREFIX, owner, ctx.GetCommand()));
-    LOG_WARNING(Service, "(STUBBED) {}::{} returns stub interface {}", owner, ctx.GetCommand(), name);
     IPC::ResponseBuilder rb{ctx, 2, 0, 1};
     rb.Push(ResultSuccess);
     rb.PushIpcInterface<ISwitch2StubInterface>(system, name);

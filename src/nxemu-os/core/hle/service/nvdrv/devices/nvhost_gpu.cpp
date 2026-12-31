@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <cstring>
+#include <fmt/format.h>
 #include "common/interface_pointer_def.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_common/assert_format.h"
@@ -13,6 +14,7 @@
 #include "core/hle/service/nvdrv/core/syncpoint_manager.h"
 #include "core/hle/service/nvdrv/devices/ioctl_serialization.h"
 #include "core/hle/service/nvdrv/devices/nvhost_gpu.h"
+#include "core/hle/service/nvdrv/devices/switch2_stub_device.h"
 #include "core/hle/service/nvdrv/nvdrv.h"
 #include "core/memory.h"
 #include "os_settings.h"
@@ -103,6 +105,9 @@ nvhost_gpu::~nvhost_gpu() {
     events_interface.FreeEvent(sm_exception_breakpoint_int_report_event);
     events_interface.FreeEvent(sm_exception_breakpoint_pause_report_event);
     events_interface.FreeEvent(error_notifier_event);
+    for (const auto& [id, event] : switch2_events) {
+        events_interface.FreeEvent(event);
+    }
     syncpoint_manager.FreeSyncpoint(channel_syncpoint);
 }
 
@@ -156,6 +161,9 @@ NvResult nvhost_gpu::Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t>
         }
         break;
     }
+    if (switch2_client) {
+        return EchoSwitch2Ioctl("nvhost-gpu", command, input, output);
+    }
     UNIMPLEMENTED_MSG("Unimplemented ioctl={:08X}", command.raw);
     return NvResult::NotImplemented;
 };
@@ -171,18 +179,25 @@ NvResult nvhost_gpu::Ioctl2(DeviceFD fd, Ioctl command, std::span<const uint8_t>
         }
         break;
     }
+    if (switch2_client) {
+        return EchoSwitch2Ioctl("nvhost-gpu", command, input, output);
+    }
     UNIMPLEMENTED_MSG("Unimplemented ioctl={:08X}", command.raw);
     return NvResult::NotImplemented;
 }
 
 NvResult nvhost_gpu::Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8_t> input,
                             std::span<uint8_t> output, std::span<uint8_t> inline_output) {
+    if (switch2_client) {
+        return EchoSwitch2Ioctl("nvhost-gpu", command, input, output, inline_output);
+    }
     UNIMPLEMENTED_MSG("Unimplemented ioctl={:08X}", command.raw);
     return NvResult::NotImplemented;
 }
 
 void nvhost_gpu::OnOpen(NvCore::SessionId session_id, DeviceFD fd) {
     sessions[fd] = core.GetSessionReference(session_id);
+    switch2_client = core.IsSwitch2Session(session_id);
 }
 
 void nvhost_gpu::OnClose(DeviceFD fd) {
@@ -320,6 +335,25 @@ static boost::container::small_vector<Tegra::CommandHeader, 512> BuildIncrementW
     return result;
 }
 
+// Switch 2 pushbuffers signal completion with semaphore releases only, but the driver still raises the
+// syncpoint max by the submission's increment value and waits for it.
+static boost::container::small_vector<Tegra::CommandHeader, 512> BuildIncrementCountCommandList(
+    NvFence fence, uint32_t count) {
+    boost::container::small_vector<Tegra::CommandHeader, 512> result{
+        Tegra::BuildCommandHeader(Tegra::BufferMethods::WaitForIdle, 1,
+                                  Tegra::SubmissionMode::Increasing),
+        {},
+        Tegra::BuildCommandHeader(Tegra::BufferMethods::SyncpointPayload, 1,
+                                  Tegra::SubmissionMode::Increasing),
+        {}};
+    for (uint32_t i = 0; i < count; ++i) {
+        result.push_back(Tegra::BuildCommandHeader(Tegra::BufferMethods::SyncpointOperation, 1,
+                                                   Tegra::SubmissionMode::Increasing));
+        result.push_back(BuildFenceAction(Tegra::Engines::FenceOperation::Increment, fence.id));
+    }
+    return result;
+}
+
 NvResult nvhost_gpu::SubmitGPFIFOImpl(IoctlSubmitGpfifo& params, Tegra::CommandList&& entries) {
     LOG_TRACE(Service_NVDRV, "called, gpfifo={:X}, num_entries={:X}, flags={:X}", params.address,
               params.num_entries, params.flags.raw);
@@ -354,6 +388,10 @@ NvResult nvhost_gpu::SubmitGPFIFOImpl(IoctlSubmitGpfifo& params, Tegra::CommandL
                   (flags.increment_value.Value() != 0 ? params.fence.value : 0)};
     params.fence.value = syncpoint_manager.IncrementSyncpointMaxExt(channel_syncpoint, increment);
     video.PushGPUEntries(bind_id, (const uint64_t*)entries.command_lists.data(), (uint32_t)entries.command_lists.size(), (const uint32_t*)entries.prefetch_command_list.data(), (uint32_t)entries.prefetch_command_list.size());
+    if (switch2_client && !flags.fence_increment.Value() && increment != 0) {
+        Tegra::CommandList increments{BuildIncrementCountCommandList(params.fence, increment)};
+        video.PushGPUEntries(bind_id, (const uint64_t*)increments.command_lists.data(), (uint32_t)increments.command_lists.size(), (const uint32_t*)increments.prefetch_command_list.data(), (uint32_t)increments.prefetch_command_list.size());
+    }
     if (increment != 0 && system.FrameStep().Active()) {
         system.FrameStep().OnGpuListSubmitted();
         const HostActionCallback on_completed = [](uint32_t, void * frame_step) {
@@ -458,9 +496,21 @@ Kernel::KEvent* nvhost_gpu::QueryEvent(uint32_t event_id) {
     case 3:
         return error_notifier_event;
     default:
+        if (switch2_client) {
+            return Switch2Event(event_id);
+        }
         LOG_CRITICAL(Service_NVDRV, "Unknown Ctrl GPU Event {}", event_id);
         return nullptr;
     }
+}
+
+// NVN multi-waits on channel event 7 together with its syncpoint events; nothing signals it.
+Kernel::KEvent* nvhost_gpu::Switch2Event(uint32_t event_id) {
+    Kernel::KEvent*& event = switch2_events[event_id];
+    if (event == nullptr) {
+        event = events_interface.CreateEvent(fmt::format("GpuChannelSwitch2Event{}", event_id));
+    }
+    return event;
 }
 
 } // namespace Service::Nvidia::Devices

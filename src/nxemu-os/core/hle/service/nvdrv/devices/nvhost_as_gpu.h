@@ -243,6 +243,16 @@ private:
     } vm;
     uint32_t gmmu;
     bool has_bound_channels{};
+    std::optional<Core::Asid> switch2_asid;
+
+    struct IoctlSyncpointPage {
+        u64_le address;
+        u32_le entry_size;
+        u32_le entry_count;
+    };
+    static_assert(sizeof(IoctlSyncpointPage) == 0x10);
+
+    NvResult GetSyncpointPage(IoctlSyncpointPage& params);
 };
 
 } // namespace Service::Nvidia::Devices

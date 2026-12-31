@@ -186,9 +186,12 @@ private:
     NvResult ZBCQueryTable(IoctlZbcQueryTable& params);
     NvResult FlushL2(IoctlFlushL2& params);
     NvResult GetGpuTime(IoctlGetGpuTime& params);
+    NvResult GetEngineInfo(std::span<const uint8_t> input, std::span<uint8_t> output,
+                           std::span<uint8_t> inline_output);
 
     EventInterface& events_interface;
     NvCore::Container& core;
+    bool switch2_client{};
 
     // Events
     Kernel::KEvent* error_notifier_event;

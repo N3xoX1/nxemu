@@ -14,6 +14,8 @@
 #include "core/hle/service/service.h"
 #include "core/hle/service/set/system_settings_server.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/hle/service/switch2/audio_device_services.h"
+#include "core/hle/service/switch2/audio_user_client.h"
 
 namespace Service::Audio {
 
@@ -25,6 +27,13 @@ void LoopProcess(Core::System& system) {
 
     auto server_manager = std::make_unique<ServerManager>(system);
 
+    auto mixer_streams = std::make_shared<Switch2::AudioMixerStreams>(system);
+    server_manager->RegisterNamedService("aud:u",
+                                         std::make_shared<Switch2::IAudioUserClient>(system));
+    server_manager->RegisterNamedService(
+        "auddmg:u", std::make_shared<Switch2::IAudioDeviceManagerService>(system, mixer_streams));
+    server_manager->RegisterNamedService(
+        "audsmx:u", std::make_shared<Switch2::IAudioMixerService>(system, mixer_streams));
     server_manager->RegisterNamedService("audctl", std::make_shared<IAudioController>(system));
     server_manager->RegisterNamedService("audin:u", std::make_shared<IAudioInManager>(system));
     server_manager->RegisterNamedService("audout:u", std::make_shared<IAudioOutManager>(system));

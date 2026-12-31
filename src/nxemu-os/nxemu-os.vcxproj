@@ -44,6 +44,14 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="core\hle\service\nvdrv\core\switch2_gpu_memory.cpp" />
+    <ClCompile Include="core\hle\service\switch2\audio_device_services.cpp" />
+    <ClCompile Include="core\hle\service\switch2\audio_mixer_stream.cpp" />
+    <ClCompile Include="core\hle\service\switch2\audio_user_client.cpp" />
+    <ClCompile Include="core\hle\service\switch2\gpu_session.cpp" />
+    <ClCompile Include="core\hle\service\switch2\graphics_system_session.cpp" />
+    <ClCompile Include="core\hle\service\switch2\syncpt_session.cpp" />
+    <ClCompile Include="core\hle\service\switch2\vi2_session.cpp" />
     <ClCompile Include="core\windows\timer_resolution.cpp" />
     <ClCompile Include="core\x64\cpu_wait.cpp" />
     <ClCompile Include="hid_core\frontend\emulated_controller.cpp" />
@@ -1148,6 +1156,19 @@
     <ClInclude Include="core\hle\service\am\service\display_controller.h" />
     <ClInclude Include="core\hle\service\am\service\global_state_controller.h" />
     <ClInclude Include="core\hle\service\am\service\graphics_scale_controller.h" />
+    <ClInclude Include="core\hle\service\nvdrv\core\switch2_gpu_memory.h" />
+    <ClInclude Include="core\hle\service\nvdrv\devices\switch2_stub_device.h" />
+    <ClInclude Include="core\hle\service\switch2\audio_device_services.h" />
+    <ClInclude Include="core\hle\service\switch2\audio_mixer_stream.h" />
+    <ClInclude Include="core\hle\service\switch2\audio_user_client.h" />
+    <ClInclude Include="core\hle\service\switch2\decoder_image_layout.h" />
+    <ClInclude Include="core\hle\service\switch2\gpu_session.h" />
+    <ClInclude Include="core\hle\service\switch2\graphics_system_session.h" />
+    <ClInclude Include="core\hle\service\switch2\native_image_layout.h" />
+    <ClInclude Include="core\hle\service\switch2\native_objects.h" />
+    <ClInclude Include="core\hle\service\switch2\switch2_ipc.h" />
+    <ClInclude Include="core\hle\service\switch2\syncpt_session.h" />
+    <ClInclude Include="core\hle\service\switch2\vi2_session.h" />
     <ClInclude Include="core\hle\service\am\service\home_menu_functions.h" />
     <ClInclude Include="core\hle\service\am\service\library_applet_accessor.h" />
     <ClInclude Include="core\hle\service\am\service\library_applet_creator.h" />

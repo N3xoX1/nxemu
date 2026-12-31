@@ -1413,6 +1413,45 @@
     <ClInclude Include="core\hle\service\am\service\graphics_scale_controller.h">
       <Filter>Header Files\core\hle\service\am\service</Filter>
     </ClInclude>
+    <ClInclude Include="core\hle\service\nvdrv\core\switch2_gpu_memory.h">
+      <Filter>Header Files\core\hle\service\nvdrv\core</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\nvdrv\devices\switch2_stub_device.h">
+      <Filter>Header Files\core\hle\service\nvdrv\devices</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\switch2\audio_device_services.h">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\switch2\audio_mixer_stream.h">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\switch2\audio_user_client.h">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\switch2\decoder_image_layout.h">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\switch2\gpu_session.h">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\switch2\graphics_system_session.h">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\switch2\native_image_layout.h">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\switch2\native_objects.h">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\switch2\switch2_ipc.h">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\switch2\syncpt_session.h">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\switch2\vi2_session.h">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClInclude>
     <ClInclude Include="core\hle\service\am\service\home_menu_functions.h">
       <Filter>Header Files\core\hle\service\am\service</Filter>
     </ClInclude>
@@ -2620,6 +2659,30 @@
     </None>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="core\hle\service\nvdrv\core\switch2_gpu_memory.cpp">
+      <Filter>Source Files\core\hle\service\nvdrv\core</Filter>
+    </ClCompile>
+    <ClCompile Include="core\hle\service\switch2\audio_device_services.cpp">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClCompile>
+    <ClCompile Include="core\hle\service\switch2\audio_mixer_stream.cpp">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClCompile>
+    <ClCompile Include="core\hle\service\switch2\audio_user_client.cpp">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClCompile>
+    <ClCompile Include="core\hle\service\switch2\gpu_session.cpp">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClCompile>
+    <ClCompile Include="core\hle\service\switch2\graphics_system_session.cpp">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClCompile>
+    <ClCompile Include="core\hle\service\switch2\syncpt_session.cpp">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClCompile>
+    <ClCompile Include="core\hle\service\switch2\vi2_session.cpp">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClCompile>
     <ClCompile Include="..\yuzu_common\module_setup.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

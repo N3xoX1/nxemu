@@ -21,6 +21,7 @@
 #include "core/hle/service/nvdrv/devices/nvhost_nvjpg.h"
 #include "core/hle/service/nvdrv/devices/nvhost_vic.h"
 #include "core/hle/service/nvdrv/devices/nvmap.h"
+#include "core/hle/service/nvdrv/devices/switch2_stub_device.h"
 #include "core/hle/service/nvdrv/nvdrv.h"
 #include "core/hle/service/nvdrv/nvdrv_interface.h"
 #include "core/hle/service/nvdrv/nvmemp.h"
@@ -111,6 +112,10 @@ Module::Module(Core::System& system, Kernel::KEvent* deferral_event_)
         auto device = std::make_shared<Devices::nvhost_vic>(system, container);
         return open_files.emplace(fd, std::move(device)).first;
     };
+    switch2_stub_builder = [this, &system](DeviceFD fd, const std::string& name) {
+        auto device = std::make_shared<Devices::switch2_stub_device>(system, name);
+        return open_files.emplace(fd, std::move(device)).first;
+    };
 }
 
 Module::~Module() {
@@ -143,6 +148,13 @@ NvResult Module::VerifyFD(DeviceFD fd) const {
 
 DeviceFD Module::Open(const std::string& device_name, NvCore::SessionId session_id) {
     auto it = builders.find(device_name);
+    if (it == builders.end() && device_name.starts_with("/dev/nvhost-") &&
+        container.IsSwitch2Session(session_id)) {
+        LOG_WARNING(Service_NVDRV, "(STUBBED) Opening Switch 2 device {}", device_name);
+        const DeviceFD fd = next_fd++;
+        switch2_stub_builder(fd, device_name)->second->OnOpen(session_id, fd);
+        return fd;
+    }
     if (it == builders.end()) {
         LOG_ERROR(Service_NVDRV, "Trying to open unknown device {}", device_name);
         return INVALID_NVDRV_FD;

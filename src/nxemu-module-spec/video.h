@@ -253,6 +253,22 @@ nxinterface IShaderProfileProgress
     virtual bool ProfileProgress(const char * phase, uint64_t completed, uint64_t total) = 0;
 };
 
+enum class VideoStreamFormat : uint32_t
+{
+    Rgba8 = 0,
+    Bgra8,
+    Nv12,
+};
+
+struct VideoStreamImage
+{
+    VideoStreamFormat format;
+    uint32_t width;
+    uint32_t height;
+    uint64_t pitch;
+    uint64_t chromaOffset;
+};
+
 nxinterface IVideo
 {
     virtual bool Initialize() = 0;

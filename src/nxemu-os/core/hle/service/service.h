@@ -89,6 +89,7 @@ protected:
     void StubReplyZeroed(HLERequestContext& ctx);
     void StubReplyEvent(HLERequestContext& ctx);
     void StubReplyInterface(HLERequestContext& ctx);
+    void LogStubOnce(HLERequestContext& ctx, std::string_view details = {}) const;
 
     /// System context that the service operates under.
     Core::System & system;
@@ -116,7 +117,6 @@ private:
     void RegisterHandlersBaseTipc(const FunctionInfoBase* functions, std::size_t n);
     void ReportUnimplementedFunction(HLERequestContext& ctx, const FunctionInfoBase* info);
     bool StubsCallsFrom(HLERequestContext& ctx) const;
-    void LogStubOnce(HLERequestContext& ctx, std::string_view details = {}) const;
 
     /// Maximum number of concurrent sessions that this service can handle.
     uint32_t max_sessions;

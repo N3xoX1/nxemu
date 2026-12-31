@@ -13,6 +13,7 @@
 
 #include "yuzu_common/nvdata.h"
 #include "core/hle/service/nvdrv/core/host1x_mappings.h"
+#include "core/hle/service/nvdrv/core/switch2_gpu_memory.h"
 #include <nxemu-module-spec/video.h>
 
 namespace Kernel {
@@ -64,8 +65,10 @@ public:
     void CloseSession(SessionId id);
 
     std::shared_ptr<Session> GetSessionReference(SessionId id);
+    bool IsSwitch2Session(SessionId id);
 
     NvMap& GetNvMapFile();
+    Switch2GpuMemory& GetSwitch2GpuMemory();
 
     const NvMap& GetNvMapFile() const;
 

@@ -49,6 +49,7 @@ struct ContainerImpl
         video{video_}, 
         file{core, video_}, 
         manager{video_}, 
+        switch2_gpu_memory{video_},
         device_file_data{},
         zbc_state{}
     {
@@ -56,6 +57,7 @@ struct ContainerImpl
     IVideo & video;
     NvMap file;
     SyncpointManager manager;
+    Switch2GpuMemory switch2_gpu_memory;
     Container::Host1xDeviceFileData device_file_data;
     Container::ZbcState zbc_state;
     std::deque<std::shared_ptr<Session>> sessions;
@@ -187,6 +189,15 @@ std::shared_ptr<Session> Container::GetSessionReference(SessionId session_id) {
     const auto& session = impl->sessions[session_id.id];
     if (!session || !session->is_active.load(std::memory_order_acquire)) return nullptr;
     return session;
+}
+
+bool Container::IsSwitch2Session(SessionId session_id) {
+    const auto session = GetSessionReference(session_id);
+    return session && session->process->IsSwitch2();
+}
+
+Switch2GpuMemory& Container::GetSwitch2GpuMemory() {
+    return impl->switch2_gpu_memory;
 }
 
 NvMap & Container::GetNvMapFile()

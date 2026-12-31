@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <array>
+#include <map>
 #include <boost/container/small_vector.hpp>
 #include <memory>
 #include <vector>
@@ -111,6 +112,7 @@ public:
     void OnClose(DeviceFD fd) override;
 
     Kernel::KEvent* QueryEvent(uint32_t event_id) override;
+    Kernel::KEvent* Switch2Event(uint32_t event_id);
 
 private:
     friend class nvhost_as_gpu;
@@ -262,6 +264,8 @@ private:
 
     EventInterface& events_interface;
     NvCore::Container& core;
+    bool switch2_client{};
+    std::map<uint32_t, Kernel::KEvent*> switch2_events;
     NvCore::SyncpointManager& syncpoint_manager;
     NvCore::NvMap& nvmap;
     IChannelStatePtr channel_state;

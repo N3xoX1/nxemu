@@ -124,6 +124,7 @@ private:
     Kernel::KEvent* deferral_event;
 
     std::unordered_map<std::string, std::function<FilesContainerType::iterator(DeviceFD)>> builders;
+    std::function<FilesContainerType::iterator(DeviceFD, const std::string&)> switch2_stub_builder;
 };
 
 void LoopProcess(Core::System& system);

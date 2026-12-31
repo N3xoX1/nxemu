@@ -11,6 +11,8 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/lbl/lbl.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/hle/service/switch2/graphics_system_session.h"
+#include "core/hle/service/switch2/switch2_ipc.h"
 #include "core/hle/service/vi/vi_results.h"
 
 namespace Service::AM {
@@ -71,6 +73,7 @@ ISelfController::ISelfController(Core::System& system_, std::shared_ptr<Applet> 
         {230, D<&ISelfController::Unknown230>, "Unknown230"},
         {240, D<&ISelfController::Unknown240>, "Unknown240"},
         {1000, nullptr, "GetDebugStorageChannel"},
+        {2000, &ISelfController::GetGraphicsSystemSession, "GetGraphicsSystemSession"},
     };
     // clang-format on
 
@@ -80,6 +83,10 @@ ISelfController::ISelfController(Core::System& system_, std::shared_ptr<Applet> 
     std::scoped_lock lk{m_applet->lock};
     m_applet->display_layer_manager.Initialize(std::move(display_services), m_process,
                                                m_applet->applet_id, m_applet->library_applet_mode);
+}
+
+void ISelfController::GetGraphicsSystemSession(HLERequestContext& ctx) {
+    Switch2::ReturnRawSession(system, ctx, std::make_shared<Switch2::IGraphicsSystemSession>(system));
 }
 
 ISelfController::~ISelfController() {

@@ -25,7 +25,11 @@ nvhost_as_gpu::nvhost_as_gpu(Core::System& system_, Module& module_, NvCore::Con
 {
 }
 
-nvhost_as_gpu::~nvhost_as_gpu() = default;
+nvhost_as_gpu::~nvhost_as_gpu() {
+    if (switch2_asid && vm.initialised) {
+        container.GetSwitch2GpuMemory().RemoveAddressSpace(gmmu);
+    }
+}
 
 NvResult nvhost_as_gpu::Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8_t> input, std::span<uint8_t> output)
 {
@@ -46,6 +50,8 @@ NvResult nvhost_as_gpu::Ioctl1(DeviceFD fd, Ioctl command, std::span<const uint8
             return WrapFixed(this, &nvhost_as_gpu::GetVARegions1, input, output);
         case 0x9:
             return WrapFixed(this, &nvhost_as_gpu::AllocAsEx, input, output);
+        case 0xB:
+            return WrapFixed(this, &nvhost_as_gpu::GetSyncpointPage, input, output);
         case 0x14:
             return WrapVariable(this, &nvhost_as_gpu::Remap, input, output);
         default:
@@ -85,7 +91,24 @@ NvResult nvhost_as_gpu::Ioctl3(DeviceFD fd, Ioctl command, std::span<const uint8
     return NvResult::NotImplemented;
 }
 
-void nvhost_as_gpu::OnOpen(NvCore::SessionId session_id, DeviceFD fd) {}
+void nvhost_as_gpu::OnOpen(NvCore::SessionId session_id, DeviceFD fd) {
+    if (container.IsSwitch2Session(session_id)) {
+        switch2_asid = container.GetSessionReference(session_id)->asid;
+    }
+}
+
+// The last page of the address space reads as the value of each syncpoint. NVN2 aborts without it.
+NvResult nvhost_as_gpu::GetSyncpointPage(IoctlSyncpointPage& params) {
+    std::scoped_lock lock(mutex);
+    if (!switch2_asid || !vm.initialised) {
+        return NvResult::NotSupported;
+    }
+    params.address = vm.va_range_end - VM::YUZU_PAGESIZE;
+    params.entry_size = sizeof(uint32_t);
+    params.entry_count = system.GetVideo().SetSyncpointPage(params.address);
+    return NvResult::Success;
+}
+
 void nvhost_as_gpu::OnClose(DeviceFD fd) {
     std::scoped_lock lock(mutex);
     // Closing a descriptor does not retire its GMMU or drain work on a bound channel.
@@ -140,6 +163,13 @@ NvResult nvhost_as_gpu::AllocAsEx(IoctlAllocAsEx& params) {
         vm.va_range_start = params.va_range_start;
         vm.va_range_split = params.va_range_split;
         vm.va_range_end = params.va_range_end;
+        if (vm.va_range_split == 0) {
+            // Switch 2 NvRm asks for small pages over the whole range; the big-page allocator still
+            // needs a region of its own past it.
+            constexpr uint64_t SPARE_BIG_PAGE_REGION = 4ULL << 30;
+            vm.va_range_split = vm.va_range_end;
+            vm.va_range_end += SPARE_BIG_PAGE_REGION;
+        }
     }
 
     const uint64_t max_big_page_bits = Common::Log2Ceil64(vm.va_range_end);
@@ -155,6 +185,9 @@ NvResult nvhost_as_gpu::AllocAsEx(IoctlAllocAsEx& params) {
     IVideo & video = system.GetVideo();
     gmmu = video.AllocAsEx(max_big_page_bits, vm.va_range_split, vm.big_page_size_bits, VM::PAGE_SIZE_BITS);
     vm.initialised = true;
+    if (switch2_asid) {
+        container.GetSwitch2GpuMemory().AddAddressSpace(gmmu, *switch2_asid);
+    }
 
 
     return NvResult::Success;
