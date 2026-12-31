@@ -61,8 +61,8 @@ struct TrackedReadbackParams {
     uint32_t page_base;
 };
 
-VideoCommon::IndexExpansion ExpansionOf(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) {
-    using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
+VideoCommon::IndexExpansion ExpansionOf(VideoCommon::IR::Topology topology) {
+    using Topology = VideoCommon::IR::Topology;
     using VideoCommon::IndexExpansion;
     switch (topology) {
     case Topology::Quads:
@@ -97,8 +97,8 @@ const char* BufferLabel(MTL::Buffer* buffer) {
 
 } // Anonymous namespace
 
-bool SupportsPrimitiveRestart(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) {
-    using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
+bool SupportsPrimitiveRestart(VideoCommon::IR::Topology topology) {
+    using Topology = VideoCommon::IR::Topology;
     switch (topology) {
     case Topology::Points:
     case Topology::Lines:
@@ -112,16 +112,16 @@ bool SupportsPrimitiveRestart(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology
     }
 }
 
-bool NeedsIndexConversion(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) {
+bool NeedsIndexConversion(VideoCommon::IR::Topology topology) {
     return ExpansionOf(topology) != VideoCommon::IndexExpansion::None;
 }
 
-uint32_t ConvertedIndexCount(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, uint32_t count) {
+uint32_t ConvertedIndexCount(VideoCommon::IR::Topology topology, uint32_t count) {
     return static_cast<uint32_t>(VideoCommon::ExpandedIndexCount(ExpansionOf(topology), count));
 }
 
-MTL::PrimitiveType ConvertedPrimitive(Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology) {
-    using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
+MTL::PrimitiveType ConvertedPrimitive(VideoCommon::IR::Topology topology) {
+    using Topology = VideoCommon::IR::Topology;
     return topology == Topology::LineLoop ? MTL::PrimitiveTypeLineStrip
                                           : MTL::PrimitiveTypeTriangle;
 }
@@ -151,10 +151,10 @@ Buffer::~Buffer() {
         return;
     }
 
-    for (BufferView& view : views) {
-        if (view.texture) {
-            scheduler->KeepAlive(view.texture.get(), view.texture.get());
-        }
+    if (views) {
+        views->RetireAll([this](auto& texture) {
+            scheduler->KeepAlive(texture.get(), texture.get());
+        });
     }
     if (buffer) {
         // Passed as an allocation too, so the sweep drops it from the residency set.
@@ -196,13 +196,11 @@ MTL::Texture* Buffer::View(uint32_t offset, uint32_t size, VideoCore::Surface::P
         return nullptr;
     }
 
-    for (std::vector<BufferView>::iterator it = views.begin(); it != views.end(); ++it) {
-        if (it->offset == offset && it->size == size && it->format == format) {
-            if (it != views.begin()) {
-                std::rotate(views.begin(), it, it + 1);
-            }
-            return views.front().texture.get();
-        }
+    const VideoCommon::TexelViewKey key{offset, size, format};
+    if (views) {
+        if (const Owned<MTL::Texture>* cached = views->Find(key)) return cached->get();
+    } else {
+        views = std::make_unique<Views>();
     }
 
     const FormatInfo info = SurfaceFormat(*device, format);
@@ -268,20 +266,9 @@ MTL::Texture* Buffer::View(uint32_t offset, uint32_t size, VideoCore::Surface::P
 
     // Bounded, or a streaming buffer viewed at a moving offset keeps one texture per slice.
     // Keep the evicted view alive and resident until the GPU finishes any submission using it.
-    constexpr size_t MAX_VIEWS = 64;
-    if (views.size() >= MAX_VIEWS) {
-        if (scheduler != nullptr && views.back().texture) {
-            scheduler->KeepAlive(views.back().texture.get(), views.back().texture.get());
-        }
-        views.pop_back();
-    }
-    views.insert(views.begin(), BufferView{
-                                    .offset = offset,
-                                    .size = size,
-                                    .format = format,
-                                    .texture = std::move(texture),
-                                });
-    return views.front().texture.get();
+    return views->Insert(key, std::move(texture), [this](auto& evicted) {
+        scheduler->KeepAlive(evicted.get(), evicted.get());
+    }).get();
 }
 
 // ---------------------------------------------------------------------------
@@ -622,8 +609,14 @@ bool BufferCacheRuntime::CanDirectUpload(const Buffer& buffer) const noexcept {
     return true;
 }
 
-bool BufferCacheRuntime::CanDirectDownload(const Buffer& buffer) const noexcept {
+bool BufferCacheRuntime::CanDirectDownload(const Buffer& buffer, uint64_t) const noexcept {
     return memory_allocator.PrefersDirectUpload() && buffer.Mapped() != nullptr;
+}
+
+uint64_t BufferCacheRuntime::DirectDownloadTick(const Buffer& buffer) const noexcept {
+    // The same margin of one tick as CanDirectUpload
+    const uint64_t tick = std::max(buffer.LastUsageTick(), buffer.LastGpuCopyTick());
+    return tick != 0 ? std::min(tick + 1, scheduler.CurrentTick()) : 0;
 }
 
 void BufferCacheRuntime::WaitForTick(uint64_t tick) {
@@ -679,7 +672,8 @@ void BufferCacheRuntime::CopyBuffer(MTL::Buffer* dst_buffer, MTL::Buffer* src_bu
     const size_t src_size = src_buffer->length();
     const size_t dst_size = dst_buffer->length();
     for (const VideoCommon::BufferCopy& copy : copies) {
-        if (copy.src_offset + copy.size > src_size || copy.dst_offset + copy.size > dst_size) {
+        if (copy.src_offset > src_size || copy.size > src_size - copy.src_offset ||
+            copy.dst_offset > dst_size || copy.size > dst_size - copy.dst_offset) {
             static std::atomic<uint32_t> rejected{0};
             const uint32_t n = ++rejected;
             if (n == 1 || n % 500 == 0) {
@@ -698,49 +692,60 @@ void BufferCacheRuntime::CopyBuffer(MTL::Buffer* dst_buffer, MTL::Buffer* src_bu
     }
 
     // The shared cache never flushes, Vulkan's staging memory is host coherent.
-    for (const VideoCommon::BufferCopy& copy : owned_copies) {
-        MemoryAllocator::FlushRange(src_buffer, copy.src_offset, copy.size);
+    if (MemoryAllocator::HasManagedBuffers()) {
+        for (const VideoCommon::BufferCopy& copy : owned_copies) {
+            MemoryAllocator::FlushRange(src_buffer, copy.src_offset, copy.size);
+        }
     }
 
     // Reorderable uploads get their own command buffer and leave the render pass open,
     // the path below ends it. Disabling this cost Odyssey 43 fps -> 28. Re-enabled:
     // Legends Z-A's wasted shadow map tile traffic halved, 26.0 -> 12.6 GB/s and
     // 2087 -> 1058 store/reload round trips a second, with no frame rate change.
-    if (can_reorder_upload) {
-        scheduler.RecordUpload(
-            [src_buffer, dst_buffer, copies = std::move(owned_copies)](
-                Scheduler& self, MTL4::ComputeCommandEncoder* encoder) {
-                for (const VideoCommon::BufferCopy& copy : copies) {
-                    self.EnsureUploadOrder(encoder, dst_buffer, copy.dst_offset,
-                                           copy.dst_offset + copy.size);
-                    encoder->copyFromBuffer(src_buffer, copy.src_offset, dst_buffer,
-                                            copy.dst_offset, copy.size);
-                }
-            });
-        return;
-    }
-
-    // Without this the recording thread's mirror still reports a pass open.
-    scheduler.MarkBufferWrite(dst_buffer);
-    scheduler.RequestOutsideRenderPassOperationContext();
-    if (barrier && owned_copies.size() == 1 && owned_copies[0].size != 0) {
-        const MtlBufferTransferBatch header{};
-        const MtlBufferTransferBatch::Item item =
-            MtlBufferTransferBatch::Item::MakeCopy(dst_buffer, src_buffer, owned_copies[0]);
-        scheduler.RecordVariableBatch(header, item, MtlBufferTransferBatch::MaxItems);
-        return;
-    }
-    scheduler.Record([src_buffer, dst_buffer, barrier,
-                      copies = std::move(owned_copies)](CommandContext& context) {
-        BlitEncoder encoder = context.RequestBlit(barrier);
-        if (encoder == nullptr) {
+    const auto record = [&](auto&& regions) {
+        if (can_reorder_upload) {
+            scheduler.RecordUpload(
+                [src_buffer, dst_buffer, copies = std::move(regions)](
+                    Scheduler& self, MTL4::ComputeCommandEncoder* encoder) {
+                    for (const VideoCommon::BufferCopy& copy : copies) {
+                        self.EnsureUploadOrder(encoder, dst_buffer, copy.dst_offset,
+                                               copy.dst_offset + copy.size);
+                        encoder->copyFromBuffer(src_buffer, copy.src_offset, dst_buffer,
+                                                copy.dst_offset, copy.size);
+                    }
+                });
             return;
         }
-        for (const VideoCommon::BufferCopy& copy : copies) {
-            encoder->copyFromBuffer(src_buffer, copy.src_offset, dst_buffer, copy.dst_offset,
-                                    copy.size);
+
+        // Without this the recording thread's mirror still reports a pass open.
+        scheduler.MarkBufferWrite(dst_buffer);
+        scheduler.RequestOutsideRenderPassOperationContext();
+        if (barrier && regions.size() == 1 && regions[0].size != 0) {
+            // Copies that don't touch each other share one encoder and one barrier.
+            const MtlBufferTransferBatch header{};
+            const MtlBufferTransferBatch::Item item =
+                MtlBufferTransferBatch::Item::MakeCopy(dst_buffer, src_buffer, regions[0]);
+            scheduler.RecordVariableBatch(header, item, MtlBufferTransferBatch::MaxItems);
+            return;
         }
-    });
+        scheduler.Record([src_buffer, dst_buffer, barrier,
+                          copies = std::move(regions)](CommandContext& context) {
+            BlitEncoder encoder = context.RequestBlit(barrier);
+            if (encoder == nullptr) {
+                return;
+            }
+            for (const VideoCommon::BufferCopy& copy : copies) {
+                encoder->copyFromBuffer(src_buffer, copy.src_offset, dst_buffer, copy.dst_offset,
+                                        copy.size);
+            }
+        });
+    };
+    if (owned_copies.size() == 1) {
+        // Keep only the live 24 bytes in the command stream for single copies.
+        record(std::array{owned_copies.front()});
+    } else {
+        record(std::move(owned_copies));
+    }
 }
 
 void BufferCacheRuntime::ClearBuffer(MTL::Buffer* dest_buffer, uint32_t offset, size_t size,
@@ -899,8 +904,8 @@ ConvertedIndices BufferCacheRuntime::ConvertIndicesOnHost(PrimitiveTopology topo
     if (output == 0 || output > MAX_HOST_OUTPUT) {
         return {};
     }
-    const uint32_t index_size = index_format == IndexFormat::UnsignedByte    ? 1
-                           : index_format == IndexFormat::UnsignedShort ? 2
+    const uint32_t index_size = index_format == IndexFormat::U8    ? 1
+                           : index_format == IndexFormat::U16 ? 2
                                                                         : 4;
     const uint8_t* const base = static_cast<const uint8_t*>(buffer->contents());
     if (base == nullptr ||
@@ -932,8 +937,8 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
         return;
     }
 
-    const uint32_t index_size = index_format == IndexFormat::UnsignedByte    ? 1
-                           : index_format == IndexFormat::UnsignedShort ? 2
+    const uint32_t index_size = index_format == IndexFormat::U8    ? 1
+                           : index_format == IndexFormat::U16 ? 2
                                                                         : 4;
     // Applied to the source, because a converted buffer starts at its own index zero.
     const uint32_t source_offset = offset + first_index * index_size;
@@ -973,11 +978,11 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
     // Metal always restarts at the index type's maximum and offers no register to move it
     // or switch it off, so any other guest restart index means rewriting to 32-bit.
     const uint32_t metal_restart =
-        index_format == IndexFormat::UnsignedShort ? 0xFFFFu : 0xFFFFFFFFu;
+        index_format == IndexFormat::U16 ? 0xFFFFu : 0xFFFFFFFFu;
     const bool topology_restarts = SupportsPrimitiveRestart(topology);
     // 0xFFFFFFFF while drawing 16-bit indices means "never restart", and guests do it.
-    const uint32_t format_max = index_format == IndexFormat::UnsignedShort ? 0xFFFFu
-                           : index_format == IndexFormat::UnsignedByte ? 0xFFu
+    const uint32_t format_max = index_format == IndexFormat::U16 ? 0xFFFFu
+                           : index_format == IndexFormat::U8 ? 0xFFu
                                                                        : 0xFFFFFFFFu;
     const bool restart_reachable = restart_index <= format_max;
     // Every one of these conditions matters: rewriting an index buffer costs a compute
@@ -985,13 +990,13 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
     // attachment. Widening one that did not need it cost ~170 dispatches per submission.
     const bool needs_restart_remap = restart_enabled && topology_restarts &&
                                      restart_reachable &&
-                                     index_format != IndexFormat::UnsignedByte &&
+                                     index_format != IndexFormat::U8 &&
                                      restart_index != metal_restart;
 
     // Restart turned OFF is its own problem: Metal can't turn it off, so a 16-bit strip
     // still gets cut at a legitimate vertex 0xFFFF. Widening to 32-bit fixes that.
     const bool needs_restart_disable_widen = !restart_enabled && topology_restarts &&
-                                             index_format == IndexFormat::UnsignedShort;
+                                             index_format == IndexFormat::U16;
 
     // A LIST topology with restart enabled is the case both branches above miss, and the
     // one that faults the GPU. Metal restarts on strips and fans only, so a marker in a
@@ -1005,7 +1010,7 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
     const bool needs_list_restart_scrub = list_verts_per_prim > 1;
 
     // Metal has no 8-bit index type, so widen.
-    if (index_format == IndexFormat::UnsignedByte || needs_restart_remap ||
+    if (index_format == IndexFormat::U8 || needs_restart_remap ||
         needs_restart_disable_widen || needs_list_restart_scrub) {
         const uint32_t remap =
             restart_enabled && restart_reachable && (topology_restarts || needs_list_restart_scrub)
@@ -1022,7 +1027,7 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
     // 16-bit index buffer's GPU address is only 2-byte aligned (offset % 4 == 2), e.g.
     // BOTW's packed clipmap terrain and water sub-meshes. Realign the drawn slice into
     // a 4-byte-aligned staging buffer without splitting the active render pass.
-    if (index_format == IndexFormat::UnsignedShort && (source_offset & 3u) != 0 &&
+    if (index_format == IndexFormat::U16 && (source_offset & 3u) != 0 &&
         num_indices > 0) {
         const size_t bytes = static_cast<size_t>(num_indices) * sizeof(uint16_t);
         const uint8_t* const src = cpu_readable ? static_cast<const uint8_t*>(buffer->contents()) : nullptr;
@@ -1055,7 +1060,7 @@ void BufferCacheRuntime::BindIndexBufferImpl(PrimitiveTopology topology, IndexFo
     index_binding.buffer = buffer;
     index_binding.gpu_address = gpu_address != 0 ? gpu_address : buffer->gpuAddress();
     index_binding.offset = offset;
-    index_binding.type = index_format == IndexFormat::UnsignedInt ? MTL::IndexTypeUInt32
+    index_binding.type = index_format == IndexFormat::U32 ? MTL::IndexTypeUInt32
                                                                   : MTL::IndexTypeUInt16;
     index_binding.valid = true;
 }

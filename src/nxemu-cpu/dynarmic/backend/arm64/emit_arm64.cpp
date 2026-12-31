@@ -258,6 +258,9 @@ EmittedBlockInfo EmitArm64(oaknut::CodeGenerator& code, IR::Block block, const E
     }
 
     const bool host_flags_are_guest_nzcv = ctx.host_flags_are_guest_nzcv_at == code.xptr<CodePtr>();
+    if (!ctx.terminal_pc || ctx.terminal_pc_at != code.xptr<CodePtr>()) {
+        ctx.terminal_pc.reset();
+    }
     fpsr_manager.Spill();
 
     reg_alloc.AssertNoMoreUses();
@@ -267,6 +270,7 @@ EmittedBlockInfo EmitArm64(oaknut::CodeGenerator& code, IR::Block block, const E
         ctx.host_flags_are_guest_nzcv_at = code.xptr<CodePtr>();
     }
     conf.emit_terminal(code, ctx);
+    ctx.terminal_pc.reset();
     code.BRK(0);
 
     for (const auto& deferred_emit : ctx.deferred_emits) {

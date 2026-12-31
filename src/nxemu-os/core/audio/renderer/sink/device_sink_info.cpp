@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <cstring>
 
 #include "core/audio/renderer/sink/device_sink_info.h"
@@ -41,6 +42,8 @@ void DeviceSinkInfo::Update(BehaviorInfo::ErrorInfo& error_info, OutStatus& out_
         in_use = in_params.in_use;
         node_id = in_params.node_id;
         *current_params = *device_params;
+        // The game sets it, and it indexes the inputs.
+        current_params->input_count = (std::min)(current_params->input_count, MaxChannels);
     }
 
     auto current_state{reinterpret_cast<DeviceState*>(state.data())};

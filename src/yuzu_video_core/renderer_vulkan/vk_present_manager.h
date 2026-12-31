@@ -50,7 +50,7 @@ public:
     /// Returns the last used presentation frame
     Frame* GetRenderFrame();
 
-    /// Pushes a frame for presentation
+    /// Submits the frame with its render-ready semaphore and queues presentation.
     void Present(Frame* frame);
 
     /// Recreates the present frame to match the provided parameters

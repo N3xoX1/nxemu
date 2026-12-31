@@ -78,6 +78,9 @@ public:
     /// Waits for the GPU and frees every buffer it is done with (out of memory).
     void ReleaseMemory();
 
+    /// Waits for the GPU in the middle of a draw: the buffers it was handed stay its own.
+    void FinishMidDraw();
+
     /// Android ends the process before an allocation fails when the GPU shares system memory.
     [[nodiscard]] bool IsOverBudget() const;
 
@@ -333,11 +336,10 @@ private:
         held_after_release = std::min(held_after_release, held_bytes);
     }
 
-    void WaitAndFreeIdleBuffers() {
-        // Waits for the GPU so the buffers it was still reading are idle too. Those handed out in
-        // the current tick may feed commands not recorded yet (the caller's input while it asks
-        // for its output): they move to the tick after Finish, so they are neither freed nor
-        // handed out again.
+    /// Buffers handed out in the current tick may feed commands not recorded yet (the caller's
+    /// input while it asks for its output): they move to the tick after Finish, so they are
+    /// neither freed nor handed out again.
+    void WaitForGpu() {
         const uint64_t current_tick = scheduler.CurrentTick();
         scheduler.Finish();
         const uint64_t next_tick = HandOutTick();
@@ -353,6 +355,11 @@ private:
                 sync_tick = next_tick;
             }
         }
+    }
+
+    void WaitAndFreeIdleBuffers() {
+        // The buffers the GPU was still reading are idle too after the wait
+        WaitForGpu();
         FreeIdleBuffers();
     }
 
@@ -474,6 +481,12 @@ template <typename Derived, typename Traits>
 void StagingBufferPool<Derived, Traits>::ReleaseMemory() {
     std::scoped_lock lock{mutex};
     WaitAndFreeIdleBuffers();
+}
+
+template <typename Derived, typename Traits>
+void StagingBufferPool<Derived, Traits>::FinishMidDraw() {
+    std::scoped_lock lock{mutex};
+    WaitForGpu();
 }
 
 template <typename Derived, typename Traits>

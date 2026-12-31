@@ -23,12 +23,12 @@
 #include <cstdint>
 #include "common/math_util.h"
 #include "yuzu_video_core/bindings/draw_bindings.h"
-#include "yuzu_video_core/engines/const_buffer_info.h"
 #include "yuzu_video_core/engines/engine_interface.h"
 #include "yuzu_video_core/engines/engine_upload.h"
 #include "yuzu_video_core/engines/word_stream.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/ir/control_command.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/ir/state_changes.h"
 #include "yuzu_video_core/macro/macro.h"
@@ -55,7 +55,6 @@ class RasterizerInterface;
 
 namespace VideoCommon::IR {
 class DecodeFrontend;
-class MaxwellFrontend;
 }
 
 namespace Tegra::Engines {
@@ -3064,20 +3063,8 @@ public:
     /// keeps them, to check the state blocks: nothing else may read them.
     Regs regs{};
 
-    /// Raised by the engine methods whose effects on memory and bindings this frontend does not
-    /// declare yet: published bindings are resolved again after one
-    [[nodiscard]] uint64_t UndeclaredEffects() const noexcept {
-        return undeclared_effects.Value();
-    }
-
-    /// Binding and content versions of the uniform buffer slots of this channel
-    [[nodiscard]] const VideoCommon::Bindings::UniformSignals& UniformSignals() const noexcept {
-        return uniform_signals;
-    }
-
-    /// After the state was replaced as a whole (a restored capture): nothing published before
-    /// stays valid
-    void InvalidateBindingSignals();
+    /// Execute side: what the draws of this channel use. The backends only see this.
+    VideoCommon::IR::GraphicsState graphics;
 
     /// Registers of the decode side. Shadow RAM and the macro engine read these. Method calls
     /// write them at once, and write `regs` later when the method stream is drained.
@@ -3086,76 +3073,8 @@ public:
     /// Store temporary hw register values, used by some calls to restore state after a operation
     Regs shadow_state;
 
-    // None Engine
-    enum class EngineHint : uint32_t {
-        None = 0x0,
-        OnHLEMacro = 0x1,
-    };
-
-    EngineHint engine_state{EngineHint::None};
-
-    enum class HLEReplacementAttributeType : uint32_t {
-        BaseVertex = 0x0,
-        BaseInstance = 0x1,
-        DrawID = 0x2,
-    };
-
-    void SetHLEReplacementAttributeType(uint32_t bank, uint32_t offset, HLEReplacementAttributeType name);
-
-    /// Small map of the constant buffer words that HLE macros replace. It holds at most a few
-    /// entries and is set and cleared on every HLE draw, so a hash map costs too much.
-    class ReplaceTable {
-    public:
-        using value_type = std::pair<uint64_t, HLEReplacementAttributeType>;
-
-        void emplace(uint64_t key, HLEReplacementAttributeType value) {
-            if (find(key) != end()) {
-                return;
-            }
-            // With debug asserts off, a full table drops the entry rather than writing past it.
-            ASSERT_OR_EXECUTE(count < entries.size(), { return; });
-            entries[count++] = value_type{key, value};
-        }
-        void clear() noexcept {
-            count = 0;
-        }
-        [[nodiscard]] size_t size() const noexcept {
-            return count;
-        }
-        [[nodiscard]] const value_type* begin() const noexcept {
-            return entries.data();
-        }
-        [[nodiscard]] const value_type* end() const noexcept {
-            return entries.data() + count;
-        }
-        [[nodiscard]] const value_type* find(uint64_t key) const noexcept {
-            for (size_t i = 0; i < count; ++i) {
-                if (entries[i].first == key) {
-                    return &entries[i];
-                }
-            }
-            return end();
-        }
-
-    private:
-        std::array<value_type, 8> entries{};
-        size_t count = 0;
-    };
-
-    ReplaceTable replace_table;
-
     static_assert(sizeof(Regs) == Regs::NUM_REGS * sizeof(uint32_t), "Maxwell3D Regs has wrong size");
     static_assert(std::is_trivially_copyable_v<Regs>, "Maxwell3D Regs must be trivially copyable");
-
-    struct State {
-        struct ShaderStageInfo {
-            std::array<ConstBufferInfo, Regs::MaxConstBuffers> const_buffers;
-        };
-
-        std::array<ShaderStageInfo, Regs::MaxShaderStage> shader_stages;
-    };
-
-    State state{};
 
     /// Write the value to the register identified by method.
     void CallMethod(uint32_t method, uint32_t method_argument, bool is_last_call) override;
@@ -3169,18 +3088,6 @@ public:
     }
 
     bool ShouldExecuteClear();
-    /// Execute side: transform feedback at the last draw, query or barrier
-    const VideoCommon::IR::FeedbackState& CurrentFeedback() const noexcept {
-        return feedback;
-    }
-    const VideoCommon::IR::Predicate& CurrentPredicate() const noexcept {
-        return predicate;
-    }
-
-    /// GPU thread side of the GPU IR
-    VideoCommon::IR::MaxwellFrontend& IrFrontend() const {
-        return *ir_frontend;
-    }
 
     VideoCore::RasterizerInterface& Rasterizer() {
         return *rasterizer;
@@ -3189,16 +3096,6 @@ public:
     const VideoCore::RasterizerInterface& Rasterizer() const {
         return *rasterizer;
     }
-
-    struct DirtyState {
-        using Flags = std::bitset<std::numeric_limits<uint8_t>::max()>;
-
-        Flags flags;
-        bool pipeline_key_changed{true};
-        /// GPU IR: what changed since the recipe recorder looked, among the groups in the pipeline
-        /// key of any device. It clears them.
-        VideoCommon::IR::GroupMask recipe_changes{~VideoCommon::IR::GroupMask{}};
-    } dirty;
 
     std::unique_ptr<DrawManager> draw_manager;
     friend class DrawManager;
@@ -3292,6 +3189,9 @@ public:
     /// Decode side: hands the queued methods to the GPU thread, or runs them at once without
     /// a decode thread.
     void Publish();
+    /// Hands work to the GPU thread while this side decodes: a large block, or a small one when
+    /// the GPU thread is about to have nothing to run
+    void PublishRegularly();
 
     /// Decode side: queues a draw, with the state of the registers. Inline indices are the ones of
     /// an indexed draw without index buffer.
@@ -3301,7 +3201,7 @@ public:
 
     /// Decode side: register value read by the macro engine.
     uint32_t GetFrontRegisterValue(uint32_t method) const {
-        return front_regs.reg_array[method];
+        return method < Regs::NUM_REGS ? front_regs.reg_array[method] : 0;
     }
 
     /// Decode side: queues a plain register write, for HLE macros lowered to writes.
@@ -3484,7 +3384,6 @@ private:
     void RunBlock(StreamBlock* block);
     VideoCommon::GPUThread::BackQueue* back_queue{};
 
-    std::unique_ptr<VideoCommon::IR::MaxwellFrontend> ir_frontend;
     /// GPU IR, decode side: per register, the kinds of block that read it, and the kinds whose
     /// registers changed since they were queued
     VideoCommon::IR::RegisterUseTable ir_uses{};
@@ -3521,11 +3420,6 @@ private:
     /// Data of the StreamInlineZeros entries
     std::vector<uint32_t> zero_words;
 
-    alignas(64) VideoCommon::Bindings::LocalSignal undeclared_effects;
-    VideoCommon::Bindings::UniformSignals uniform_signals;
-
-    VideoCommon::IR::FeedbackState feedback{};
-    VideoCommon::IR::Predicate predicate{};
     bool execute_on{true};
     bool render_condition_skipped{false};
 

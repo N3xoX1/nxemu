@@ -17,13 +17,10 @@
 
 namespace VideoCommon {
 
-using Tegra::Engines::Maxwell3D;
 using Tegra::Texture::TextureType;
 using Tegra::Texture::TICEntry;
 using VideoCore::Surface::PixelFormat;
 
-constexpr uint32_t RescaleHeightThreshold = 288;
-constexpr uint32_t DownscaleHeightThreshold = 512;
 
 ImageInfo::ImageInfo(const TICEntry& config) noexcept {
     forced_flushed = config.IsPitchLinear() && !videoSettings.use_reactive_flushing;
@@ -129,95 +126,8 @@ ImageInfo::ImageInfo(const TICEntry& config) noexcept {
     resources.levels = MipLevelCount(config);
 }
 
-ImageInfo::ImageInfo(const Maxwell3D::Regs::RenderTargetConfig& ct,
-                     Tegra::Texture::MsaaMode msaa_mode) noexcept {
-    forced_flushed =
-        ct.tile_mode.is_pitch_linear && !videoSettings.use_reactive_flushing;
-    dma_downloaded = forced_flushed;
-    format = VideoCore::Surface::PixelFormatFromRenderTargetFormat(ct.format);
-    rescaleable = false;
-    if (ct.tile_mode.is_pitch_linear) {
-        ASSERT(ct.tile_mode.dim_control ==
-               Maxwell3D::Regs::TileMode::DimensionControl::DefineArraySize);
-        type = ImageType::Linear;
-        pitch = ct.width;
-        size = Extent3D{
-            .width = pitch / BytesPerBlock(format),
-            .height = ct.height,
-            .depth = 1,
-        };
-        return;
-    }
-    size.width = ct.width;
-    size.height = ct.height;
-    layer_stride = ct.array_pitch * 4;
-    maybe_unaligned_layer_stride = layer_stride;
-    num_samples = NumSamples(msaa_mode);
-    block = Extent3D{
-        .width = ct.tile_mode.block_width,
-        .height = ct.tile_mode.block_height,
-        .depth = ct.tile_mode.block_depth,
-    };
-    if (ct.tile_mode.dim_control == Maxwell3D::Regs::TileMode::DimensionControl::DefineDepthSize) {
-        type = ImageType::e3D;
-        size.depth = ct.depth;
-    } else {
-        rescaleable = block.depth == 0;
-        rescaleable &= size.height > RescaleHeightThreshold;
-        downscaleable = size.height > DownscaleHeightThreshold;
-        type = ImageType::e2D;
-        resources.layers = ct.depth;
-    }
-}
-
-ImageInfo::ImageInfo(const Maxwell3D::Regs::Zeta& zt, const Maxwell3D::Regs::ZetaSize& zt_size,
-                     Tegra::Texture::MsaaMode msaa_mode) noexcept {
-    forced_flushed =
-        zt.tile_mode.is_pitch_linear && !videoSettings.use_reactive_flushing;
-    dma_downloaded = forced_flushed;
-    format = VideoCore::Surface::PixelFormatFromDepthFormat(zt.format);
-    size.width = zt_size.width;
-    size.height = zt_size.height;
-    rescaleable = false;
-    resources.levels = 1;
-    layer_stride = zt.array_pitch * 4;
-    maybe_unaligned_layer_stride = layer_stride;
-    num_samples = NumSamples(msaa_mode);
-    block = Extent3D{
-        .width = zt.tile_mode.block_width,
-        .height = zt.tile_mode.block_height,
-        .depth = zt.tile_mode.block_depth,
-    };
-    if (zt.tile_mode.is_pitch_linear) {
-        ASSERT(zt.tile_mode.dim_control ==
-               Maxwell3D::Regs::TileMode::DimensionControl::DefineArraySize);
-        type = ImageType::Linear;
-        pitch = size.width * BytesPerBlock(format);
-    } else if (zt.tile_mode.dim_control ==
-               Maxwell3D::Regs::TileMode::DimensionControl::DefineDepthSize) {
-        ASSERT(zt_size.dim_control == Maxwell3D::Regs::ZetaSize::DimensionControl::ArraySizeIsOne);
-        type = ImageType::e3D;
-        size.depth = zt_size.depth;
-    } else {
-        // Small color targets stay native; their depth-only prepass must use the
-        // same pixel grid rather than being scaled and blitted back down.
-        rescaleable = block.depth == 0 && size.height > RescaleHeightThreshold;
-        downscaleable = size.height > DownscaleHeightThreshold;
-        type = ImageType::e2D;
-        switch (zt_size.dim_control) {
-        case Maxwell3D::Regs::ZetaSize::DimensionControl::DefineArraySize:
-            resources.layers = zt_size.depth;
-            break;
-        case Maxwell3D::Regs::ZetaSize::DimensionControl::ArraySizeIsOne:
-            resources.layers = 1;
-            break;
-        }
-    }
-}
-
 ImageInfo::ImageInfo(const VideoCommon::IR::TargetsBlock::Surface& surface, bool is_color,
                      uint32_t samples) noexcept {
-    // Mirrors the render target and zeta constructors above
     const bool linear = surface.tiling == VideoCommon::IR::SurfaceTiling::Linear;
     forced_flushed = linear && !videoSettings.use_reactive_flushing;
     dma_downloaded = forced_flushed;
@@ -259,21 +169,6 @@ ImageInfo::ImageInfo(const VideoCommon::IR::TargetsBlock::Surface& surface, bool
     }
 }
 
-bool SameRenderTargetInfo(const ImageInfo& lhs, const ImageInfo& rhs) noexcept {
-    // A linear image has no block: the register path can leave a size there
-    const bool same_block =
-        lhs.type == ImageType::Linear ||
-        (lhs.block.width == rhs.block.width && lhs.block.height == rhs.block.height &&
-         lhs.block.depth == rhs.block.depth);
-    return lhs.format == rhs.format && lhs.type == rhs.type && lhs.resources == rhs.resources &&
-           lhs.size.width == rhs.size.width && lhs.size.height == rhs.size.height &&
-           lhs.size.depth == rhs.size.depth && lhs.pitch == rhs.pitch &&
-           same_block && lhs.layer_stride == rhs.layer_stride &&
-           lhs.maybe_unaligned_layer_stride == rhs.maybe_unaligned_layer_stride &&
-           lhs.num_samples == rhs.num_samples && lhs.rescaleable == rhs.rescaleable &&
-           lhs.downscaleable == rhs.downscaleable && lhs.forced_flushed == rhs.forced_flushed &&
-           lhs.dma_downloaded == rhs.dma_downloaded;
-}
 
 ImageInfo::ImageInfo(const IR::BlitSurface& config) noexcept {
     UNIMPLEMENTED_IF_MSG(config.layer != 0, "Surface layer is not zero");

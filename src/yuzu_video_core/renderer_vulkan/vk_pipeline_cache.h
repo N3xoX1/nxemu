@@ -21,13 +21,14 @@
 #include "yuzu_shader_recompiler/frontend/ir/value.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
 #include "yuzu_shader_recompiler/profile.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/cbuf_size_dependencies.h"
 #include "yuzu_video_core/completed_keys.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/ir/state_changes.h"
 #include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/async_pipeline_build.h"
+#include "yuzu_video_core/renderer_vulkan/compute_pipeline_table.h"
 #include "yuzu_video_core/renderer_vulkan/native_pipeline_build_queue.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pipeline.h"
@@ -61,43 +62,6 @@ namespace Vulkan {
 using VideoCommon::DynamicFeatures;
 using VideoCommon::FixedPipelineState;
 
-using Maxwell = Tegra::Engines::Maxwell3D::Regs;
-
-struct ComputePipelineCacheKey {
-    uint64_t unique_hash;
-    uint32_t shared_memory_size;
-    std::array<uint32_t, 3> workgroup_size;
-    std::array<uint32_t, 8> cbuf_sizes;
-    uint32_t texture_table_size;
-    uint32_t reserved;
-
-    size_t Hash() const noexcept;
-
-    bool operator==(const ComputePipelineCacheKey& rhs) const noexcept;
-
-    bool operator!=(const ComputePipelineCacheKey& rhs) const noexcept {
-        return !operator==(rhs);
-    }
-};
-static_assert(std::has_unique_object_representations_v<ComputePipelineCacheKey>);
-static_assert(std::is_trivially_copyable_v<ComputePipelineCacheKey>);
-static_assert(std::is_trivially_constructible_v<ComputePipelineCacheKey>);
-
-} // namespace Vulkan
-
-namespace std {
-
-template <>
-struct hash<Vulkan::ComputePipelineCacheKey> {
-    size_t operator()(const Vulkan::ComputePipelineCacheKey& k) const noexcept {
-        return k.Hash();
-    }
-};
-
-} // namespace std
-
-namespace Vulkan {
-
 class ComputePipeline;
 class GuestPipelineRecipeProbe;
 class DescriptorPool;
@@ -124,6 +88,13 @@ public:
     ~PipelineCache();
 
     void WaitForBuilds();
+    void SetWaitingForScene(bool waiting) noexcept {
+        if (waiting == waiting_for_scene) {
+            return;
+        }
+        waiting_for_scene = waiting;
+        runtime_builds.SetWaitingForScene(waiting);
+    }
     void RecordDiagnosticFrame();
 
     [[nodiscard]] GraphicsPipeline* CurrentGraphicsPipeline(bool is_indirect = false);
@@ -287,19 +258,19 @@ private:
     GraphicsPipeline* current_pipeline{};
     // State of the last full lookup, valid while no register of the key changes
     GraphicsPipeline* fast_lookup_pipeline{};
-    const Tegra::Engines::Maxwell3D* fast_lookup_engine{};
+    const VideoCommon::IR::GraphicsState* fast_lookup_engine{};
     VideoCommon::IR::Topology fast_lookup_topology{};
     bool fast_lookup_host_draw_parameters{};
     uint64_t fast_lookup_revision{};
     // Channel and draw inputs of the last FixedPipelineState refresh, to skip rebuilding it when
     // only shaders changed
-    const Tegra::Engines::Maxwell3D* fixed_state_engine{};
+    const VideoCommon::IR::GraphicsState* fixed_state_engine{};
     VideoCommon::IR::Topology fixed_state_topology{};
     bool fixed_state_host_draw_parameters{};
     CbufSizeDependencies cbuf_size_dependencies;
     GraphicsCbufSizeState<5, 18> graphics_cbuf_size_state;
 
-    using ComputeCache = std::unordered_map<ComputePipelineCacheKey, std::unique_ptr<ComputePipeline>>;
+    using ComputeCache = ComputePipelineTable<ComputePipeline>;
     using GraphicsCache = std::unordered_map<GraphicsPipelineCacheKey, std::shared_ptr<GraphicsPipeline>>;
     ComputeCache compute_cache;
     // Shared: an HLE macro key without replacements maps to the pipeline of its non-HLE twin.
@@ -373,6 +344,7 @@ private:
     VideoCommon::CompletedKeys<GraphicsPipelineCacheKey> completed_graphics;
     // Drained explicitly before the progressive inputs and Vulkan objects are released.
     NativePipelineBuildQueue runtime_builds;
+    bool waiting_for_scene{};
     struct ProgressiveWarmup;
     std::unique_ptr<ProgressiveWarmup> progressive_warmup;
 

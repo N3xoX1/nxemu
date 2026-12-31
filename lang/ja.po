@@ -4899,3 +4899,45 @@ msgstr ""
 "レポートはこのコンピューターにのみ保存されます。ログと一緒に送ると問題の修正に役立ちますが、ユーザー名などの個人情報が含まれている場合があります。\n"
 "\n"
 "フォルダーを開きますか？"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr "コピーを復元"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
+msgstr "%1 のセーブデータを %2 のコピーに置き換えますか？\n\n元に戻せるように、現在のセーブデータを先にコピーします。"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
+msgstr "コピーを復元できませんでした。セーブデータは変更されていません。"
+
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr "Ctrl + Shift + G · GPUキャプチャ"
+
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr "GPU · 新しくキャプチャするにはNXEmuを再起動してください"
+
+msgid "GPU · Resume the game before capturing"
+msgstr "GPU · キャプチャする前にゲームを再開してください"
+
+msgid "GPU · Capture unavailable"
+msgstr "GPU · キャプチャを利用できません"
+
+msgid "GPU · Cannot start capture"
+msgstr "GPU · キャプチャを開始できません"
+
+msgid "GPU · Recording… Keep playing"
+msgstr "GPU · 記録中… そのままプレイしてください"
+
+msgid "GPU · Capture interrupted, check the log"
+msgstr "GPU · キャプチャが中断されました。ログを確認してください"
+
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr "GPU · NxEmu Captures GPUにフレームを保存しました (%1)"
+
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr "ホームフォルダーにGPUキャプチャ用のフォルダーを作成できません。"

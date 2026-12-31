@@ -77,13 +77,15 @@ struct Fixture {
  // Commands for the execute side: the test runs single-threaded, so publish right after every
  // call that has one (PublishWords=1) instead of batching like production.
  static constexpr uint32_t PublishWords = 1;
+ static constexpr uint32_t EarlyPublishWords = 1;
+ struct Back { bool IsRunningOut() const { return false; } } back; Back* back_queue=&back;
  Engines::WordStream stream;
  // No register belongs to an IR block here
  std::array<uint8_t,Regs::NUM_REGS> ir_use_indices{};
  std::array<VideoCommon::IR::RegisterUse,1> ir_use_values{};
  VideoCommon::IR::RegisterUseTable ir_uses{ir_use_indices.data(),ir_use_values.data()};
  VideoCommon::IR::RegisterUse ir_dirty{};
- VideoCommon::IR::Predicate predicate{};
+ struct { VideoCommon::IR::Predicate predicate{}; } graphics;
  bool verify_registers{},stream_writes_anywhere{},stream_writes_memory{};
  std::array<uint32_t,0x80> macro_positions{};
  struct DecodeSyncpoints { void IncrementHostAtDecode(uint32_t){} } *decode_syncpoints{};
@@ -97,6 +99,7 @@ struct Fixture {
  std::optional<Regs::ReportSemaphore::Compare> ReadRenderCondition(bool,bool);
  void FrontCallMethod(uint32_t,uint32_t,uint32_t);
  void CallMethod(uint32_t,uint32_t,bool);
+ void PublishRegularly();
  void PushMethod(uint32_t m,uint32_t a){method_sink.emplace_back(m,a);}
  void ConsumeSink(){for(auto [m,a]:method_sink)FrontWrite(m,ProcessShadowRam(m,a));method_sink.clear();}
  void ProcessMacro(uint32_t,const uint32_t*,uint32_t,bool){}
@@ -151,7 +154,7 @@ int main(){
   Fixture f; Dma d;d.subchannels[0]=&f;
   bool active=false;unsigned flushes=0;bool pending=false;bool old_cpu=false,old_host=false;
   f.draw.on_flush=[&]{++flushes;if(pending){Check(f.execute_on==old_cpu&&active==old_host,"deferred draw changed predicate");pending=false;}};
-  f.raster.accelerate=[&]{Check(!pending,"predicate changed before deferred flush");active=host&&f.predicate.mode==VideoCommon::IR::Predicate::Mode::Conditional;return active;};
+  f.raster.accelerate=[&]{Check(!pending,"predicate changed before deferred flush");active=host&&f.graphics.predicate.mode==VideoCommon::IR::Predicate::Mode::Conditional;return active;};
   auto write=[&](uint32_t m,uint32_t v){d.dma_state.method=m;d.CallMethod(v);};
   auto mode=[&](Regs::RenderEnable::Mode m){write(MAXWELL3D_REG_INDEX(render_enable.mode),uint32_t(m));};
   auto over=[&](Regs::RenderEnable::Override o){write(MAXWELL3D_REG_INDEX(render_enable_override),uint32_t(o));};

@@ -413,7 +413,7 @@ class ImageAlloc : public VideoCommon::ImageAllocBase {};
 
 class Sampler {
 public:
-    explicit Sampler(TextureCacheRuntime&, const Tegra::Texture::TSCEntry&);
+    explicit Sampler(TextureCacheRuntime&, const VideoCommon::SamplerInfo&);
 
     std::array<uint32_t, VideoCommon::Bindless::NUM_SAMPLER_VARIANTS> bindless_slots{};
 
@@ -457,7 +457,7 @@ private:
     [[nodiscard]] VkSampler IntegerHandle();
 
     const Device* device;
-    Tegra::Texture::TSCEntry tsc;
+    VideoCommon::SamplerInfo info;
     vk::Sampler sampler;
     vk::Sampler sampler_default_anisotropy;
     vk::Sampler sampler_integer;

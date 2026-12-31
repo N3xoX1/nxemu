@@ -61,6 +61,10 @@ std::size_t OffsetVfsFile::Write(const uint8_t* data, std::size_t length, std::s
     return file->Write(data, TrimToFit(length, r_offset), offset + r_offset);
 }
 
+bool OffsetVfsFile::Flush() {
+    return file->Flush();
+}
+
 std::optional<uint8_t> OffsetVfsFile::ReadByte(std::size_t r_offset) const {
     if (r_offset >= size) {
         return std::nullopt;

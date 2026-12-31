@@ -16,7 +16,7 @@
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/bindings/draw_bindings.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/pointer_windows.h"
 #include "yuzu_video_core/texture_cache/texture_cache_base.h"
@@ -26,14 +26,14 @@ namespace VideoCommon::Bindings {
 
 /// The value of every signal the bindings of a draw depend on, now
 template <typename BufferCache, typename TextureCache>
-[[nodiscard]] Stamp CurrentStamp(const Tegra::Engines::Maxwell3D& maxwell3d,
+[[nodiscard]] Stamp CurrentStamp(const VideoCommon::IR::GraphicsState& graphics,
                                  const Tegra::MemoryManager& gpu_memory,
                                  const BufferCache& buffer_cache,
                                  const TextureCache& texture_cache, uint64_t tick,
                                  bool linked_samplers) {
     return Stamp{
-        .channel = &maxwell3d,
-        .undeclared = maxwell3d.UndeclaredEffects(),
+        .channel = &graphics,
+        .undeclared = graphics.undeclared_effects.Value(),
         .mapping = gpu_memory.MappingGeneration(),
         .buffer_binding = buffer_cache.BindingSignal(),
         .buffer_content = buffer_cache.ContentSignal(),
@@ -51,11 +51,11 @@ template <typename BufferCache, typename TextureCache>
 template <typename BufferCache>
 [[nodiscard]] Changes CompareWithBuffers(const Stamp& published, const WatchedVersions& uniforms,
                                          const Stamp& now,
-                                         const Tegra::Engines::Maxwell3D& maxwell3d,
+                                         const VideoCommon::IR::GraphicsState& graphics,
                                          const WatchedSlotTable& watched, uint64_t streamed_uniforms,
                                          BufferCache& buffer_cache) {
     return CompareWatched(
-        published, uniforms, now, maxwell3d.UniformSignals(), watched, streamed_uniforms,
+        published, uniforms, now, graphics.uniform_signals, watched, streamed_uniforms,
         [&](uint32_t buffer_index, DAddr begin, DAddr end) noexcept {
             return buffer_cache.WatchedWriteVersion(buffer_index, begin, end);
         },
@@ -67,13 +67,13 @@ template <typename BufferCache>
 /// Records the ranges and the write versions of the uniform buffers a draw has just bound
 template <typename BufferCache>
 void TakeWatchedUniforms(WatchedVersions& uniforms, const WatchedSlotTable& watched,
-                         const Tegra::Engines::Maxwell3D& maxwell3d, uint64_t mapping,
+                         const VideoCommon::IR::GraphicsState& graphics, uint64_t mapping,
                          BufferCache& buffer_cache) {
     uniforms.Take(
-        watched, maxwell3d.UniformSignals(), mapping,
+        watched, graphics.uniform_signals, mapping,
         [&](size_t stage, uint32_t slot) noexcept {
-            const Tegra::Engines::ConstBufferInfo& cb =
-                maxwell3d.state.shader_stages[stage].const_buffers[slot];
+            const VideoCommon::IR::ConstantBuffer& cb =
+                graphics.constant_buffers[stage][slot];
             return buffer_cache.UniformBufferDeviceRange(stage, slot, cb.enabled, cb.size);
         },
         [&](size_t stage, uint32_t slot, DAddr begin, DAddr end) noexcept {
@@ -215,7 +215,7 @@ template <typename TextureCache, typename Covers, typename SameImage>
             continue;
         }
         const typename TextureCache::ImageView& sampled = texture_cache.GetImageView(view.id);
-        for (uint32_t index = 0; index < Tegra::Engines::Maxwell3D::Regs::NumRenderTargets; ++index) {
+        for (uint32_t index = 0; index < VideoCommon::IR::TargetsBlock::MaxColors; ++index) {
             const ImageViewId target_id = texture_cache.ColorBufferViewId(index);
             if (((attachments >> index) & 1) == 0 || !target_id) {
                 continue;

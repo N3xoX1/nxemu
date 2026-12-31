@@ -16,11 +16,12 @@
 #include "yuzu_video_core/buffer_cache/uniform_prefetch_ring.h"
 #include "yuzu_video_core/buffer_cache/memory_tracker_base.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/mtl_index_pass.h"
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
+#include "yuzu_video_core/renderer_metal/texel_view_cache.h"
 #include "yuzu_video_core/surface.h"
 
 namespace Common {
@@ -111,19 +112,13 @@ public:
     std::shared_ptr<ReadbackShadow> readback_shadow;
 
 private:
-    struct BufferView {
-        uint32_t offset{};
-        uint32_t size{};
-        VideoCore::Surface::PixelFormat format{};
-        Owned<MTL::Texture> texture;
-    };
-
     const Device* device{};
     Scheduler* scheduler{};
     Owned<MTL::Buffer> buffer;
     uint64_t gpu_address{};
     uint8_t* mapped{};
-    std::vector<BufferView> views;
+    using Views = TexelViewCache<Owned<MTL::Texture>>;
+    std::unique_ptr<Views> views;
     VideoCommon::UsageTracker tracker;
     uint64_t last_usage_tick{};
     uint64_t previous_usage_tick{};
@@ -173,22 +168,22 @@ struct IndexBufferBinding {
 /// strips, triangles and triangle strips. Fans, quads, quad strips, polygons and line
 /// loops have to be expanded into an index buffer first.
 [[nodiscard]] bool NeedsIndexConversion(
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology);
+    VideoCommon::IR::Topology topology);
 
 /// Indices the expansion of @p count vertices produces, or @p count for a topology that
 /// needs no expansion.
 [[nodiscard]] uint32_t ConvertedIndexCount(
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, uint32_t count);
+    VideoCommon::IR::Topology topology, uint32_t count);
 
 /// The Metal primitive an expanded @p topology is drawn with.
 [[nodiscard]] MTL::PrimitiveType ConvertedPrimitive(
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology);
+    VideoCommon::IR::Topology topology);
 
 class BufferCacheRuntime : public VideoCommon::HostRuntimeCore<HostRuntimeTraits> {
     friend Buffer;
 
-    using PrimitiveTopology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
-    using IndexFormat = Tegra::Engines::Maxwell3D::Regs::IndexFormat;
+    using PrimitiveTopology = VideoCommon::IR::Topology;
+    using IndexFormat = VideoCommon::IR::IndexFormat;
 
 public:
     // Hooks of NxEmu's buffer cache, including GPU-side differential (64 KiB block delta)
@@ -199,6 +194,12 @@ public:
                                                  uint32_t size) const {
         return buffer.IsRegionUsed(offset, size);
     }
+    [[nodiscard]] bool ShouldStreamComputeUniform(const Buffer& buffer, uint32_t offset,
+                                                  uint32_t size) const {
+        return buffer.IsRegionUsed(offset, size);
+    }
+    // Draws may read guest RAM in place only once RasterizerMetal has WaitInPlaceReads, which makes
+    // the guest wait before it writes what the GPU still reads.
     template <typename OnPin = std::nullptr_t>
     [[nodiscard]] bool InitHostMappedGuestMemory(const uint8_t*, uint64_t, OnPin&& = {}) noexcept {
         return false;
@@ -227,7 +228,7 @@ public:
         return false;
     }
     void NotifyVertexBufferStride(uint32_t, uint32_t,
-                                  Tegra::Engines::Maxwell3D::DirtyState::Flags&) noexcept {}
+                                  VideoCommon::IR::DirtyState::Flags&) noexcept {}
 
     explicit BufferCacheRuntime(const Device& device_, MemoryAllocator& memory_allocator_,
                                 Scheduler& scheduler_, StagingBufferPool& staging_pool_);
@@ -288,7 +289,10 @@ public:
 
     /// True when @p buffer can be read directly on CPU after waiting on its last GPU tick,
     /// avoiding a staging allocation, render-pass break, and Shared->Shared GPU DMA copy.
-    [[nodiscard]] bool CanDirectDownload(const Buffer& buffer) const noexcept;
+    [[nodiscard]] bool CanDirectDownload(const Buffer& buffer, uint64_t size) const noexcept;
+
+    /// The tick to wait for before the CPU reads @p buffer, 0 when it is not known.
+    [[nodiscard]] uint64_t DirectDownloadTick(const Buffer& buffer) const noexcept;
 
     void WaitForTick(uint64_t tick);
 

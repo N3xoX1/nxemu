@@ -22,30 +22,34 @@ CallTargets IndexCallTargets(const uint8_t* text, size_t bytes) {
     return bits;
 }
 
-HotFunctionProfiler::HotFunctionProfiler(uint32_t hot_threshold, size_t max_tracked, uint32_t chain_threshold,
-                                         uint32_t late_threshold)
-    : m_hot_threshold(std::max<uint32_t>(1, hot_threshold)), m_chain_threshold(std::clamp(chain_threshold, 1u, m_hot_threshold)), m_max_tracked(max_tracked),
-      m_late_threshold(late_threshold ? std::max(late_threshold, m_hot_threshold) : 0) {}
+HotFunctionProfiler::HotFunctionProfiler(uint32_t hot_threshold, size_t max_tracked, uint32_t chain_threshold)
+    : m_hot_threshold(std::max<uint32_t>(1, hot_threshold)), m_chain_threshold(std::clamp(chain_threshold, 1u, m_hot_threshold)),
+      m_shard_capacity(std::max<size_t>(1, max_tracked / kNumShards)) {}
 
-// A long load can saturate the profile before gameplay starts. Count repeated
-// misses in a bounded filter and replace only a less popular cold PC. Never
-// evict a queued, failed or published translation. Limit work per admission.
-bool HotFunctionProfiler::Shard::AdmitLate(uint64_t pc, uint32_t threshold) {
-    Candidate& candidate = candidates[((pc >> 2) * 0x9E3779B97F4A7C15ull >> 53) & 31];
-    if (candidate.pc != pc) candidate = {pc, 0};
-    if (++candidate.hits < threshold) return false;
-    candidate = {};
-    for (size_t n = 0; n < 16; ++n) {
+// The cursor goes round the table. A cold PC it passes loses half its calls, so those called least leave first.
+bool HotFunctionProfiler::Shard::EvictCold() {
+    std::optional<uint64_t> last;
+    for (size_t n = 0; n < kMaxProbes; ++n) {
         if (cursor >= map.bucket_count()) cursor = 0;
         const size_t bucket = cursor++;
-        const std::unordered_map<uint64_t, Entry>::local_iterator it = map.begin(bucket);
-        if (it == map.end(bucket) || it->second.state != FuncState::Cold || it->second.hits >= threshold)
-            continue;
-        const uint64_t victim = it->first;
-        map.erase(victim);
-        return true;
+        for (std::unordered_map<uint64_t, Entry>::local_iterator it = map.begin(bucket); it != map.end(bucket); ++it) {
+            if (it->second.state != FuncState::Cold) continue;
+            last = it->first;
+            if (it->second.hits <= 1) {
+                map.erase(*last);
+                return true;
+            }
+            it->second.hits /= 2;
+        }
     }
-    return false;
+    return last && map.erase(*last) != 0;
+}
+
+bool HotFunctionProfiler::Shard::Fail(uint64_t pc, size_t capacity) {
+    if (failed.contains(pc)) return false;
+    if (failed.size() >= capacity) failed.erase(failed.begin());
+    failed.insert(pc);
+    return true;
 }
 
 void HotFunctionProfiler::RegisterModule(uint64_t base_addr, uint64_t size, const AotModuleKey& key, CallTargets targets) {
@@ -101,13 +105,9 @@ std::optional<HotFunctionJob> HotFunctionProfiler::RecordCall(uint64_t guest_pc,
         std::lock_guard lock(sh.mutex);
         std::unordered_map<uint64_t, Entry>::iterator it = sh.map.find(guest_pc);
         if (it == sh.map.end()) {
+            if (sh.failed.contains(guest_pc)) return std::nullopt;
+            if (sh.map.size() >= m_shard_capacity && !sh.EvictCold()) return std::nullopt;
             Entry e{1, FuncState::Cold};
-            const size_t capacity = m_max_tracked / kNumShards;
-            if (sh.map.size() >= capacity) {
-                if (!m_late_threshold || !capacity || sh.map.size() > capacity ||
-                    !sh.AdmitLate(guest_pc, m_late_threshold)) return std::nullopt;
-                e.hits = m_late_threshold;
-            }
             if (e.hits >= threshold) {
                 e.state = FuncState::Queued;
                 promoted = true;
@@ -131,9 +131,7 @@ std::optional<HotFunctionJob> HotFunctionProfiler::RecordCall(uint64_t guest_pc,
     if (!job) {
         // Not inside a registered executable module; mark failed so we don't keep retrying.
         std::lock_guard lock(sh.mutex);
-        if (std::unordered_map<uint64_t, Entry>::iterator it = sh.map.find(guest_pc); it != sh.map.end()) {
-            it->second.state = FuncState::Failed;
-        }
+        if (sh.map.erase(guest_pc) != 0) sh.Fail(guest_pc, m_shard_capacity);
         return std::nullopt;
     }
     m_promoted.fetch_add(1, std::memory_order_relaxed);
@@ -143,11 +141,8 @@ std::optional<HotFunctionJob> HotFunctionProfiler::RecordCall(uint64_t guest_pc,
 void HotFunctionProfiler::MarkCompiled(uint64_t guest_pc) {
     Shard& sh = m_shards[ShardIndex(guest_pc)];
     std::lock_guard lock(sh.mutex);
-    Entry& e = sh.map[guest_pc];
-    if (e.state != FuncState::Compiled) {
-        e.state = FuncState::Compiled;
-        m_compiled.fetch_add(1, std::memory_order_relaxed);
-    }
+    sh.Forget(guest_pc);
+    m_compiled.fetch_add(1, std::memory_order_relaxed);
 }
 
 void HotFunctionProfiler::Retry(uint64_t guest_pc) {
@@ -161,17 +156,14 @@ void HotFunctionProfiler::Retry(uint64_t guest_pc) {
 void HotFunctionProfiler::Forget(uint64_t guest_pc) {
     Shard& sh = m_shards[ShardIndex(guest_pc)];
     std::lock_guard lock(sh.mutex);
-    sh.map.erase(guest_pc);
+    sh.Forget(guest_pc);
 }
 
 void HotFunctionProfiler::MarkFailed(uint64_t guest_pc) {
     Shard& sh = m_shards[ShardIndex(guest_pc)];
     std::lock_guard lock(sh.mutex);
-    Entry& e = sh.map[guest_pc];
-    if (e.state != FuncState::Failed) {
-        e.state = FuncState::Failed;
-        m_failed.fetch_add(1, std::memory_order_relaxed);
-    }
+    sh.map.erase(guest_pc);
+    if (sh.Fail(guest_pc, m_shard_capacity)) m_failed.fetch_add(1, std::memory_order_relaxed);
 }
 
 size_t HotFunctionProfiler::InvalidateRange(uint64_t guest_addr, uint64_t size) {
@@ -193,13 +185,8 @@ size_t HotFunctionProfiler::InvalidateRange(uint64_t guest_addr, uint64_t size) 
             if ((shard_mask & (uint64_t{1} << s)) == 0) continue;
             Shard& sh = m_shards[s];
             std::lock_guard lock(sh.mutex);
-            for (Shard::Candidate& c : sh.candidates) {
-                if (c.pc >= guest_addr && c.pc < end) c = {};
-            }
             for (uint64_t pc = first_pc; pc < end; pc += 4) {
-                if (ShardIndex(pc) == s && sh.map.erase(pc) != 0) {
-                    ++removed;
-                }
+                if (ShardIndex(pc) == s) removed += sh.Forget(pc);
                 if (pc > (std::numeric_limits<uint64_t>::max)() - 4) break;
             }
         }
@@ -207,17 +194,8 @@ size_t HotFunctionProfiler::InvalidateRange(uint64_t guest_addr, uint64_t size) 
     }
     for (Shard& sh : m_shards) {
         std::lock_guard lock(sh.mutex);
-        for (Shard::Candidate& c : sh.candidates) {
-            if (c.pc >= guest_addr && c.pc < end) c = {};
-        }
-        for (std::unordered_map<uint64_t, Entry>::iterator it = sh.map.begin(); it != sh.map.end();) {
-            if (it->first >= guest_addr && it->first < end) {
-                it = sh.map.erase(it);
-                ++removed;
-            } else {
-                ++it;
-            }
-        }
+        removed += std::erase_if(sh.map, [&](const auto& e) { return e.first >= guest_addr && e.first < end; });
+        removed += std::erase_if(sh.failed, [&](uint64_t pc) { return pc >= guest_addr && pc < end; });
     }
     return removed;
 }
@@ -226,7 +204,7 @@ void HotFunctionProfiler::ResetTracking() {
     for (Shard& sh : m_shards) {
         std::lock_guard lock(sh.mutex);
         sh.map.clear();
-        sh.candidates = {};
+        sh.failed.clear();
         sh.cursor = 0;
     }
     m_calls_recorded.store(0, std::memory_order_relaxed);

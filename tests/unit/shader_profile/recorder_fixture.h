@@ -1,7 +1,7 @@
 #pragma once
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "module_common/log.h"
-#include "yuzu_video_core/guest_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_registers.h"
 #include "video_settings.h"
 namespace VideoCommon {
 struct GraphicsPipelineCacheKey {
@@ -25,7 +25,7 @@ void FmtLogMessageImpl(LogClass,LogLevel,const char*,unsigned,const char*,const 
 void assert_fail_impl(const char *, uint32_t, const char *, const char *){throw std::runtime_error("renderer assertion");}
 [[noreturn]] void unreachable_impl(const char *, uint32_t, const char *, const char *){throw std::runtime_error("renderer unreachable");}
 using namespace VideoCommon;
-using Maxwell = FixedPipelineState::Maxwell;
+using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 using namespace VideoCommon::ShaderProfile;
 #include "legacy_guest_words.inc"
 void Check(bool v){if(!v)throw std::runtime_error("recorder replay changed recipe coverage");}

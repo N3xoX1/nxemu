@@ -28,7 +28,7 @@
 #include "yuzu_video_core/renderer_metal/mtl_master_semaphore.h"
 #include "yuzu_video_core/renderer_metal/mtl_render_pass_state.h"
 #include "yuzu_video_core/upload_order_tracker.h"
-#include "yuzu_video_core/written_buffers.h"
+#include "yuzu_video_core/buffer_writes.h"
 
 namespace Metal {
 
@@ -612,7 +612,7 @@ private:
     /// Guards `chunk` itself. Taking queue_mutex here instead would mean holding it across
     /// every command's construction.
     mutable std::mutex chunk_mutex;
-    VideoCommon::WrittenBuffers<const MTL::Buffer*> written_buffers;
+    VideoCommon::BufferWrites<const MTL::Buffer*> written_buffers;
     std::function<void()> on_submit;
 
     VideoCommon::CommandRing<CommandChunk> work_queue;

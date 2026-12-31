@@ -17,6 +17,7 @@ add_library(yuzu_common STATIC
     page_table.h
     param_package.cpp
     param_package.h
+    simd_x64.h
     socket_types.h
     string_util.cpp
     string_util.h

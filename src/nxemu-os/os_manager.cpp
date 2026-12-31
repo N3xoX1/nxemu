@@ -300,7 +300,7 @@ bool OSManager::CreateApplicationProcess(uint64_t codeSize, const IProgramMetada
     {
         return false;
     }
-    m_coreSystem.InitializeKernel(metaData.Is64BitProgram());
+    m_coreSystem.InitializeKernel(metaData.Is64BitProgram(), metaData.GetTitleID());
     Kernel::KernelCore & kernel = m_coreSystem.Kernel();
     m_applicationProcess = Kernel::KProcess::Create(kernel);
     if (m_applicationProcess == nullptr)

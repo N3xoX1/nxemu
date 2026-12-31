@@ -11,6 +11,7 @@
 
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
 #include "yuzu_video_core/gpu_time_status.h"
+#include "yuzu_video_core/frame_log.h"
 
 #include "common/scope_exit.h"
 #include "common/spin_lock.h"
@@ -48,6 +49,10 @@ constexpr uint32_t LazyWakeChunks = 2;
 void Scheduler::CommandChunk::ExecuteAll(vk::CommandBuffer cmdbuf,
                                          vk::CommandBuffer upload_cmdbuf) {
     Execute({cmdbuf, upload_cmdbuf});
+    if (after_submit) [[unlikely]] {
+        const SubmitCallback callback = std::exchange(after_submit, {});
+        callback();
+    }
     submit = false;
     uses_upload = false;
     frame_budget.reset();
@@ -69,9 +74,10 @@ Scheduler::Scheduler(const Device& device_, StateTracker& state_tracker_)
 Scheduler::~Scheduler() = default;
 
 uint64_t Scheduler::Flush(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
-                     std::optional<std::chrono::nanoseconds> frame_budget) {
+                     std::optional<std::chrono::nanoseconds> frame_budget,
+                     SubmitCallback after_submit) {
     // When flushing, we only send data to the worker thread; no waiting is necessary.
-    const uint64_t signal_value = SubmitExecution(signal_semaphore, wait_semaphore, frame_budget);
+    const uint64_t signal_value = SubmitExecution(signal_semaphore, wait_semaphore, frame_budget, after_submit);
     AllocateNewContext();
     return signal_value;
 }
@@ -89,6 +95,7 @@ void Scheduler::Finish(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore)
 
 void Scheduler::WaitWorker() {
     const StallProfile profile{"worker_wait", CurrentTick()};
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Recorder};
     DispatchWork();
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
     const Common::Android::PerformanceHintWait hint_wait;
@@ -454,7 +461,8 @@ void Scheduler::OpenWorkerUploadBuffer() {
 }
 
 uint64_t Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
-                               std::optional<std::chrono::nanoseconds> frame_budget) {
+                               std::optional<std::chrono::nanoseconds> frame_budget,
+                     SubmitCallback after_submit) {
     if (has_pending_compute) {
         FlushPendingComputeBarrier();
     }
@@ -482,6 +490,16 @@ uint64_t Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wa
                                                   WRITE_BARRIER);
             current_upload_cmdbuf.End();
         }
+        if (device.ReadsBuffersInPlace()) {
+            static constexpr VkMemoryBarrier HOST_BARRIER{
+                .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                .pNext = nullptr,
+                .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+                .dstAccessMask = VK_ACCESS_HOST_READ_BIT,
+            };
+            cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                                   0, HOST_BARRIER);
+        }
         gpu_timer->End(cmdbuf, signal_value);
         cmdbuf.End();
 
@@ -508,7 +526,7 @@ uint64_t Scheduler::SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wa
         }
     };
     RecordCommand(submit, false);
-    chunk->MarkSubmit();
+    chunk->MarkSubmit(after_submit);
     chunk->frame_budget = frame_budget;
     DispatchWork();
     return signal_value;

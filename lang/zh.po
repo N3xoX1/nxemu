@@ -4899,3 +4899,45 @@ msgstr ""
 "报告只保留在此计算机上。将其与日志一起发送有助于解决问题，但其中可能包含用户名等个人数据。\n"
 "\n"
 "是否打开所在文件夹？"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr "恢复副本"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
+msgstr "将 %1 的存档替换为 %2 的副本吗？\n\n当前存档会先被复制，以便您可以恢复。"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
+msgstr "无法恢复副本。存档未更改。"
+
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr "Ctrl + Shift + G · GPU 捕获"
+
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr "GPU · 重新启动 NXEmu 以进行新的捕获"
+
+msgid "GPU · Resume the game before capturing"
+msgstr "GPU · 请先继续游戏再捕获"
+
+msgid "GPU · Capture unavailable"
+msgstr "GPU · 捕获不可用"
+
+msgid "GPU · Cannot start capture"
+msgstr "GPU · 无法开始捕获"
+
+msgid "GPU · Recording… Keep playing"
+msgstr "GPU · 正在记录… 请继续游戏"
+
+msgid "GPU · Capture interrupted, check the log"
+msgstr "GPU · 捕获中断，请查看日志"
+
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr "GPU · 帧已保存到 NxEmu Captures GPU (%1)"
+
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr "无法在您的主文件夹中创建 GPU 捕获文件夹。"

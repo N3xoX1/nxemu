@@ -21,9 +21,9 @@ std::vector<uint32_t> LegacyWords(const GuestPipelineState& guest) {
         words.insert(words.end(), {x.stream, x.varying_count, x.stride});
     }
     for (const auto& stream : s.xfb_state.varyings) {
-        for (const auto& x : stream) {
-            words.push_back(x.attribute0.Value() | (x.attribute1.Value() << 8) |
-                            (x.attribute2.Value() << 16) | (x.attribute3.Value() << 24));
+        for (size_t i = 0; i < stream.size(); i += 4) {
+            words.push_back(stream[i] | (stream[i + 1] << 8) | (stream[i + 2] << 16) |
+                            (uint32_t{stream[i + 3]} << 24));
         }
     }
     return words;

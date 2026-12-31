@@ -193,7 +193,7 @@ bool WriteEntryPayload(const AotEntry& e, std::vector<uint8_t>& out) {
         prev = x.host_offset;
     }
     w.WriteTable(e.unwind.platform_data);
-    // Format v5: callee summary and intra-module summary dependencies (module-relative offsets).
+    // Format v5: callee summary and summary dependencies (offsets from the module, also outside it).
     w.WritePod(e.summary.flags);
     if (e.summary.Valid()) {
         w.WritePod(e.summary.gpr_read);
@@ -205,8 +205,7 @@ bool WriteEntryPayload(const AotEntry& e, std::vector<uint8_t>& out) {
     }
     w.WriteVar(e.summary_deps.size());
     for (const auto& [dep_pc, dep_sum] : e.summary_deps) {
-        if (dep_pc < e.summary_base) return false;
-        w.WriteVar(dep_pc - e.summary_base);
+        w.WriteVar(dep_pc - e.summary_base);  // wraps for a module below this one
         w.WritePod(dep_sum.flags);
         w.WritePod(dep_sum.gpr_read);
         w.WritePod(dep_sum.gpr_written);
@@ -446,7 +445,11 @@ uint32_t DetectHostIsaFlags() {
         if (regs[1] & (1 << 3)) flags |= IsaBmi1;
         if (regs[1] & (1 << 8)) flags |= IsaBmi2;
         if ((flags & IsaAvx) && (regs[2] & (1 << 8))) flags |= IsaGfni;
-        if ((xcr0 & 0xE6) == 0xE6 && (regs[1] & (1 << 16))) flags |= IsaAvx512F;
+        if ((flags & IsaAvx) && (xcr0 & 0xE6) == 0xE6 && (regs[1] & (1 << 16))) {
+            flags |= IsaAvx512F;
+            if (regs[1] & (1u << 17)) flags |= IsaAvx512DQ;
+            if (regs[1] & (1u << 31)) flags |= IsaAvx512VL;
+        }
     }
     cpuid(static_cast<int>(0x80000000u), 0);
     if (static_cast<uint32_t>(regs[0]) >= 0x80000001u) {

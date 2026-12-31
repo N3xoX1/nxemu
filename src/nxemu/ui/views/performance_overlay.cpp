@@ -13,7 +13,7 @@
 #include <nxemu/settings/ui_settings.h>
 #include <string>
 #include <string_view>
-#include <vector>
+#include "yuzu_common/frame_timing.h"
 
 namespace
 {
@@ -440,19 +440,9 @@ void PerformanceOverlay::RenderDetails()
     const auto frame = [this](size_t age) { return m_frames[(m_framePos + kFramesKept - 1 - age) % kFramesKept]; };
     if (Has(PerformanceItem::Lows))
     {
-        std::vector<float> slowest(m_frameCount);
-        for (size_t i = 0; i < m_frameCount; i++)
-        {
-            slowest[i] = frame(i);
-        }
-        std::sort(slowest.begin(), slowest.end(), std::greater<float>());
-        const auto low = [&slowest](size_t share) {
-            const size_t count = std::max<size_t>(1, slowest.size() / share);
-            const double mean = std::accumulate(slowest.begin(), slowest.begin() + count, 0.0) / static_cast<double>(count);
-            return mean > 0.0 ? Number("%.0f", 1000.0 / mean) : std::string(kUnknown);
-        };
-        SetText(m_root, "perf-low-1", slowest.empty() ? kUnknown : low(100));
-        SetText(m_root, "perf-low-01", slowest.empty() ? kUnknown : low(1000));
+        const auto [low, low_point_one] = Common::LowFrameRates(m_frames, m_frameCount);
+        SetText(m_root, "perf-low-1", low > 0.0 ? Number("%.0f", low) : kUnknown);
+        SetText(m_root, "perf-low-01", low_point_one > 0.0 ? Number("%.0f", low_point_one) : kUnknown);
     }
     if (Has(PerformanceItem::GpuTime))
     {

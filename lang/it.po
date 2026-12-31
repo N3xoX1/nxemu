@@ -4916,3 +4916,45 @@ msgstr ""
 "Il rapporto resta su questo computer. Può aiutare a risolvere il problema se lo invii con il registro, ma può contenere dati personali come il tuo nome utente.\n"
 "\n"
 "Aprire la sua cartella?"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr "Ripristina una copia"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
+msgstr "Sostituire i salvataggi di %1 con la copia del %2?\n\nI salvataggi attuali vengono prima copiati, così puoi tornare indietro."
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
+msgstr "Impossibile ripristinare la copia. I salvataggi non sono stati modificati."
+
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr "Ctrl + Maiusc + G · Cattura GPU"
+
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr "GPU · Riavvia NXEmu per una nuova cattura"
+
+msgid "GPU · Resume the game before capturing"
+msgstr "GPU · Riprendi il gioco prima della cattura"
+
+msgid "GPU · Capture unavailable"
+msgstr "GPU · Cattura non disponibile"
+
+msgid "GPU · Cannot start capture"
+msgstr "GPU · Impossibile avviare la cattura"
+
+msgid "GPU · Recording… Keep playing"
+msgstr "GPU · Registrazione in corso… Continua a giocare"
+
+msgid "GPU · Capture interrupted, check the log"
+msgstr "GPU · Cattura interrotta, controlla il registro"
+
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr "GPU · Fotogrammi salvati in NxEmu Captures GPU (%1)"
+
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr "Impossibile creare la cartella delle catture GPU nella tua cartella personale."

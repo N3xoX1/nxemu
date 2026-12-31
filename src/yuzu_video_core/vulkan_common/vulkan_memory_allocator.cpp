@@ -89,6 +89,24 @@ struct Range {
     return VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
 }
 
+/// What stays in the video memory when it is full, for the allocations with memory of their own.
+/// The shared blocks hold a bit of everything and get the default of the specification, 0.5.
+constexpr float PRIORITY_WRITTEN = 1.0f; ///< Every frame the GPU draws goes through these
+constexpr float PRIORITY_READ = 0.5f;    ///< Textures: the GPU can read them from further away
+constexpr float PRIORITY_HOST = 0.0f;    ///< Already in the memory of the host, or soon copied
+
+[[nodiscard]] float ImagePriority(VkImageUsageFlags usage) {
+    constexpr VkImageUsageFlags Written = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                                          VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                                          VK_IMAGE_USAGE_STORAGE_BIT;
+    return (usage & Written) != 0 ? PRIORITY_WRITTEN : PRIORITY_READ;
+}
+
+[[nodiscard]] float BufferPriority(MemoryUsage usage) {
+    return usage == MemoryUsage::Upload || usage == MemoryUsage::Download ? PRIORITY_HOST
+                                                                          : PRIORITY_WRITTEN;
+}
+
 } // Anonymous namespace
 
 class MemoryAllocation {
@@ -232,6 +250,22 @@ MemoryAllocator::MemoryAllocator(const Device& device_)
 MemoryAllocator::~MemoryAllocator() = default;
 
 vk::Image MemoryAllocator::CreateImage(const VkImageCreateInfo& ci, bool dedicated) const {
+    vk::Image image;
+    vk::Check(AllocateImage(ci, dedicated, image));
+    return image;
+}
+
+vk::Image MemoryAllocator::TryCreateImage(const VkImageCreateInfo& ci) const {
+    vk::Image image;
+    const VkResult result = AllocateImage(ci, false, image);
+    if (result != VK_ERROR_OUT_OF_DEVICE_MEMORY && result != VK_ERROR_OUT_OF_HOST_MEMORY) {
+        vk::Check(result);
+    }
+    return image;
+}
+
+VkResult MemoryAllocator::AllocateImage(const VkImageCreateInfo& ci, bool dedicated,
+                                        vk::Image& image) const {
     const VmaAllocator image_allocator = device.GetImageAllocator();
     const VmaAllocationCreateInfo alloc_ci = {
         .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT |
@@ -242,7 +276,7 @@ vk::Image MemoryAllocator::CreateImage(const VkImageCreateInfo& ci, bool dedicat
         .memoryTypeBits = 0,
         .pool = VK_NULL_HANDLE,
         .pUserData = nullptr,
-        .priority = 0.f,
+        .priority = ImagePriority(ci.usage),
     };
 
     VkImage handle{};
@@ -261,17 +295,22 @@ vk::Image MemoryAllocator::CreateImage(const VkImageCreateInfo& ci, bool dedicat
         const VkResult result =
             vmaCreateImage(image_allocator, &ci, &reuse_ci, &handle, &allocation, nullptr);
         if (result == VK_SUCCESS) {
-            return vk::Image(handle, *device.GetLogical(), image_allocator, allocation,
-                             device.GetDispatchLoader());
+            image = vk::Image(handle, *device.GetLogical(), image_allocator, allocation,
+                              device.GetDispatchLoader());
+            return VK_SUCCESS;
         }
         if (result != VK_ERROR_OUT_OF_DEVICE_MEMORY && result != VK_ERROR_FEATURE_NOT_PRESENT) {
-            vk::Check(result);
+            return result;
         }
     }
-    vk::Check(vmaCreateImage(image_allocator, &ci, &alloc_ci, &handle, &allocation, nullptr));
-
-    return vk::Image(handle, *device.GetLogical(), image_allocator, allocation,
-                     device.GetDispatchLoader());
+    const VkResult result =
+        vmaCreateImage(image_allocator, &ci, &alloc_ci, &handle, &allocation, nullptr);
+    if (result != VK_SUCCESS) {
+        return result;
+    }
+    image = vk::Image(handle, *device.GetLogical(), image_allocator, allocation,
+                      device.GetDispatchLoader());
+    return VK_SUCCESS;
 }
 
 vk::Image MemoryAllocator::CreateTransientImage(const VkImageCreateInfo& ci) const {
@@ -285,7 +324,7 @@ vk::Image MemoryAllocator::CreateTransientImage(const VkImageCreateInfo& ci) con
         .memoryTypeBits = 0,
         .pool = VK_NULL_HANDLE,
         .pUserData = nullptr,
-        .priority = 0.f,
+        .priority = PRIORITY_WRITTEN,
     };
     VkImage handle{};
     VmaAllocation allocation{};
@@ -311,17 +350,37 @@ vk::Buffer MemoryAllocator::TryCreateBuffer(const VkBufferCreateInfo& ci, Memory
     return buffer;
 }
 
+vk::Buffer MemoryAllocator::TryCreateMappedBuffer(const VkBufferCreateInfo& ci) const {
+    // "Sequential write" keeps the memory type the GPU prefers. Memory the host caches would make
+    // small reads faster, but every GPU access may then have to look into the host's caches.
+    // Without room in such memory, the buffer is better off in memory that only the GPU reaches.
+    vk::Buffer buffer;
+    const VkResult result = AllocateBuffer(ci, MemoryUsage::DeviceLocal, buffer,
+                                           VMA_ALLOCATION_CREATE_MAPPED_BIT |
+                                               VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT,
+                                           VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+                                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                               VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (result != VK_ERROR_OUT_OF_DEVICE_MEMORY && result != VK_ERROR_OUT_OF_HOST_MEMORY &&
+        result != VK_ERROR_FEATURE_NOT_PRESENT) {
+        vk::Check(result);
+    }
+    return buffer;
+}
+
 VkResult MemoryAllocator::AllocateBuffer(const VkBufferCreateInfo& ci, MemoryUsage usage,
-                                         vk::Buffer& buffer) const {
+                                         vk::Buffer& buffer, VkFlags extra_flags,
+                                         VkMemoryPropertyFlags required_flags) const {
     const VmaAllocationCreateInfo alloc_ci = {
-        .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT | MemoryUsageVmaFlags(usage),
+        .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT | MemoryUsageVmaFlags(usage) |
+                 extra_flags,
         .usage = MemoryUsageVma(usage),
-        .requiredFlags = 0,
+        .requiredFlags = required_flags,
         .preferredFlags = MemoryUsagePreferredVmaFlags(usage),
         .memoryTypeBits = usage == MemoryUsage::Stream ? 0u : valid_memory_types,
         .pool = VK_NULL_HANDLE,
         .pUserData = nullptr,
-        .priority = 0.f,
+        .priority = BufferPriority(usage),
     };
 
     VkBuffer handle{};

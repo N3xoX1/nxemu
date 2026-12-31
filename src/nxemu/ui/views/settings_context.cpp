@@ -69,6 +69,7 @@ constexpr GameSetting kGameSettings[] = {
     {NXVideoSetting::SystemSplitGpuThread, NXVideoSetting::GameSplitGpuThread, "split-gpu-thread", true},
     {NXVideoSetting::SystemStrictComputeOrdering, NXVideoSetting::GameStrictComputeOrdering, "strict-compute", true},
     {NXVideoSetting::SystemSkipUntrackedStoreReadback, NXVideoSetting::GameSkipUntrackedStoreReadback, "untracked-writes", true},
+    {NXVideoSetting::SystemCopyBackCpuReadTextures, NXVideoSetting::GameCopyBackCpuReadTextures, "copy-back-textures", true},
     {NXVideoSetting::SystemVSyncMode, NXVideoSetting::GameVSyncMode, "vsync", false},
     {NXVideoSetting::SystemNvdecEmulation, NXVideoSetting::GameNvdecEmulation, "nvdec", false},
     {NXVideoSetting::SystemAspectRatio, NXVideoSetting::GameAspectRatio, "aspect", false},

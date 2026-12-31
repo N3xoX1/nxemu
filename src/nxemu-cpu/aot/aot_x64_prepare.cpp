@@ -29,7 +29,7 @@ void OwnCompiler::PrepareBlock(size_t bi) {
         if (gpr_pin[g] >= 0) {
             gpr_owner[gpr_pin[g]] = kPinned;
         }
-        if (gpr_xmm_pin[g] >= 0) {
+        if (gpr_xmm_pin[g] >= 0 && gpr_xmm_pin[g] < 16) {
             xmm_owner[gpr_xmm_pin[g]] = kPinned;
         }
         if (q_pin[g] >= 0) {
@@ -911,7 +911,7 @@ void OwnCompiler::PrepareBlock(size_t bi) {
             const int g = GuestGprOf(i);
             if (gpr_pin[g] >= 0) {
                 host = gpr_pin[g];
-            } else if (o == O(Op::A64GetX) && gpr_xmm_pin[g] >= 0) {
+            } else if (o == O(Op::A64GetX) && gpr_xmm_pin[g] >= 0 && gpr_xmm_pin[g] < 16) {
                 host = gpr_xmm_pin[g];
             }
         } else if (o == O(Op::A64GetQ)) {
@@ -1057,7 +1057,7 @@ void OwnCompiler::PrepareBlock(size_t bi) {
                 const InstRec& ui = fn.insts[u];
                 if (ui.opcode != O(Op::A64SetX) || skip_set[u - base]) continue;
                 const int gg = GuestGprOf(ui);
-                if (gg < 0 || gpr_xmm_pin[gg] < 0 || gpr_xmm_partner[gg] >= 0) continue;
+                if (gg < 0 || gpr_xmm_pin[gg] < 0 || gpr_xmm_pin[gg] >= 16 || gpr_xmm_partner[gg] >= 0) continue;
                 bool ok = true;
                 for (u32 j = 0; ok && j < k; ++j) {
                     if (last[j] <= static_cast<int>(k)) continue;
@@ -1785,7 +1785,7 @@ void OwnCompiler::PrepareBlock(size_t bi) {
                 const InstRec& ui = fn.insts[u];
                 if (ui.opcode == O(Op::A64SetX) && !skip_set[u - base]) {
                     const int gg = GuestGprOf(ui);
-                    if (gg >= 0 && gpr_xmm_pin[gg] >= 0 && gpr_xmm_lane[gg] == 0 && gpr_xmm_partner[gg] >= 0) {
+                    if (gg >= 0 && gpr_xmm_pin[gg] >= 0 && gpr_xmm_pin[gg] < 16 && gpr_xmm_lane[gg] == 0 && gpr_xmm_partner[gg] >= 0) {
                         u_set1 = u;
                         g_lo = gg;
                         break;
@@ -1877,7 +1877,7 @@ void OwnCompiler::PrepareBlock(size_t bi) {
                 }
             } else if (fn.insts[v1].opcode == O(Op::A64GetX) && alias_ok[v1 - base]) {
                 const int gg = GuestGprOf(fn.insts[v1]);
-                if (gg >= 0 && gpr_xmm_pin[gg] >= 0 && gpr_xmm_lane[gg] == 0 && gpr_xmm_partner[gg] >= 0) {
+                if (gg >= 0 && gpr_xmm_pin[gg] >= 0 && gpr_xmm_pin[gg] < 16 && gpr_xmm_lane[gg] == 0 && gpr_xmm_partner[gg] >= 0) {
                     hx = gpr_xmm_pin[gg];
                     g_lo = gg;
                     g_hi = gpr_xmm_partner[gg];

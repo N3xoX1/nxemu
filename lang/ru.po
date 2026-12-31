@@ -4933,3 +4933,45 @@ msgstr ""
 "Отчёт остаётся на этом компьютере. Он поможет исправить проблему, если отправить его вместе с журналом, но может содержать личные данные, например имя пользователя.\n"
 "\n"
 "Открыть его папку?"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr "Восстановить копию"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
+msgstr "Заменить сохранения %1 копией от %2?\n\nСначала будет создана копия текущих сохранений, чтобы можно было вернуться."
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
+msgstr "Не удалось восстановить копию. Сохранения не изменены."
+
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr "Ctrl + Shift + G · Захват ГП"
+
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr "ГП · Перезапустите NXEmu для нового захвата"
+
+msgid "GPU · Resume the game before capturing"
+msgstr "ГП · Возобновите игру перед захватом"
+
+msgid "GPU · Capture unavailable"
+msgstr "ГП · Захват недоступен"
+
+msgid "GPU · Cannot start capture"
+msgstr "ГП · Не удалось начать захват"
+
+msgid "GPU · Recording… Keep playing"
+msgstr "ГП · Идёт запись… Продолжайте играть"
+
+msgid "GPU · Capture interrupted, check the log"
+msgstr "ГП · Захват прерван, проверьте журнал"
+
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr "ГП · Кадры сохранены в NxEmu Captures GPU (%1)"
+
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr "Не удалось создать папку для захватов ГП в вашей домашней папке."

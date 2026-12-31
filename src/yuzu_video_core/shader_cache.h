@@ -19,6 +19,7 @@
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/shader_environment.h"
+#include "yuzu_video_core/shader_cache_index.h"
 #include "yuzu_video_core/ir/program_table.h"
 #include "yuzu_video_core/lock_order.h"
 
@@ -38,34 +39,8 @@ namespace VideoCommon {
 
 class GenericEnvironment;
 
-struct ShaderInfo {
-    uint64_t unique_hash{};
-    size_t size_bytes{};
-    std::shared_ptr<const std::vector<uint64_t>> code;
-    /// Vertex B programs: the attribute types the draw key keeps (DeclaredInputTypeMask), made once
-    /// here so each draw masks with one AND; all bits for other stages, which masks nothing
-    uint64_t vertex_input_type_mask{~0ULL};
-    /// The program writes a guest buffer or image
-    bool writes_memory{};
-};
-
 class ShaderCache : public VideoCommon::ChannelSetupCaches<VideoCommon::ChannelInfo> {
-    static constexpr uint64_t YUZU_PAGEBITS = 14;
-    static constexpr uint64_t YUZU_PAGESIZE = uint64_t(1) << YUZU_PAGEBITS;
-
     static constexpr size_t NUM_PROGRAMS = 6;
-
-    struct Entry {
-        DAddr addr_start;
-        DAddr addr_end;
-        ShaderInfo* data;
-
-        bool is_memory_marked = true;
-
-        bool Overlaps(DAddr start, DAddr end) const noexcept {
-            return start < addr_end && addr_start < end;
-        }
-    };
 
 public:
     /// The stages come from these blocks, set by the rasterizer.
@@ -106,14 +81,14 @@ protected:
     bool RefreshStages(std::array<uint64_t, NUM_PROGRAMS>& unique_hashes);
 
     /// @brief Returns information about the current compute shader
-    /// @return Pointer to a valid shader, nullptr on error
-    const ShaderInfo* ComputeShader(const VideoCommon::IR::ComputeCommand& command);
+    /// @return Shared pointer to a valid shader, nullptr on error
+    std::shared_ptr<const ShaderInfo> ComputeShader(const VideoCommon::IR::ComputeCommand& command);
 
     /// @brief Collect the current graphics environments
     void GetGraphicsEnvironments(GraphicsEnvironments& result,
                                  const std::array<uint64_t, NUM_PROGRAMS>& unique_hashes);
 
-    std::array<const ShaderInfo*, NUM_PROGRAMS> shader_infos{};
+    std::array<std::shared_ptr<const ShaderInfo>, NUM_PROGRAMS> shader_infos{};
     /// A stage before the fragment one writes guest memory. Such a draw makes data the next draws
     /// read, like the arguments of an indirect draw, so it must not be skipped while its pipeline
     /// compiles. Fragment writes belong to the image the skipped draw leaves out.
@@ -121,60 +96,19 @@ protected:
     /// Where the code of each stage RefreshStages looked up is
     std::array<IR::ProgramSource, NUM_PROGRAMS> stage_sources{};
     /// Channel the stages were looked up for: its Shaders flag knows nothing of the others
-    const Tegra::Engines::Maxwell3D* stage_engine{};
+    const VideoCommon::IR::GraphicsState* stage_engine{};
     bool last_shaders_valid = false;
-    /// Set when shaders are removed: shader_infos may point to freed shaders
+    /// Set when shaders are removed so the next draw looks up the stages again
     std::atomic<bool> shader_infos_stale{false};
 
 private:
-    /// @brief Tries to obtain a cached shader starting in a given address
-    /// @note Doesn't check for ranges, the given address has to be the start of the shader
-    /// @param addr Start address of the shader, this doesn't cache for region
-    /// @return Pointer to a valid shader, nullptr when nothing is found
-    ShaderInfo* TryGet(DAddr addr) const;
-
-    /// @brief Register in the cache a given entry
-    /// @param data Shader to store in the cache
-    /// @param addr Start address of the shader that will be registered
-    /// @param size Size in bytes of the shader
-    void Register(std::unique_ptr<ShaderInfo> data, DAddr addr, size_t size);
-
-    /// @brief Invalidate pages in a given region
-    /// @pre invalidation_mutex is locked
+    /// @return Shared pointer to a valid shader, nullptr when none starts at the address
+    std::shared_ptr<const ShaderInfo> TryGet(DAddr addr) const;
+    std::shared_ptr<const ShaderInfo> Register(ShaderInfo data, DAddr addr);
+    // Both require invalidation_mutex.
     void InvalidatePagesInRegion(DAddr addr, size_t size);
-
-    /// @brief Remove shaders marked for deletion
-    /// @pre invalidation_mutex is locked
     void RemovePendingShaders();
-
-    /// @brief Invalidates entries in a given range for the passed page
-    /// @param entries         Vector of entries in the page, it will be modified on overlaps
-    /// @param addr            Start address of the invalidation
-    /// @param addr_end        Non-inclusive end address of the invalidation
-    /// @pre invalidation_mutex is locked
-    void InvalidatePageEntries(std::vector<Entry*>& entries, DAddr addr, DAddr addr_end);
-
-    /// @brief Removes all references to an entry in the invalidation cache
-    /// @param entry Entry to remove from the invalidation cache
-    /// @pre invalidation_mutex is locked
-    void RemoveEntryFromInvalidationCache(const Entry* entry);
-
-    /// @brief Unmarks an entry from the rasterizer cache
-    /// @param entry Entry to unmark from memory
-    void UnmarkMemory(Entry* entry);
-
-    /// @brief Removes a vector of shaders from a list
-    /// @param removed_shaders Shaders to be removed from the storage
-    /// @pre invalidation_mutex is locked
-    /// @pre lookup_mutex is locked
-    void RemoveShadersFromStorage(std::span<ShaderInfo*> removed_shaders);
-
-    /// @brief Creates a new entry in the lookup cache and returns its pointer
-    /// @pre lookup_mutex is locked
-    Entry* NewEntry(DAddr addr, DAddr addr_end, ShaderInfo* data);
-
-    /// @brief Create a new shader entry and register it
-    const ShaderInfo* MakeShaderInfo(GenericEnvironment& env, DAddr cpu_addr);
+    std::shared_ptr<const ShaderInfo> MakeShaderInfo(GenericEnvironment& env, DAddr cpu_addr);
 
     static constexpr uint64_t SHADER_REGION_BITS = 20; // 1 MiB coarse lock-free filter
     static constexpr size_t SHADER_REGION_WORDS = 256; // 16384 buckets (16 GiB AS)
@@ -206,10 +140,7 @@ private:
     mutable Common::NamedMutex lookup_mutex{"shader lookup"};
     Common::NamedMutex invalidation_mutex{"shader invalidation"};
 
-    std::unordered_map<uint64_t, std::unique_ptr<Entry>> lookup_cache;
-    std::unordered_map<uint64_t, std::vector<Entry*>> invalidation_cache;
-    std::vector<std::unique_ptr<ShaderInfo>> storage;
-    std::vector<Entry*> marked_for_removal;
+    ShaderCacheIndex shader_index;
 };
 
 } // namespace VideoCommon

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <set>
 #include <span>
@@ -63,9 +64,13 @@ struct SaveReplayResult
     bool damaged = false;
 };
 
+// Puts `staging` in the place of `target`, a file of `save`. The files of the save are not to be open
+// meanwhile: Windows would refuse it.
+using ReplaceSaveFile = std::function<void(const std::string & save, const std::filesystem::path & staging, const std::filesystem::path & target)>;
+
 // Applies the journals of `directory`, oldest first, and removes them. Throws if one cannot be read:
 // then any save may wait for it.
-SaveReplayResult ReplaySaveJournals(const std::filesystem::path & directory, const std::filesystem::path & root);
+SaveReplayResult ReplaySaveJournals(const std::filesystem::path & directory, const std::filesystem::path & root, const ReplaceSaveFile & replace);
 
 // Keeps other processes away from the journals of `directory` for as long as it is held. Removes what
 // a writer that was stopped before Finish left.

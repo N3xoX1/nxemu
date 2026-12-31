@@ -6,7 +6,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <deque>
+#include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -20,9 +23,12 @@
 #include "common/scope_exit.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
+#include "yuzu_video_core/buffer_cache/copy_ranges.h"
 #include "yuzu_video_core/buffer_cache/overlap_placement.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
 #include "yuzu_video_core/coherence/guest_readbacks.h"
+#include "yuzu_video_core/frame_log.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "yuzu_video_core/slot_vector.h"
 
 namespace Core {
@@ -37,12 +43,6 @@ struct MaxwellDeviceMemoryManager {
 namespace VideoCommon {
 using namespace Common::Literals;
 using BufferId = Common::SlotId;
-
-struct BufferCopy {
-    uint64_t src_offset;
-    uint64_t dst_offset;
-    uint64_t size;
-};
 using Interval = std::pair<DAddr, uint64_t>;
 
 namespace Coherence {
@@ -52,7 +52,18 @@ struct Manager {
     void OnDeviceRange(Memory&, RangeEvent, DAddr, uint64_t) {}
     void SyncBufferGpuModifiedDevicePages(DAddr, uint64_t) {}
     void SubtractBufferGpuModifiedRangeDeferred(DAddr addr, uint64_t size) {
-        std::erase(gpu_ranges, Interval{addr, size});
+        std::vector<Interval> left;
+        for (const auto& [begin, length] : gpu_ranges) {
+            const DAddr end = begin + length;
+            if (begin < addr) {
+                left.emplace_back(begin, std::min(end, addr) - begin);
+            }
+            if (end > addr + size) {
+                const DAddr rest = std::max(begin, addr + size);
+                left.emplace_back(rest, end - rest);
+            }
+        }
+        gpu_ranges = std::move(left);
     }
     GuestReadbacks& Readbacks() noexcept { return readbacks; }
     std::vector<Interval> gpu_ranges;
@@ -70,13 +81,21 @@ struct Buffer {
     void Unpick() noexcept { picked = false; }
     int StreamScore() const noexcept { return score; }
     void IncreaseStreamScore(int value) noexcept { score += value; }
-    void MarkUsage(uint64_t offset, uint64_t bytes) noexcept { tracker.Track(offset, bytes); }
+    void MarkUsage(uint64_t offset, uint64_t bytes) noexcept;
+    uint64_t LastUsageTick() const noexcept { return last_usage_tick; }
+    uint64_t LRUTick() const noexcept { return lru_tick; }
+    const uint8_t* Mapped() const noexcept { return mapped.data(); }
 
     DAddr addr;
     uint64_t size;
     bool picked{};
     int score{};
     UsageTracker tracker;
+    Runtime* runtime{};
+    uint64_t last_usage_tick{};
+    uint64_t lru_tick{};
+    std::vector<uint8_t> mapped; ///< Its memory, when the host can read it
+    uint8_t content{}; ///< What the GPU last wrote, the same in every byte
 };
 
 struct Staging {
@@ -95,7 +114,28 @@ struct Runtime {
         ++(reorder ? reordered : ordered);
     }
     void CopyBuffer(Buffer&, Buffer&, std::span<const BufferCopy>, bool) { ++joins; }
-    void CopyBuffer(int, Buffer&, std::span<const BufferCopy>, bool) {}
+    /// The staging buffer gets the bytes once the GPU is done with the copy
+    void CopyBuffer(int staging, Buffer& buffer, std::span<const BufferCopy> copies, bool) {
+        for (const BufferCopy& copy : copies) {
+            readbacks.push_back({tick, staging, copy, buffer.content});
+        }
+    }
+    void Complete() {
+        completed = tick - 1;
+        for (const Readback& readback : readbacks) {
+            std::fill_n(deferred.at(readback.staging).begin() + readback.copy.dst_offset,
+                        readback.copy.size, readback.content);
+        }
+        readbacks.clear();
+    }
+    uint64_t CurrentTick() const { return tick; }
+    bool IsFree(uint64_t value) const { return value <= completed; }
+    void Flush() { ++tick; }
+    bool CanDirectDownload(const Buffer& buffer, uint64_t bytes) const {
+        return !buffer.mapped.empty() && bytes <= max_direct_bytes;
+    }
+    uint64_t DirectDownloadTick(const Buffer& buffer) const { return buffer.LastUsageTick(); }
+    void WaitForTick(uint64_t value) { waited_tick = value; }
     void ClearBuffer(Buffer&, uint32_t, uint64_t size, uint32_t) {
         ++clears;
         cleared_bytes += size;
@@ -108,15 +148,22 @@ struct Runtime {
         cleared_bytes += size;
         return true;
     }
-    Staging DownloadStagingBuffer(uint64_t size, bool = false) {
+    Staging DownloadStagingBuffer(uint64_t size, bool is_deferred = false) {
         if (fail_download) {
             throw std::runtime_error("no staging memory");
+        }
+        if (is_deferred) {
+            const int id = ++last_staging;
+            std::vector<uint8_t>& bytes = deferred[id];
+            bytes.assign(size, 0xEE);
+            return {.buffer = id, .mapped_span = bytes};
         }
         memory.assign(size, 0);
         return {.mapped_span = memory};
     }
-    void FreeDeferredStagingBuffer(Staging&) {}
+    void FreeDeferredStagingBuffer(Staging& staging) { deferred.erase(staging.buffer); }
     void Finish() {
+        ++finishes;
         if (on_finish) {
             std::exchange(on_finish, nullptr)(context);
         }
@@ -128,6 +175,20 @@ struct Runtime {
     void (*on_finish)(void*){};
     void* context{};
     std::vector<uint8_t> memory;
+    struct Readback {
+        uint64_t tick;
+        int staging;
+        BufferCopy copy;
+        uint8_t content;
+    };
+    std::vector<Readback> readbacks;
+    std::map<int, std::vector<uint8_t>> deferred;
+    int last_staging{};
+    uint64_t tick = 1;
+    uint64_t completed{};
+    int finishes{};
+    uint64_t max_direct_bytes = 0x2000;
+    uint64_t waited_tick{};
     int clears{};
     int joins{};
     int ordered{};
@@ -136,10 +197,15 @@ struct Runtime {
 };
 
 Buffer::Buffer(Runtime& runtime, DAddr addr_, uint64_t size_)
-    : addr{addr_}, size{size_}, tracker{size_} {
+    : addr{addr_}, size{size_}, tracker{size_}, runtime{&runtime} {
     if (runtime.fail_allocation) {
         throw std::runtime_error("no device memory");
     }
+}
+
+void Buffer::MarkUsage(uint64_t offset, uint64_t bytes) noexcept {
+    tracker.Track(offset, bytes);
+    last_usage_tick = runtime->tick;
 }
 
 struct Policy {
@@ -147,7 +213,7 @@ struct Policy {
     using Buffer = VideoCommon::Buffer;
 };
 
-enum class TransferUse { WaitedReadback };
+enum class TransferUse { WaitedReadback, Readback };
 
 template <class P>
 struct BufferCache {
@@ -169,15 +235,37 @@ struct BufferCache {
         int retired{};
     };
     struct Tracker {
-        /// The guest has written none of these pages
+        /// Pages the guest has written since their upload are left out
         template <typename Func>
         void ForEachTrackedRange(DAddr addr, uint64_t size, Func&& func) {
-            func(addr, size);
+            DAddr begin = addr;
+            const auto end_run = [&](DAddr end) {
+                if (begin < end) {
+                    func(begin, end - begin);
+                }
+            };
+            for (const DAddr page : cpu_pages) {
+                if (page >= begin && page < addr + size) {
+                    end_run(page);
+                    begin = page + BYTES_PER_PAGE;
+                }
+            }
+            end_run(addr + size);
         }
+        std::set<DAddr> cpu_pages;
     };
     struct Memory {
-        void WriteBlockUnsafe(DAddr, const uint8_t*, uint64_t) { ++writes; }
+        void WriteBlockUnsafe(DAddr addr, const uint8_t* data, uint64_t size) {
+            ++writes;
+            for (uint64_t i = 0; i < size; ++i) {
+                bytes[addr + i] = data[i];
+            }
+        }
+        void WriteBlockForGpuReadback(DAddr addr, const uint8_t* data, uint64_t size) {
+            WriteBlockUnsafe(addr, data, size);
+        }
         int writes{};
+        std::map<DAddr, uint8_t> bytes;
     };
 
     OverlapResult ResolveOverlaps(DAddr device_addr, uint32_t wanted_size);
@@ -189,6 +277,29 @@ struct BufferCache {
         DownloadBufferMemory(buffer, buffer.CpuAddr(), buffer.SizeBytes());
     }
 
+    static constexpr bool READS_IN_PLACE = true;
+    static constexpr uint64_t MAX_EVICTION_READBACK_BYTES = 64_MiB;
+    struct EvictionReadback {
+        BufferId id;
+        uint64_t tick;
+        uint64_t last_use_tick;
+        uint64_t lru_tick;
+        uint64_t size_bytes;
+        Async_Buffer staging;
+        boost::container::small_vector<BufferCopy, 4> copies;
+    };
+    bool CanReadInPlace(const Buffer& buffer, uint64_t size) const;
+    static uint64_t LastUseTick(const Buffer& buffer);
+    void RecordDownload(DAddr device_addr, uint64_t size);
+    template <typename Func>
+    void ForEachReadbackPages(DAddr device_addr, uint64_t size, Func&& func);
+    uint64_t EvictBuffer(BufferId buffer_id);
+    bool IsEvictionQueued(BufferId buffer_id) const;
+    bool QueueEvictionReadback(BufferId buffer_id);
+    void CancelEvictionReadback(BufferId buffer_id);
+    uint64_t FinishEvictionReadbacks();
+    bool WriteEvictedData(const EvictionReadback& readback);
+
     void SetPages(BufferId id, BufferId value) {
         const Buffer& buffer = slot_buffers[id];
         for (uint64_t page = buffer.addr >> CACHING_PAGEBITS;
@@ -199,6 +310,7 @@ struct BufferCache {
     }
     void Register(BufferId id) { SetPages(id, id); }
     void DeleteBuffer(BufferId id) {
+        CancelEvictionReadback(id);
         SetPages(id, BufferId{});
         slot_buffers.erase(id);
         ++deleted;
@@ -216,8 +328,10 @@ struct BufferCache {
     template <typename Func>
     void ForEachGpuModifiedInRange(DAddr addr, uint64_t size, Func&& func) {
         for (const auto& [begin, length] : coherence_manager.gpu_ranges) {
-            if (begin >= addr && begin + length <= addr + size) {
-                func(begin, begin + length);
+            const DAddr first = std::max(begin, addr);
+            const DAddr last = std::min(begin + length, addr + size);
+            if (first < last) {
+                func(first, last);
             }
         }
     }
@@ -239,6 +353,13 @@ struct BufferCache {
     struct Transfers {
         void Add(TransferUse, uint64_t) {}
     } transfers;
+    struct Reuploads {
+        void RecordEviction(DAddr, uint64_t) {}
+    } eviction_reuploads;
+    MemoryBudget memory_levels{.minimum = 0, .expected = 50, .critical = 100, .emergency = 200};
+    uint64_t total_used_memory{};
+    std::deque<EvictionReadback> eviction_readbacks;
+    uint64_t eviction_readback_bytes{};
     Tracker memory_tracker;
     Memory device_memory;
     Coherence::Manager coherence_manager;
@@ -389,6 +510,169 @@ void OrderedUploadHoldsLaterOnes() {
     cache.RecordUpload(buffer, staging, other);
     Check(cache.runtime.reordered == 3, "other bytes still move ahead");
 }
+
+/// A buffer whose bytes 0x1100 to 0x3000 the GPU wrote, with its readback on the way
+struct EvictionScene {
+    EvictionScene() {
+        id = cache.CreateBuffer(Base, Page);
+        Written().content = 0x11;
+        Written().MarkUsage(0x1100, 0x1F00);
+        cache.MarkGpuWrite(Base + 0x1100, 0x1F00);
+        cache.runtime.Flush();
+        queued = cache.QueueEvictionReadback(id);
+        cache.runtime.Flush();
+    }
+    Buffer& Written() { return cache.slot_buffers[id]; }
+    /// Guest bytes holding `value`
+    size_t GuestBytes(uint8_t value) {
+        return std::ranges::count_if(cache.device_memory.bytes,
+                                     [value](const auto& byte) { return byte.second == value; });
+    }
+    void Finish(uint64_t evicted, const char* what) {
+        cache.runtime.Complete();
+        Check(cache.FinishEvictionReadbacks() == evicted, what);
+        Check(cache.eviction_readbacks.empty() && cache.eviction_readback_bytes == 0 &&
+                  cache.runtime.deferred.empty(),
+              "a finished readback must free its memory");
+        Check(cache.runtime.finishes == 0, "an eviction waited for the GPU");
+    }
+    Cache cache;
+    BufferId id;
+    bool queued{};
+};
+
+void EvictionDoesNotWait() {
+    EvictionScene scene;
+    Cache& cache = scene.cache;
+    Check(scene.queued && cache.IsEvictionQueued(scene.id), "GPU data must be copied first");
+    Check(cache.FinishEvictionReadbacks() == 0 && cache.deleted == 0,
+          "the buffer must stay until its copy is done");
+    scene.Finish(Page, "an unused buffer must be evicted");
+    Check(cache.deleted == 1 && Occupied(cache) == 0, "the buffer must be gone");
+    Check(scene.GuestBytes(0x11) == 0x1F00 && cache.device_memory.bytes.size() == 0x1F00,
+          "guest memory must hold what the GPU wrote, and nothing else");
+    Check(cache.coherence_manager.gpu_ranges.empty(), "no GPU data must be left");
+    Check(cache.coherence_manager.readbacks.Serial() != 0, "textures must hear about it");
+}
+
+void BufferUsedAgainStays() {
+    EvictionScene scene;
+    scene.Written().content = 0x22;
+    scene.Written().MarkUsage(0x1100, 0x1F00);
+    scene.Finish(0, "a buffer used since must stay");
+    Check(scene.cache.deleted == 0 && scene.cache.device_memory.writes == 0,
+          "an old copy must not reach guest memory");
+    Check(scene.cache.coherence_manager.gpu_ranges.size() == 1, "its GPU data still counts");
+
+    EvictionScene bound;
+    bound.Written().lru_tick = 5;
+    bound.Finish(0, "a buffer bound since must stay");
+}
+
+void GuestWriteWins() {
+    EvictionScene scene;
+    // The guest wrote the page at 0x2000: its bytes are newer than the copy
+    scene.cache.coherence_manager.SubtractBufferGpuModifiedRangeDeferred(Base + 0x2000, 0x1000);
+    scene.cache.memory_tracker.cpu_pages.insert(Base + 0x2000);
+    scene.Finish(Page, "the buffer must still be evicted");
+    Check(scene.GuestBytes(0x11) == 0xF00, "only the other page is written");
+    Check(!scene.cache.device_memory.bytes.contains(Base + 0x2000), "a guest write was lost");
+}
+
+void SmallReadsNeedNoCopy() {
+    Cache cache;
+    const BufferId id = cache.CreateBuffer(Base, Page);
+    Buffer& buffer = cache.slot_buffers[id];
+    buffer.mapped.assign(buffer.SizeBytes(), 0x33);
+    cache.runtime.tick = 3;
+    buffer.MarkUsage(0x100, 0x200);
+    cache.runtime.tick = 9;
+    cache.MarkGpuWrite(Base + 0x100, 0x200);
+    cache.DownloadBufferMemory(buffer);
+    Check(cache.runtime.finishes == 0 && cache.runtime.waited_tick == 3,
+          "only the commands that used the buffer are waited for");
+    Check(cache.device_memory.bytes.size() == 0x200 &&
+              cache.device_memory.bytes.at(Base + 0x100) == 0x33,
+          "guest memory must hold what the GPU wrote");
+    Check(cache.coherence_manager.gpu_ranges.empty(), "no GPU data must be left");
+
+    cache.MarkGpuWrite(Base + 0x100, 0x200);
+    Check(!cache.QueueEvictionReadback(id), "a small read is not worth a copy");
+    cache.MarkGpuWrite(Base, 0x3000);
+    Check(cache.QueueEvictionReadback(id), "a large one is still copied");
+    cache.DownloadBufferMemory(buffer);
+    Check(cache.runtime.finishes == 1, "a large read still waits for its copy");
+}
+
+void EveryCopyReachesTheGuest() {
+    // Many pieces apart from each other: each one is found in its own copy
+    constexpr uint64_t Step = 0x2000;
+    constexpr uint64_t Pieces = 64;
+    Cache cache;
+    const BufferId id = cache.CreateBuffer(Base, static_cast<uint32_t>(Step * Pieces));
+    Buffer& buffer = cache.slot_buffers[id];
+    buffer.content = 0x44;
+    for (uint64_t piece = 0; piece < Pieces; ++piece) {
+        cache.MarkGpuWrite(Base + piece * Step + 0x40, 0x100);
+    }
+    Check(cache.QueueEvictionReadback(id), "the pieces are copied first");
+    cache.runtime.Flush();
+    // The guest took one of them back, and a part of another
+    cache.coherence_manager.SubtractBufferGpuModifiedRangeDeferred(Base + 5 * Step, 0x1000);
+    cache.coherence_manager.SubtractBufferGpuModifiedRangeDeferred(Base + 9 * Step, 0x80);
+    cache.runtime.Complete();
+    Check(cache.FinishEvictionReadbacks() == Step * Pieces, "the buffer must be evicted");
+    Check(cache.device_memory.bytes.size() == (Pieces - 1) * 0x100 - 0x40,
+          "guest memory must get every other piece");
+    Check(!cache.device_memory.bytes.contains(Base + 5 * Step + 0x40) &&
+              !cache.device_memory.bytes.contains(Base + 9 * Step + 0x40) &&
+              cache.device_memory.bytes.at(Base + 9 * Step + 0x80) == 0x44 &&
+              cache.device_memory.bytes.at(Base + 63 * Step + 0x13F) == 0x44,
+          "and only what the GPU still owns");
+
+    // Written again since, next to a copy: the old copy is not enough
+    Cache changed;
+    const BufferId other = changed.CreateBuffer(Base, Page);
+    changed.MarkGpuWrite(Base + 0x1000, 0x100);
+    changed.MarkGpuWrite(Base + 0x5000, 0x100);
+    Check(changed.QueueEvictionReadback(other), "two pieces are copied");
+    changed.runtime.Flush();
+    changed.coherence_manager.gpu_ranges = {{Base + 0x1000, 0x100}, {Base + 0x5000, 0x200}};
+    changed.runtime.Complete();
+    Check(changed.FinishEvictionReadbacks() == 0 && changed.deleted == 0,
+          "a range past its copy keeps the buffer");
+}
+
+void DeletedBufferIsForgotten() {
+    EvictionScene scene;
+    scene.cache.DeleteBuffer(scene.id);
+    const BufferId reused = scene.cache.CreateBuffer(Base, Page);
+    Check(reused == scene.id, "the test needs the same slot");
+    scene.Finish(0, "a reused slot must not be evicted");
+    Check(scene.cache.slot_buffers.contains(reused) && scene.cache.device_memory.writes == 0,
+          "the copy of a deleted buffer was written back");
+}
+
+void FullQueueWaitsForItsTurn() {
+    Cache cache;
+    const auto written = [&cache](DAddr addr) {
+        const BufferId id = cache.CreateBuffer(addr, static_cast<uint32_t>(48_MiB));
+        cache.frame_created_buffers.clear();
+        cache.MarkGpuWrite(addr, 48_MiB);
+        return id;
+    };
+    const BufferId first = written(Base);
+    const BufferId second = written(Base + 128_MiB);
+    cache.total_used_memory = 150;
+    Check(cache.QueueEvictionReadback(first) && cache.eviction_readbacks.size() == 1,
+          "the first readback fits");
+    Check(cache.QueueEvictionReadback(second) && cache.eviction_readbacks.size() == 1,
+          "a buffer that does not fit must stay, not wait for the GPU");
+    cache.total_used_memory = 200;
+    Check(!cache.QueueEvictionReadback(second), "nearly out of memory: evict it now");
+    const BufferId clean = cache.CreateBuffer(Base + 256_MiB, Page);
+    Check(!cache.QueueEvictionReadback(clean), "a buffer without GPU data goes at once");
+}
 } // namespace
 
 int main() {
@@ -398,6 +682,13 @@ int main() {
         PageTableChangeRestarts();
         NewBufferIsClearedOnce();
         OrderedUploadHoldsLaterOnes();
+        EvictionDoesNotWait();
+        BufferUsedAgainStays();
+        GuestWriteWins();
+        SmallReadsNeedNoCopy();
+        EveryCopyReachesTheGuest();
+        DeletedBufferIsForgotten();
+        FullQueueWaitsForItsTurn();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "FAIL: %s\n", error.what());
         return 1;

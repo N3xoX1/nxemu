@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: 0BSD
  */
 
+#include <iterator>
+
 #include <mcl/mp/metavalue/lift_value.hpp>
 #include <oaknut/oaknut.hpp>
 
@@ -13,6 +15,7 @@
 #include "dynarmic/backend/arm64/fpsr_manager.h"
 #include "dynarmic/backend/arm64/reg_alloc.h"
 #include "dynarmic/common/always_false.h"
+#include "dynarmic/ir/acc_type.h"
 #include "dynarmic/ir/basic_block.h"
 #include "dynarmic/ir/microinstruction.h"
 #include "dynarmic/ir/opcodes.h"
@@ -275,6 +278,27 @@ static void EmitGetElement(oaknut::CodeGenerator&, EmitContext& ctx, IR::Inst* i
     auto args = ctx.reg_alloc.GetArgumentInfo(inst);
     ASSERT(args[1].IsImmediate());
     const u8 index = args[1].GetImmediateU8();
+
+    if constexpr (size == 32 || size == 64) {
+        // Keep lane-0 scalar FP/SIMD values in their vector register when immediately
+        // consumed by a non-ordered 32/64-bit store, avoiding an FP->GPR domain crossing (UMOV).
+        // Ordered stores fall back to the GPR path where RegAlloc::RealizeReadImpl<Gpr> would
+        // Move() the entire FPR slot (including any still-live 128-bit source vector) into a GPR.
+        constexpr IR::Opcode write_op =
+            size == 32 ? IR::Opcode::A64WriteMemory32 : IR::Opcode::A64WriteMemory64;
+        const IR::Block::iterator next = std::next(IR::Block::iterator{*inst});
+        if (index == 0 && inst->UseCount() == 1 && next != ctx.block.end() &&
+            next->GetOpcode() == write_op && !next->GetArg(2).IsImmediate() &&
+            next->GetArg(2).GetInst() == inst && args[0].IsInFpr()) {
+            const IR::AccType acc = next->GetArg(3).GetAccType();
+            const bool ordered = acc == IR::AccType::ORDERED || acc == IR::AccType::ORDEREDRW ||
+                                 acc == IR::AccType::LIMITEDORDERED;
+            if (!ordered) {
+                ctx.reg_alloc.DefineAsExisting(inst, args[0]);
+                return;
+            }
+        }
+    }
 
     auto Rresult = ctx.reg_alloc.WriteReg<std::max<size_t>(32, size)>(inst);
     auto Qvalue = ctx.reg_alloc.ReadQ(args[0]);

@@ -28,20 +28,18 @@
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
 #include "yuzu_video_core/ir/transfer_command.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/renderer_metal/mtl_rasterizer.h"
-#include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/renderer_metal/mtl_draw_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_bindings.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
 
 namespace Metal {
-
-using Tegra::Engines::Maxwell3D;
 using VideoCommon::CacheType;
 
 namespace {
@@ -124,12 +122,12 @@ RasterizerMetal::~RasterizerMetal() {
 
 bool RasterizerMetal::UpdateRenderTargets(bool is_clear, const ClearAspects& aspects,
                                           const VideoCommon::IR::ClearCommand* clear) {
-    if (maxwell3d == nullptr) {
+    if (graphics == nullptr) {
         return false;
     }
 
     std::scoped_lock lock{m_texture_cache.mutex};
-    if (maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets]) {
+    if (graphics->dirty.flags[VideoCommon::Dirty::RenderTargets]) {
         ++m_rt_dirty_generation;
     }
     m_texture_cache.SynchronizeGraphicsDescriptors();
@@ -787,7 +785,7 @@ bool RasterizerMetal::ConfigureComputeResources(
 
 void RasterizerMetal::DrawTexture(const VideoCommon::IR::DrawTextureCommand& state) {
     CommitPendingReadbacks();
-    if (maxwell3d == nullptr) {
+    if (graphics == nullptr) {
         return;
     }
     SCOPE_EXIT {
@@ -849,7 +847,7 @@ void RasterizerMetal::DrawTexture(const VideoCommon::IR::DrawTextureCommand& sta
 
 void RasterizerMetal::Clear(const VideoCommon::IR::ClearCommand& clear) {
     CommitPendingReadbacks();
-    if (!maxwell3d) {
+    if (!graphics) {
         return;
     }
     TakeBlockChanges();
@@ -1288,12 +1286,12 @@ void RasterizerMetal::SyncCpuXfbCountersToGpu(uint32_t stream_mask) {
 }
 
 void RasterizerMetal::BeginOrSyncXfbSession() {
-    if (!maxwell3d) {
+    if (!graphics) {
         return;
     }
     const IR::TransformFeedbackBlock& xfb = *ir_draw->transform_feedback;
     // Transform feedback that stops and starts again between two draws begins a new session
-    const uint32_t session = maxwell3d->CurrentFeedback().session;
+    const uint32_t session = graphics->feedback.session;
     const bool toggled = std::exchange(m_xfb_session, session) != session;
     if (!m_xfb_session_active || toggled) {
         m_xfb_session_active = true;
@@ -1339,7 +1337,7 @@ void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
         return;
     }
     DrainPendingXfb(XfbDrain::ForGuestRead);
-    if (maxwell3d != nullptr && maxwell3d->CurrentFeedback().enabled == 0) {
+    if (graphics != nullptr && graphics->feedback.enabled == 0) {
         m_xfb_session_active = false;
     }
     m_query_cache.CounterReport(
@@ -1421,8 +1419,8 @@ void RasterizerMetal::OnChannelBound(Tegra::Control::ChannelState& channel) {
     // The shared buffer cache only rebinds streams whose dirty flag is set, and
     // this backend's vertex_bindings array is global rather than per channel, so
     // an unmarked slot keeps the previous channel's buffer.
-    if (maxwell3d != nullptr) {
-        Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
+    if (graphics != nullptr) {
+        VideoCommon::IR::DirtyState::Flags& flags = graphics->dirty.flags;
         flags[VideoCommon::Dirty::VertexBuffers] = true;
         for (uint32_t index = VideoCommon::Dirty::VertexBuffer0;
              index <= VideoCommon::Dirty::VertexBuffer31; ++index) {
@@ -1643,10 +1641,10 @@ bool RasterizerMetal::HasDrawTransformFeedback() {
 
 bool RasterizerMetal::AccelerateConditionalRendering() {
     m_query_cache_runtime.ClearGpuPredicate();
-    if (!maxwell3d || !gpu_memory) {
+    if (!graphics || !gpu_memory) {
         return false;
     }
-    const VideoCommon::IR::Predicate predicate = maxwell3d->CurrentPredicate();
+    const VideoCommon::IR::Predicate predicate = graphics->predicate;
     if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
         RecordPredicateAccess(predicate);
     }

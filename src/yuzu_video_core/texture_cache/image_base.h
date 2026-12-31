@@ -16,7 +16,9 @@
 #include "yuzu_video_core/texture_cache/dirty_span_tracker.h"
 #include "yuzu_video_core/texture_cache/image_info.h"
 #include "yuzu_video_core/texture_cache/image_view_info.h"
+#include "yuzu_video_core/texture_cache/readback_schedule.h"
 #include "yuzu_video_core/texture_cache/types.h"
+#include "yuzu_video_core/view_cache.h"
 
 namespace VideoCommon {
 
@@ -52,6 +54,7 @@ enum class ImageFlagBits : uint32_t {
                               ///< stops being a render target instead.
     MergedRows = 1 << 21, ///< The host image has fewer rows than the guest one (HostRowScale): its
                           ///< contents only ever come from guest memory.
+    AwaitsReadback = 1 << 22,
 };
 DECLARE_ENUM_FLAG_OPERATORS(ImageFlagBits)
 
@@ -173,7 +176,7 @@ struct ImageBase {
 
     std::array<uint32_t, MAX_MIP_LEVELS> mip_level_offsets{};
 
-    std::vector<ImageViewInfo> image_view_infos;
+    ViewCache<ImageViewInfo> image_view_infos;
     std::vector<ImageViewId> image_view_ids;
 
     boost::container::small_vector<uint32_t, 16> slice_offsets;
@@ -188,6 +191,7 @@ struct ImageBase {
     DirtySpanTracker dirty_spans;
     /// Coherence::GuestReadbacks serial when dirty_spans was last cleared (cold)
     uint64_t guest_readback_serial = 0;
+    ReadbackSchedule readback_schedule;
     /// Globally unique, never-recycled image identity for coherence tracking (cold)
     Coherence::ResourceIdentity resource_uid;
 };

@@ -8,6 +8,7 @@
 #include "aot_fault_site.h"
 #include "aot_cache_store.h"
 #include "aot_profiler.h"
+#include "aot_resume_filter.h"
 
 #include <array>
 #include <atomic>
@@ -223,10 +224,9 @@ struct BackgroundTierOptions {
     size_t code_arena_bytes = 1024ull << 20;  // reserved, committed on demand
     uint32_t hot_threshold = 512;
     uint32_t chain_threshold = 2;
-    uint32_t max_tracked = 65536;
+    uint32_t max_tracked = 65536;  // functions not compiled yet
     uint32_t worker_threads = 2;
     size_t max_pending_jobs = 2048;
-    uint32_t late_threshold = 0;
     // Compile the functions of each module's recipe at load, after the hot ones (see aot_recipe.h)
     bool use_recipes = true;
 };
@@ -308,6 +308,7 @@ public:
     bool InstallTrampoline(const uint8_t* code, size_t size, std::span<const uint8_t> checked_access = {});
     const void* CheckedAccessThunk() const noexcept { return m_checked_access; }
     bool HasTrampoline() const noexcept { return m_trampoline != nullptr; }
+    uint64_t Generation() const noexcept { return m_generation.load(std::memory_order_acquire); }
 
     // Invokes a compiled AOT host entry via the installed trampoline. Returns next guest PC (or 0 on exit).
     uint64_t ExecuteRaw(void* guest_state, uint8_t* membase, const uint8_t* host_entry);
@@ -402,6 +403,7 @@ private:
     void QueueForSummaryLocked(uint64_t guest_pc);
     // Then the caller is compiled without relying on anything: functions calling each other could go on
     static constexpr uint8_t kMaxSummaryRecompiles = 4;
+    ResumeFilter m_resume_filter;
     std::unordered_map<uint64_t, ResumeCandidate> m_resumes;
     mutable std::mutex m_summary_mutex;
     std::unordered_map<uint64_t, AotCalleeSummary> m_summaries;

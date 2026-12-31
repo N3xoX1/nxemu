@@ -944,8 +944,13 @@ void OwnCompiler::ChoosePins() {
     };
 
     if (fn.byte_loop != ByteLoop::None) return; // the vector probe needs the global pin layout
-    // 4. Assign XMM-backed GPR pins (preferring 128-bit LDP/STP pairs) in integer-only functions
-    if (!fn_has_xmm && !spare_scratch) {
+    // 4. Assign XMM-backed GPR pins:
+    //    - Integer-only functions use xmm2..xmm6 (with 128-bit LDP/STP pair folding).
+    //    - Call-free FP/SIMD functions on AVX-512 (F+VL+DQ) CPUs use EVEX xmm16..xmm23
+    //      (zero interference with xmm0..xmm15, zero prologue saves, never used as fastmem
+    //      fault targets). Volatile in the host ABI: SaveEvexPins keeps them across C++ calls.
+    const bool use_evex_xmm_gpr = fn_has_xmm && !has_calls && !spare_scratch && HostHasEvexXmm();
+    if ((!fn_has_xmm && !spare_scratch) || use_evex_xmm_gpr) {
         // Score contiguous (base+off, base+off+8) LDP/STP guest register pairs across the function
         int pair_score[32][32] = {};
         const auto split_raw = [&](u32 bfirst, u32 bn, const ArgRec& arg) -> std::pair<u32, s64> {
@@ -1045,18 +1050,21 @@ void OwnCompiler::ChoosePins() {
         });
 
         static constexpr int kXmmGprPool[5] = {6, 5, 4, 3, 2};  // xmm7..15 hold global Q0..Q8 pins
+        static constexpr int kEvexXmmGprPool[8] = {16, 17, 18, 19, 20, 21, 22, 23};
+        const int* const xmm_gpr_pool = use_evex_xmm_gpr ? kEvexXmmGprPool : kXmmGprPool;
+        const size_t xmm_gpr_pool_cap = use_evex_xmm_gpr ? 8u : 5u;
         size_t pool_idx = 0;
         for (const PairCand& pc : pcands) {
-            if (pool_idx >= 5) break;
+            if (pool_idx >= xmm_gpr_pool_cap) break;
             if (gpr_xmm_pin[pc.g1] >= 0 || gpr_xmm_pin[pc.g2] >= 0) continue;
-            const int hx = kXmmGprPool[pool_idx++];
+            const int hx = xmm_gpr_pool[pool_idx++];
             gpr_xmm_pin[pc.g1] = hx;
             gpr_xmm_lane[pc.g1] = 0;
             gpr_xmm_partner[pc.g1] = static_cast<s8>(pc.g2);
             gpr_xmm_pin[pc.g2] = hx;
             gpr_xmm_lane[pc.g2] = 1;
             gpr_xmm_partner[pc.g2] = static_cast<s8>(pc.g1);
-            xmm_local_pin_mask |= 1u << hx;
+            if (hx < 16) xmm_local_pin_mask |= 1u << hx;
             xmm_gpr_pins.push_back(XmmGprPin{pc.g1, pc.g2, hx, gpr_written[pc.g1], gpr_written[pc.g2],
                                              can_skip_entry_load(pc.g1), can_skip_entry_load(pc.g2)});
         }
@@ -1072,12 +1080,12 @@ void OwnCompiler::ChoosePins() {
             return copy64_score[a] != copy64_score[b] ? copy64_score[a] > copy64_score[b] : a < b;
         });
         for (int g : cands) {
-            if (pool_idx >= 5) break;
-            const int hx = kXmmGprPool[pool_idx++];
+            if (pool_idx >= xmm_gpr_pool_cap) break;
+            const int hx = xmm_gpr_pool[pool_idx++];
             gpr_xmm_pin[g] = hx;
             gpr_xmm_lane[g] = 0;
             gpr_xmm_partner[g] = -1;
-            xmm_local_pin_mask |= 1u << hx;
+            if (hx < 16) xmm_local_pin_mask |= 1u << hx;
             xmm_gpr_pins.push_back(XmmGprPin{g, -1, hx, gpr_written[g], false, can_skip_entry_load(g), true});
         }
     }
@@ -1387,7 +1395,7 @@ void OwnCompiler::ChoosePins() {
 
     // 6. Hoist kStWtMap into a free volatile register (zero borrow!) or loop-unused global pin
     if (!opts.hw_write_track && fn.byte_loop == ByteLoop::None &&
-        (loop_wt_stores >= 2 || (!has_calls && total_wt_stores >= 4)) &&
+        (loop_wt_stores >= 1 || (!has_calls && total_wt_stores >= 4)) &&
         (!has_calls || call_weight_sum < loop_wt_stores)) {
         int free_wt_host = -1;
         for (int cand : {11, 10}) {
@@ -1469,7 +1477,7 @@ void OwnCompiler::ChoosePins() {
         reg.gpr_local_pin_mask = gmask;
         u32 xmask = 0;
         for (const XmmGprPin& p : xmm_gpr_pins) {
-            xmask |= 1u << p.host_xmm;
+            if (p.host_xmm < 16) xmask |= 1u << p.host_xmm;
         }
         for (int hx = 0; hx < 7; ++hx) {
             if (reg.host_xmm_guest[hx] >= 0) {

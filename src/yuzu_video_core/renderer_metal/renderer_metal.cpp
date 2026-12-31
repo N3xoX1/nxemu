@@ -149,16 +149,21 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
     ScopedAutoreleasePool pool;
 
     if (framebuffers.empty()) {
+        m_rasterizer.SetWaitingForScene(false);
         return;
     }
 
     const FrameEnd frame_end{m_gpu, render_window, m_rasterizer};
 
     if (!render_window.IsShown()) {
+        m_rasterizer.SetWaitingForScene(false);
         return;
     }
 
-    if (m_incomplete_frames.Hold(m_rasterizer.TakeFrameDraws())) {
+    const RasterizerMetal::FrameDraws draws = m_rasterizer.TakeFrameDraws();
+    const bool hold = m_frame_hold.ShouldHold(draws.total, draws.skipped, draws.new_render_targets);
+    m_rasterizer.SetWaitingForScene(hold);
+    if (hold) {
         m_scheduler.Record([](CommandContext& context) { context.EndEncoding(); });
         m_scheduler.Flush();
         return;
@@ -235,6 +240,7 @@ void RendererMetal::Composite(std::span<const Tegra::FramebufferConfig> framebuf
 
     const Core::Frontend::EmuWindow::WindowSystemInfo window = render_window.GetWindowInfo();
     m_bridge.Present(frame, tick, window);
+    m_frame_hold.Submitted();
 
     // Save the last composited framebuffer configs so the very first applet
     // capture renders synchronously on demand without paying for a second

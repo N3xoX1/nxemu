@@ -26,6 +26,7 @@
 #include <optional>
 #include <nxemu/ui/applets/applet_message.h>
 #include <nxemu/ui/applets/mii_editor.h>
+#include <nxemu-module-spec/system_loader.h>
 #include <nxemu/ui/applets/software_keyboard.h>
 #include <nxemu/ui/applets/system_browser.h>
 #include <nxemu/ui/emulation/emulator_session.h>
@@ -55,6 +56,7 @@ public:
         bool exitOnError = false;
         bool noConfirmStop = false;
         bool headless = false;
+        std::filesystem::path gpuCapture;
     };
 
     MainWindow(UiWindow & window, EmulatorSession & session, GameLibrary & library, std::filesystem::path assetDir);
@@ -124,6 +126,7 @@ private:
         CopyMenuGamePath,
         ConfigureMenuGame,
         OpenMenuGameSaves,
+        ExportMenuGameSaves,
         ClearMenuGameCache,
         ResetVolumeOverrides,
         SetDockedMode,
@@ -154,6 +157,7 @@ private:
         SpeedAccuracyHigh,
         ToggleBackgroundReadbacks,
         ToggleSkipReadbackWait,
+        SaveBackupFirst = 840,      // one per copy of the saves of the menu's game, to restore it
         AntiAliasingFirst = 860,    // one per AntiAliasing value
         ProfileFirst = 880,         // one per profile, to play as it
         ResolutionScaleFirst = 900, // one per ResolutionSetup value
@@ -251,6 +255,9 @@ private:
     void RenderDetails();
     void ToggleAddOn(size_t index);
     void OpenGameFolder(Action action, uint64_t programId);
+    std::string SaveDirectory(uint64_t programId) const;
+    const uint8_t * ActiveUser() const;
+    void RestoreSaves(size_t backup);
     void SyncPhase();
     void SyncInterfaceLanguage();
     void UpdateDiscord();
@@ -273,6 +280,9 @@ private:
     void ResetWindowSize(int width, int height);
     void MeasureGame();
     void UpdateStatusText();
+    void TriggerGpuCapture();
+    void UpdateGpuCapture();
+    void CaptureNotice(const std::string & text, uint64_t duration = 0);
     void UpdateMouseCursor();
     void SetText(const char * id, const std::string & text);
 
@@ -356,10 +366,15 @@ private:
     Rml::Element * m_pendingGameMenu = nullptr;
     std::optional<Rml::Vector2f> m_gameMenuPoint;
     std::string m_menuGame;
+    std::vector<SaveBackupInfo> m_menuSaveBackups;
     Rml::Element * m_pendingSelectMenu = nullptr;
     std::string m_pendingGame;
     int32_t m_pendingProgramIndex = 0;
     LaunchOptions m_launchOptions;
+    enum class CaptureState { Idle, Ready, Recording, Finished };
+    CaptureState m_captureState = CaptureState::Idle;
+    uint64_t m_captureNoticeUntil = 0;
+    uint64_t m_capturePollAt = 0;
     bool m_hadSessionError = false;
     bool m_launchReady = false;
     bool m_gameShown = false;

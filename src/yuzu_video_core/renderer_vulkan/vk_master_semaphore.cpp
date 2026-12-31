@@ -7,6 +7,7 @@
 #include "common/polyfill_ranges.h"
 #include "module_common/log.h"
 #include "video_settings.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/renderer_vulkan/vk_stall_profile.h"
 #include "yuzu_video_core/vulkan_common/vk_enum_string_helper.h"
@@ -81,7 +82,7 @@ void MasterSemaphore::Refresh() {
             MarkDeviceLost();
             return;
         }
-        if (counter < this_tick) {
+        if (counter <= this_tick) {
             return;
         }
     } while (!gpu_tick.compare_exchange_weak(this_tick, counter, std::memory_order_release,
@@ -89,19 +90,20 @@ void MasterSemaphore::Refresh() {
 }
 
 void MasterSemaphore::Wait(uint64_t tick) {
+    // Includes fence-only devices. Avoid profiling, Android hint transitions
+    // and the free queue lock when another waiter already observed completion.
+    if (IsFree(tick)) {
+        return;
+    }
     const StallProfile profile{"gpu_wait", tick};
     if (!semaphore) {
         // If we don't support timeline semaphores, wait for the value normally
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
         const Common::Android::PerformanceHintWait hint_wait;
 #endif
+        const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Gpu};
         std::unique_lock lk{free_mutex};
         free_cv.wait(lk, [&] { return gpu_tick.load(std::memory_order_relaxed) >= tick; });
-        return;
-    }
-
-    // No need to wait if the GPU is ahead of the tick
-    if (IsFree(tick)) {
         return;
     }
 
@@ -113,6 +115,7 @@ void MasterSemaphore::Wait(uint64_t tick) {
     }
 
     // If none of the above is hit, fallback to a regular wait
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Gpu};
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
     const Common::Android::PerformanceHintWait hint_wait;
 #endif
@@ -267,7 +270,10 @@ void MasterSemaphore::WaitThread(std::stop_token token) {
         {
             std::scoped_lock lock{free_mutex};
             free_queue.push_front(std::move(fence));
-            gpu_tick.store(host_tick);
+            // Never undo the terminal tick published on device loss.
+            if (gpu_tick.load(std::memory_order_relaxed) < host_tick) {
+                gpu_tick.store(host_tick, std::memory_order_release);
+            }
         }
         // Waiters wait for different ticks: waking only one can leave the one this tick frees asleep
         free_cv.notify_all();

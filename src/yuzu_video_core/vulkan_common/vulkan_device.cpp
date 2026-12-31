@@ -17,6 +17,7 @@
 #include <array>
 #include <cstdint>
 #include "common/polyfill_ranges.h"
+#include "yuzu_video_core/memory_budget.h"
 #include "yuzu_video_core/vulkan_common/nsight_aftermath_tracker.h"
 #include "yuzu_video_core/vulkan_common/vma.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
@@ -881,7 +882,9 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
 
     const VmaAllocatorCreateInfo allocator_info = {
         // VMA keeps its own locks: buffers and images are not all created on one thread
-        .flags = 0,
+        .flags = extensions.memory_priority
+                     ? static_cast<VmaAllocatorCreateFlags>(VMA_ALLOCATOR_CREATE_EXT_MEMORY_PRIORITY_BIT)
+                     : 0U,
         .physicalDevice = physical,
         .device = *logical,
         .preferredLargeHeapBlockSize = is_integrated ? IntegratedGpuBlockSize : 0,
@@ -1392,6 +1395,16 @@ void Device::RemoveUnsuitableExtensions()
     extensions.depth_bias_control = features.depth_bias_control.depthBiasControl && features.depth_bias_control.leastRepresentableValueForceUnormRepresentation;
     RemoveExtensionFeatureIfUnsuitable(extensions.depth_bias_control, features.depth_bias_control, VK_EXT_DEPTH_BIAS_CONTROL_EXTENSION_NAME);
 
+    // VK_EXT_memory_priority
+    extensions.memory_priority = features.memory_priority.memoryPriority;
+    RemoveExtensionFeatureIfUnsuitable(extensions.memory_priority, features.memory_priority, VK_EXT_MEMORY_PRIORITY_EXTENSION_NAME);
+
+    // VK_KHR_present_id and VK_KHR_present_wait
+    extensions.present_id = features.present_id.presentId;
+    RemoveExtensionFeatureIfUnsuitable(extensions.present_id, features.present_id, VK_KHR_PRESENT_ID_EXTENSION_NAME);
+    extensions.present_wait = features.present_wait.presentWait && extensions.present_id;
+    RemoveExtensionFeatureIfUnsuitable(extensions.present_wait, features.present_wait, VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
+
     // VK_EXT_depth_clip_control
     extensions.depth_clip_control = features.depth_clip_control.depthClipControl;
     RemoveExtensionFeatureIfUnsuitable(extensions.depth_clip_control, features.depth_clip_control, VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);
@@ -1578,17 +1591,9 @@ void Device::CollectPhysicalMemoryInfo()
     }
     if (!is_integrated)
     {
-        const uint64_t reserve_memory = std::min<uint64_t>(device_access_memory / 8, 1_GiB);
-        device_access_memory -= reserve_memory;
-
-        if (videoSettings.vram_usage_mode != VramUsageMode::Aggressive)
-        {
-            // Account for resolution scaling in memory limits
-            const size_t normal_memory = 6_GiB;
-            const size_t scaler_memory = 1_GiB * videoSettings.resolution_info.ScaleUp(1);
-            device_access_memory = std::min<uint64_t>(device_access_memory, normal_memory + scaler_memory);
-        }
-
+        device_access_memory = VideoCommon::MemoryBudget::DiscreteDeviceLimit(
+            device_access_memory, videoSettings.resolution_info.ScaleUp(1),
+            videoSettings.vram_usage_mode == VramUsageMode::Aggressive);
         return;
     }
     const uint64_t heap_budget = device_access_memory;
