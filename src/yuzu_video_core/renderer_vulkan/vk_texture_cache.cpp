@@ -188,6 +188,53 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
     };
 }
 
+#if defined(__ANDROID__)
+#define SCRATCH_SOFT_TEXTURES
+#endif
+// SCRATCH soft textures: on a phone, a large natively compressed 2D texture keeps no host copy of
+// its finest level, which saves about three quarters of its bytes.
+[[nodiscard]] int32_t SoftTextureBase(const Device& device, const ImageInfo& info) {
+#ifdef SCRATCH_SOFT_TEXTURES
+    const bool native_astc = IsPixelFormatASTC(info.format) && device.IsOptimalAstcSupported();
+    const bool native_bcn = IsPixelFormatBCn(info.format) && device.IsOptimalBcnSupported();
+    if ((!native_astc && !native_bcn) || info.type != ImageType::e2D || info.num_samples != 1 ||
+        info.resources.levels < 3) {
+        return 0;
+    }
+    const uint32_t lo = std::min(info.size.width, info.size.height);
+    const uint32_t hi = std::max(info.size.width, info.size.height);
+    if (hi >= 1024 && lo >= 512 && info.resources.levels >= 4) {
+        return 2;
+    }
+    return hi >= 256 && lo >= 128 ? 1 : 0;
+#else
+    return 0;
+#endif
+}
+
+[[nodiscard]] ImageInfo SoftHostInfo(const ImageInfo& info, int32_t base) {
+    ImageInfo host = info;
+    host.size.width = std::max(info.size.width >> base, 1U);
+    host.size.height = std::max(info.size.height >> base, 1U);
+    host.resources.levels -= base;
+    return host;
+}
+
+// Drops the copies of levels the host image lacks and renumbers the rest
+void ShiftSoftLevels(boost::container::small_vector<VkBufferImageCopy, 16>& copies, int32_t base) {
+    if (base == 0) {
+        return;
+    }
+    copies.erase(std::remove_if(copies.begin(), copies.end(),
+                                [base](const VkBufferImageCopy& copy) {
+                                    return copy.imageSubresource.mipLevel < static_cast<uint32_t>(base);
+                                }),
+                 copies.end());
+    for (VkBufferImageCopy& copy : copies) {
+        copy.imageSubresource.mipLevel -= base;
+    }
+}
+
 [[nodiscard]] VkImageCreateInfo MakeMsaaScratchImageCreateInfo(const Device& device,
                                                                const ImageInfo& info,
                                                                VkImageUsageFlags usage) {
@@ -599,7 +646,9 @@ void CopyBufferToImage(vk::CommandBuffer cmdbuf, VkBuffer src_buffer, VkImage im
     };
     cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
                            read_barrier);
-    cmdbuf.CopyBufferToImage(src_buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copies);
+    if (!copies.empty()) {
+        cmdbuf.CopyBufferToImage(src_buffer, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copies);
+    }
     // TODO: Move this to another API
     cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0,
                            write_barrier);
@@ -1677,6 +1726,22 @@ struct ImageCopyBatch {
 
 void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
                                     std::span<const VideoCommon::ImageCopy> copies) {
+    boost::container::small_vector<VideoCommon::ImageCopy, 16> soft_copies;
+    if (dst.soft_base != 0 || src.soft_base != 0) {
+        for (VideoCommon::ImageCopy copy : copies) {
+            if (copy.src_subresource.base_level < src.soft_base ||
+                copy.dst_subresource.base_level < dst.soft_base) {
+                continue;
+            }
+            copy.src_subresource.base_level -= src.soft_base;
+            copy.dst_subresource.base_level -= dst.soft_base;
+            soft_copies.push_back(copy);
+        }
+        if (soft_copies.empty()) {
+            return;
+        }
+        copies = soft_copies;
+    }
     const uint32_t src_bpp = BytesPerBlock(src.info.format);
     const uint32_t dst_bpp = BytesPerBlock(dst.info.format);
     if (src_bpp != dst_bpp) {
@@ -2064,8 +2129,9 @@ void TextureCacheRuntime::TickFrame() {
 Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu_addr_,
              DAddr cpu_addr_)
     : VideoCommon::ImageBase(info_, gpu_addr_, cpu_addr_), scheduler{&runtime_.scheduler},
-      runtime{&runtime_}, original_image(MakeImage(runtime_.device, runtime_.memory_allocator, info,
-                                                   runtime->ViewFormats(info.format))),
+      runtime{&runtime_}, soft_base{SoftTextureBase(runtime_.device, info)},
+      original_image(MakeImage(runtime_.device, runtime_.memory_allocator,
+                               SoftHostInfo(info, soft_base), runtime->ViewFormats(info.format))),
       aspect_mask(ImageAspectMask(info.format)) {
     if (IsPixelFormatASTC(info.format) && !runtime->device.IsOptimalAstcSupported()) {
         switch (videoSettings.accelerate_astc) {
@@ -2209,6 +2275,7 @@ void Image::UploadMemory(VkBuffer buffer, VkDeviceSize offset,
 
     scheduler->RequestOutsideRenderPassOperationContext();
     boost::container::small_vector<VkBufferImageCopy, 16> vk_copies = TransformBufferImageCopies(copies, offset, aspect_mask);
+    ShiftSoftLevels(vk_copies, soft_base);
     const VkBuffer src_buffer = buffer;
     const VkImage vk_image = *original_image;
     const VkImageAspectFlags vk_aspect_mask = aspect_mask;
@@ -2223,7 +2290,7 @@ void Image::UploadMemory(VkBuffer buffer, VkDeviceSize offset,
 }
 
 bool Image::UploadSwizzledFromBuffer(VkBuffer buffer, VkDeviceSize offset) {
-    if (!runtime || !runtime->bl2d_buffer_unswizzle_pass || offset % sizeof(uint32_t) != 0 ||
+    if (!runtime || soft_base != 0 || !runtime->bl2d_buffer_unswizzle_pass || offset % sizeof(uint32_t) != 0 ||
         guest_size_bytes > runtime->device.GetMaxStorageBufferRange() -
             std::min<VkDeviceSize>(runtime->device.GetMaxStorageBufferRange(),
                                    runtime->device.GetStorageBufferAlignment()) ||
@@ -2316,6 +2383,7 @@ void Image::DownloadMemory(std::span<VkBuffer> buffers_span, std::span<size_t> o
             buffers_vector.emplace_back(buffers_span[index]);
             vk_copies.emplace_back(
                 TransformBufferImageCopies(copies, offsets_span[index], aspect_mask));
+            ShiftSoftLevels(vk_copies.back(), soft_base);
         }
     }
     scheduler->RequestOutsideRenderPassOperationContext();
@@ -2344,6 +2412,9 @@ void Image::DownloadMemory(std::span<VkBuffer> buffers_span, std::span<size_t> o
                                0, read_barrier);
 
         for (size_t index = 0; index < buffers.size(); index++) {
+            if (vk_copies[index].empty()) {
+                continue;
+            }
             cmdbuf.CopyImageToBuffer(image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffers[index],
                                      vk_copies[index]);
         }
@@ -2673,7 +2744,7 @@ ImageView::ImageView(TextureCacheRuntime& runtime, const VideoCommon::ImageViewI
         .usage = ImageUsageFlags(*device, format_info, format) &
                  MakeImageCreateInfo(*device, image.info).usage,
     };
-    const VkImageViewCreateInfo create_info{
+    VkImageViewCreateInfo create_info{
         .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
         .pNext = &image_view_usage,
         .flags = 0,
@@ -2688,6 +2759,19 @@ ImageView::ImageView(TextureCacheRuntime& runtime, const VideoCommon::ImageViewI
         },
         .subresourceRange = MakeSubresourceRange(aspect_mask, range),
     };
+    if (image.soft_base != 0) {
+        VkImageSubresourceRange& host = create_info.subresourceRange;
+        const uint32_t soft_base = static_cast<uint32_t>(image.soft_base);
+        if (host.baseMipLevel < soft_base) {
+            const uint32_t cut = soft_base - host.baseMipLevel;
+            host.levelCount = host.levelCount > cut ? host.levelCount - cut : 1;
+            host.baseMipLevel = 0;
+        } else {
+            host.baseMipLevel -= soft_base;
+        }
+        const uint32_t host_levels = static_cast<uint32_t>(image.info.resources.levels - image.soft_base);
+        host.levelCount = std::max(1U, std::min(host.levelCount, host_levels - host.baseMipLevel));
+    }
     const auto create = [&](TextureType tex_type, std::optional<uint32_t> num_layers) {
         VkImageViewCreateInfo ci{create_info};
         ci.viewType = ImageViewType(tex_type);

@@ -316,6 +316,11 @@ private:
     Scheduler* scheduler{};
     TextureCacheRuntime* runtime{};
 
+public:
+    // SCRATCH soft textures: guest levels below this have no host level
+    int32_t soft_base = 0;
+
+private:
     vk::Image original_image;
     std::vector<vk::ImageView> storage_image_views;
     VkImageAspectFlags aspect_mask = 0;

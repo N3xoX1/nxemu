@@ -1709,6 +1709,10 @@ void Device::CollectPhysicalMemoryInfo()
     const uint64_t heap_budget = device_access_memory;
     const int64_t available_memory = static_cast<int64_t>(device_access_memory - device_initial_usage);
     device_access_memory = static_cast<uint64_t>(std::max<int64_t>(std::min<int64_t>(available_memory - 8_GiB, 4_GiB), std::min<int64_t>(local_memory, 4_GiB)));
+#if defined(__ANDROID__)
+    // TEMP: a phone's GPU memory is the RAM the guest and the system also need
+    device_access_memory = std::min<uint64_t>(device_access_memory, 2_GiB);
+#endif
     if (GetDriverID() == VK_DRIVER_ID_MOLTENVK && extensions.memory_budget)
     {
         // Apple GPUs share system memory: use the Metal working set rather than the 4 GiB

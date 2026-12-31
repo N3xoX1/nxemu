@@ -774,6 +774,19 @@ public:
             throw std::bad_alloc{};
         }
         backing_base = reinterpret_cast<uint8_t*>(backing_address);
+#elif defined(__ANDROID__)
+        // TEMP: back guest memory with an unlinked file in the OoT test app's cache rather than
+        // shmem. The kernel can write its dirty pages to flash and drop them, where shmem pages
+        // only go to compressed swap, and a phone under memory pressure ends the app instead.
+        {
+            const char* path = "/data/data/org.nxemu.oot/cache/guest_backing.bin";
+            fd = open(path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+            if (fd >= 0) {
+                unlink(path);
+            } else {
+                fd = memfd_create("HostMemory", 0);
+            }
+        }
 #else
         fd = memfd_create("HostMemory", 0);
 #endif
