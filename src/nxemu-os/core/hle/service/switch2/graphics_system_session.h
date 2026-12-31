@@ -53,6 +53,7 @@ private:
     void DestroyNativeImage(HLERequestContext& ctx);
     void QueryNativeImage(HLERequestContext& ctx);
     void CalculateNativeImageSize(HLERequestContext& ctx);
+    void OpenVideoDecoderSession(HLERequestContext& ctx);
     void CreateDecoderImages(HLERequestContext& ctx);
     void DescribeDecoderImage(HLERequestContext& ctx);
     void CalculateDecoderImageSize(HLERequestContext& ctx);

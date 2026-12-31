@@ -1452,6 +1452,9 @@
     <ClInclude Include="core\hle\service\switch2\vi2_session.h">
       <Filter>Source Files\core\hle\service</Filter>
     </ClInclude>
+    <ClInclude Include="core\hle\service\switch2\video_decoder_session.h">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClInclude>
     <ClInclude Include="core\hle\service\am\service\home_menu_functions.h">
       <Filter>Header Files\core\hle\service\am\service</Filter>
     </ClInclude>
@@ -2681,6 +2684,9 @@
       <Filter>Source Files\core\hle\service</Filter>
     </ClCompile>
     <ClCompile Include="core\hle\service\switch2\vi2_session.cpp">
+      <Filter>Source Files\core\hle\service</Filter>
+    </ClCompile>
+    <ClCompile Include="core\hle\service\switch2\video_decoder_session.cpp">
       <Filter>Source Files\core\hle\service</Filter>
     </ClCompile>
     <ClCompile Include="..\yuzu_common\module_setup.cpp">

@@ -169,6 +169,8 @@ Decoder::Decoder(Tegra::Host1x::NvdecCommon::VideoCodec codec, bool prefer_andro
             return AV_CODEC_ID_VP8;
         case Tegra::Host1x::NvdecCommon::VideoCodec::VP9:
             return AV_CODEC_ID_VP9;
+        case Tegra::Host1x::NvdecCommon::VideoCodec::AV1:
+            return AV_CODEC_ID_AV1;
         default:
             UNIMPLEMENTED_MSG("Unknown codec {}", codec);
             return AV_CODEC_ID_NONE;
@@ -328,7 +330,9 @@ void DecoderContext::InitializeHardwareDecoder(const HardwareContext & context, 
     m_hw_pix_fmt = hw_pix_fmt;
     m_codec_context->opaque = &m_hw_pix_fmt;
     m_codec_context->get_format = GetGpuFormat;
-    m_codec_context->pix_fmt = hw_pix_fmt;
+    // FFmpeg's AV1 decoder takes a format that is already set as chosen, and never starts the GPU decoder
+    if (m_codec_context->codec_id != AV_CODEC_ID_AV1)
+        m_codec_context->pix_fmt = hw_pix_fmt;
 }
 
 bool DecoderContext::OpenContext(const Decoder & decoder, std::span<const uint8_t> extradata)

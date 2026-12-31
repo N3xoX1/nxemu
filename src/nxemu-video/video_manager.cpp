@@ -15,6 +15,7 @@
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/host1x/host1x.h"
+#include "yuzu_video_core/host1x/video_stream_decoder.h"
 #include "yuzu_video_core/video_core.h"
 #include "yuzu_video_core/gpu_time_status.h"
 #include "yuzu_video_core/presentation_status.h"
@@ -991,6 +992,11 @@ uint32_t VideoManager::SetSyncpointPage(uint64_t gpu_address)
 {
     Tegra::syncpoint_page = gpu_address;
     return Tegra::SYNCPOINT_PAGE_ENTRIES;
+}
+
+IVideoStreamDecoder * VideoManager::CreateStreamDecoder(const char * mimeType)
+{
+    return Tegra::Host1x::CreateVideoStreamDecoder(mimeType);
 }
 
 bool VideoManager::WaitHost(uint32_t syncpoint_id, uint32_t expected_value, std::stop_token stop)

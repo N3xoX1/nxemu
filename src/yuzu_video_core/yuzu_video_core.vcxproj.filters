@@ -350,6 +350,9 @@
     <ClInclude Include="host1x\vic.h">
       <Filter>Header Files\host1x</Filter>
     </ClInclude>
+    <ClInclude Include="host1x\video_stream_decoder.h">
+      <Filter>Header Files\host1x</Filter>
+    </ClInclude>
     <ClInclude Include="host1x\codecs\codec.h">
       <Filter>Header Files\host1x\codecs</Filter>
     </ClInclude>
@@ -956,6 +959,9 @@
       <Filter>Source Files\host1x</Filter>
     </ClCompile>
     <ClCompile Include="host1x\vic.cpp">
+      <Filter>Source Files\host1x</Filter>
+    </ClCompile>
+    <ClCompile Include="host1x\video_stream_decoder.cpp">
       <Filter>Source Files\host1x</Filter>
     </ClCompile>
     <ClCompile Include="host1x\codecs\codec.cpp">

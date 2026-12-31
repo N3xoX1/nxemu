@@ -16,6 +16,7 @@ enum class VideoCodec : uint64_t {
     VP8 = 0x5,
     H265 = 0x7,
     VP9 = 0x9,
+    AV1 = 0xA,
 };
 
 // NVDEC should use a 32-bit address space, but is mapped to 64-bit,

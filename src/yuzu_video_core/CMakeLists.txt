@@ -212,6 +212,8 @@ add_library(video_core STATIC
     host1x/syncpoint_manager.h
     host1x/vic.cpp
     host1x/vic.h
+    host1x/video_stream_decoder.cpp
+    host1x/video_stream_decoder.h
     macro/container_hash.h
     macro/macro.cpp
     macro/macro.h

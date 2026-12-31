@@ -269,6 +269,28 @@ struct VideoStreamImage
     uint64_t chromaOffset;
 };
 
+struct VideoStreamPicture
+{
+    uint32_t width;
+    uint32_t height;
+    uint64_t timestamp;
+};
+
+// Decodes a movie in software or with the host's decoder, into a queue of pictures.
+nxinterface IVideoStreamDecoder
+{
+    virtual void Decode(const uint8_t * data, uint32_t size, uint64_t timestamp) = 0;
+    // The stream ended: gives the pictures the decoder still holds
+    virtual void Drain() = 0;
+    virtual void Reset() = 0;
+    // The index counts from the front of the queue. False when it is past its end
+    virtual bool GetPicture(uint32_t index, VideoStreamPicture & picture) = 0;
+    virtual void DropPicture() = 0;
+    // Writes the front picture, scaled to the image
+    virtual bool Render(const VideoStreamImage & image, uint8_t * out, uint64_t size) = 0;
+    virtual void Release() = 0;
+};
+
 nxinterface IVideo
 {
     virtual bool Initialize() = 0;
@@ -344,6 +366,8 @@ nxinterface IVideo
     virtual uint32_t GuestSyncpointValue(uint32_t id) = 0;
     // Switch 2: the page at gpu_address reads as the value of each syncpoint. Returns their count
     virtual uint32_t SetSyncpointPage(uint64_t gpu_address) = 0;
+    // Null when there is no decoder for the stream, named like "video/vp9"
+    virtual IVideoStreamDecoder * CreateStreamDecoder(const char * mimeType) = 0;
 };
 
 EXPORT IVideo * CALL CreateVideo(IRenderWindow & renderWindow, ISystemModules & modules);

@@ -26,6 +26,7 @@
 #include "core/hle/service/switch2/native_image_layout.h"
 #include "core/hle/service/switch2/switch2_ipc.h"
 #include "core/hle/service/switch2/syncpt_session.h"
+#include "core/hle/service/switch2/video_decoder_session.h"
 #include "core/hle/service/switch2/vi2_session.h"
 #include "core/hle/service/switch2_stub_interface.h"
 
@@ -93,11 +94,14 @@ IGraphicsSystemSession::IGraphicsSystemSession(Core::System& system_)
         {497, &IGraphicsSystemSession::OpenGpuSession, "OpenGpuSession"},
         {801, &IGraphicsSystemSession::CheckPermission, "CheckPermission801"},
         {901, &IGraphicsSystemSession::Stub, "InitializeVideoDecoder"},
+        {902, &IGraphicsSystemSession::OpenVideoDecoderSession, "OpenVideoDecoderSession"},
+        {906, &IGraphicsSystemSession::OpenVideoDecoderSession, "OpenVideoDecoderSessionWithVersion"},
         {911, &IGraphicsSystemSession::CreateDecoderImages, "CreateDecoderImages"},
         {912, &IGraphicsSystemSession::DestroyNativeImage, "DestroyDecoderImage"},
         {961, &IGraphicsSystemSession::DescribeDecoderImage, "DescribeDecoderImage"},
         {991, &IGraphicsSystemSession::CalculateDecoderImageSize, "CalculateDecoderImageSize"},
         {1001, &IGraphicsSystemSession::Stub, "InitializeVideoDecoder2"},
+        {1002, &IGraphicsSystemSession::OpenVideoDecoderSession, "OpenVideoDecoderSession2"},
         {1101, &IGraphicsSystemSession::CheckPermission, "CheckPermission1101"},
         {1102, &IGraphicsSystemSession::CheckPermission, "CheckPermission1102"},
         {1111, &IGraphicsSystemSession::SetFeatureVersion, "SetFeatureVersion"},
@@ -437,6 +441,10 @@ void IGraphicsSystemSession::DescribeDecoderImage(HLERequestContext& ctx) {
         }
     }
     TipcReplyWords(ctx, words);
+}
+
+void IGraphicsSystemSession::OpenVideoDecoderSession(HLERequestContext& ctx) {
+    ReturnRawSession(system, ctx, std::make_shared<IVideoDecoderSession>(system, m_native_objects, "nx2:vdec"));
 }
 
 } // namespace Service::Switch2

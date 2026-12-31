@@ -60,6 +60,7 @@ public:
     void DeregisterGuestAction(uint32_t syncpoint_id, uint32_t handle) override;
     uint32_t GuestSyncpointValue(uint32_t id) override;
     uint32_t SetSyncpointPage(uint64_t gpu_address) override;
+    IVideoStreamDecoder * CreateStreamDecoder(const char * mimeType) override;
     bool WaitHost(uint32_t syncpoint_id, uint32_t expected_value, std::stop_token stop) override;
     uint32_t ShadersBuilding() override;
     void ContinueShadersInBackground() override;

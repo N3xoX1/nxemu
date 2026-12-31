@@ -177,6 +177,7 @@
     <ClInclude Include="host1x\syncpoint_manager.h" />
     <ClInclude Include="host1x\sync_manager.h" />
     <ClInclude Include="host1x\vic.h" />
+    <ClInclude Include="host1x\video_stream_decoder.h" />
     <ClInclude Include="invalidation_accumulator.h" />
     <ClInclude Include="macro\container_hash.h" />
     <ClInclude Include="macro\macro.h" />
@@ -361,6 +362,7 @@
     <ClCompile Include="host1x\syncpoint_manager.cpp" />
     <ClCompile Include="host1x\sync_manager.cpp" />
     <ClCompile Include="host1x\vic.cpp" />
+    <ClCompile Include="host1x\video_stream_decoder.cpp" />
     <ClCompile Include="macro\macro.cpp" />
     <ClCompile Include="macro\macro_hle.cpp" />
     <ClCompile Include="macro\macro_interpreter.cpp" />

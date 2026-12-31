@@ -52,6 +52,7 @@
     <ClCompile Include="core\hle\service\switch2\graphics_system_session.cpp" />
     <ClCompile Include="core\hle\service\switch2\syncpt_session.cpp" />
     <ClCompile Include="core\hle\service\switch2\vi2_session.cpp" />
+    <ClCompile Include="core\hle\service\switch2\video_decoder_session.cpp" />
     <ClCompile Include="core\windows\timer_resolution.cpp" />
     <ClCompile Include="core\x64\cpu_wait.cpp" />
     <ClCompile Include="hid_core\frontend\emulated_controller.cpp" />
@@ -1169,6 +1170,7 @@
     <ClInclude Include="core\hle\service\switch2\switch2_ipc.h" />
     <ClInclude Include="core\hle\service\switch2\syncpt_session.h" />
     <ClInclude Include="core\hle\service\switch2\vi2_session.h" />
+    <ClInclude Include="core\hle\service\switch2\video_decoder_session.h" />
     <ClInclude Include="core\hle\service\am\service\home_menu_functions.h" />
     <ClInclude Include="core\hle\service\am\service\library_applet_accessor.h" />
     <ClInclude Include="core\hle\service\am\service\library_applet_creator.h" />
