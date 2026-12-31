@@ -33,6 +33,12 @@ bool ReadFromUser(KernelCore& kernel, int32_t* out, KProcessAddress address)
     return true;
 }
 
+bool ReadFromUser(KernelCore& kernel, int64_t* out, KProcessAddress address)
+{
+    *out = static_cast<int64_t>(GetCurrentMemory(kernel).Read64(address.GetValue()));
+    return true;
+}
+
 bool DecrementIfLessThan(KernelCore& kernel, int32_t* out, KProcessAddress address, int32_t value)
 {
     auto& monitor = GetCurrentProcess(kernel).GetExclusiveMonitor();
@@ -311,7 +317,8 @@ Result KAddressArbiter::WaitIfLessThan(uint64_t addr, int32_t value, bool decrem
     return cur_thread->GetWaitResult();
 }
 
-Result KAddressArbiter::WaitIfEqual(uint64_t addr, int32_t value, int64_t timeout) {
+template <typename T>
+Result KAddressArbiter::WaitIfEqual(uint64_t addr, T value, int64_t timeout) {
     // Prepare to wait.
     KThread* cur_thread = GetCurrentThreadPointer(m_kernel);
     KHardwareTimer* timer{};
@@ -327,7 +334,7 @@ Result KAddressArbiter::WaitIfEqual(uint64_t addr, int32_t value, int64_t timeou
         }
 
         // Read the value from userspace.
-        int32_t user_value{};
+        T user_value{};
         if (!ReadFromUser(m_kernel, std::addressof(user_value), addr)) {
             slp.CancelSleep();
             R_THROW(ResultInvalidCurrentMemory);
@@ -358,5 +365,8 @@ Result KAddressArbiter::WaitIfEqual(uint64_t addr, int32_t value, int64_t timeou
     // Get the result.
     return cur_thread->GetWaitResult();
 }
+
+template Result KAddressArbiter::WaitIfEqual<int32_t>(uint64_t, int32_t, int64_t);
+template Result KAddressArbiter::WaitIfEqual<int64_t>(uint64_t, int64_t, int64_t);
 
 } // namespace Kernel

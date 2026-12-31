@@ -14,6 +14,7 @@ class IApplicationFunctions;
 class ICommonStateGetter;
 class IDebugFunctions;
 class IDisplayController;
+class IGraphicsScaleController;
 class ILibraryAppletCreator;
 class IProcessWindingController;
 class ISelfController;
@@ -31,6 +32,7 @@ private:
     Result GetProcessWindingController(
         Out<SharedPointer<IProcessWindingController>> out_process_winding_controller);
     Result GetDebugFunctions(Out<SharedPointer<IDebugFunctions>> out_debug_functions);
+    Result GetGraphicsScaleController(Out<SharedPointer<IGraphicsScaleController>> out_controller);
     Result GetWindowController(Out<SharedPointer<IWindowController>> out_window_controller);
     Result GetSelfController(Out<SharedPointer<ISelfController>> out_self_controller);
     Result GetCommonStateGetter(Out<SharedPointer<ICommonStateGetter>> out_common_state_getter);

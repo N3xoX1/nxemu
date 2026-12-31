@@ -4,8 +4,10 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <boost/container/flat_map.hpp>
 #include <cstdint>
 #include "core/hle/service/hle_ipc.h"
@@ -19,11 +21,19 @@ class System;
 }
 
 namespace Kernel {
+class KEvent;
 class KServerSession;
 class ServiceThread;
 } // namespace Kernel
 
 namespace Service {
+
+namespace KernelHelpers {
+class ServiceContext;
+}
+
+// Interfaces only Switch 2 programs open; every command on them gets a stub reply.
+inline constexpr std::string_view SWITCH2_STUB_PREFIX = "nx2:";
 
 namespace SM {
 class ServiceManager;
@@ -75,6 +85,11 @@ protected:
         return std::unique_lock{lock_service};
     }
 
+    // Handlers for commands only Switch 2 programs send, whose replies are not yet understood.
+    void StubReplyZeroed(HLERequestContext& ctx);
+    void StubReplyEvent(HLERequestContext& ctx);
+    void StubReplyInterface(HLERequestContext& ctx);
+
     /// System context that the service operates under.
     Core::System & system;
 
@@ -100,6 +115,8 @@ private:
     void RegisterHandlersBase(const FunctionInfoBase* functions, std::size_t n);
     void RegisterHandlersBaseTipc(const FunctionInfoBase* functions, std::size_t n);
     void ReportUnimplementedFunction(HLERequestContext& ctx, const FunctionInfoBase* info);
+    bool StubsCallsFrom(HLERequestContext& ctx) const;
+    void LogStubOnce(HLERequestContext& ctx, std::string_view details = {}) const;
 
     /// Maximum number of concurrent sessions that this service can handle.
     uint32_t max_sessions;
@@ -115,6 +132,9 @@ private:
 
     /// Used to gain exclusive access to the service members, e.g. from CoreTiming thread.
     std::mutex lock_service;
+
+    std::unique_ptr<KernelHelpers::ServiceContext> stub_context;
+    Kernel::KEvent* stub_event{};
 };
 
 /**

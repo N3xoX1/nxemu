@@ -19,6 +19,17 @@ constexpr bool IsValidVirtualCoreId(int32_t core_id) {
     return (0 <= core_id && core_id < static_cast<int32_t>(Hardware::NUM_CPU_CORES));
 }
 
+// Switch 2 applications are given cores 0..5; the cores past the emulated ones share the low cores.
+constexpr int32_t FoldExtraCoreId(int32_t core_id) {
+    constexpr int32_t num_cores = static_cast<int32_t>(Hardware::NUM_CPU_CORES);
+    return core_id >= num_cores && core_id < 2 * num_cores ? core_id - num_cores : core_id;
+}
+
+constexpr uint64_t FoldExtraCoreMask(uint64_t mask) {
+    constexpr uint64_t emulated_cores_mask = (1ULL << Hardware::NUM_CPU_CORES) - 1;
+    return (mask & emulated_cores_mask) | ((mask >> Hardware::NUM_CPU_CORES) & emulated_cores_mask);
+}
+
 } // Anonymous namespace
 
 /// Creates a new thread
@@ -34,6 +45,9 @@ Result CreateThread(Core::System& system, Handle* out_handle, uint64_t entry_poi
     auto& process = GetCurrentProcess(kernel);
     if (core_id == IdealCoreUseProcessValue) {
         core_id = process.GetIdealCoreId();
+    }
+    if (process.IsSwitch2()) {
+        core_id = FoldExtraCoreId(core_id);
     }
 
     // Validate arguments.
@@ -253,6 +267,11 @@ Result SetThreadCoreMask(Core::System& system, Handle thread_handle, int32_t cor
         const uint64_t process_core_mask = GetCurrentProcess(system.Kernel()).GetCoreMask();
         R_UNLESS((affinity_mask | process_core_mask) == process_core_mask, ResultInvalidCoreId);
         R_UNLESS(affinity_mask != 0, ResultInvalidCombination);
+
+        if (GetCurrentProcess(system.Kernel()).IsSwitch2()) {
+            affinity_mask = FoldExtraCoreMask(affinity_mask);
+            core_id = FoldExtraCoreId(core_id);
+        }
 
         // Validate the core id.
         if (IsValidVirtualCoreId(core_id)) {

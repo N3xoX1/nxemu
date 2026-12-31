@@ -10,6 +10,10 @@
 
 namespace Kernel::Svc {
 
+static bool IsSwitch2Info(InfoType type) {
+    return type >= InfoType::VammRegionAddress && type <= InfoType::VammGranuleSize;
+}
+
 /// Gets system/memory information for the current process
 Result GetInfo(Core::System& system, uint64_t* result, InfoType info_id_type, Handle handle,
                uint64_t info_sub_id) {
@@ -39,6 +43,11 @@ Result GetInfo(Core::System& system, uint64_t* result, InfoType info_id_type, Ha
     case InfoType::UsedNonSystemMemorySize:
     case InfoType::IsApplication:
     case InfoType::FreeThreadCount:
+    case InfoType::VammRegionAddress:
+    case InfoType::VammRegionSize:
+    case InfoType::RemoteMemorySize:
+    case InfoType::RemoteMemoryUsed:
+    case InfoType::VammGranuleSize:
     case InfoType::AliasRegionExtraSize:
     case InfoType::AddressSpaceSize:
     case InfoType::ShadowStackRegionAddress:
@@ -49,6 +58,7 @@ Result GetInfo(Core::System& system, uint64_t* result, InfoType info_id_type, Ha
         const auto& handle_table = GetCurrentProcess(system.Kernel()).GetHandleTable();
         KScopedAutoObject process = handle_table.GetObject<KProcess>(handle);
         R_UNLESS(process.IsNotNull(), ResultInvalidHandle);
+        R_UNLESS(!IsSwitch2Info(info_id_type) || process->IsSwitch2(), ResultInvalidEnumValue);
 
         switch (info_id_type) {
         case InfoType::CoreMask:
@@ -73,6 +83,25 @@ Result GetInfo(Core::System& system, uint64_t* result, InfoType info_id_type, Ha
 
         case InfoType::HeapRegionSize:
             *result = process->GetKPageTable().GetHeapRegionSize();
+            R_SUCCEED();
+
+        case InfoType::VammRegionAddress:
+        case InfoType::VammRegionSize: {
+            // VAMM backs this region with MapPhysicalMemory, which only works inside the alias region.
+            const uint64_t half_alias_size = process->GetKPageTable().GetAliasRegionSize() / 2;
+            *result = info_id_type == InfoType::VammRegionAddress
+                          ? process->GetKPageTable().GetAliasRegionStart().GetValue() + half_alias_size
+                          : half_alias_size;
+            R_SUCCEED();
+        }
+
+        case InfoType::RemoteMemorySize:
+        case InfoType::RemoteMemoryUsed:
+            *result = 0;
+            R_SUCCEED();
+
+        case InfoType::VammGranuleSize:
+            *result = PageSize;
             R_SUCCEED();
 
         case InfoType::AslrRegionAddress:

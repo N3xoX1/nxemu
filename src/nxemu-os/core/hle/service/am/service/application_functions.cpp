@@ -94,6 +94,8 @@ IApplicationFunctions::IApplicationFunctions(Core::System& system_, std::shared_
         {190, nullptr, "SendServerMaintenanceOverlayNotification"},
         {200, nullptr, "GetLastApplicationExitReason"},
         {210, D<&IApplicationFunctions::GetUnknownEvent210>, "Unknown210"},
+        {320, D<&IApplicationFunctions::Unknown320>, "Unknown320"},
+        {321, D<&IApplicationFunctions::Unknown321>, "Unknown321"},
         {330, D<&IApplicationFunctions::Unknown330>, "Unknown330"},
         {500, nullptr, "StartContinuousRecordingFlushForDebug"},
         {1000, nullptr, "CreateMovieMaker"},
@@ -540,6 +542,18 @@ Result IApplicationFunctions::GetUnknownEvent210(
     // The producer for this HOS 20.0.0+ event is still unknown. Expose a stable event object
     // without inventing a signal source.
     *out_event = m_applet->unknown_event.GetHandle();
+    R_SUCCEED();
+}
+
+Result IApplicationFunctions::Unknown320(Out<uint16_t> out) {
+    LOG_WARNING(Service_AM, "(STUBBED) called");
+    *out = 0;
+    R_SUCCEED();
+}
+
+Result IApplicationFunctions::Unknown321(Out<uint8_t> out) {
+    LOG_WARNING(Service_AM, "(STUBBED) called");
+    *out = 0;
     R_SUCCEED();
 }
 

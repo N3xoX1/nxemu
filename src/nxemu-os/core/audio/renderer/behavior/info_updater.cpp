@@ -619,7 +619,8 @@ Result InfoUpdater::UpdateBehaviorInfo(BehaviorInfo& behaviour_) {
         return Service::Audio::ResultInvalidUpdateInfo;
     }
 
-    if (in_params->revision != behaviour_.GetUserRevision()) {
+    // Switch 2 opens the renderer with "REV" but tags its updates "REv" for the same revision.
+    if (GetRevisionNum(in_params->revision) != GetRevisionNum(behaviour_.GetUserRevision())) {
         return Service::Audio::ResultInvalidUpdateInfo;
     }
 

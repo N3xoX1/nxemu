@@ -1107,6 +1107,7 @@
     <ClInclude Include="core\hle\service\cmif_types.h" />
     <ClInclude Include="core\hle\service\kernel_helpers.h" />
     <ClInclude Include="core\hle\service\service.h" />
+    <ClInclude Include="core\hle\service\switch2_stub_interface.h" />
     <ClInclude Include="core\hle\service\services.h" />
     <ClInclude Include="core\hle\service\acc\acc.h" />
     <ClInclude Include="core\hle\service\acc\acc_aa.h" />
@@ -1146,6 +1147,7 @@
     <ClInclude Include="core\hle\service\am\service\debug_functions.h" />
     <ClInclude Include="core\hle\service\am\service\display_controller.h" />
     <ClInclude Include="core\hle\service\am\service\global_state_controller.h" />
+    <ClInclude Include="core\hle\service\am\service\graphics_scale_controller.h" />
     <ClInclude Include="core\hle\service\am\service\home_menu_functions.h" />
     <ClInclude Include="core\hle\service\am\service\library_applet_accessor.h" />
     <ClInclude Include="core\hle\service\am\service\library_applet_creator.h" />

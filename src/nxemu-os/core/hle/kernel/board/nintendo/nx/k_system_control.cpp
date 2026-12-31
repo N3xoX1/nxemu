@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <random>
+#include <string_view>
 
 #include "os_settings.h"
 #include "common/literals.h"
@@ -14,6 +15,9 @@
 #include "core/hle/kernel/k_trace.h"
 #include "core/hle/kernel/kernel.h"
 #include "core/hle/kernel/svc_results.h"
+#include <nxemu-core/settings/identifiers.h>
+
+extern IModuleSettings * g_settings;
 
 namespace Kernel::Board::Nintendo::Nx {
 
@@ -37,11 +41,22 @@ constexpr const std::size_t RequiredNonSecureSystemMemorySizeWithFatal =
 
 constexpr const std::size_t SecureAlignment = 128_KiB;
 
+// The graphics services back GPU-only memory from outside the application's share
+constexpr const std::size_t Switch2GraphicsMemorySize = 2_GiB;
+
 namespace {
 
 using namespace Common::Literals;
 
+// The kernel memory is laid out before the process exists, so this goes by the launched title's ID.
+bool IsSwitch2Title() {
+    return std::string_view{g_settings->GetString(NXCoreSetting::GameTitleId)}.starts_with("04");
+}
+
 uint32_t GetMemorySizeForInit() {
+    if (IsSwitch2Title()) {
+        return Smc::MemorySize_12GB;
+    }
     switch (osSettings.memory_layout_mode) {
     case MemoryLayout::Memory_4Gb:
         return Smc::MemorySize_4GB;
@@ -54,6 +69,9 @@ uint32_t GetMemorySizeForInit() {
 }
 
 Smc::MemoryArrangement GetMemoryArrangeForInit() {
+    if (IsSwitch2Title()) {
+        return Smc::MemoryArrangement_12GB;
+    }
     switch (osSettings.memory_layout_mode) {
     case MemoryLayout::Memory_4Gb:
         return Smc::MemoryArrangement_4GB;
@@ -82,6 +100,8 @@ size_t KSystemControl::Init::GetIntendedMemorySize() {
         return 6_GiB + margin;
     case Smc::MemorySize_8GB:
         return 8_GiB + margin;
+    case Smc::MemorySize_12GB:
+        return 12_GiB + Switch2GraphicsMemorySize + margin;
     }
 }
 
@@ -123,6 +143,8 @@ std::size_t KSystemControl::Init::GetApplicationPoolSize() {
         case Smc::MemoryArrangement_8GB:
             // Real kernel sets this to 4916_MiB. We are not debugging applets.
             return 6547_MiB;
+        case Smc::MemoryArrangement_12GB:
+            return 9809_MiB;
         }
     }();
 
@@ -147,6 +169,8 @@ size_t KSystemControl::Init::GetAppletPoolSize() {
             return 2193_MiB;
         case Smc::MemoryArrangement_8GB:
             //! Real kernel sets this to 2193_MiB. We are not debugging applets.
+            return 562_MiB;
+        case Smc::MemoryArrangement_12GB:
             return 562_MiB;
         }
     }();

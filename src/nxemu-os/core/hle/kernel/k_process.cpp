@@ -1419,6 +1419,11 @@ Result KProcess::LoadFromMetadata(const IProgramMetadata & metadata, std::size_t
     m_is_hbl = is_hbl;
     m_ideal_core_id = metadata.GetMainThreadCore();
 
+    // Switch 2 heaps are sized as total memory minus ~6.3 GiB, more than a 39-bit heap region holds.
+    if (IsSwitch2()) {
+        m_max_process_memory = m_page_table.GetHeapRegionSize() + m_page_table.GetAliasRegionSize();
+    }
+
     // Set up emulation context.
     this->InitializeInterfaces();
 

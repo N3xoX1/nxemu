@@ -2786,12 +2786,12 @@ static void SvcWrap_WaitForAddress64(Core::System& system, std::span<uint64_t, 8
 
     uint64_t address{};
     ArbitrationType arb_type{};
-    int32_t value{};
+    int64_t value{};
     int64_t timeout_ns{};
 
     address = Convert<uint64_t>(GetArg64(args, 0));
     arb_type = Convert<ArbitrationType>(GetArg64(args, 1));
-    value = Convert<int32_t>(GetArg64(args, 2));
+    value = Convert<int64_t>(GetArg64(args, 2));
     timeout_ns = Convert<int64_t>(GetArg64(args, 3));
 
     ret = WaitForAddress64(system, address, arb_type, value, timeout_ns);
@@ -4433,7 +4433,12 @@ void Call(Core::System& system, uint32_t imm) {
     uint64_t args[8];
     kernel.CurrentPhysicalCore().SaveSvcArguments(process, args);
 
-    if (process.Is64Bit()) {
+    // Switch 2's SetMemoryAttribute-like call (address, size, mask, attr) that makes memory GPU
+    // accessible; emulated guest memory always is.
+    constexpr uint32_t SWITCH2_SET_GPU_ACCESSIBLE = 0x80;
+    if (imm == SWITCH2_SET_GPU_ACCESSIBLE && process.IsSwitch2()) {
+        args[0] = ResultSuccess.raw;
+    } else if (process.Is64Bit()) {
         Call64(system, imm, args);
     } else {
         Call32(system, imm, args);

@@ -285,6 +285,12 @@ public:
         return m_is_application;
     }
 
+    bool IsSwitch2() const
+    {
+        constexpr uint64_t SWITCH2_PROGRAM_ID_PREFIX = 0x04;
+        return (GetProgramId() >> 56) == SWITCH2_PROGRAM_ID_PREFIX;
+    }
+
     bool IsDefaultApplicationSystemResource() const
     {
         return m_is_default_application_system_resource;
@@ -596,7 +602,7 @@ public:
         R_RETURN(m_address_arbiter.SignalToAddress(address, signal_type, value, count));
     }
 
-    Result WaitAddressArbiter(uintptr_t address, Svc::ArbitrationType arb_type, int32_t value, int64_t timeout)
+    Result WaitAddressArbiter(uintptr_t address, Svc::ArbitrationType arb_type, int64_t value, int64_t timeout)
     {
         R_RETURN(m_address_arbiter.WaitForAddress(address, arb_type, value, timeout));
     }

@@ -29,6 +29,13 @@ constexpr Result ResultInvalidClient(ErrorModule::SM, 2);
 constexpr Result ResultAlreadyRegistered(ErrorModule::SM, 4);
 constexpr Result ResultInvalidServiceName(ErrorModule::SM, 6);
 constexpr Result ResultNotRegistered(ErrorModule::SM, 7);
+constexpr Result ResultNotAllowed(ErrorModule::SM, 8);
+
+// The Switch 2 socket client tries the system's and the administrator's socket services before
+// bsd:u. They serve one session, so a call that waits would hold up every other one.
+static bool IsRefusedToApplication(const Kernel::KProcess& process, const std::string& name) {
+    return (name == "bsd:s" || name == "bsd:a") && process.IsApplication() && process.IsSwitch2();
+}
 
 ServiceManager::ServiceManager(Kernel::KernelCore& kernel_) : kernel{kernel_} {
     controller_interface = std::make_unique<Controller>(kernel.System());
@@ -219,6 +226,10 @@ Result SM::GetServiceImpl(Kernel::KAutoObject** out_client_session, HLERequestCo
 
     IPC::RequestParser rp{ctx};
     std::string name(PopServiceName(rp));
+
+    if (IsRefusedToApplication(*ctx.GetThread().GetOwnerKProcess(), name)) {
+        return ResultNotAllowed;
+    }
 
     // Find the named port.
     Kernel::KClientPort* client_port{};

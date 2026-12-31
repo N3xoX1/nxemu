@@ -30,6 +30,7 @@ constexpr bool IsValidArbitrationType(Svc::ArbitrationType type) {
     case Svc::ArbitrationType::WaitIfLessThan:
     case Svc::ArbitrationType::DecrementAndWaitIfLessThan:
     case Svc::ArbitrationType::WaitIfEqual:
+    case Svc::ArbitrationType::WaitIfEqual64:
         return true;
     default:
         return false;
@@ -39,14 +40,17 @@ constexpr bool IsValidArbitrationType(Svc::ArbitrationType type) {
 } // namespace
 
 // Wait for an address (via Address Arbiter)
-Result WaitForAddress(Core::System& system, uint64_t address, ArbitrationType arb_type, int32_t value,
+Result WaitForAddress(Core::System& system, uint64_t address, ArbitrationType arb_type, int64_t value,
                       int64_t timeout_ns) {
     LOG_TRACE(Kernel_SVC, "called, address=0x{:X}, arb_type=0x{:X}, value=0x{:X}, timeout_ns={}",
               address, arb_type, value, timeout_ns);
 
     // Validate input.
     R_UNLESS(!IsKernelAddress(address), ResultInvalidCurrentMemory);
-    R_UNLESS(Common::IsAligned(address, sizeof(int32_t)), ResultInvalidAddress);
+    const bool is_64bit = arb_type == ArbitrationType::WaitIfEqual64;
+    R_UNLESS(!is_64bit || GetCurrentProcess(system.Kernel()).IsSwitch2(), ResultInvalidEnumValue);
+    const size_t alignment = is_64bit ? sizeof(int64_t) : sizeof(int32_t);
+    R_UNLESS(Common::IsAligned(address, alignment), ResultInvalidAddress);
     R_UNLESS(IsValidArbitrationType(arb_type), ResultInvalidEnumValue);
 
     const int64_t timeout = system.Kernel().HardwareTimer().GetTimeoutDeadlineNs(timeout_ns);
@@ -70,7 +74,7 @@ Result SignalToAddress(Core::System& system, uint64_t address, SignalType signal
                  .SignalAddressArbiter(address, signal_type, value, count));
 }
 
-Result WaitForAddress64(Core::System& system, uint64_t address, ArbitrationType arb_type, int32_t value,
+Result WaitForAddress64(Core::System& system, uint64_t address, ArbitrationType arb_type, int64_t value,
                         int64_t timeout_ns) {
     R_RETURN(WaitForAddress(system, address, arb_type, value, timeout_ns));
 }

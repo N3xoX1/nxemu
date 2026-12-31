@@ -72,6 +72,7 @@ enum class ArbitrationType : uint32_t {
     WaitIfLessThan = 0,
     DecrementAndWaitIfLessThan = 1,
     WaitIfEqual = 2,
+    WaitIfEqual64 = 3,
 };
 
 enum class YieldType : int64_t {
@@ -155,6 +156,14 @@ enum class InfoType : uint32_t {
     IsSvcPermitted = 26,
     IoRegionHint = 27,
     AliasRegionExtraSize = 28,
+    // Switch 2: the region VAMM reserves address space in, between the alias and ASLR regions.
+    VammRegionAddress = 29,
+    VammRegionSize = 30,
+    // Switch 2: memory set aside for the graphics server (nn::os::GetRemoteMemoryUsage).
+    RemoteMemorySize = 31,
+    RemoteMemoryUsed = 32,
+    // Switch 2: the granule the SDK aligns module ranges and VAMM mappings to.
+    VammGranuleSize = 33,
     TransferMemoryHint = 34,
     AddressSpaceSize = 36,
     ShadowStackRegionAddress = 37,

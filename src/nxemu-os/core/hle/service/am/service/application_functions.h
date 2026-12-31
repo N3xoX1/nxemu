@@ -70,6 +70,8 @@ private:
     Result GetHealthWarningDisappearedSystemEvent(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result SetHdcpAuthenticationActivated(bool activated);
     Result GetUnknownEvent210(OutCopyHandle<Kernel::KReadableEvent> out_event);
+    Result Unknown320(Out<uint16_t> out);
+    Result Unknown321(Out<uint8_t> out);
     Result Unknown330(Out<uint8_t> out);
     Result PrepareForJit();
 

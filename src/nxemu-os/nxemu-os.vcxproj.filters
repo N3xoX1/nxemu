@@ -1290,6 +1290,9 @@
     <ClInclude Include="core\hle\service\service.h">
       <Filter>Header Files\core\hle\service</Filter>
     </ClInclude>
+    <ClInclude Include="core\hle\service\switch2_stub_interface.h">
+      <Filter>Header Files\core\hle\service</Filter>
+    </ClInclude>
     <ClInclude Include="core\hle\service\services.h">
       <Filter>Header Files\core\hle\service</Filter>
     </ClInclude>
@@ -1405,6 +1408,9 @@
       <Filter>Header Files\core\hle\service\am\service</Filter>
     </ClInclude>
     <ClInclude Include="core\hle\service\am\service\global_state_controller.h">
+      <Filter>Header Files\core\hle\service\am\service</Filter>
+    </ClInclude>
+    <ClInclude Include="core\hle\service\am\service\graphics_scale_controller.h">
       <Filter>Header Files\core\hle\service\am\service</Filter>
     </ClInclude>
     <ClInclude Include="core\hle\service\am\service\home_menu_functions.h">

@@ -38,14 +38,16 @@ public:
         }
     }
 
-    Result WaitForAddress(uint64_t addr, Svc::ArbitrationType type, int32_t value, int64_t timeout) {
+    Result WaitForAddress(uint64_t addr, Svc::ArbitrationType type, int64_t value, int64_t timeout) {
         switch (type) {
         case Svc::ArbitrationType::WaitIfLessThan:
-            R_RETURN(WaitIfLessThan(addr, value, false, timeout));
+            R_RETURN(WaitIfLessThan(addr, static_cast<int32_t>(value), false, timeout));
         case Svc::ArbitrationType::DecrementAndWaitIfLessThan:
-            R_RETURN(WaitIfLessThan(addr, value, true, timeout));
+            R_RETURN(WaitIfLessThan(addr, static_cast<int32_t>(value), true, timeout));
         case Svc::ArbitrationType::WaitIfEqual:
-            R_RETURN(WaitIfEqual(addr, value, timeout));
+            R_RETURN(WaitIfEqual<int32_t>(addr, static_cast<int32_t>(value), timeout));
+        case Svc::ArbitrationType::WaitIfEqual64:
+            R_RETURN(WaitIfEqual<int64_t>(addr, value, timeout));
         default:
             UNREACHABLE();
         }
@@ -56,7 +58,8 @@ private:
     Result SignalAndIncrementIfEqual(uint64_t addr, int32_t value, int32_t count);
     Result SignalAndModifyByWaitingCountIfEqual(uint64_t addr, int32_t value, int32_t count);
     Result WaitIfLessThan(uint64_t addr, int32_t value, bool decrement, int64_t timeout);
-    Result WaitIfEqual(uint64_t addr, int32_t value, int64_t timeout);
+    template <typename T>
+    Result WaitIfEqual(uint64_t addr, T value, int64_t timeout);
 
 private:
     ThreadTree m_tree;

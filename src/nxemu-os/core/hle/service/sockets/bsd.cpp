@@ -1607,6 +1607,7 @@ BSD::BSD(Core::System& system_, const char* name)
         {31, &BSD::EventFd, "EventFd"},
         {32, nullptr, "RegisterResourceStatisticsName"},
         {33, nullptr, "Initialize2"},
+        {36, &BSD::RegisterClient, "RegisterClientSwitch2"},
     };
     // clang-format on
 
