@@ -324,10 +324,6 @@ bool TranslatorVisitor::asimd_VQADD(bool U, bool D, size_t sz, size_t Vn, size_t
         return UndefinedInstruction();
     }
 
-    if (sz == 0b11) {
-        return UndefinedInstruction();
-    }
-
     const size_t esize = 8 << sz;
     const auto d = ToVector(Q, Vd, D);
     const auto m = ToVector(Q, Vm, M);
@@ -435,10 +431,6 @@ bool TranslatorVisitor::asimd_VHSUB(bool U, bool D, size_t sz, size_t Vn, size_t
 
 bool TranslatorVisitor::asimd_VQSUB(bool U, bool D, size_t sz, size_t Vn, size_t Vd, bool N, bool Q, bool M, size_t Vm) {
     if (Q && (mcl::bit::get_bit<0>(Vd) || mcl::bit::get_bit<0>(Vn) || mcl::bit::get_bit<0>(Vm))) {
-        return UndefinedInstruction();
-    }
-
-    if (sz == 0b11) {
         return UndefinedInstruction();
     }
 

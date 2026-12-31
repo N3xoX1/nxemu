@@ -135,6 +135,19 @@ foreach(_test test_audio_manager_lifetime test_circular_sink_cleanup)
     nxemu_unit_test(${_test})
 endforeach()
 
+# Which session the audio renderer waits for.
+file(GLOB_RECURSE _audio_commands CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/nxemu-audio/renderer/*.cpp")
+add_executable(test_audio_render_pacing audio_render_pacing/pacing.cpp ${_audio_commands}
+    "${CMAKE_SOURCE_DIR}/src/nxemu-audio/adsp/apps/audio_renderer/audio_renderer.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-audio/adsp/apps/audio_renderer/command_list_processor.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-audio/sink/sink_stream.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-audio/sink/speaker_layout.cpp")
+target_include_directories(test_audio_render_pacing PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/external/boost" "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_audio_render_pacing PRIVATE nxemu_test_support common yuzu_common fmt::fmt
+    Threads::Threads)
+nxemu_unit_test(test_audio_render_pacing)
+
 # Guest audio renderer parameters: bounds, resample ratio and filter, guest layouts.
 add_executable(test_audio_renderer_bounds audio_renderer_bounds/bounds.cpp)
 target_include_directories(test_audio_renderer_bounds PRIVATE "${CMAKE_SOURCE_DIR}/src"
