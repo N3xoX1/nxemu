@@ -13,7 +13,6 @@
 #include <mcl/mp/metavalue/lift_value.hpp>
 #include <mcl/mp/typelist/cartesian_product.hpp>
 #include <mcl/mp/typelist/get.hpp>
-#include <mcl/mp/typelist/lift_sequence.hpp>
 #include <mcl/mp/typelist/list.hpp>
 #include <mcl/mp/typelist/lower_to_tuple.hpp>
 #include <mcl/stdint.hpp>
@@ -1709,7 +1708,10 @@ static void EmitFPToFixed(BlockOfCode& code, EmitContext& ctx, IR::Inst* inst) {
     const size_t fbits = args[1].GetImmediateU8();
     const auto rounding_mode = static_cast<FP::RoundingMode>(args[2].GetImmediateU8());
 
-    using fbits_list = mp::lift_sequence<std::make_index_sequence<isize + 1>>;
+    // Match std::index_sequence directly, including libc++'s size_t parameter pack.
+    using fbits_list = decltype([]<size_t... I>(std::index_sequence<I...>) {
+        return mp::list<mp::lift_value<I>...>{};
+    }(std::make_index_sequence<isize + 1>{}));
     using rounding_list = mp::list<
         mp::lift_value<FP::RoundingMode::ToNearest_TieEven>,
         mp::lift_value<FP::RoundingMode::TowardsPlusInfinity>,

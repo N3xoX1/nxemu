@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "yuzu_video_core/buffer_cache/copy_ranges.h"
+
 using u32 = std::uint32_t;
 using u64 = std::uint64_t;
 using DAddr = u64;
@@ -70,10 +72,8 @@ enum class ObtainBufferOperation
     MarkAsWritten,
     DiscardWrite
 };
-struct BufferCopy
-{
-    u64 src_offset, dst_offset, size;
-};
+using VideoCommon::BufferCopy;
+using VideoCommon::ExtendCopy;
 namespace boost::container
 {
 template <class T, size_t>

@@ -587,9 +587,8 @@ void VideoManager::Host1xUnregisterProcess(uint64_t asid)
 void VideoManager::RequestComposite(VideoFramebufferConfig * layers, uint32_t layerCount, VideoNvFence * fences, uint32_t fenceCount)
 {
     std::vector<Tegra::FramebufferConfig> output_layers;
-    std::vector<Service::Nvidia::NvFence> output_fences;
+    std::vector<VideoNvFence> output_fences(fences, fences + fenceCount);
     output_layers.reserve(layerCount);
-    output_fences.reserve(fenceCount);
 
     for (uint32_t i = 0; i < layerCount; i++)
     {
@@ -599,18 +598,11 @@ void VideoManager::RequestComposite(VideoFramebufferConfig * layers, uint32_t la
             .width = layers[i].width,
             .height = layers[i].height,
             .stride = layers[i].stride,
-            .pixel_format = (Service::android::PixelFormat)layers[i].pixelFormat,
-            .transform_flags = (Service::android::BufferTransformFlags)layers[i].transformFlags,
+            .pixel_format = layers[i].pixelFormat,
+            .transform_flags = layers[i].transformFlags,
             .crop_rect = Common::Rectangle<int>{layers[i].cropLeft, layers[i].cropTop, layers[i].cropRight, layers[i].cropBottom },
-            .blending = (Tegra::BlendMode)layers[i].blending,
+            .blending = layers[i].blending,
             .frame_interval_ns = layers[i].frameIntervalNs,
-        });
-    }
-    for (uint32_t i = 0; i < fenceCount; i++)
-    {
-        output_fences.emplace_back(Service::Nvidia::NvFence{
-            .id = fences[i].id,
-            .value = fences[i].value,
         });
     }
     if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())

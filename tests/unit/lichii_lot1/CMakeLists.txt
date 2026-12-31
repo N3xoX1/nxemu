@@ -10,7 +10,7 @@ add_custom_command(OUTPUT "${extracted}/demote.inc" "${extracted}/find_buffer.in
 add_executable(test_shader_demote demote.cpp "${extracted}/demote.inc")
 add_executable(test_buffer_cache_bounds buffer_bounds.cpp "${extracted}/find_buffer.inc")
 target_include_directories(test_shader_demote PRIVATE "${extracted}" "${CMAKE_SOURCE_DIR}/src")
-target_include_directories(test_buffer_cache_bounds PRIVATE "${extracted}")
+target_include_directories(test_buffer_cache_bounds PRIVATE "${extracted}" "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_shader_demote PRIVATE shader_recompiler nxemu_test_support)
 add_executable(test_shader_phi phi.cpp)
 target_include_directories(test_shader_phi PRIVATE "${CMAKE_SOURCE_DIR}/src")

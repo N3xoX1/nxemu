@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <deque>
 #include <memory>
 #include <type_traits>
@@ -11,7 +13,7 @@
 
 namespace Common {
 
-template <class Traits>
+template <class Traits, size_t ScanCount = 0>
 class LeastRecentlyUsedCache {
     using ObjectType = typename Traits::ObjectType;
     using TickType = typename Traits::TickType;
@@ -63,26 +65,43 @@ public:
 
     template <typename Func>
     void ForEachItemBelow(TickType tick, Func&& func) {
+        VisitBelow(first_item, tick, func);
+    }
+
+    // The visitor returns true *before* processing an entry it has no
+    // budget for. That entry starts the next pass. Processed entries may
+    // be freed in the visitor. Exhausting the eligible list resets the scan.
+    template <size_t Pass, typename Func>
+    void ScanBelow(TickType tick, Func&& func) {
+        static_assert(Pass < ScanCount);
+        static_assert(std::is_same_v<std::invoke_result_t<Func&, ObjectType>, bool>);
+        Item*& cursor = cursors[Pass];
+        Item* start = cursor && cursor->tick <= tick ? cursor : first_item;
+        cursor = VisitBelow(start, tick, func);
+    }
+
+private:
+    template <typename Func>
+    static Item* VisitBelow(Item* iterator, TickType tick, Func& func) {
         static constexpr bool RETURNS_BOOL =
             std::is_same_v<std::invoke_result_t<Func&, ObjectType>, bool>;
-        Item* iterator = first_item;
         while (iterator) {
             if (static_cast<int64_t>(tick) - static_cast<int64_t>(iterator->tick) < 0) {
-                return;
+                break;
             }
             Item* next = iterator->next;
             if constexpr (RETURNS_BOOL) {
                 if (func(iterator->obj)) {
-                    return;
+                    return iterator;
                 }
             } else {
                 func(iterator->obj);
             }
             iterator = next;
         }
+        return nullptr;
     }
 
-private:
     size_t Build() {
         if (free_items.empty()) {
             const size_t item_id = item_pool.size();
@@ -114,6 +133,13 @@ private:
     }
 
     void Detach(Item& item) {
+        // A touched entry moves to the tail. A freed slot may be reused
+        // immediately. In either case continue at its original successor.
+        for (Item*& cursor : cursors) {
+            if (cursor == &item) {
+                cursor = item.next;
+            }
+        }
         if (item.prev) {
             item.prev->next = item.next;
         }
@@ -136,6 +162,7 @@ private:
 
     std::deque<Item> item_pool;
     std::deque<size_t> free_items;
+    std::array<Item*, ScanCount> cursors{};
     Item* first_item{};
     Item* last_item{};
 };

@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <utility>
+#include "core/hle/service/nvdrv/nvdata.h"
 #include "module_common/log.h"
-#include "yuzu_common/nvdata.h"
 #include "common/scope_exit.h"
 #include <cstdint>
 #include "yuzu_common/string_util.h"
