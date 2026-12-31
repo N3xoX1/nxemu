@@ -459,7 +459,13 @@ void TextureCache<P>::RunGarbageCollector()
         {
             return false;
         }
+#if defined(__ANDROID__)
+        // TEMP: a phone cannot hold the render targets until each is written back, one wait
+        // at a time; under critical pressure drop old ones unwritten
+        const bool must_download = image.IsSafeDownload() && !is_cheap_evict && !aggressive_mode;
+#else
         const bool must_download = image.IsSafeDownload() && !is_cheap_evict;
+#endif
         if (!high_priority_mode && must_download)
         {
             return false;
@@ -534,6 +540,34 @@ void TextureCache<P>::RunGarbageCollector()
         return false;
     };
 
+#if defined(__ANDROID__)
+    // TEMP: an overwritten render target hidden from the tables holds no data anyone reads;
+    // on a phone free it after a few frames rather than when the cache is under pressure
+    if (frame_tick > 3)
+    {
+        size_t hidden_budget = 96;
+        lru_cache.ForEachItemBelow(frame_tick - 3, [&](ImageId image_id) {
+            if (hidden_budget == 0)
+            {
+                return true;
+            }
+            Image & image = slot_images[image_id];
+            if (!image.hidden_from_tables || True(image.flags & ImageFlagBits::IsDecoding) ||
+                True(image.flags & ImageFlagBits::CpuModified) || gc_readback_ids.contains(image_id))
+            {
+                return false;
+            }
+            --hidden_budget;
+            if (True(image.flags & ImageFlagBits::Tracked))
+            {
+                UntrackImage(image, image_id);
+            }
+            UnregisterImage(image_id);
+            DeleteImage(image_id, image.scale_tick > frame_tick + 5, &gc_removed_views, true);
+            return false;
+        });
+    }
+#endif
     // Try to remove anything old enough and not high priority.
     Configure(false);
     if (frame_tick > ticks_to_destroy)
@@ -2682,6 +2716,14 @@ ImageViewId TextureCache<P>::VisitImageView(DescriptorTable<TICEntry> & table,
             {
                 return NULL_IMAGE_VIEW_ID;
             }
+#if defined(__ANDROID__)
+            // TEMP: a full table resolve must also hide overwritten render targets, or the
+            // stale sizes of a dynamic-resolution target stay in use and are never freed
+            if (HideOverwrittenImage(image))
+            {
+                return NULL_IMAGE_VIEW_ID;
+            }
+#endif
         }
     }
     return PrepareVisitedImageView(image_view_id);
