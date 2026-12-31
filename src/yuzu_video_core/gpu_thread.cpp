@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
-#if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
 #include <chrono>
+#include <thread>
+#if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
 #include <unistd.h>
 #include <vector>
 #include "yuzu_video_core/android/performance_hint.h"
@@ -21,12 +22,14 @@
 #include "yuzu_video_core/gpu_thread.h"
 #include "yuzu_video_core/renderer_base.h"
 #include "yuzu_video_core/textures/unswizzle_workers.h"
+#include "yuzu_video_core/switch2.h"
 #include "video_settings.h"
 
 namespace VideoCommon::GPUThread {
 
 namespace {
 constexpr size_t MaxWriteRanges = 1024;
+constexpr std::chrono::microseconds SuspendedChannelPollInterval{100};
 
 void RaiseGpuThreadPriority() {
     if (!Common::SetCurrentThreadPriority(Common::ThreadPriority::Critical)) {
@@ -500,10 +503,24 @@ static void RunThread(std::stop_token stop_token, Tegra::GPU & gpu, VideoCore::R
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
         adpf.ReportCompletedFrames();
 #endif
-        const bool has_command = state.queue.PopWait(next, stop_token, [&] {
-            return state.composite_ready.load(std::memory_order_acquire) ||
-                   state.service_ready.load(std::memory_order_acquire);
-        });
+        bool has_command;
+        if (scheduler.HasPendingChannels()) {
+            // The CPU releases semaphores with plain memory writes, so suspended channels have to poll
+            {
+                std::scoped_lock execution_lock{state.execution_mutex};
+                scheduler.ResumePendingChannels();
+                rasterizer->ReleaseDrawLocks();
+            }
+            has_command = state.queue.TryPop(next);
+            if (!has_command) {
+                std::this_thread::sleep_for(SuspendedChannelPollInterval);
+            }
+        } else {
+            has_command = state.queue.PopWait(next, stop_token, [&] {
+                return state.composite_ready.load(std::memory_order_acquire) ||
+                       state.service_ready.load(std::memory_order_acquire);
+            });
+        }
         if (!has_command && !stop_token.stop_requested()) {
             {
                 std::scoped_lock execution_lock{state.execution_mutex};
@@ -584,7 +601,8 @@ void ThreadManager::StartThread(VideoCore::RendererBase & renderer, Tegra::Contr
     state->adpf_active.store(false, std::memory_order_relaxed);
 #endif
     rasterizer = renderer.ReadRasterizer();
-    if (is_async && Settings::IsGpuThreadSplit())
+    // A Switch 2 channel can stop inside a command list, which the decode thread cannot resume
+    if (is_async && Settings::IsGpuThreadSplit() && !Tegra::IsSwitch2Gpu())
     {
         state->back.threaded = true;
         thread = Common::StackThread(Common::CompilerStackSize, [&gpu = gpu, &renderer, &state = *state](std::stop_token token) {

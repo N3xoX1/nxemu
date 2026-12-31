@@ -66,7 +66,8 @@ std::uint32_t LowerParts(const MaxwellRegs& regs, std::uint32_t parts,
 std::uint32_t LowerParts(const MaxwellRegs& regs, std::uint32_t parts,
                          VertexInputBlock& block, StateChanges& changes);
 
-/// The blocks that read a register, see RegisterUse
-std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses();
+/// The blocks that read a register, see RegisterUse. The Ampere class keeps vertex stream sizes
+/// in the registers of Maxwell's inline upload.
+std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses(bool is_ampere = false);
 
 } // namespace VideoCommon::IR

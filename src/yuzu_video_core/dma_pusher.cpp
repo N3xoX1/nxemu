@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 
 #include "video_settings.h"
 #include "common/cityhash.h"
@@ -24,6 +25,7 @@
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
+#include "yuzu_video_core/switch2.h"
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
 #include "yuzu_video_core/android/performance_hint.h"
 #endif
@@ -52,8 +54,6 @@ DmaPusher::~DmaPusher() = default;
 
 void DmaPusher::DispatchCalls()
 {
-    dma_pushbuffer_subindex = 0;
-
     // CPU writes to GPU-cached pages wait for a harvest: the list must see the ones made before it was submitted
     PostBack([this]() { gpu.InvalidateGPUCache(); }, {BackWrites::Kind::Nothing});
 
@@ -184,7 +184,7 @@ void DmaPusher::FlushFrontSink(uint32_t subchannel_id) const
 
 bool DmaPusher::Step()
 {
-    if (!ib_enable || dma_pushbuffer.empty())
+    if (!ib_enable || dma_pushbuffer.empty() || !puller.ResumeAcquire())
     {
         return false;
     }
@@ -203,7 +203,12 @@ bool DmaPusher::Step()
 
     if (prefetch_size > 0)
     {
-        ProcessCommands(command_list.prefetch_command_list);
+        command_resume_index = ProcessCommands(command_list.prefetch_command_list, command_resume_index);
+        if (puller.HasPendingAcquire())
+        {
+            return false;
+        }
+        command_resume_index = 0;
         dma_pushbuffer.pop();
         return true;
     }
@@ -216,7 +221,11 @@ bool DmaPusher::Step()
     DrainMaxwell3DMemoryWrites(dma_state.dma_get, header.size * sizeof(uint32_t), payload_entry);
 
     // SYNC_WAIT applies to the current GP entry, including zero-length entries.
-    if (header.sync)
+    if (command_resume_index != 0)
+    {
+        // Resumed after a semaphore acquire: the entry already synchronized
+    }
+    else if (header.sync)
     {
         // The fence must come after the queued Maxwell3D work
         DrainMaxwell3D();
@@ -239,6 +248,11 @@ bool DmaPusher::Step()
     else
     {
         ASSERT(memory_operation_sync_state == MemoryOperationSyncState::None);
+    }
+
+    if (header.size > 0 && command_resume_index == 0 && Tegra::IsSwitch2Gpu())
+    {
+        ResolveSplitMethod(command_list, header);
     }
 
     if (header.size > 0 && dma_state.method_count && subchannels[dma_state.subchannel])
@@ -330,7 +344,7 @@ bool DmaPusher::Step()
         {
             Tegra::Memory::GpuGuestMemory<Tegra::CommandHeader, GuestMemoryFlags::SafeRead> headers(
                 memory_manager, dma_state.dma_get, header.size, &command_headers);
-            ProcessCommands(headers);
+            command_resume_index = ProcessCommands(headers, command_resume_index);
         }
         else
         {
@@ -352,11 +366,22 @@ bool DmaPusher::Step()
                                         (header.size - reread_words) * sizeof(uint32_t));
                 }
             }
-            ProcessCommands(headers);
+            command_resume_index = ProcessCommands(headers, command_resume_index);
         }
     }
 
     compute_payload_entry = false;
+
+    // The entry is read again on resume, as the CPU may write the commands after the acquire until then
+    if (puller.HasPendingAcquire())
+    {
+        return false;
+    }
+    command_resume_index = 0;
+    if (dma_state.method_count != 0 && header.size > 0)
+    {
+        split_method_end = header.Address() + header.size * sizeof(uint32_t);
+    }
 
     // Prepare a following SYNC_WAIT at the current GP-entry boundary. Clean pushbuffers can be
     // fetched directly because DmaPusher already processes GP entries in order.
@@ -382,6 +407,8 @@ bool DmaPusher::Step()
 
     if (++dma_pushbuffer_subindex >= command_list_size)
     {
+        // Command buffer addresses repeat every frame, so a method only resumes within its submission
+        parked_methods.clear();
         dma_pushbuffer.pop();
         dma_pushbuffer_subindex = 0;
     }
@@ -433,11 +460,63 @@ bool DmaPusher::CanSkipCleanMemoryOperationSync(const CommandListHeader & header
     return !memory_manager.IsMemoryDirty(header.Address(), header.size * sizeof(uint32_t));
 }
 
-void DmaPusher::ProcessCommands(std::span<const CommandHeader> commands)
+void DmaPusher::ResolveSplitMethod(const CommandList & command_list, const CommandListHeader & header)
 {
-    for (std::size_t index = 0; index < commands.size();)
+    const GPUVAddr entry_address = header.Address();
+    const auto resumes_later = [&]() {
+        const auto & lists = command_list.command_lists;
+        return std::any_of(lists.begin() + dma_pushbuffer_subindex + 1, lists.end(), [this](const CommandListHeader & entry) {
+            return entry.size > 0 && entry.Address() == split_method_end;
+        });
+    };
+    const bool is_register_write = dma_state.method < MacroRegistersStart;
+
+    std::optional<ParkedMethod> resumed;
+    const auto continued = std::ranges::find(parked_methods, entry_address, &ParkedMethod::resume_address);
+    if (continued != parked_methods.end())
     {
+        resumed = *continued;
+        parked_methods.erase(continued);
+    }
+
+    // Macro parameters can span noncontiguous entries. Any other entry that does not continue the method
+    // is a call, as long as the method really continues after it.
+    if (dma_state.method_count != 0 && is_register_write && entry_address != split_method_end &&
+        (resumed || (header.size != dma_state.method_count && resumes_later())))
+    {
+        parked_methods.push_back({dma_state.method, dma_state.subchannel, dma_state.method_count,
+                                  dma_state.non_incrementing, dma_increment_once, split_method_end});
+        dma_state.method_count = 0;
+        dma_increment_once = false;
+    }
+    if (resumed && dma_state.method_count == 0)
+    {
+        dma_state.method = resumed->method;
+        dma_state.subchannel = resumed->subchannel;
+        dma_state.method_count = resumed->method_count;
+        dma_state.non_incrementing = resumed->non_incrementing;
+        dma_increment_once = resumed->increment_once;
+    }
+}
+
+std::size_t DmaPusher::ProcessCommands(std::span<const CommandHeader> commands, std::size_t first)
+{
+    for (std::size_t index = first; index < commands.size();)
+    {
+        if (puller.HasPendingAcquire())
+        {
+            return index;
+        }
         const CommandHeader & command_header = commands[index];
+
+        if (dma_state.method_count && dma_state.method >= non_puller_methods && subchannels[dma_state.subchannel] == nullptr)
+        {
+            LOG_WARNING(HW_GPU, "Dropping method {:#x} on unbound subchannel {}", dma_state.method, dma_state.subchannel);
+            const uint32_t dropped = static_cast<uint32_t>(std::min<std::size_t>(dma_state.method_count, commands.size() - index));
+            dma_state.method_count -= dropped;
+            index += dropped;
+            continue;
+        }
 
         if (dma_state.method_count)
         {
@@ -445,7 +524,9 @@ void DmaPusher::ProcessCommands(std::span<const CommandHeader> commands)
             dma_state.dma_word_offset = static_cast<uint32_t>(index * sizeof(uint32_t));
             if (dma_state.non_incrementing)
             {
-                const uint32_t max_write = static_cast<uint32_t>(std::min<std::size_t>(index + dma_state.method_count, commands.size()) - index);
+                // A semaphore acquire can suspend the channel after any puller method
+                const bool single_write = dma_state.method < non_puller_methods && Tegra::IsSwitch2Gpu();
+                const uint32_t max_write = single_write ? 1 : static_cast<uint32_t>(std::min<std::size_t>(index + dma_state.method_count, commands.size()) - index);
                 CallMultiMethod(&command_header.argument, max_write);
                 dma_state.method_count -= max_write;
                 dma_state.is_last_call = true;
@@ -543,7 +624,10 @@ void DmaPusher::ProcessCommands(std::span<const CommandHeader> commands)
                 dma_state.subchannel = command_header.subchannel;
                 dma_state.dma_word_offset = static_cast<uint64_t>(-static_cast<int64_t>(dma_state.dma_get)); // negate to set address as 0
                 dma_state.is_last_call = true;
-                CallMethod(command_header.arg_count);
+                if (dma_state.method < non_puller_methods || subchannels[dma_state.subchannel] != nullptr)
+                {
+                    CallMethod(command_header.arg_count);
+                }
                 dma_state.non_incrementing = true;
                 dma_increment_once = false;
                 break;
@@ -558,6 +642,7 @@ void DmaPusher::ProcessCommands(std::span<const CommandHeader> commands)
         }
         index++;
     }
+    return commands.size();
 }
 
 void DmaPusher::SetState(const CommandHeader & command_header)

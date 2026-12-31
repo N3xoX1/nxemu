@@ -13,18 +13,21 @@
 #include "common/asserts.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/dirty_flags.h"
+#include "yuzu_video_core/engines/ampere_context.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/gpu_thread.h"
 #include "yuzu_video_core/host1x/syncpoint_manager.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
+#include "yuzu_video_core/switch2.h"
 #include "yuzu_video_core/textures/texture.h"
 #include <atomic>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <utility>
 
@@ -93,6 +96,27 @@ Maxwell3D::~Maxwell3D()
 {
     Maxwell3D * self = this;
     prefetch_owner.compare_exchange_strong(self, nullptr);
+}
+
+void Maxwell3D::SetAmpereChannel(AmpereChannel * channel)
+{
+    ampere = channel;
+}
+
+uint64_t Maxwell3D::Regs::VertexStreamSize(size_t index, bool is_ampere) const
+{
+    if (!is_ampere)
+    {
+        return vertex_stream_limits[index].Address() + 1 - vertex_streams[index].Address();
+    }
+    const size_t method = AMPERE_VERTEX_STREAM_SIZES + index * 2;
+    const uint64_t size = (uint64_t{reg_array[method] & 0xFF} << 32) | reg_array[method + 1];
+    return std::min<uint64_t>(size, std::numeric_limits<uint32_t>::max());
+}
+
+uint64_t Maxwell3D::VertexStreamSize(size_t index) const
+{
+    return regs.VertexStreamSize(index, ampere != nullptr);
 }
 
 void Maxwell3D::BindRasterizer(VideoCore::RasterizerInterface * rasterizer_)
@@ -776,7 +800,14 @@ void Maxwell3D::CallMacroMethod(uint32_t method, const std::vector<uint32_t> & p
         ((method - MacroRegistersStart) >> 1) % static_cast<uint32_t>(macro_positions.size());
 
     // Execute the current macro.
-    macro_engine->Execute(macro_positions[entry], parameters);
+    if (ampere != nullptr)
+    {
+        ExecuteTuringMacro(entry, parameters);
+    }
+    else
+    {
+        macro_engine->Execute(macro_positions[entry], parameters);
+    }
 
     // The execute side runs the deferred instanced draw
     // An instance queued since the last blocks, in this macro or before it, may draw here
@@ -789,6 +820,61 @@ void Maxwell3D::CallMacroMethod(uint32_t method, const std::vector<uint32_t> & p
     if (std::exchange(stream_instance_queued, false))
     {
         StreamHeader(StreamDeferred, 0);
+    }
+}
+
+void Maxwell3D::ExecuteTuringMacro(uint32_t entry, const std::vector<uint32_t> & parameters)
+{
+    constexpr uint32_t MME_DMA_READ = 0x157;
+    constexpr uint32_t MME_DMA_READ_FIFOED = 0x158;
+    TuringMacroEngine & macros = ampere->context.graphics_macros;
+    const uint32_t start = macros.StartOf(entry);
+    turing_parameters = parameters;
+    const TuringMacroInterpreter::Result result = macros.Execute(
+        ampere->data_ram, start, turing_parameters,
+        [this](uint32_t method) { return method < Regs::NUM_REGS ? GetFrontRegisterValue(method) : 0; },
+        [this](uint32_t method, uint32_t value) {
+            if (method >= MacroRegistersStart)
+            {
+                return false;
+            }
+            CallMethod(method, value, true);
+            if (method == MME_DMA_READ || method == MME_DMA_READ_FIFOED)
+            {
+                ReadTuringMacroMemory(method, value);
+            }
+            return true;
+        });
+    if (!result.success)
+    {
+        LOG_ERROR(HW_GPU, "Turing macro {:#x} failed at {:#x} after {} of {} parameters: {}", start, result.pc,
+                  result.consumed, turing_parameters.size(), result.error);
+    }
+}
+
+// The macro loads memory into its data RAM, or appends it to its parameters
+void Maxwell3D::ReadTuringMacroMemory(uint32_t method, uint32_t count)
+{
+    constexpr uint32_t MME_MEM_ADDRESS_A = 0x154;
+    constexpr uint32_t MME_MEM_ADDRESS_B = 0x155;
+    constexpr uint32_t MME_DATA_RAM_ADDRESS = 0x156;
+    constexpr uint32_t MME_DMA_READ_FIFOED = 0x158;
+    constexpr uint32_t MAX_WORDS = 0x1000;
+    const GPUVAddr source = (GPUVAddr{GetFrontRegisterValue(MME_MEM_ADDRESS_A) & 0x1FFFFFF} << 32) |
+                            GetFrontRegisterValue(MME_MEM_ADDRESS_B);
+    std::vector<uint32_t> words(std::min(count, MAX_WORDS));
+    // The queued methods can write what this reads
+    SyncBack();
+    memory_manager.ReadBlock(source, words.data(), words.size() * sizeof(uint32_t));
+    if (method == MME_DMA_READ_FIFOED)
+    {
+        turing_parameters.insert(turing_parameters.end(), words.begin(), words.end());
+        return;
+    }
+    const uint32_t ram_address = GetFrontRegisterValue(MME_DATA_RAM_ADDRESS);
+    for (size_t i = 0; i < words.size() && ram_address + i < ampere->data_ram.size(); ++i)
+    {
+        ampere->data_ram[ram_address + i] = words[i];
     }
 }
 
@@ -883,10 +969,20 @@ void Maxwell3D::FrontMethodCall(uint32_t method, uint32_t argument, uint32_t non
         shadow_state.shadow_ram_control = static_cast<Regs::ShadowRamControl>(nonshadow_argument);
         return;
     case MAXWELL3D_REG_INDEX(load_mme.instruction_ptr):
+        if (ampere != nullptr)
+        {
+            ampere->context.graphics_macros.SetCodePointer(argument);
+            return;
+        }
         // Queued HLE calls point to the cached macros that ClearCode deletes
         SyncBack();
         return macro_engine->ClearCode(front_regs.load_mme.instruction_ptr);
     case MAXWELL3D_REG_INDEX(load_mme.instruction):
+        if (ampere != nullptr)
+        {
+            ampere->context.graphics_macros.AddCode(argument);
+            return;
+        }
         return macro_engine->AddCode(front_regs.load_mme.instruction_ptr, argument);
     case MAXWELL3D_REG_INDEX(load_mme.start_address):
         return ProcessMacroBind(argument);
@@ -1798,6 +1894,11 @@ void Maxwell3D::ProcessMacroUpload(uint32_t data)
 
 void Maxwell3D::ProcessMacroBind(uint32_t data)
 {
+    if (ampere != nullptr)
+    {
+        ampere->context.graphics_macros.BindMacro(front_regs.load_mme.start_address_ptr++, data);
+        return;
+    }
     macro_positions[front_regs.load_mme.start_address_ptr++] = data;
 }
 

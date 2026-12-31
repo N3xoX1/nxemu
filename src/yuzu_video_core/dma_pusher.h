@@ -144,6 +144,15 @@ public:
         return signals_fences_at_decode;
     }
 
+    /// True while a Switch 2 channel is suspended on an unmet semaphore acquire
+    [[nodiscard]] bool HasPendingAcquire() const {
+        return puller.HasPendingAcquire();
+    }
+
+    [[nodiscard]] bool CanResumeAcquire() const {
+        return puller.CanResumeAcquire();
+    }
+
 private:
     static constexpr uint32_t non_puller_methods = 0x40;
     static constexpr uint64_t MaxListsAheadOfGpuThread = 2;
@@ -159,7 +168,10 @@ private:
     void ArmMemoryOperationSync();
     void WaitForArmedMemoryOperationSync();
     bool CanSkipCleanMemoryOperationSync(const CommandListHeader& header) const;
-    void ProcessCommands(std::span<const CommandHeader> commands);
+    /// Starts at `first` and returns the next command to process: fewer than all of them when a
+    /// semaphore acquire suspended the channel
+    std::size_t ProcessCommands(std::span<const CommandHeader> commands, std::size_t first);
+    void ResolveSplitMethod(const CommandList& command_list, const CommandListHeader& header);
 
     void SetState(const CommandHeader& command_header);
 
@@ -237,6 +249,22 @@ private:
     };
 
     DmaState dma_state{};
+    /// Commands of the current entry processed before the channel was suspended
+    std::size_t command_resume_index{};
+
+    /// Switch 2 can end a GP entry inside a method, call another command buffer, and only then
+    /// continue the method
+    struct ParkedMethod {
+        uint32_t method;
+        uint32_t subchannel;
+        uint32_t method_count;
+        bool non_incrementing;
+        bool increment_once;
+        GPUVAddr resume_address;
+    };
+    std::vector<ParkedMethod> parked_methods;
+    GPUVAddr split_method_end{}; ///< End of the last entry that ended inside a method
+
     bool dma_increment_once{};
     MemoryOperationSyncState memory_operation_sync_state{MemoryOperationSyncState::None};
     std::atomic<bool> memory_operation_sync_ready{};
@@ -244,7 +272,7 @@ private:
     const bool ib_enable{true}; ///< IB mode enabled
 
     std::array<Engines::EngineInterface*, max_subchannels> subchannels{};
-    std::array<Engines::EngineTypes, max_subchannels> subchannel_type;
+    std::array<Engines::EngineTypes, max_subchannels> subchannel_type{};
     Engines::EngineInterface* maxwell3d_engine{};
     /// Register writes for engines that run on the GPU thread, see SinkFor
     mutable std::array<std::vector<std::pair<uint32_t, uint32_t>>, max_subchannels> front_sinks;

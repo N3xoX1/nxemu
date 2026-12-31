@@ -41,6 +41,7 @@ class System;
 
 namespace Tegra {
 class MemoryManager;
+struct AmpereChannel;
 namespace Host1x {
 class SyncpointManager;
 }
@@ -69,6 +70,9 @@ class DrawManager;
  */
 
 #define MAXWELL3D_REG_INDEX(field_name) (offsetof(Maxwell3D::Regs, field_name) / sizeof(uint32_t))
+
+/// First register of the byte counts that the Ampere class has instead of vertex stream limits
+inline constexpr size_t AMPERE_VERTEX_STREAM_SIZES = 0x180;
 
 class Maxwell3D final : public EngineInterface {
 public:
@@ -2557,6 +2561,23 @@ public:
             return IsShaderConfigEnabled(static_cast<std::size_t>(type));
         }
 
+        // Switch 2 task and mesh pipelines: SET_MESH_CONTROL, SET_MESH_SHADER_A and _B and
+        // SET_MESH_INIT_SHADER. While mesh control is on, the vertex slot holds the task program
+        // (or the mesh program when there is no task), the tessellation slot the mesh program and
+        // the geometry slot a pass-through header naming the per-primitive outputs.
+        static constexpr std::size_t MeshControl = 0x114c / 4;
+        static constexpr std::size_t MeshShaderA = 0x1150 / 4;
+        static constexpr std::size_t MeshShaderB = 0x1154 / 4;
+        static constexpr std::size_t MeshInitShader = 0x1158 / 4;
+
+        bool IsMeshEnabled() const {
+            return (reg_array[MeshControl] & 1) != 0;
+        }
+
+        /// Bytes in a vertex stream from its start address. The Ampere class sets them with
+        /// 40-bit counts, Maxwell with the address of the stream's last byte.
+        uint64_t VertexStreamSize(std::size_t index, bool is_ampere) const;
+
         struct ConstantBuffer {
             uint32_t size;
             uint32_t address_high;
@@ -3159,6 +3180,12 @@ public:
     /// Write the value to the register identified by method.
     void CallMethod(uint32_t method, uint32_t method_argument, bool is_last_call) override;
 
+    /// Switch 2 channels run Turing macros and describe vertex streams by their size.
+    void SetAmpereChannel(AmpereChannel* channel);
+
+    /// Bytes in a vertex stream, from its start address
+    uint64_t VertexStreamSize(size_t index) const;
+
     /// Write multiple values to the register identified by method.
     void CallMultiMethod(uint32_t method, const uint32_t* base_start, uint32_t amount,
                          uint32_t methods_pending) override;
@@ -3647,6 +3674,8 @@ private:
     void MarkIrKnown(std::span<const uint32_t> registers);
     Host1x::SyncpointManager* decode_syncpoints{};
     bool current_macro_payload{};
+    AmpereChannel* ampere{};
+    std::vector<uint32_t> turing_parameters;
     std::vector<std::unique_ptr<StreamBlock>> block_storage;
     std::mutex block_mutex;
     std::vector<StreamBlock*> free_blocks;
@@ -3662,6 +3691,9 @@ private:
     uint32_t executing_macro = 0;
     /// Parameters that have been submitted to the macro call so far.
     std::vector<uint32_t> macro_params;
+
+    void ExecuteTuringMacro(uint32_t entry, const std::vector<uint32_t>& parameters);
+    void ReadTuringMacroMemory(uint32_t method, uint32_t count);
 
     /// Interpreter for the macro codes uploaded to the GPU.
     std::unique_ptr<MacroEngine> macro_engine;

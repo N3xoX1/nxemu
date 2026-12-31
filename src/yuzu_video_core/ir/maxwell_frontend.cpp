@@ -17,6 +17,7 @@
 #include "yuzu_common/logging/log.h"
 #include "yuzu_video_core/engines/draw_manager.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/switch2.h"
 
 namespace VideoCommon::IR {
 namespace {
@@ -174,8 +175,8 @@ void WriteReportFile(const std::string& text) {
     }
 }
 
-std::array<RegisterUse, Maxwell::NUM_REGS> MakeRegisterUses() {
-    std::array<RegisterUse, Maxwell::NUM_REGS> table = LoweredRegisterUses();
+std::array<RegisterUse, Maxwell::NUM_REGS> MakeRegisterUses(bool is_ampere) {
+    std::array<RegisterUse, Maxwell::NUM_REGS> table = LoweredRegisterUses(is_ampere);
     // Methods DrawManager draws on, directly or through a deferred instanced draw
     for (const std::size_t method :
          {MAXWELL3D_REG_INDEX(draw.begin), MAXWELL3D_REG_INDEX(draw.end),
@@ -263,31 +264,38 @@ void ReportBackendMismatch(BlockKind kind) {
 }
 
 const RegisterUse* RegisterUses() {
-    static const std::array<RegisterUse, Maxwell::NUM_REGS> table = MakeRegisterUses();
-    return table.data();
+    static const std::array<RegisterUse, Maxwell::NUM_REGS> maxwell_table = MakeRegisterUses(false);
+    static const std::array<RegisterUse, Maxwell::NUM_REGS> ampere_table = MakeRegisterUses(true);
+    return Tegra::IsSwitch2Gpu() ? ampere_table.data() : maxwell_table.data();
 }
 
-RegisterUseTable DecodeRegisterUses() {
-    struct Storage {
-        std::array<std::uint8_t, Maxwell::NUM_REGS> indices;
-        std::array<RegisterUse, 256> uses; ///< the first one is 0
-    };
-    static const Storage storage = [] {
-        Storage table{};
-        const RegisterUse* const uses = RegisterUses();
-        std::size_t count = 1;
-        for (std::size_t method = 0; method < Maxwell::NUM_REGS; ++method) {
-            std::size_t index = 0;
-            while (index < count && table.uses[index] != uses[method]) {
-                ++index;
-            }
-            ASSERT(index < table.uses.size());
-            table.uses[index] = uses[method];
-            table.indices[method] = static_cast<std::uint8_t>(index);
-            count = std::max(count, index + 1);
+namespace {
+struct DecodeUseStorage {
+    std::array<std::uint8_t, Maxwell::NUM_REGS> indices;
+    std::array<RegisterUse, 256> uses; ///< the first one is 0
+};
+
+DecodeUseStorage MakeDecodeUseStorage(const RegisterUse* uses) {
+    DecodeUseStorage table{};
+    std::size_t count = 1;
+    for (std::size_t method = 0; method < Maxwell::NUM_REGS; ++method) {
+        std::size_t index = 0;
+        while (index < count && table.uses[index] != uses[method]) {
+            ++index;
         }
-        return table;
-    }();
+        ASSERT(index < table.uses.size());
+        table.uses[index] = uses[method];
+        table.indices[method] = static_cast<std::uint8_t>(index);
+        count = std::max(count, index + 1);
+    }
+    return table;
+}
+} // Anonymous namespace
+
+RegisterUseTable DecodeRegisterUses() {
+    static const DecodeUseStorage maxwell_storage = MakeDecodeUseStorage(MakeRegisterUses(false).data());
+    static const DecodeUseStorage ampere_storage = MakeDecodeUseStorage(MakeRegisterUses(true).data());
+    const DecodeUseStorage& storage = Tegra::IsSwitch2Gpu() ? ampere_storage : maxwell_storage;
     return {storage.indices.data(), storage.uses.data()};
 }
 

@@ -17,6 +17,7 @@
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/rasterizer_interface.h"
+#include "yuzu_video_core/switch2.h"
 
 namespace Tegra::Engines {
 
@@ -27,11 +28,33 @@ Puller::Puller(GPU& gpu_, MemoryManager& memory_manager_, DmaPusher& dma_pusher_
 
 Puller::~Puller() = default;
 
+namespace {
+
+// Switch 2 binds Ampere classes, whose methods for most state match the Maxwell engines.
+EngineID MaxwellEngineFor(EngineID engine_id) {
+    switch (engine_id) {
+    case EngineID::AMPERE_B:
+        return EngineID::MAXWELL_B;
+    case EngineID::AMPERE_COMPUTE_B:
+        return EngineID::KEPLER_COMPUTE_B;
+    case EngineID::AMPERE_DMA_COPY_B:
+        return EngineID::MAXWELL_DMA_COPY_A;
+    default:
+        return engine_id;
+    }
+}
+
+} // namespace
+
 void Puller::ProcessBindMethod(const MethodCall& method_call) {
     // Bind the current subchannel to the desired engine id.
     LOG_DEBUG(HW_GPU, "Binding subchannel {} to engine {}", method_call.subchannel,
               method_call.argument);
-    const EngineID engine_id = static_cast<EngineID>(method_call.argument);
+    constexpr uint32_t UNBOUND_CLASS = 0;
+    if (method_call.argument == UNBOUND_CLASS) {
+        return;
+    }
+    const EngineID engine_id = MaxwellEngineFor(static_cast<EngineID>(method_call.argument));
     bound_engines[method_call.subchannel] = engine_id;
     switch (engine_id) {
     case EngineID::FERMI_TWOD_A:
@@ -100,6 +123,21 @@ void Puller::ProcessFenceActionMethod() {
 
 void Puller::ProcessSemaphoreTriggerMethod() {
     const int semaphoreOperationMask = 0xF;
+    if (Tegra::IsSwitch2Gpu())
+    {
+        constexpr uint32_t SEMAPHORE_RELEASE_4_BYTES = 1U << 24;
+        const GPUVAddr address = regs.semaphore_address.SemaphoreAddress();
+        const uint32_t operation = regs.semaphore_trigger & semaphoreOperationMask;
+        if (static_cast<GpuSemaphoreOperation>(operation) == GpuSemaphoreOperation::WriteLong)
+        {
+            ReleaseAmpereSemaphore(address, regs.semaphore_sequence, (regs.semaphore_trigger & SEMAPHORE_RELEASE_4_BYTES) == 0);
+        }
+        else
+        {
+            SuspendOnAcquire(address, regs.semaphore_sequence, operation);
+        }
+        return;
+    }
     const Puller::GpuSemaphoreOperation op =
         static_cast<GpuSemaphoreOperation>(regs.semaphore_trigger & semaphoreOperationMask);
     if (op == GpuSemaphoreOperation::WriteLong) {
@@ -173,6 +211,132 @@ void Puller::ProcessSemaphoreAcquire() {
     rasterizer->InvalidateGPUCache();
 }
 
+bool Puller::PendingAcquire::Matches(uint32_t word) const
+{
+    switch (operation)
+    {
+    case GpuSemaphoreOperation::AcquireEqual:
+        return word == value;
+    case GpuSemaphoreOperation::AcquireGequal:
+        return word >= value;
+    case GpuSemaphoreOperation::AcquireMask:
+        return (word & value) != 0;
+    default:
+        LOG_ERROR(HW_GPU, "Invalid semaphore operation {}", operation);
+        return true;
+    }
+}
+
+uint32_t Puller::ReadSemaphoreWord(GPUVAddr address) const
+{
+    if (const std::optional<uint32_t> syncpoint = Tegra::SyncpointAt(address))
+    {
+        return gpu.Host1x().GetSyncpointManager().GetGuestSyncpointValue(*syncpoint);
+    }
+    if (memory_manager.IsMemoryDirty(address, sizeof(uint32_t), VideoCommon::CacheType::BufferCache))
+    {
+        memory_manager.FlushRegion(address, sizeof(uint32_t), VideoCommon::CacheType::BufferCache);
+    }
+    return memory_manager.Read<uint32_t>(address);
+}
+
+// Reading on past an unmet acquire would run commands the CPU has not written yet
+void Puller::SuspendOnAcquire(GPUVAddr address, uint32_t value, uint32_t operation)
+{
+    rasterizer->OnGuestSynchronization();
+    const PendingAcquire acquire{address, value, static_cast<GpuSemaphoreOperation>(operation), std::chrono::steady_clock::now(), false};
+    if (!IsAcquireMet(acquire))
+    {
+        // The releaser can wait for work of this channel that is not submitted yet. The channels
+        // are polled, so there is no need to wait for that work here.
+        rasterizer->ReleaseFences(false);
+        pending_acquire = acquire;
+        return;
+    }
+    rasterizer->InvalidateGPUCache();
+}
+
+bool Puller::IsAcquireMet(const PendingAcquire & acquire) const
+{
+    return acquire.Matches(ReadSemaphoreWord(acquire.address));
+}
+
+bool Puller::CanResumeAcquire()
+{
+    if (!pending_acquire || IsAcquireMet(*pending_acquire))
+    {
+        return true;
+    }
+    if (!pending_acquire->reported && std::chrono::steady_clock::now() - pending_acquire->since > std::chrono::seconds{2})
+    {
+        pending_acquire->reported = true;
+        LOG_WARNING(HW_GPU, "Channel {} has waited 2 s on semaphore {:#x} (operation {}, value {:#x}, now {:#x})",
+                    channel_state.bind_id, pending_acquire->address, pending_acquire->operation, pending_acquire->value, ReadSemaphoreWord(pending_acquire->address));
+    }
+    return false;
+}
+
+bool Puller::ResumeAcquire()
+{
+    if (!CanResumeAcquire())
+    {
+        return false;
+    }
+    if (pending_acquire)
+    {
+        pending_acquire.reset();
+        // CPU writes wait for a harvest: the commands after the acquire must see the ones made before the release
+        rasterizer->OnGuestSynchronization();
+        rasterizer->InvalidateGPUCache();
+    }
+    return true;
+}
+
+void Puller::ReleaseAmpereSemaphore(GPUVAddr address, uint32_t payload, bool has_timestamp)
+{
+    const auto flags = has_timestamp ? VideoCommon::QueryPropertiesFlags::HasTimeout : VideoCommon::QueryPropertiesFlags::IsAFence;
+    rasterizer->Query({address, VideoCommon::QueryType::Payload, flags, payload, 0});
+}
+
+// SEM_EXECUTE, on the semaphore named by the SEM_ADDR and SEM_PAYLOAD methods before it
+void Puller::ProcessAmpereSemaphoreExecute(uint32_t argument)
+{
+    constexpr uint32_t SEM_ADDR_LO = 0x17;
+    constexpr uint32_t SEM_ADDR_HI = 0x18;
+    constexpr uint32_t SEM_PAYLOAD_LO = 0x19;
+    enum class Operation : uint32_t
+    {
+        Acquire = 0,
+        Release = 1,
+        AcquireStrictGequal = 2,
+        AcquireCircularGequal = 3,
+        AcquireAnd = 4,
+        AcquireNor = 5,
+    };
+
+    const GPUVAddr address = (GPUVAddr{regs.reg_array[SEM_ADDR_HI] & 0x1FFFFFF} << 32) | (regs.reg_array[SEM_ADDR_LO] & ~3U);
+    const uint32_t payload = regs.reg_array[SEM_PAYLOAD_LO];
+    switch (const Operation operation = static_cast<Operation>(argument & 7))
+    {
+    case Operation::Release:
+        rasterizer->Query({address, VideoCommon::QueryType::Payload, VideoCommon::QueryPropertiesFlags::IsAFence, payload, 0});
+        break;
+    case Operation::Acquire:
+        SuspendOnAcquire(address, payload, static_cast<uint32_t>(GpuSemaphoreOperation::AcquireEqual));
+        break;
+    case Operation::AcquireStrictGequal:
+    case Operation::AcquireCircularGequal:
+        SuspendOnAcquire(address, payload, static_cast<uint32_t>(GpuSemaphoreOperation::AcquireGequal));
+        break;
+    case Operation::AcquireAnd:
+        SuspendOnAcquire(address, payload, static_cast<uint32_t>(GpuSemaphoreOperation::AcquireMask));
+        break;
+    default:
+        LOG_ERROR(HW_GPU, "Unimplemented SEM_EXECUTE operation {}", operation);
+        break;
+    }
+}
+
 /// Calls a GPU puller method.
 void Puller::CallPullerMethod(const MethodCall& method_call) {
     regs.reg_array[method_call.method] = method_call.argument;
@@ -207,26 +371,30 @@ void Puller::CallPullerMethod(const MethodCall& method_call) {
         ProcessSemaphoreTriggerMethod();
         break;
     }
-    case BufferMethods::MemOpA: {
-        LOG_ERROR(HW_GPU, "Memory Operation A");
+    case BufferMethods::MemOpA:
+    case BufferMethods::MemOpC:
+    case BufferMethods::MemOpD:
+        // Barriers and TLB maintenance, which Switch 2 games push with every submission
+        LOG_TRACE(HW_GPU, "Memory operation {:X}", method);
         break;
-    }
     case BufferMethods::MemOpB: {
         // Implement this better.
         rasterizer->InvalidateGPUCache();
         break;
     }
-    case BufferMethods::MemOpC:
-    case BufferMethods::MemOpD: {
-        LOG_ERROR(HW_GPU, "Memory Operation C,D");
-        break;
-    }
     case BufferMethods::SemaphoreAcquire: {
-        ProcessSemaphoreAcquire();
+        // SEM_PAYLOAD_HI on Ampere
+        if (!Tegra::IsSwitch2Gpu()) {
+            ProcessSemaphoreAcquire();
+        }
         break;
     }
     case BufferMethods::SemaphoreRelease: {
-        ProcessSemaphoreRelease();
+        if (Tegra::IsSwitch2Gpu()) {
+            ProcessAmpereSemaphoreExecute(method_call.argument);
+        } else {
+            ProcessSemaphoreRelease();
+        }
         break;
     }
     case BufferMethods::Yield: {

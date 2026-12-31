@@ -5,6 +5,7 @@
 #include "common/asserts.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"
+#include "yuzu_video_core/engines/ampere_context.h"
 #include "yuzu_video_core/engines/fermi_2d.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/kepler_memory.h"
@@ -14,10 +15,13 @@
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/memory_manager.h"
+#include "yuzu_video_core/switch2.h"
 
 namespace Tegra::Control {
 
 ChannelState::ChannelState(int32_t bind_id_) : bind_id{bind_id_}, initialized{} {}
+
+ChannelState::~ChannelState() = default;
 
 void ChannelState::Init(GPU& gpu, uint64_t program_id_, bool signal_fences_at_decode) {
     ASSERT(memory_manager);
@@ -34,6 +38,15 @@ void ChannelState::Init(GPU& gpu, uint64_t program_id_, bool signal_fences_at_de
     kepler_compute = std::make_unique<Engines::KeplerCompute>(*memory_manager);
     maxwell_dma = std::make_unique<Engines::MaxwellDMA>(*memory_manager);
     kepler_memory = std::make_unique<Engines::KeplerMemory>(*memory_manager);
+    if (IsSwitch2Gpu())
+    {
+        ampere = std::make_unique<AmpereChannel>(gpu.Ampere());
+        maxwell_3d->SetAmpereChannel(ampere.get());
+        kepler_compute->SetAmpereChannel(ampere.get());
+        // The driver uploads through this subchannel without binding a class to it
+        constexpr uint32_t INLINE_TO_MEMORY_SUBCHANNEL = 2;
+        dma_pusher->BindSubchannel(kepler_memory.get(), INLINE_TO_MEMORY_SUBCHANNEL, Engines::EngineTypes::KeplerMemory);
+    }
     initialized = true;
 }
 

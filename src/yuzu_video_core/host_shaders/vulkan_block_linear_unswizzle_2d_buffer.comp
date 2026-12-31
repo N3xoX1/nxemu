@@ -24,6 +24,7 @@ layout(push_constant) uniform PushConstants {
     uint x_shift;
     uint block_height;
     uint block_height_mask;
+    uint native_tiling;
 };
 
 const uint GOB_SIZE_X_SHIFT = 6;
@@ -37,7 +38,10 @@ uint SwizzleTable(uint pos) {
     );
     const uint i = pos >> 4;
     const uint h = (table[i / 4] >> ((i % 4) * 8)) & 0xff;
-    return (h << 4) | (pos & 0xf);
+    const uint swizzle = (h << 4) | (pos & 0xf);
+    // Switch 2 swaps bits 5 and 6 of the offset inside a GOB
+    const uint difference = ((swizzle >> 5) ^ (swizzle >> 6)) & native_tiling;
+    return swizzle ^ (difference * 0x60);
 }
 
 void main() {

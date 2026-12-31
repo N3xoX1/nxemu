@@ -25,14 +25,19 @@ void KeplerMemory::BindRasterizer(VideoCore::RasterizerInterface* rasterizer_) {
 
 void KeplerMemory::ConsumeSinkImpl() {
     for (auto [method, value] : method_sink) {
-        regs.reg_array[method] = value;
+        if (method < Regs::NUM_REGS) {
+            regs.reg_array[method] = value;
+        }
     }
     method_sink.clear();
 }
 
 void KeplerMemory::CallMethod(uint32_t method, uint32_t method_argument, bool) {
-    ASSERT_MSG(method < Regs::NUM_REGS,
-               "Invalid KeplerMemory register, increase the size of the Regs structure");
+    if (method >= Regs::NUM_REGS) {
+        // The Ampere classes Switch 2 binds have more registers than the engine they run on
+        LOG_DEBUG(HW_GPU, "Ignoring KeplerMemory method {:#x}", method);
+        return;
+    }
 
     regs.reg_array[method] = method_argument;
 

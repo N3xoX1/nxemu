@@ -34,6 +34,7 @@
 #include "yuzu_video_core/engines/kepler_memory.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
+#include "yuzu_video_core/engines/ampere_context.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/gpu_thread.h"
 #include "yuzu_video_core/host1x/host1x.h"
@@ -773,6 +774,7 @@ struct GPU::Impl :
     const bool is_async;
     std::optional<bool> signal_fences_at_decode;
 
+    AmpereContext ampere;
     std::unique_ptr<Tegra::Control::Scheduler> scheduler;
     std::unordered_map<int32_t, std::shared_ptr<Tegra::Control::ChannelState>> channels;
     Tegra::Control::ChannelState * current_channel;
@@ -1039,6 +1041,10 @@ ExecutionLock GPU::LockExecution() {
 
 VideoCommon::GPUThread::BackQueue& GPU::BackQueue() {
     return impl->gpu_thread.Back();
+}
+
+AmpereContext& GPU::Ampere() {
+    return impl->ampere;
 }
 
 void GPU::PushGPUEntries(int32_t channel, Tegra::CommandList && entries)

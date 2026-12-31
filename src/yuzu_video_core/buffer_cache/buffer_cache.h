@@ -2534,7 +2534,7 @@ void BufferCache<P>::UpdateVertexBuffer(uint32_t index) {
         // A stream enabled at address 0 is no buffer either way
         const Maxwell::VertexStream& array = maxwell3d->regs.vertex_streams[index];
         const GPUVAddr reg_begin = array.Address();
-        const GPUVAddr reg_end = maxwell3d->regs.vertex_stream_limits[index].Address() + 1;
+        const GPUVAddr reg_end = reg_begin + maxwell3d->VertexStreamSize(index);
         const bool reg_enabled = array.enable != 0;
         if (range.stride != array.stride ||
             (range.address != 0 && (!reg_enabled || range.address != reg_begin ||

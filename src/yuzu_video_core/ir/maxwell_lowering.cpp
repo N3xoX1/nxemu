@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "yuzu_video_core/texture_cache/samples_helper.h"
+#include "yuzu_video_core/switch2.h"
 #include "yuzu_video_core/textures/decoders.h"
 
 namespace VideoCommon::IR {
@@ -455,8 +456,7 @@ std::uint32_t LowerParts(const MaxwellRegs& regs, std::uint32_t parts,
         VertexBuffersBlock::Buffer buffer{0, 0, stream.stride, 0};
         if (stream.IsEnabled()) {
             buffer.address = stream.Address();
-            // The limit register is the last valid byte
-            buffer.size = regs.vertex_stream_limits[i].Address() + 1 - buffer.address;
+            buffer.size = regs.VertexStreamSize(i, Tegra::IsSwitch2Gpu());
         }
         found.AddBuffer(i, block.buffers[i], buffer);
         block.buffers[i] = buffer;
@@ -671,7 +671,7 @@ void Lower(const MaxwellRegs& regs, TransformFeedbackBlock& block) {
     std::memcpy(&block.outputs, &regs.stream_out_layout, sizeof(block.outputs));
 }
 
-std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses() {
+std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses(bool is_ampere) {
     std::array<RegisterUse, MaxwellRegs::NUM_REGS> table{};
     const auto mark = [&table](std::size_t first, std::size_t bytes, BlockKind kind) {
         for (std::size_t i = first; i < first + (bytes + 3) / 4; ++i) {
@@ -723,6 +723,11 @@ std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses() {
     mark_parts(IR_FIELD(vertex_stream_limits));
     mark_parts(IR_FIELD(vertex_attrib_format));
     mark_parts(IR_FIELD(vertex_stream_instances));
+    if (is_ampere) {
+        constexpr std::size_t size_bytes = MaxwellRegs::NumVertexArrays * sizeof(std::uint64_t);
+        mark(Tegra::Engines::AMPERE_VERTEX_STREAM_SIZES, size_bytes, BlockKind::VertexBuffers);
+        mark_parts(Tegra::Engines::AMPERE_VERTEX_STREAM_SIZES, size_bytes);
+    }
 
     mark(IR_FIELD(program_region), BlockKind::Programs);
     mark(IR_FIELD(pipelines), BlockKind::Programs);

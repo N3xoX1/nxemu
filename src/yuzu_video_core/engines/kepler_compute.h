@@ -11,6 +11,7 @@
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
+#include "yuzu_video_core/engines/ampere_qmd.h"
 #include "yuzu_video_core/engines/engine_interface.h"
 #include "yuzu_video_core/engines/engine_upload.h"
 #include "yuzu_video_core/ir/compute_command.h"
@@ -22,6 +23,8 @@ class System;
 
 namespace Tegra {
 class MemoryManager;
+struct AmpereChannel;
+class TuringMacroEngine;
 }
 
 namespace VideoCore {
@@ -235,11 +238,25 @@ public:
     void CallMultiMethod(uint32_t method, const uint32_t* base_start, uint32_t amount,
                          uint32_t methods_pending) override;
 
+    /// Switch 2 channels run Turing macros and launch QMDs of a newer version.
+    void SetAmpereChannel(AmpereChannel* channel);
+
 private:
     VideoCommon::IR::ComputeCommand dispatch{};
     void ProcessLaunch(std::optional<GPUVAddr> indirect);
 
     void ConsumeSinkImpl() override;
+
+    /// Returns false when the method is the same as in the older compute class
+    bool CallAmpereMethod(uint32_t method, uint32_t argument, bool is_last_call);
+    void CallAmpereMacro(uint32_t method, uint32_t argument, bool is_last_call);
+    TuringMacroEngine& ComputeMacros();
+    void LaunchInlineQmd();
+    void SignalQmd(GPUVAddr address, uint32_t argument);
+    bool DispatchQmd(const QmdScheduler::Descriptor& qmd);
+    void ReleaseQmdSemaphore(GPUVAddr address, uint32_t payload, uint32_t flags);
+    void ReleaseReportSemaphore(uint32_t control);
+    void CombineSemaphore(GPUVAddr address, uint32_t payload, uint32_t operation, bool is_signed);
 
     /// Retrieves information about a specific TIC entry from the TIC buffer.
     Texture::TICEntry GetTICEntry(uint32_t tic_index) const;
@@ -260,6 +277,16 @@ private:
         bool was_dirty;
     };
     std::vector<UploadInfo> uploads;
+    static constexpr size_t NUM_AMPERE_REGS = 0xE00;
+
+    AmpereChannel* ampere{};
+    std::array<uint32_t, NUM_AMPERE_REGS> ampere_regs{};
+    /// Macro being fed parameters, 0 if none
+    uint32_t ampere_macro{};
+    std::vector<uint32_t> macro_parameters;
+    uint32_t macro_bind_index{};
+    /// The compute engine runs the 3D engine's macros until it gets its own
+    bool has_compute_macros{};
 };
 
 #define ASSERT_REG_POSITION(field_name, position)                                                  \

@@ -116,13 +116,19 @@ void MaxwellDMA::BindRasterizer(VideoCore::RasterizerInterface* rasterizer_) {
 
 void MaxwellDMA::ConsumeSinkImpl() {
     for (auto [method, value] : method_sink) {
-        regs.reg_array[method] = value;
+        if (method < NUM_REGS) {
+            regs.reg_array[method] = value;
+        }
     }
     method_sink.clear();
 }
 
 void MaxwellDMA::CallMethod(uint32_t method, uint32_t method_argument, bool is_last_call) {
-    ASSERT_MSG(method < NUM_REGS, "Invalid MaxwellDMA register");
+    if (method >= NUM_REGS) {
+        // The Ampere classes Switch 2 binds have more registers than the engine they run on
+        LOG_DEBUG(HW_GPU, "Ignoring MaxwellDMA method {:#x}", method);
+        return;
+    }
 
     regs.reg_array[method] = method_argument;
 

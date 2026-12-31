@@ -136,6 +136,7 @@ struct VideoFramebufferConfig
     uint32_t blending;
     // Requested guest cadence in host time; zero means unlocked or unknown.
     uint32_t frameIntervalNs = 0;
+    uint32_t blockHeightLog2 = 4;
 };
 
 struct VideoNvFence
@@ -322,7 +323,11 @@ nxinterface IVideo
     virtual void SyncpointRegisterCompletionAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) = 0;
     virtual bool IsSyncpointCompleted(uint32_t fence_id, uint32_t target_value) = 0;
     // Runs once the GPU thread has recorded the work up to target_value, which the host GPU may still be running
-    virtual void SyncpointRegisterGuestAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) = 0;
+    virtual uint32_t SyncpointRegisterGuestAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) = 0;
+    virtual void DeregisterGuestAction(uint32_t syncpoint_id, uint32_t handle) = 0;
+    virtual uint32_t GuestSyncpointValue(uint32_t id) = 0;
+    // Switch 2: the page at gpu_address reads as the value of each syncpoint. Returns their count
+    virtual uint32_t SetSyncpointPage(uint64_t gpu_address) = 0;
 };
 
 EXPORT IVideo * CALL CreateVideo(IRenderWindow & renderWindow, ISystemModules & modules);

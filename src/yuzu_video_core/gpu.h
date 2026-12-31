@@ -36,6 +36,7 @@ class ShaderNotify;
 
 namespace Tegra {
 class DmaPusher;
+struct AmpereContext;
 struct CommandList;
 
 // TODO: Implement the commented ones
@@ -333,6 +334,9 @@ public:
 
     /// Work queue from the decode thread to the GPU thread
     VideoCommon::GPUThread::BackQueue& BackQueue();
+
+    /// Macro code and compute scheduling state that the channels of a Switch 2 process share
+    AmpereContext& Ampere();
 
     /// Register a host thread as an auxiliary thread.
     void RegisterHostThread();

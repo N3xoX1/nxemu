@@ -13,6 +13,7 @@
 #include <cstdint>
 #include "common/div_ceil.h"
 #include "yuzu_video_core/gpu.h"
+#include "yuzu_video_core/switch2.h"
 #include "yuzu_video_core/textures/decoders.h"
 #include "yuzu_video_core/textures/unswizzle_workers.h"
 
@@ -21,6 +22,15 @@ namespace {
 // Waking the helpers costs tens of microseconds
 constexpr uint64_t MIN_PARALLEL_UNSWIZZLE_SIZE = 512 * 1024;
 constexpr uint32_t UNSWIZZLE_PART_SIZE = 128 * 1024;
+
+/// Switch 2 swaps bits 5 and 6 of the offset inside a GOB
+constexpr uint32_t NativeGobOffset(uint32_t offset, bool native_tiling) {
+    if (!native_tiling) {
+        return offset;
+    }
+    const uint32_t difference = ((offset >> 5) ^ (offset >> 6)) & 1;
+    return offset ^ (difference << 5) ^ (difference << 6);
+}
 
 template <uint32_t mask>
 constexpr uint32_t pdep(uint32_t value) {
@@ -47,6 +57,7 @@ void SwizzleImpl(std::span<uint8_t> output, std::span<const uint8_t> input, uint
     // doesn't expose it.
     static constexpr uint32_t origin_x = 0;
     static constexpr uint32_t origin_y = 0;
+    const bool native_tiling = IsSwitch2Gpu();
     static constexpr uint32_t origin_z = 0;
 
     // We can configure here a custom pitch
@@ -83,10 +94,9 @@ void SwizzleImpl(std::span<uint8_t> output, std::span<const uint8_t> input, uint
                             const uint32_t swizzled = base + row * 16;
                             const uint32_t unswizzled = linear + row * pitch;
                             const auto copy_sector = [&](uint32_t tiled_offset, uint32_t linear_offset) {
-                                uint8_t* const dst = &output[TO_LINEAR ? swizzled + tiled_offset
-                                                                  : unswizzled + linear_offset];
-                                const uint8_t* const src = &input[TO_LINEAR ? unswizzled + linear_offset
-                                                                       : swizzled + tiled_offset];
+                                const uint32_t tiled = NativeGobOffset(swizzled + tiled_offset, native_tiling);
+                                uint8_t* const dst = &output[TO_LINEAR ? tiled : unswizzled + linear_offset];
+                                const uint8_t* const src = &input[TO_LINEAR ? unswizzled + linear_offset : tiled];
                                 std::memcpy(dst, src, 16);
                             };
                             copy_sector(0, 0);
@@ -120,7 +130,7 @@ void SwizzleImpl(std::span<uint8_t> output, std::span<const uint8_t> input, uint
                 const uint32_t offset_x = (x >> GOB_SIZE_X_SHIFT) << x_shift;
 
                 const uint32_t base_swizzled_offset = offset_z + offset_y + offset_x;
-                const uint32_t swizzled_offset = base_swizzled_offset + (swizzled_x | swizzled_y);
+                const uint32_t swizzled_offset = NativeGobOffset(base_swizzled_offset + (swizzled_x | swizzled_y), native_tiling);
 
                 const uint32_t unswizzled_offset =
                     slice * pitch * height + line * pitch + column * BYTES_PER_PIXEL;
@@ -145,6 +155,7 @@ void SwizzleSubrectImpl(std::span<uint8_t> output, std::span<const uint8_t> inpu
     // We can configure here a custom pitch
     // As it's not exposed 'width * BYTES_PER_PIXEL' will be the expected pitch.
     const uint32_t pitch = pitch_linear;
+    const bool native_tiling = IsSwitch2Gpu();
     const uint32_t stride = Common::AlignUpLog2(width * BYTES_PER_PIXEL, GOB_SIZE_X_SHIFT);
 
     const uint32_t gobs_in_x = Common::DivCeilLog2(stride, GOB_SIZE_X_SHIFT);
@@ -179,7 +190,7 @@ void SwizzleSubrectImpl(std::span<uint8_t> output, std::span<const uint8_t> inpu
                 const uint32_t offset_x = (x >> GOB_SIZE_X_SHIFT) << x_shift;
 
                 const uint32_t base_swizzled_offset = offset_z + offset_y + offset_x;
-                const uint32_t swizzled_offset = base_swizzled_offset + (swizzled_x | swizzled_y);
+                const uint32_t swizzled_offset = NativeGobOffset(base_swizzled_offset + (swizzled_x | swizzled_y), native_tiling);
 
                 const uint32_t unswizzled_offset =
                     slice * pitch * height + line * pitch + column * BYTES_PER_PIXEL;

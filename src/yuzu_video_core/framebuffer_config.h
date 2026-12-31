@@ -25,6 +25,7 @@ struct FramebufferConfig {
     Common::Rectangle<int> crop_rect{};
     BlendMode blending{};
     uint32_t frame_interval_ns{};
+    uint32_t block_height_log2{4};
 };
 
 Common::Rectangle<float> NormalizeCrop(const FramebufferConfig& framebuffer, uint32_t texture_width,

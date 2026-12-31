@@ -4,7 +4,9 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
+#include <optional>
 #include <vector>
 #include "common/bit_field.h"
 #include "yuzu_common/common_funcs.h"
@@ -31,6 +33,9 @@ enum class EngineID {
     KEPLER_COMPUTE_B = 0xB1C0,
     KEPLER_INLINE_TO_MEMORY_B = 0xA140,
     MAXWELL_DMA_COPY_A = 0xB0B5,
+    AMPERE_B = 0xC797,
+    AMPERE_COMPUTE_B = 0xC7C0,
+    AMPERE_DMA_COPY_B = 0xC7B5,
 };
 
 namespace Control {
@@ -76,6 +81,14 @@ public:
     explicit Puller(GPU& gpu_, MemoryManager& memory_manager_, DmaPusher& dma_pusher,
                     Control::ChannelState& channel_state);
     ~Puller();
+
+    /// True while a Switch 2 channel waits on a semaphore the CPU or another channel releases
+    [[nodiscard]] bool HasPendingAcquire() const {
+        return pending_acquire.has_value();
+    }
+    [[nodiscard]] bool CanResumeAcquire();
+    /// Clears the pending acquire once it is met, false while the channel has to keep waiting
+    [[nodiscard]] bool ResumeAcquire();
 
     void CallMethod(const MethodCall& method_call);
 
@@ -147,6 +160,10 @@ private:
     void ProcessSemaphoreAcquire();
     void ProcessSemaphoreRelease();
     void ProcessSemaphoreTriggerMethod();
+    void ProcessAmpereSemaphoreExecute(uint32_t argument);
+    void ReleaseAmpereSemaphore(GPUVAddr address, uint32_t payload, bool has_timestamp);
+    void SuspendOnAcquire(GPUVAddr address, uint32_t value, uint32_t operation);
+    [[nodiscard]] uint32_t ReadSemaphoreWord(GPUVAddr address) const;
     [[nodiscard]] bool ExecuteMethodOnEngine(uint32_t method);
 
     /// Mapping of command subchannels to their bound engine ids
@@ -158,6 +175,19 @@ private:
         AcquireGequal = 0x4,
         AcquireMask = 0x8,
     };
+
+    struct PendingAcquire {
+        GPUVAddr address;
+        uint32_t value;
+        GpuSemaphoreOperation operation;
+        std::chrono::steady_clock::time_point since;
+        bool reported;
+
+        [[nodiscard]] bool Matches(uint32_t word) const;
+    };
+    std::optional<PendingAcquire> pending_acquire;
+
+    [[nodiscard]] bool IsAcquireMet(const PendingAcquire& acquire) const;
 
 #define ASSERT_REG_POSITION(field_name, position)                                                  \
     static_assert(offsetof(Regs, field_name) == position * 4,                                      \

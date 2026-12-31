@@ -22,6 +22,7 @@
 #include "yuzu_video_core/host_shaders/resolve_conditional_render_comp_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_quad_indexed_comp_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_block_linear_unswizzle_2d_buffer_comp_spv.h"
+#include "yuzu_video_core/switch2.h"
 #include "yuzu_video_core/host_shaders/vulkan_readback_delta_comp_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_tracked_readback_comp_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_uint8_comp_spv.h"
@@ -242,6 +243,7 @@ struct AstcPushConstants {
     uint32_t block_height;
     uint32_t block_height_mask;
     uint32_t is_srgb;
+    uint32_t native_tiling;
 };
 
 struct QueriesPrefixScanPushConstants {
@@ -790,6 +792,7 @@ struct BlockLinearUnswizzle2DBufferPushConstants {
     uint32_t x_shift;
     uint32_t block_height;
     uint32_t block_height_mask;
+    uint32_t native_tiling;
 };
 static_assert(sizeof(BlockLinearUnswizzle2DBufferPushConstants) <= 128);
 
@@ -877,6 +880,7 @@ BlockLinearUnswizzle2DBufferPass::Unswizzle(Image& image, VkBuffer src_buffer,
             .x_shift = params.x_shift,
             .block_height = params.block_height,
             .block_height_mask = params.block_height_mask,
+            .native_tiling = Tegra::IsSwitch2Gpu() ? 1U : 0U,
         };
         scheduler.Record([this, descriptor_data, push, layers](vk::CommandBuffer cmdbuf) {
             const VkDescriptorSet set = descriptor_allocator.Commit();
@@ -971,6 +975,7 @@ void ASTCDecoderPass::Assemble(Image& image, const StagingBufferRef& map,
                 .block_height = params.block_height,
                 .block_height_mask = params.block_height_mask,
                 .is_srgb = is_srgb,
+                .native_tiling = Tegra::IsSwitch2Gpu() ? 1U : 0U,
             };
             const VkDescriptorSet set = descriptor_allocator.Commit();
             device.GetLogical().UpdateDescriptorSet(set, *descriptor_template, descriptor_data);

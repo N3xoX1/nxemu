@@ -19,6 +19,7 @@ UNIFORM(4) uint x_shift;
 UNIFORM(5) uint block_height;
 UNIFORM(6) uint block_height_mask;
 UNIFORM(7) uint is_srgb;
+UNIFORM(8) uint native_tiling;
 END_PUSH_CONSTANTS
 
 struct EncodingData {
@@ -1206,8 +1207,11 @@ void DecompressBlock(ivec3 coord) {
 uint SwizzleOffset(uvec2 pos) {
     const uint x = pos.x;
     const uint y = pos.y;
-    return ((x % 64) / 32) * 256 + ((y % 8) / 2) * 64 +
+    const uint swizzle = ((x % 64) / 32) * 256 + ((y % 8) / 2) * 64 +
             ((x % 32) / 16) * 32 + (y % 2) * 16 + (x % 16);
+    // Switch 2 swaps bits 5 and 6 of the offset inside a GOB
+    const uint difference = ((swizzle >> 5) ^ (swizzle >> 6)) & native_tiling;
+    return swizzle ^ (difference * 0x60);
 }
 
 void main() {

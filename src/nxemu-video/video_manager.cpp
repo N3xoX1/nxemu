@@ -23,6 +23,7 @@
 #include "yuzu_video_core/rasterizer_interface.h"
 #include <nxemu-core/settings/identifiers.h>
 #include "yuzu_video_core/shader_notify.h"
+#include "yuzu_video_core/switch2.h"
 #include "yuzu_video_core/textures/decoders.h"
 #include "common/polyfill_thread.h"
 #include "nxemu-video/video_settings.h"
@@ -258,6 +259,8 @@ struct VideoManager::Impl
         m_emuWindow = nullptr;
         m_emuWindow = std::make_unique<RenderWindow>(m_window);
         m_emuWindow->UpdateCurrentFramebufferLayout(layout.width, layout.height);
+        Tegra::syncpoint_page = 0;
+        Tegra::switch2_gpu = Tegra::IsSwitch2ProgramId(m_modules.OperatingSystem().GetProgramId());
         m_gpuCore = VideoCore::CreateGPU(m_modules, *(m_emuWindow.get()), *m_host1x, EnsureDisplay());
         if (!m_gpuCore)
         {
@@ -602,6 +605,7 @@ void VideoManager::RequestComposite(VideoFramebufferConfig * layers, uint32_t la
             .crop_rect = Common::Rectangle<int>{layers[i].cropLeft, layers[i].cropTop, layers[i].cropRight, layers[i].cropBottom },
             .blending = (Tegra::BlendMode)layers[i].blending,
             .frame_interval_ns = layers[i].frameIntervalNs,
+            .block_height_log2 = layers[i].blockHeightLog2,
         });
     }
     for (uint32_t i = 0; i < fenceCount; i++)
@@ -966,11 +970,27 @@ bool VideoManager::IsSyncpointCompleted(uint32_t fence_id, uint32_t target_value
     return impl->m_host1x->GetSyncpointManager().IsCompleted(fence_id, target_value);
 }
 
-void VideoManager::SyncpointRegisterGuestAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData)
+uint32_t VideoManager::SyncpointRegisterGuestAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData)
 {
-    impl->m_host1x->GetSyncpointManager().RegisterGuestAction(fence_id, target_value, [operation, userData, slot]() {
+    return impl->m_host1x->GetSyncpointManager().RegisterGuestAction(fence_id, target_value, [operation, userData, slot]() {
         operation(slot, userData);
     });
+}
+
+void VideoManager::DeregisterGuestAction(uint32_t syncpoint_id, uint32_t handle)
+{
+    impl->m_host1x->GetSyncpointManager().DeregisterGuestAction(syncpoint_id, handle);
+}
+
+uint32_t VideoManager::GuestSyncpointValue(uint32_t id)
+{
+    return impl->m_host1x->GetSyncpointManager().GetGuestSyncpointValue(id);
+}
+
+uint32_t VideoManager::SetSyncpointPage(uint64_t gpu_address)
+{
+    Tegra::syncpoint_page = gpu_address;
+    return Tegra::SYNCPOINT_PAGE_ENTRIES;
 }
 
 bool VideoManager::WaitHost(uint32_t syncpoint_id, uint32_t expected_value, std::stop_token stop)

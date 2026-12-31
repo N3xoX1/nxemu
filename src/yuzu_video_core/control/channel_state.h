@@ -33,10 +33,13 @@ class KeplerMemory;
 class MemoryManager;
 class DmaPusher;
 
+struct AmpereChannel;
+
 namespace Control {
 
 struct ChannelState {
     explicit ChannelState(int32_t bind_id);
+    ~ChannelState();
     ChannelState(const ChannelState& state) = delete;
     ChannelState& operator=(const ChannelState&) = delete;
     ChannelState(ChannelState&& other) noexcept = default;
@@ -62,6 +65,9 @@ struct ChannelState {
     std::shared_ptr<MemoryManager> memory_manager;
 
     std::unique_ptr<DmaPusher> dma_pusher;
+
+    /// Set on the channels of Switch 2 processes
+    std::unique_ptr<AmpereChannel> ampere;
 
     bool initialized{};
 };
