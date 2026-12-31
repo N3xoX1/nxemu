@@ -35,8 +35,28 @@ void SpinLock::lock()
 {
     while (lck.test_and_set(std::memory_order_acquire))
     {
-        ThreadPause();
+        // Poll shared cache lines without acquiring exclusive ownership on every retry.
+        do
+        {
+            ThreadPause();
+        } while (lck.test(std::memory_order_relaxed));
     }
+}
+
+bool SpinLock::lock_or_cancel(const std::atomic<bool> & cancel)
+{
+    while (lck.test_and_set(std::memory_order_acquire))
+    {
+        do
+        {
+            if (cancel.load(std::memory_order_seq_cst))
+            {
+                return false;
+            }
+            ThreadPause();
+        } while (lck.test(std::memory_order_relaxed));
+    }
+    return true;
 }
 
 void SpinLock::unlock()

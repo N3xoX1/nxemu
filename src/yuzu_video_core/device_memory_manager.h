@@ -68,6 +68,16 @@ public:
     // it installs, including heap mappings that do not request pretracking.
     void TrackContinuity(DAddr, uint64_t, size_t, Asid) {}
 
+    [[nodiscard]] uint64_t GuestAddress(DAddr address) const {
+        if (address >= device_as_size) {
+            return 0;
+        }
+        const std::atomic_ref<uint64_t> backing{
+            const_cast<uint64_t&>(cpu_backing_address[address >> DEVICE_PAGEBITS])};
+        const uint64_t page = backing.load(std::memory_order_relaxed) & guest_mask;
+        return page == 0 ? 0 : page + (address & DEVICE_PAGEMASK);
+    }
+
     // Write / Read
     template <typename T>
     T* GetPointer(DAddr address);
@@ -509,7 +519,13 @@ private:
     }
 
     void InsertCPUBacking(size_t page_index, uint64_t address, Asid asid) {
-        cpu_backing_address[page_index] = address | (asid.id << asid_start_bit);
+        SetCPUBacking(page_index, address | (asid.id << asid_start_bit));
+    }
+
+    // GuestAddress reads it without mapping_guard
+    void SetCPUBacking(size_t page_index, uint64_t content) {
+        std::atomic_ref<uint64_t>{cpu_backing_address[page_index]}.store(content,
+                                                                         std::memory_order_relaxed);
     }
 
     Common::VirtualBuffer<uint64_t> cpu_backing_address;

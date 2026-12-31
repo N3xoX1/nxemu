@@ -60,10 +60,10 @@ void KScheduler::RequestScheduleOnInterrupt()
     }
 }
 
-void KScheduler::DisableScheduling(KernelCore & kernel)
+void KScheduler::DisableScheduling(KThread & current)
 {
-    ASSERT(GetCurrentThread(kernel).GetDisableDispatchCount() >= 0);
-    GetCurrentThread(kernel).DisableDispatch();
+    ASSERT(current.GetDisableDispatchCount() >= 0);
+    current.DisableDispatch();
 }
 
 void KScheduler::EnableScheduling(KernelCore & kernel, uint64_t cores_needing_scheduling)
@@ -536,17 +536,11 @@ void KScheduler::ScheduleImplFiber()
             highest_priority_thread = m_idle_thread;
         }
 
-        // We want to try to lock the highest priority thread's context.
-        // Try to take it.
-        while (!highest_priority_thread->m_context_guard.try_lock())
+        // A terminated context may stay locked forever. Always observe rescheduling
+        // while waiting for another core to finish unloading this context.
+        if (!highest_priority_thread->m_context_guard.lock_or_cancel(m_state.needs_scheduling))
         {
-            // The highest priority thread's context is already locked.
-            // Check if we need scheduling. If we don't, we can retry directly.
-            if (m_state.needs_scheduling.load(std::memory_order_seq_cst))
-            {
-                // If we do, another core is interfering, and we must start again.
-                goto retry;
-            }
+            goto retry;
         }
 
         // It's time to switch the thread.

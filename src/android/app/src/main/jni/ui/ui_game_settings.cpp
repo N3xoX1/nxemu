@@ -41,6 +41,7 @@ namespace
         {NXVideoSetting::SystemFastShaderMath, NXVideoSetting::GameFastShaderMath, true},
         {NXVideoSetting::SystemSkipConditionalRenderWait, NXVideoSetting::GameSkipConditionalRenderWait, true},
         {NXVideoSetting::SystemSkipUntrackedStoreReadback, NXVideoSetting::GameSkipUntrackedStoreReadback, true},
+        {NXVideoSetting::SystemCopyBackCpuReadTextures, NXVideoSetting::GameCopyBackCpuReadTextures, true},
         {NXVideoSetting::SystemBarrierFeedbackLoops, NXVideoSetting::GameBarrierFeedbackLoops, true},
     };
 

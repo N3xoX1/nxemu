@@ -55,6 +55,7 @@ public:
         bool exitOnError = false;
         bool noConfirmStop = false;
         bool headless = false;
+        std::filesystem::path gpuCapture;
     };
 
     MainWindow(UiWindow & window, EmulatorSession & session, GameLibrary & library, std::filesystem::path assetDir);
@@ -273,6 +274,9 @@ private:
     void ResetWindowSize(int width, int height);
     void MeasureGame();
     void UpdateStatusText();
+    void TriggerGpuCapture();
+    void UpdateGpuCapture();
+    void CaptureNotice(const std::string & text, uint64_t duration = 0);
     void UpdateMouseCursor();
     void SetText(const char * id, const std::string & text);
 
@@ -360,6 +364,10 @@ private:
     std::string m_pendingGame;
     int32_t m_pendingProgramIndex = 0;
     LaunchOptions m_launchOptions;
+    enum class CaptureState { Idle, Ready, Recording, Finished };
+    CaptureState m_captureState = CaptureState::Idle;
+    uint64_t m_captureNoticeUntil = 0;
+    uint64_t m_capturePollAt = 0;
     bool m_hadSessionError = false;
     bool m_launchReady = false;
     bool m_gameShown = false;

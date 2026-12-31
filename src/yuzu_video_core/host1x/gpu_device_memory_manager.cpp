@@ -408,7 +408,7 @@ void DeviceMemoryManager<Traits>::Map(DAddr address, uint64_t virtual_address, s
         if (ptr == nullptr) [[unlikely]]
         {
             compressed_physical_ptr[start_page_d + i] = 0;
-            cpu_backing_address[start_page_d + i] = 0;
+            SetCPUBacking(start_page_d + i, 0);
             UpdateContinuityBoundary(start_page_d + i);
             continue;
         }
@@ -479,7 +479,7 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
     {
         uint32_t phys_addr = compressed_physical_ptr[start_page_d + i];
         compressed_physical_ptr[start_page_d + i] = 0;
-        cpu_backing_address[start_page_d + i] = 0;
+        SetCPUBacking(start_page_d + i, 0);
         UpdateContinuityBoundary(start_page_d + i);
         if (phys_addr != 0) [[likely]]
         {

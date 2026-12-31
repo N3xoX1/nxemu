@@ -63,8 +63,12 @@ void CALL ModuleCleanup()
     g_notify = nullptr;
 }
 
-void CALL SystemReady(IFunctionHooks & /*functionHooks*/)
+void CALL SystemReady(IFunctionHooks & functionHooks)
 {
+    if (g_videoManager)
+    {
+        g_videoManager->SystemReady(functionHooks);
+    }
 }
 
 /*
