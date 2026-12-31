@@ -2681,10 +2681,28 @@ ImageViewId TextureCache<P>::VisitImageView(DescriptorTable<TICEntry> & table,
     if (is_new || image_view_id == CORRUPT_ID ||
         (revalidate_null && image_view_id == NULL_IMAGE_VIEW_ID))
     {
+        if (snapshot)
+        {
+            if (const uint64_t verdict = RetiredTableVerdict(); retired_descriptors_verdict != verdict)
+            {
+                retired_descriptors.clear();
+                retired_descriptors_verdict = verdict;
+            }
+            else if (retired_descriptors.contains(descriptor))
+            {
+                // Found retired already, and nothing that could end it changed since
+                image_view_id = CORRUPT_ID;
+                return NULL_IMAGE_VIEW_ID;
+            }
+        }
         visiting_runtime_table = snapshot != nullptr;
         visited_retired_image = false;
         image_view_id = FindImageView(descriptor);
         visiting_runtime_table = false;
+        if (snapshot && visited_retired_image && retired_descriptors_verdict == RetiredTableVerdict())
+        {
+            retired_descriptors.insert(descriptor);
+        }
         if (visited_retired_image)
         {
             // Look again on the next visit, the game may have drawn the image by then
@@ -4574,6 +4592,12 @@ bool TextureCache<P>::IsRetiredTableImage(const ImageInfo & info, GPUVAddr gpu_a
                                      is_overwritten |= True(image.flags & ImageFlagBits::GpuModified);
                                      return is_overwritten;
                                  });
+            if (is_overwritten)
+            {
+                // Images added or removed anywhere the check looked may end it
+                ForEachCPUPage(*cpu_addr, CalculateGuestSizeInBytes(info),
+                               [this](uint64_t page) { retired_table_pages.insert(page); });
+            }
         }
         if (is_overwritten)
         {
@@ -4581,7 +4605,31 @@ bool TextureCache<P>::IsRetiredTableImage(const ImageInfo & info, GPUVAddr gpu_a
         }
     }
     retired_table_images.erase(it);
+    ++retired_table_epoch;
     return false;
+}
+
+template <class P>
+void TextureCache<P>::TouchRetiredTablePages(const ImageBase & image)
+{
+    if (retired_table_pages.empty())
+    {
+        return;
+    }
+    if (True(image.flags & ImageFlagBits::Sparse))
+    {
+        ++retired_table_epoch;
+        return;
+    }
+    const uint64_t page_end = (image.cpu_addr + image.guest_size_bytes - 1) >> YUZU_PAGEBITS;
+    for (uint64_t page = image.cpu_addr >> YUZU_PAGEBITS; page <= page_end; ++page)
+    {
+        if (retired_table_pages.contains(page))
+        {
+            ++retired_table_epoch;
+            return;
+        }
+    }
 }
 
 template <class P>
@@ -6039,6 +6087,7 @@ void TextureCache<P>::RegisterImage(ImageId image_id)
     view_binding_signal.Raise();
     ++image_structure_epoch;
     ImageBase & image = slot_images[image_id];
+    TouchRetiredTablePages(image);
     ASSERT_MSG(False(image.flags & ImageFlagBits::Registered),
                "Trying to register an already registered image");
     image.flags |= ImageFlagBits::Registered;
@@ -6089,6 +6138,7 @@ void TextureCache<P>::UnregisterImage(ImageId image_id)
     view_binding_signal.Raise();
     ++image_structure_epoch;
     Image & image = slot_images[image_id];
+    TouchRetiredTablePages(image);
     ASSERT_MSG(True(image.flags & ImageFlagBits::Registered),
                "Trying to unregister an already registered image");
     image.flags &= ~ImageFlagBits::Registered;
@@ -6330,6 +6380,8 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
         if (retired_table_images.size() >= MAX_RETIRED_IMAGES)
         {
             retired_table_images.clear();
+            retired_table_pages.clear();
+            ++retired_table_epoch;
         }
         auto & sizes = retired_table_images[retired.gpu_addr];
         if (std::ranges::find(sizes, retired.info.size) == sizes.end())

@@ -1247,6 +1247,21 @@ private:
     bool visited_retired_image = false;
     /// Sizes of deleted hidden images, by address: their table entries stay empty
     std::unordered_map<GPUVAddr, boost::container::small_vector<Extent3D, 2>> retired_table_images;
+    /// CPU pages that found a retired image still covered: an image added or removed there may
+    /// end the retirement
+    std::unordered_set<uint64_t> retired_table_pages;
+    /// Changes when a retired image may have stopped being one
+    uint64_t retired_table_epoch = 1;
+    /// What a table entry found retired was checked against: the same entry stays retired while
+    /// this is unchanged. Any input of IsRetiredTableImage changes one of its terms.
+    [[nodiscard]] uint64_t RetiredTableVerdict() const {
+        return retired_table_epoch + gpu_modified_clears + gpu_memory->MappingGeneration();
+    }
+    /// Descriptors found to name a retired image, while RetiredTableVerdict() is unchanged:
+    /// table entries repeat few descriptors, each is checked once
+    std::unordered_set<TICEntry> retired_descriptors;
+    uint64_t retired_descriptors_verdict{};
+    void TouchRetiredTablePages(const ImageBase& image);
     RuntimeTextureTable graphics_texture_table;
     std::vector<RuntimeTextureTable::Entry> runtime_resolved_images;
     std::vector<ImageId> runtime_prepare_images;
