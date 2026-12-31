@@ -979,7 +979,7 @@ private:
     void UpdateComputeTextureBuffers();
 
     /// A tracked write is one the bitmap of written pages records
-    void MarkWrittenBuffer(BufferId buffer_id, DAddr device_addr, uint32_t size, bool tracked = false);
+    void MarkWrittenBuffer(BufferId buffer_id, DAddr device_addr, uint32_t size, bool tracked = false, int temp_site = 0);
 
     void MarkWrittenWithoutReadback(BufferId buffer_id, DAddr device_addr, uint32_t size);
 
@@ -1262,7 +1262,20 @@ private:
         coherence_manager.AddBufferUncommittedGpuWrite(addr, size);
     }
 
+    // TEMP: recent untracked writes, with the caller
+    struct TempUntracked {
+        uint64_t addr, size, caller;
+    };
+    std::array<TempUntracked, 8192> temp_untracked_ring{};
+    size_t temp_untracked_pos{};
+#ifdef _MSC_VER
     void AddUntrackedGpuWrite(DAddr addr, uint64_t size) {
+        temp_untracked_ring[temp_untracked_pos++ % temp_untracked_ring.size()] = {addr, size, 0};
+#else
+    __attribute__((noinline)) void AddUntrackedGpuWrite(DAddr addr, uint64_t size) {
+        temp_untracked_ring[temp_untracked_pos++ % temp_untracked_ring.size()] = {
+            addr, size, reinterpret_cast<uint64_t>(__builtin_return_address(0))};
+#endif
         coherence_manager.AddBufferUntrackedGpuWrite(addr, size);
     }
 
@@ -1276,6 +1289,11 @@ private:
     std::deque<boost::container::small_vector<BufferCopy, 4>> pending_downloads;
     /// Separate flags keep data staging allocations at their original sizes.
     std::deque<std::optional<Async_Buffer>> pending_readback_flags;
+    std::deque<std::optional<Async_Buffer>> temp_bitmaps; // TEMP
+    /// Harvested CPU stores on pages that awaited a readback, uploaded once it publishes the
+    /// pages the GPU left unwritten
+    Common::RangeSet<DAddr> deferred_coarse_writes;
+    uint64_t temp_store_up{}, temp_store_marked{}, temp_store_whole{}, temp_store_added{}; // TEMP
     std::deque<std::vector<uint64_t>> pending_readback_flag_offsets;
     /// First page flag of each pending copy limited to the pages compute shaders marked
     std::deque<std::vector<uint64_t>> pending_tracked_flag_offsets;

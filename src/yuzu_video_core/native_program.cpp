@@ -5,7 +5,10 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <set>
 #include <span>
+#include <utility>
 
 #include "common/cityhash.h"
 #include "yuzu_common/logging/log.h"
@@ -45,7 +48,40 @@ bool DirectTranslationEnabled() {
 }
 
 bool DirectTranslationStage(Shader::Stage stage) {
-    return stage == Shader::Stage::VertexB || stage == Shader::Stage::Fragment || stage == Shader::Stage::Compute;
+    // TEMP: NXEMU_AMPERE_DIRECT_STAGES bit mask (1 vertex, 2 fragment, 4 compute) for bisecting
+    static const unsigned mask = [] {
+        const char* const value = std::getenv("NXEMU_AMPERE_DIRECT_STAGES");
+        return value != nullptr ? static_cast<unsigned>(std::strtoul(value, nullptr, 0)) : 7u;
+    }();
+    switch (stage) {
+    case Shader::Stage::VertexB:
+        return (mask & 1) != 0;
+    case Shader::Stage::Fragment:
+        return (mask & 2) != 0;
+    case Shader::Stage::Compute:
+        return (mask & 4) != 0;
+    default:
+        return false;
+    }
+}
+
+// TEMP: NXEMU_AMPERE_DIRECT_BISECT "bits:value": only programs whose address hash has those low bits
+bool DirectTranslationBisect(uint64_t address) {
+    static const std::pair<unsigned, unsigned> select = [] {
+        const char* const value = std::getenv("NXEMU_AMPERE_DIRECT_BISECT");
+        if (value == nullptr) {
+            return std::pair<unsigned, unsigned>{0, 0};
+        }
+        char* end = nullptr;
+        const unsigned bits = static_cast<unsigned>(std::strtoul(value, &end, 0));
+        const unsigned want = *end == ':' ? static_cast<unsigned>(std::strtoul(end + 1, nullptr, 0)) : 0;
+        return std::pair<unsigned, unsigned>{bits, want};
+    }();
+    if (select.first == 0) {
+        return true;
+    }
+    const uint64_t hash = address;
+    return (hash & ((1u << select.first) - 1)) == select.second;
 }
 
 /// The header, then each instruction as two words: what the direct translator reads
@@ -188,7 +224,21 @@ std::shared_ptr<const NativeProgram> LoadNativeProgram(Tegra::MemoryManager& gpu
         CheckTrapGuards(*program, read_constant);
     }
 
-    if (DirectTranslationEnabled() && traps.empty() && DirectTranslationStage(stage)) {
+    const uint64_t temp_content_hash = Common::CityHash64(reinterpret_cast<const char*>(instructions.data()), instructions.size() * sizeof(Instruction)); // TEMP
+    if (const char* temp_dump = std::getenv("NXEMU_AMPERE_DUMP")) { // TEMP: append programs in the bench corpus format (u32 size, code)
+        static std::mutex temp_dump_mutex;
+        static std::set<uint64_t> temp_dumped;
+        std::scoped_lock temp_lock{temp_dump_mutex};
+        if (temp_dumped.insert(temp_content_hash).second) {
+            if (std::FILE* file = std::fopen(temp_dump, "ab")) {
+                const uint32_t size = static_cast<uint32_t>(instructions.size() * sizeof(Instruction));
+                std::fwrite(&size, sizeof(size), 1, file);
+                std::fwrite(instructions.data(), 1, size, file);
+                std::fclose(file);
+            }
+        }
+    }
+    if (DirectTranslationEnabled() && traps.empty() && DirectTranslationStage(stage) && DirectTranslationBisect(temp_content_hash)) {
         try {
             Shader::Ampere::CheckTranslatable(instructions, stage, header);
             std::vector<uint64_t> code = LayOutAmpereCode(header, instructions);
@@ -199,7 +249,7 @@ std::shared_ptr<const NativeProgram> LoadNativeProgram(Tegra::MemoryManager& gpu
             program->code = std::make_shared<const std::vector<uint64_t>>(std::move(code));
             program->source_size = header_size + instructions.size() * sizeof(Instruction);
             program->ampere_code = true;
-            LOG_DEBUG(HW_GPU, "Kept shader at 0x{:x} as Ampere code: {} bytes", address, program->source_size);
+            LOG_INFO(HW_GPU, "Kept shader at 0x{:x} as Ampere code: {} bytes stage {} content {:016x}", address, program->source_size, static_cast<int>(stage), temp_content_hash); // TEMP INFO
             return program;
         } catch (const Shader::Exception& exception) {
             LOG_INFO(HW_GPU, "Shader at 0x{:x} converted to Maxwell code: {}", address, exception.what());

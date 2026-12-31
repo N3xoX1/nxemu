@@ -1001,7 +1001,8 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
                                               : 0,
         .texel_buffer_size_view = device.NeedsTexelBufferPad(),
         // Only measured on Metal: other drivers keep untracked stores and full readbacks
-        .track_storage_writes = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK,
+        .track_storage_writes = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK ||
+                                (device.GetDriverID() == VK_DRIVER_ID_MESA_TURNIP && std::getenv("NXEMU_TRACK_WRITES")), // TEMP toggle
     };
     LOG_INFO(Render_Vulkan, "Shaders: SPIR-V {}.{}, explicit workgroup layout {}",
              profile.supported_spirv >> 16, (profile.supported_spirv >> 8) & 0xff,
@@ -3683,6 +3684,13 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
         [&] { return EmitSPIRV(profile, program); })};
     VideoCommon::ShaderProfile::Audit::Record(code);
             device.SaveShader(code);
+    if (Shader::ScaleTrace::Directory()) { // TEMP: compute dumps
+        const std::string base = fmt::format("{}/compute-{:016x}-slots{}", Shader::ScaleTrace::Directory(),
+                                             key.unique_hash, program.info.write_tracking_slots);
+        std::ofstream(base + ".ir") << Shader::IR::DumpProgram(program);
+        std::ofstream spv(base + ".spv", std::ios::binary);
+        spv.write(reinterpret_cast<const char*>(code.data()), static_cast<std::streamsize>(code.size() * 4));
+    }
     vk::ShaderModule spv_module{Timing::Measure(Timing::current, Timing::Phase::ShaderModuleCreation,
         [&] { return BuildShader(device, code); })};
     if (device.HasDebuggingToolAttached()) {
@@ -3693,7 +3701,7 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     LOG_DEBUG(Render_Vulkan, "Queued compute pipeline {:016x}", key.Hash());
     std::unique_ptr<ComputePipeline> pipeline{std::make_unique<ComputePipeline>(
         device, vulkan_pipeline_cache, descriptor_pool, runtime_texture_sets, guest_descriptor_queue,
-        thread_worker, statistics, &shader_notify, program.info, std::move(spv_module), staging_pool)};
+        thread_worker, statistics, &shader_notify, program.info, std::move(spv_module), staging_pool)}; LOG_INFO(Render_Vulkan, "TEMP cpipe {} {:016x}", static_cast<const void*>(pipeline.get()), key.unique_hash); // TEMP
     if (pipeline && pipeline->HasNumericTypeBindings()) {
         if (is_numeric_variant) {
             pipeline->MarkNumericVariant();

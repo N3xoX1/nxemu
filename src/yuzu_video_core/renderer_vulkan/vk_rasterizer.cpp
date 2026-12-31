@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2019 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstdlib> // TEMP
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -39,7 +40,11 @@
 #include "yuzu_video_core/renderer_vulkan/vk_query_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_rasterizer.h"
 #ifdef NXEMU_VK_PASS_PROFILE
+#include <unordered_map>
+#include "yuzu_shader_recompiler/frontend/ampere/program_override.h"
+#include "yuzu_video_core/native_program.h"
 #include "yuzu_video_core/renderer_vulkan/vk_gpu_timer.h"
+#include "yuzu_video_core/renderer_vulkan/vk_pass_profile.h"
 #endif
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
@@ -853,7 +858,8 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
     FlushWork(nullptr);
     gpu_memory->FlushCaching();
 
-    if (program_id == OotNetwork::PROGRAM_ID && oot_network.ReplaceDispatch(command, *gpu_memory)) {
+    static const bool oot_network_off = std::getenv("NXEMU_OOT_NETWORK_OFF") != nullptr; // TEMP
+    if (program_id == OotNetwork::PROGRAM_ID && !oot_network_off && oot_network.ReplaceDispatch(command, *gpu_memory)) {
         return;
     }
 
@@ -861,6 +867,28 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
     if (!pipeline) {
         return;
     }
+    uint64_t profile_label = 0; // TEMP: native key of the program, for the pass profile
+#ifdef NXEMU_VK_PASS_PROFILE
+    {
+        static std::unordered_map<GPUVAddr, uint64_t> keys;
+        const GPUVAddr address = command.program_base + command.program_start;
+        auto [it, inserted] = keys.try_emplace(address, 0);
+        if (inserted) {
+            try {
+                it->second = Shader::Ampere::NativeProgramKey(VideoCommon::ReadNativeCode(*gpu_memory, address));
+            } catch (...) {
+            }
+        }
+        if (inserted) LOG_INFO(Render_Vulkan, "TEMP clabel {:016x} pipe {}", it->second, static_cast<const void*>(pipeline));
+        profile_label = it->second;
+        VideoCommon::temp_compute_label = profile_label; // TEMP
+        // TEMP measurement: skip the anti-aliasing network whose output pass is replaced
+        static const bool skip_network = std::getenv("NXEMU_OOT_SKIP_NETWORK") != nullptr;
+        if (skip_network && profile_label == 0x966bfec3ab678da5ULL) {
+            return;
+        }
+    }
+#endif
     if (!pipeline->IsBuilt()) {
         // Flush prior GPU work before recording the wait command on VulkanWorker so
         // earlier draws, queries, readbacks, and fences are not trapped behind compilation.
@@ -930,10 +958,13 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
         }
         const bool was_idle = scheduler.IsExecutionIdle();
         scheduler.Record([pipeline, indirect_buffer = buffer->Handle(),
-                          indirect_offset = offset](vk::CommandBuffer cmdbuf) {
+                          indirect_offset = offset, profile_label](vk::CommandBuffer cmdbuf) {
             if (pipeline->HasBuildFailed()) {
                 return;
             }
+#ifdef NXEMU_VK_PASS_PROFILE
+            PassProfile::Label(profile_label);
+#endif
             cmdbuf.DispatchIndirect(indirect_buffer, indirect_offset);
         });
         scheduler.RecordPendingComputeDispatch(
@@ -950,10 +981,13 @@ void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& co
         scheduler.FlushPendingComputeBarrier();
     }
     const bool was_idle = scheduler.IsExecutionIdle();
-    scheduler.Record([pipeline, dim = command.grid](vk::CommandBuffer cmdbuf) {
+    scheduler.Record([pipeline, dim = command.grid, profile_label](vk::CommandBuffer cmdbuf) {
         if (pipeline->HasBuildFailed()) {
             return;
         }
+#ifdef NXEMU_VK_PASS_PROFILE
+        PassProfile::Label(profile_label);
+#endif
         cmdbuf.Dispatch(dim[0], dim[1], dim[2]);
     });
     scheduler.RecordPendingComputeDispatch(was_idle, 0U, dispatch_accesses.Buffers(),

@@ -4185,6 +4185,29 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
             .basePipelineIndex = 0,
         },
         *pipeline_cache); });
+    LOG_INFO(Render_Vulkan, "TEMP pipe {:016x} frag={:016x} vert={:016x} key={:016x} depth={} cmp={} blend={}", // TEMP
+             reinterpret_cast<uint64_t>(*pipeline), key.unique_hashes[5], key.unique_hashes[1], key.Hash(),
+             depth_stencil_ci.depthTestEnable, static_cast<int>(depth_stencil_ci.depthCompareOp),
+             color_blend_ci.attachmentCount ? color_blend_ci.pAttachments[0].blendEnable : 0); // TEMP
+    if (device.IsKhrPipelineExecutablePropertiesEnabled()) { // TEMP: compiler statistics per stage
+        const vk::Device& dev{device.GetLogical()};
+        const auto props{dev.GetPipelineExecutablePropertiesKHR(*pipeline)};
+        for (uint32_t e = 0; e < props.size(); ++e) {
+            std::string line;
+            for (const VkPipelineExecutableStatisticKHR& st : dev.GetPipelineExecutableStatisticsKHR(*pipeline, e)) {
+                uint64_t v = 0;
+                switch (st.format) {
+                case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_BOOL32_KHR: v = st.value.b32; break;
+                case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_INT64_KHR: v = static_cast<uint64_t>(st.value.i64); break;
+                case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR: v = st.value.u64; break;
+                case VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_FLOAT64_KHR: v = static_cast<uint64_t>(st.value.f64); break;
+                default: break;
+                }
+                line += fmt::format(" {}={}", st.name, v);
+            }
+            LOG_INFO(Render_Vulkan, "TEMP stats {:016x} {}:{}", reinterpret_cast<uint64_t>(*pipeline), props[e].name, line);
+        }
+    }
 }
 
 void GraphicsPipeline::Validate() {

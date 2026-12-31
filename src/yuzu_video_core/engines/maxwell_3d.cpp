@@ -872,6 +872,17 @@ void Maxwell3D::ExecuteTuringMacro(uint32_t entry, const std::vector<uint32_t> &
     {
         return;
     }
+    { // TEMP: dump the hottest macros once
+        static std::array<bool, 0x800> dumped{};
+        constexpr std::array<uint32_t, 12> hot{0x21, 0x187, 0x75, 0x180, 0x8, 0x1e6, 0x4ee, 0x308, 0x311, 0x1da, 0x1f4, 0x88};
+        if (start < dumped.size() && !dumped[start] && std::ranges::find(hot, start) != hot.end()) {
+            dumped[start] = true;
+            const std::span<const uint32_t> code = macros.CodeFrom(start);
+            std::string text = fmt::format("TEMPDUMP macro {:#x} entry {} params {}:", start, entry, parameters.size());
+            for (size_t i = 0; i < std::min<size_t>(code.size(), 3 * 160); ++i) text += fmt::format(" {:08x}", code[i]);
+            LOG_INFO(HW_GPU, "{}", text);
+        }
+    }
     turing_parameters = parameters;
     const TuringMacroInterpreter::Result result = macros.Execute(
         ampere->data_ram, start, turing_parameters,

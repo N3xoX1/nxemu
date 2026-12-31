@@ -220,6 +220,7 @@ public:
     /// Tracked readbacks of a commit run between these barriers, not each one between its own
     void PreTrackedReadbackBarrier();
     void PostTrackedReadbackBarrier();
+    void TempCopyBitmap(VkBuffer dst, VkDeviceSize offset); // TEMP
 
     void TrackedReadback(Buffer& buffer, const StagingBufferRef& data,
                          const StagingBufferRef& flags, const VideoCommon::BufferCopy& copy,

@@ -15,6 +15,7 @@ layout(push_constant) uniform Parameters {
     uint first_page;
     uint head_words;
     uint page_base;
+    uint keep_bits; // TEMP
 } params;
 shared uint written;
 void main() {
@@ -38,6 +39,6 @@ void main() {
     if(gl_LocalInvocationIndex==0) {
         written_pages[params.flag_offset+page]=written!=0?1u:0u;
         // A page partly outside keeps its bit for the download of its other bytes
-        if(written!=0&&begin>=0&&uint(begin)+1024u<=params.words)atomicAnd(written_bits[word],~bit);
+        if(params.keep_bits==0u&&written!=0&&begin>=0&&uint(begin)+1024u<=params.words)atomicAnd(written_bits[word],~bit);
     }
 }

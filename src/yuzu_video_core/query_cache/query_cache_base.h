@@ -136,6 +136,9 @@ public:
 
     void NotifyRenderPass(bool begin);
 
+    /// TEMP: the scheduler is between render passes
+    void NotifyOutsideRenderPass();
+
     void BindToChannel(int32_t id) override;
 
     /// Also unbinds the runtime from the erased channel's 3D engine, which is destroyed next.

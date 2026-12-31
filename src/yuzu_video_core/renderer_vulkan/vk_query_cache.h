@@ -50,6 +50,9 @@ public:
     /// Begins or ends the recorded predicate with the scheduler's render pass.
     void NotifyHostConditionalRenderPass(bool begin);
 
+    /// TEMP: copies the results of ended single-query reports for GPU predicates
+    void FlushHostPredicates();
+
     bool HostConditionalRenderingCompareValue(VideoCommon::LookupData object_1, bool qc_dirty);
 
     bool HostConditionalRenderingCompareValues(VideoCommon::LookupData object_1,

@@ -174,6 +174,10 @@ public:
     uint32_t size_banks{};
     size_t start_slot{};
     size_t size_slots{};
+    uint64_t temp_pass_serial{}; // TEMP
+    bool temp_samples{};         // TEMP
+    uint32_t temp_predicate{};   // TEMP: entry + 1 in the predicate buffer
+    bool temp_predicate_ready{}; // TEMP
 };
 
 } // namespace VideoCommon

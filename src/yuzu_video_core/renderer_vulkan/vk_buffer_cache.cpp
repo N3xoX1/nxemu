@@ -935,6 +935,14 @@ void BufferCacheRuntime::PreTrackedReadbackBarrier() {
     });
 }
 
+void BufferCacheRuntime::TempCopyBitmap(VkBuffer dst, VkDeviceSize offset) { // TEMP
+    scheduler.RequestOutsideRenderPassOperationContext();
+    scheduler.Record([src = *write_track_bitmap, dst, offset](vk::CommandBuffer cmdbuf) {
+        const VkBufferCopy copy{0, offset, (1U << 17) * sizeof(uint32_t)};
+        cmdbuf.CopyBuffer(src, dst, copy);
+    });
+}
+
 void BufferCacheRuntime::PostTrackedReadbackBarrier() {
     static constexpr VkMemoryBarrier BARRIER{
         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,

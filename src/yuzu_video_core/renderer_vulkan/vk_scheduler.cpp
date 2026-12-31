@@ -145,6 +145,9 @@ void Scheduler::RequestRenderpass(const Framebuffer* framebuffer, uint32_t color
         return;
     }
     RequestOutsideRenderPassOperationContext();
+    if (query_cache) {
+        query_cache->NotifyOutsideRenderPass(); // TEMP
+    }
     state.renderpass = renderpass;
     state.framebuffer = framebuffer_handle;
     state.render_area = render_area;

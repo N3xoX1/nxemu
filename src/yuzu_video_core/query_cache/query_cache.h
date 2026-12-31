@@ -794,6 +794,13 @@ void QueryCacheBase<Traits>::NotifyRenderPass(bool begin) {
 }
 
 template <typename Traits>
+void QueryCacheBase<Traits>::NotifyOutsideRenderPass() { // TEMP
+    if constexpr (requires { impl->runtime.FlushHostPredicates(); }) {
+        impl->runtime.FlushHostPredicates();
+    }
+}
+
+template <typename Traits>
 bool QueryCacheBase<Traits>::AccelerateHostConditionalRendering() {
     bool qc_dirty = false;
     const auto gen_lookup = [this, &qc_dirty](GPUVAddr address) -> VideoCommon::LookupData {

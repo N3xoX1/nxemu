@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstdlib> // TEMP
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -1874,8 +1875,9 @@ void EmitContext::DefineWriteTrackingFunction(const Info& info) {
                      u32_zero_value)};
         const Id set_label{OpLabel()};
         const Id merge_label{OpLabel()};
+        static const bool temp_always_or = std::getenv("NXEMU_TRACK_ALWAYS_OR") != nullptr; // TEMP
         OpSelectionMerge(merge_label, spv::SelectionControlMask::MaskNone);
-        OpBranchConditional(is_clear, set_label, merge_label);
+        OpBranchConditional(temp_always_or ? true_value : is_clear, set_label, merge_label);
         AddLabel(set_label);
         OpAtomicOr(U32[1], pointer, Const(static_cast<uint32_t>(spv::Scope::Device)), u32_zero_value,
                    bit);

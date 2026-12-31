@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2019 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstdlib> // TEMP
 #include <array>
 #include <memory>
 #include <numeric>
@@ -448,7 +449,7 @@ void ReadbackDeltaPass::Copy(VkBuffer source, VkBuffer reference, VkBuffer desti
 TrackedReadbackPass::TrackedReadbackPass(const Device& device_, Scheduler& scheduler_,
                                          DescriptorPool& pool, ComputePassDescriptorQueue& queue_)
     : ComputePass(device_, pool, READBACK_DELTA_BINDINGS, READBACK_DELTA_TEMPLATES,
-                  READBACK_DELTA_BANK, COMPUTE_PUSH_CONSTANT_RANGE<7 * sizeof(uint32_t)>,
+                  READBACK_DELTA_BANK, COMPUTE_PUSH_CONSTANT_RANGE<8 * sizeof(uint32_t)>,
                   VULKAN_TRACKED_READBACK_COMP_SPV), scheduler{scheduler_}, queue{queue_} {}
 
 void TrackedReadbackPass::Copy(VkBuffer source, VkBuffer destination, VkBuffer flags,
@@ -468,10 +469,11 @@ void TrackedReadbackPass::Copy(VkBuffer source, VkBuffer destination, VkBuffer f
     const void* descriptors = queue.UpdateData();
     const uint64_t head = device_addr % PAGE_SIZE;
     const uint32_t pages = static_cast<uint32_t>(Common::DivCeil(head + size, PAGE_SIZE));
-    const std::array<uint32_t, 7> parameters{
+    static const uint32_t temp_keep_bits = std::getenv("NXEMU_TRACK_KEEP_BITS") ? 1U : 0U; // TEMP
+    const std::array<uint32_t, 8> parameters{
         static_cast<uint32_t>(size / 4), static_cast<uint32_t>((source_offset - src_aligned) / 4),
         static_cast<uint32_t>((destination_offset - dst_aligned) / 4), static_cast<uint32_t>(flag_offset / 4),
-        static_cast<uint32_t>(device_addr / PAGE_SIZE), static_cast<uint32_t>(head / 4), 0,
+        static_cast<uint32_t>(device_addr / PAGE_SIZE), static_cast<uint32_t>(head / 4), 0, temp_keep_bits,
     };
     scheduler.RequestOutsideRenderPassOperationContext();
     // The caller records the barriers around all the tracked readbacks of a commit. Their copies,
@@ -482,7 +484,7 @@ void TrackedReadbackPass::Copy(VkBuffer source, VkBuffer destination, VkBuffer f
         cb.BindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, *pipeline);
         cb.BindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, *layout, 0, set, {});
         for (uint32_t base = 0; base < pages; base += MAX_GROUPS) {
-            std::array<uint32_t, 7> chunk = parameters;
+            std::array<uint32_t, 8> chunk = parameters;
             chunk[6] = base;
             cb.PushConstants(*layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(chunk), &chunk);
             cb.Dispatch(std::min(pages - base, MAX_GROUPS), 1, 1);

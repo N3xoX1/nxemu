@@ -12,6 +12,9 @@
 #include <vector>
 
 #include "common/range_sets.inc"
+#include <chrono> // TEMP
+#include <cstdlib> // TEMP
+#include <string> // TEMP
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include "common/scope_exit.h"
@@ -25,6 +28,26 @@
 
 namespace VideoCommon {
 using Core::DEVICE_PAGESIZE;
+
+// TEMP: write tracking verification (NXEMU_TRACK_VERIFY)
+inline uint64_t temp_compute_label{};
+inline int TempTrackVerifyMode() {
+    static const int mode = std::getenv("NXEMU_TRACK_VERIFY") ? std::atoi(std::getenv("NXEMU_TRACK_VERIFY")) : 0;
+    return mode;
+}
+inline bool TempTrackVerify() {
+    return TempTrackVerifyMode() != 0;
+}
+struct TempTrackBind {
+    uint64_t addr, size, label, slot;
+};
+inline std::array<TempTrackBind, 8192> temp_track_ring{};
+inline size_t temp_track_pos{};
+inline void TempTrackRecord(uint64_t addr, uint64_t size, uint64_t slot) {
+    if (TempTrackVerify()) {
+        temp_track_ring[temp_track_pos++ % temp_track_ring.size()] = {addr, size, temp_compute_label, slot};
+    }
+}
 
 inline bool SkipsWriteTracking(bool untracked_writes_only) {
     return untracked_writes_only && Settings::IsUntrackedStoreReadbackSkipped();
@@ -260,6 +283,16 @@ uint64_t BufferCache<P>::WriteMemoryAhead(DAddr device_addr, uint64_t size) {
 
 template <class P>
 void BufferCache<P>::CoarseWriteMemory(DAddr device_addr, uint64_t size) {
+    // Uploading pages that await a readback would lose the GPU's writes. Those the readback
+    // finds unwritten keep the store: upload it after the readback publishes them.
+    static const bool temp_no_defer = std::getenv("NXEMU_NO_DEFER_COARSE") != nullptr; // TEMP
+    if (!temp_no_defer) {
+        coherence_manager.ForEachBufferGpuModifiedInRange(
+            device_addr, size, [&](DAddr start, DAddr end) {
+                deferred_coarse_writes.Add(start, end - start);
+                temp_store_added += end - start; // TEMP
+            });
+    }
     // The OS keeps watching harvested pages. Keep them tracked across the next upload.
     coherence_manager.ForEachBufferGpuModifiedNotInRange(
         device_addr, size, [&](DAddr start, DAddr end) {
@@ -611,7 +644,7 @@ std::pair<typename P::Buffer*, uint32_t> BufferCache<P>::ObtainCPUBuffer(
 
     switch (post_op) {
     case ObtainBufferOperation::MarkAsWritten:
-        MarkWrittenBuffer(buffer_id, device_addr, size);
+        MarkWrittenBuffer(buffer_id, device_addr, size, false, 1);
         break;
     case ObtainBufferOperation::DiscardWrite: {
         NotifyDiscardedGpuWrite(device_addr, size);
@@ -1448,6 +1481,15 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
         });
     });
     coherence_manager.ClearCommittedBufferFlushes();
+    { // TEMP download stats
+        static uint64_t commits, bytes, untracked, copies; static auto last = std::chrono::steady_clock::now();
+        ++commits; bytes += total_size_bytes; copies += downloads.size();
+        for (const auto& d : downloads) if (!std::get<2>(d)) untracked += std::get<0>(d).size;
+        if (std::chrono::steady_clock::now() - last > std::chrono::seconds(3)) {
+            LOG_INFO(HW_GPU, "TEMP buffer downloads 3 s: {} commits {} copies {} KiB ({} KiB untracked) deferred stores: uploaded pages {} on marked pages {} under whole readbacks {} B added {} KiB pending {} KiB", commits, copies, bytes >> 10, untracked >> 10, temp_store_up, temp_store_marked, temp_store_whole, temp_store_added >> 10, [&] { uint64_t n = 0; deferred_coarse_writes.ForEach([&](DAddr a, DAddr b) { n += b - a; }); return n >> 10; }()); temp_store_added = 0; temp_store_up = temp_store_marked = temp_store_whole = 0;
+            commits = bytes = untracked = copies = 0; last = std::chrono::steady_clock::now();
+        }
+    }
     if (downloads.empty()) {
         async_buffers.emplace_back(std::optional<Async_Buffer>{});
         return;
@@ -1513,6 +1555,9 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
         if (tracked) {
             runtime.TrackedReadback(buffer, download_staging, *flag_staging, copy,
                                     next_flag_offset, orig_device_addr);
+            if (TempTrackVerify()) { // TEMP: the whole range too, to find missed pages
+                runtime.CopyBuffer(download_staging.buffer, buffer, copies, false);
+            }
         } else if (flag_staging) {
             differential = runtime.DifferentialReadback(buffer, download_staging,
                                                       *flag_staging, copy, next_flag_offset);
@@ -1540,6 +1585,14 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
         normalized_copies.push_back(second_copy);
     }
     if (any_tracked) runtime.PostTrackedReadbackBarrier();
+    { // TEMP: the bitmap after the readbacks
+        std::optional<Async_Buffer> temp_bitmap;
+        if (TempTrackVerify() && any_tracked) {
+            temp_bitmap = runtime.DownloadStagingBuffer((1U << 17) * sizeof(uint32_t), true);
+            runtime.TempCopyBitmap(temp_bitmap->buffer, temp_bitmap->offset);
+        }
+        temp_bitmaps.emplace_back(std::move(temp_bitmap));
+    }
     runtime.PostCopyBarrier();
     pending_downloads.emplace_back(std::move(normalized_copies));
     pending_readback_flags.emplace_back(std::move(flag_staging));
@@ -1634,6 +1687,7 @@ void BufferCache<P>::PopAsyncBuffers() {
     const std::vector<uint64_t>& flag_offsets = pending_readback_flag_offsets.front();
     const std::vector<Common::ReadbackCpuCopy>& cpu_copies = pending_readback_cpu_copies.front();
     const std::vector<uint64_t>& tracked_flag_offsets = pending_tracked_flag_offsets.front();
+    const std::optional<Async_Buffer>& temp_bitmap = temp_bitmaps.front(); // TEMP
     size_t copy_index = 0;
     for (const BufferCopy& copy : downloads) {
         const DAddr device_addr = static_cast<DAddr>(copy.src_offset);
@@ -1660,7 +1714,8 @@ void BufferCache<P>::PopAsyncBuffers() {
             // other caches can write RAM without entering WriteMemory(). The
             // reference is regular host RAM, rather than GPU-written staging.
             const uint64_t tracked_flags = tracked_flag_offsets[copy_index];
-            if (tracked_flags == std::numeric_limits<uint64_t>::max()) {
+            // TEMP: mode 2 writes tracked copies back whole
+            if (tracked_flags == std::numeric_limits<uint64_t>::max() || TempTrackVerifyMode() == 2) {
                 device_memory.WriteBlockForGpuReadback(alive_start,
                     &read_mapped_memory[alive_start - device_addr], alive_end - alive_start);
                 coherence_manager.Readbacks().Record(alive_start, alive_end - alive_start);
@@ -1670,6 +1725,72 @@ void BufferCache<P>::PopAsyncBuffers() {
                     reinterpret_cast<const uint32_t*>(flag_staging->mapped_span.data()) + tracked_flags;
                 constexpr uint64_t page_size = 1ULL << WRITE_TRACK_PAGE_BITS;
                 const DAddr first_page = device_addr / page_size;
+                if (TempTrackVerify()) { // TEMP: unmarked pages whose GPU bytes differ from guest memory
+                    static uint64_t checked, missed, marked, cpu_dirty, temp_bit_set, temp_bit_clear, temp_explained, temp_uploaded;
+                    static auto last = std::chrono::steady_clock::now();
+                    static std::string samples;
+                    std::array<uint8_t, 4096> guest;
+                    for (DAddr page = alive_start / page_size; page * page_size < alive_end; ++page) {
+                        const DAddr start = std::max(alive_start, page * page_size);
+                        const DAddr end = std::min(alive_end, (page + 1) * page_size);
+                        if (page_flags[page - first_page] != 0) {
+                            ++marked;
+                            continue;
+                        }
+                        ++checked;
+                        device_memory.ReadBlockUnsafe(start, guest.data(), end - start);
+                        const uint8_t* gpu = &read_mapped_memory[start - device_addr];
+                        if (std::memcmp(gpu, guest.data(), end - start) == 0) {
+                            continue;
+                        }
+                        if (memory_tracker.IsRegionCpuModified(start, end - start)) {
+                            ++cpu_dirty;
+                            continue;
+                        }
+                        ++missed;
+                        { // TEMP
+                            bool deferred = false;
+                            deferred_coarse_writes.ForEachInRange(start, end - start, [&](DAddr, DAddr) { deferred = true; });
+                            temp_explained += deferred ? 1 : 0;
+                        }
+                        if (temp_bitmap) { // TEMP
+                            const uint32_t* bits = reinterpret_cast<const uint32_t*>(temp_bitmap->mapped_span.data());
+                            ((bits[(page >> 5) & ((1U << 17) - 1)] >> (page & 31)) & 1) ? ++temp_bit_set : ++temp_bit_clear;
+                        }
+                        if (samples.size() < 1500) {
+                            size_t at = 0;
+                            while (gpu[at] == guest[at]) ++at;
+                            uint32_t gv{}, cv{};
+                            std::memcpy(&gv, gpu + (at & ~size_t{3}), 4);
+                            std::memcpy(&cv, guest.data() + (at & ~size_t{3}), 4);
+                            samples += fmt::format(" [{:x}+{:x} gpu {:08x} guest {:08x}", start, at, gv, cv);
+                            if (temp_bitmap) {
+                                const uint32_t* bits = reinterpret_cast<const uint32_t*>(temp_bitmap->mapped_span.data());
+                                samples += fmt::format(" bit {}", (bits[(page >> 5) & ((1U << 17) - 1)] >> (page & 31)) & 1);
+                            }
+                            int n = 0;
+                            for (const TempTrackBind& b : temp_track_ring) {
+                                if (b.size && start >= b.addr && start < b.addr + b.size && n < 3) {
+                                    samples += fmt::format(" by {:016x} slot {} base {:x} size {:x};", b.label, b.slot, b.addr, b.size);
+                                    ++n;
+                                }
+                            }
+                            for (const auto& u : temp_untracked_ring) {
+                                if (u.size && start < u.addr + u.size && u.addr < end && n < 6) {
+                                    samples += fmt::format(" untracked {:x}+{:x} from {:x};", u.addr, u.size, u.caller);
+                                    ++n;
+                                }
+                            }
+                            samples += "]";
+                        }
+                    }
+                    if (std::chrono::steady_clock::now() - last > std::chrono::seconds(3)) {
+                        LOG_INFO(HW_GPU, "TEMP track verify 3 s: anchor {:x} marked {} unmarked {} cpu_dirty {} missed {} (bit set {} clear {}) deferred-store {}{}", reinterpret_cast<uint64_t>(&TempTrackRecord), marked, checked, cpu_dirty, missed, temp_bit_set, temp_bit_clear, temp_explained, samples);
+                        checked = missed = marked = cpu_dirty = temp_bit_set = temp_bit_clear = temp_explained = 0;
+                        samples.clear();
+                        last = std::chrono::steady_clock::now();
+                    }
+                }
                 DAddr run_start = 0;
                 DAddr run_end = 0;
                 const auto write_run = [&] {
@@ -1694,6 +1815,38 @@ void BufferCache<P>::PopAsyncBuffers() {
                 }
                 write_run();
             }
+            // Harvested stores on pages this readback found unwritten are newer than the
+            // buffer: upload them, even where a later dispatch keeps the range GPU-modified.
+            // Pages written back whole replaced them, as a GPU write would.
+            boost::container::small_vector<std::pair<DAddr, uint64_t>, 4> stores_to_upload;
+            if (!deferred_coarse_writes.Empty()) {
+                if (tracked_flags != std::numeric_limits<uint64_t>::max() &&
+                    TempTrackVerifyMode() != 2) {
+                    const uint32_t* page_flags =
+                        reinterpret_cast<const uint32_t*>(flag_staging->mapped_span.data()) +
+                        tracked_flags;
+                    constexpr uint64_t page_size = 1ULL << WRITE_TRACK_PAGE_BITS;
+                    const DAddr first_page = device_addr / page_size;
+                    deferred_coarse_writes.ForEachInRange(
+                        alive_start, alive_end - alive_start,
+                        [&](DAddr store_start, DAddr store_end) {
+                            for (DAddr page = store_start / page_size; page * page_size < store_end;
+                                 ++page) {
+                                if (page_flags[page - first_page] != 0) {
+                                    ++temp_store_marked; // TEMP
+                                    continue;
+                                }
+                                const DAddr from = std::max(store_start, page * page_size);
+                                const DAddr to = std::min(store_end, (page + 1) * page_size);
+                                stores_to_upload.emplace_back(from, to - from);
+                                ++temp_store_up; // TEMP
+                            }
+                        });
+                } else { // TEMP: stores under a whole readback
+                    deferred_coarse_writes.ForEachInRange(alive_start, alive_end - alive_start, [&](DAddr a, DAddr b) { temp_store_whole += b - a; });
+                }
+                deferred_coarse_writes.Subtract(alive_start, alive_end - alive_start);
+            }
             async_downloads.Subtract(alive_start, alive_end - alive_start,
                                      [&](DAddr start, DAddr end) {
                 const uint64_t size = end - start;
@@ -1708,12 +1861,17 @@ void BufferCache<P>::PopAsyncBuffers() {
                         SubtractGpuModifiedRange(clean_start, clean_size);
                     });
             });
+            for (const auto& [store_addr, store_size] : stores_to_upload) {
+                WriteMemory(store_addr, store_size);
+            }
         });
 
         ++copy_index;
     }
     async_buffers_death_ring.emplace_back(*async_buffer);
     if (flag_staging) async_buffers_death_ring.emplace_back(*flag_staging);
+    if (temp_bitmap) async_buffers_death_ring.emplace_back(*temp_bitmap); // TEMP
+    temp_bitmaps.pop_front(); // TEMP
     async_buffers.pop_front();
     pending_downloads.pop_front();
     pending_readback_flags.pop_front();
@@ -2214,7 +2372,7 @@ void BufferCache<P>::BindHostGraphicsStorageBuffers(size_t stage) {
 
         if (is_written) {
             if (track_writes) {
-                MarkWrittenBuffer(binding.buffer_id, binding.device_addr, size);
+                MarkWrittenBuffer(binding.buffer_id, binding.device_addr, size, false, 2);
             } else {
                 MarkWrittenWithoutReadback(binding.buffer_id, binding.device_addr, size);
             }
@@ -2242,7 +2400,7 @@ void BufferCache<P>::BindHostGraphicsTextureBuffers(size_t stage) {
 
         const bool is_written = ((channel_state->written_texture_buffers[stage] >> index) & 1) != 0;
         if (is_written) {
-            MarkWrittenBuffer(binding.buffer_id, binding.device_addr, size);
+            MarkWrittenBuffer(binding.buffer_id, binding.device_addr, size, false, 3);
         }
 
         const uint32_t offset = buffer.Offset(binding.device_addr);
@@ -2268,7 +2426,7 @@ void BufferCache<P>::BindHostTransformFeedbackBuffers() {
         const uint32_t size = binding.size;
         SynchronizeBuffer(buffer, binding.device_addr, size);
 
-        MarkWrittenBuffer(binding.buffer_id, binding.device_addr, size);
+        MarkWrittenBuffer(binding.buffer_id, binding.device_addr, size, false, 4);
 
         const uint32_t offset = buffer.Offset(binding.device_addr);
         buffer.MarkUsage(offset, size);
@@ -2345,8 +2503,11 @@ void BufferCache<P>::BindHostComputeStorageBuffers() {
 
         if (is_written) {
             const bool tracked = SetWriteTrackingSlot(write_slot++, binding.device_addr, 1);
+            if (tracked) {
+                TempTrackRecord(binding.device_addr, size, write_slot - 1); // TEMP
+            }
             if (track_writes) {
-                MarkWrittenBuffer(binding.buffer_id, binding.device_addr, size, tracked);
+                MarkWrittenBuffer(binding.buffer_id, binding.device_addr, size, tracked, 5);
             } else {
                 MarkWrittenWithoutReadback(binding.buffer_id, binding.device_addr, size);
             }
@@ -2384,7 +2545,10 @@ void BufferCache<P>::BindHostComputeTextureBuffers() {
                 binding.device_addr != 0 && binding.format != PixelFormat::Invalid &&
                 SetWriteTrackingSlot(slot, binding.device_addr,
                                      VideoCore::Surface::BytesPerBlock(binding.format));
-            MarkWrittenBuffer(binding.buffer_id, binding.device_addr, size, tracked);
+            if (tracked) {
+                TempTrackRecord(binding.device_addr, size, 100 + slot); // TEMP
+            }
+            MarkWrittenBuffer(binding.buffer_id, binding.device_addr, size, tracked, 6);
         }
 
         const uint32_t offset = buffer.Offset(binding.device_addr);
@@ -2782,12 +2946,34 @@ void BufferCache<P>::UpdateComputeTextureBuffers() {
 
 template <class P>
 void BufferCache<P>::MarkWrittenBuffer(BufferId buffer_id, DAddr device_addr, uint32_t size,
-                                       bool tracked) {
+                                       bool tracked, int temp_site) {
     if (buffer_id == NULL_BUFFER_ID) {
         return;
     }
+    { // TEMP written bytes by site
+        static std::array<uint64_t, 8> bytes{}, calls{}; static auto last = std::chrono::steady_clock::now();
+        bytes[temp_site & 7] += tracked ? 0 : size; ++calls[temp_site & 7];
+        if (std::chrono::steady_clock::now() - last > std::chrono::seconds(3)) {
+            LOG_INFO(HW_GPU, "TEMP untracked writes skip={} by site KiB/calls: 0:{}/{} 1:{}/{} 2:{}/{} 3:{}/{} 4:{}/{} 5:{}/{} 6:{}/{}",
+                     Settings::IsUntrackedStoreReadbackSkipped(), bytes[0] >> 10, calls[0], bytes[1] >> 10, calls[1], bytes[2] >> 10, calls[2], bytes[3] >> 10, calls[3],
+                     bytes[4] >> 10, calls[4], bytes[5] >> 10, calls[5], bytes[6] >> 10, calls[6]);
+            bytes = {}; calls = {}; last = std::chrono::steady_clock::now();
+        }
+    }
     if (!tracked) {
         AddUntrackedGpuWrite(device_addr, size);
+        if (temp_site == 5) { // TEMP: untracked compute bytes by program
+            static std::unordered_map<uint64_t, uint64_t> by_label; static auto last = std::chrono::steady_clock::now();
+            by_label[temp_compute_label] += size;
+            if (std::chrono::steady_clock::now() - last > std::chrono::seconds(3)) {
+                std::vector<std::pair<uint64_t, uint64_t>> v(by_label.begin(), by_label.end());
+                std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.second > b.second; });
+                std::string out;
+                for (size_t i = 0; i < v.size() && i < 8; ++i) out += fmt::format(" {:016x}:{}KiB", v[i].first, v[i].second >> 10);
+                LOG_INFO(HW_GPU, "TEMP untracked compute by label:{}", out);
+                by_label.clear(); last = std::chrono::steady_clock::now();
+            }
+        }
     }
     device_memory.InvalidateNativeReadRegion(device_addr, size);
     MarkRegionAsGpuModified(device_addr, size);

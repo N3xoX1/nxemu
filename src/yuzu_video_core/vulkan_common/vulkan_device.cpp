@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <cstdlib>
 #include <algorithm>
 #include <bitset>
 #include <chrono>
@@ -1537,7 +1538,7 @@ void Device::RemoveUnsuitableExtensions()
     RemoveExtensionFeatureIfUnsuitable(extensions.vertex_input_dynamic_state, features.vertex_input_dynamic_state, VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME);
 
     // VK_KHR_pipeline_executable_properties
-    if (videoSettings.renderer_shader_feedback)
+    if (videoSettings.renderer_shader_feedback || std::getenv("NXEMU_SHADER_STATS")) // TEMP env
     {
         extensions.pipeline_executable_properties = features.pipeline_executable_properties.pipelineExecutableInfo;
         RemoveExtensionFeatureIfUnsuitable(extensions.pipeline_executable_properties, features.pipeline_executable_properties, VK_KHR_PIPELINE_EXECUTABLE_PROPERTIES_EXTENSION_NAME);

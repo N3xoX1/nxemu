@@ -40,6 +40,7 @@
 
 namespace VideoCommon
 {
+inline uint64_t temp_retired_hits, temp_retired_misses; // TEMP
 
 using Tegra::Texture::TICEntry;
 using Tegra::Texture::TSCEntry;
@@ -776,6 +777,17 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
     };
     bool partial = resolve && !mapping_changed && views_listed &&
                    previous_tic_count == runtime_tics.size() && is_few();
+    if (resolve && !partial) { // TEMP why full
+        static uint64_t n, mc, nc, vl, cnt, few, chg, rty, tc, vec; static auto last = std::chrono::steady_clock::now();
+        static std::array<uint64_t, 4> sd{};
+        ++n; mc += mapping_changed; nc += new_channel; vl += !views_listed; cnt += previous_tic_count != runtime_tics.size();
+        few += !is_few(); chg += runtime_changed_tics.size(); rty += runtime_retry_tics.size(); tc += tics_changed; vec += view_epoch_changed;
+        if (std::chrono::steady_clock::now() - last > std::chrono::seconds(3)) {
+            LOG_INFO(HW_GPU, "TEMP full: {} mapping {} channel {} unlisted {} count {} notfew {} changed {} retry {} tics_changed {} view_epoch {} state diffs struct {} cpu {} gpuclr {} view {}",
+                     n, mc, nc, vl, cnt, few, chg, rty, tc, vec, sd[0], sd[1], sd[2], sd[3]); sd = {};
+            n = mc = nc = vl = cnt = few = chg = rty = tc = vec = 0; last = std::chrono::steady_clock::now();
+        }
+    }
     const bool targets_dirty = render_targets_changed ||
                                maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets];
     const bool structure_changed = runtime_structure_epoch != image_structure_epoch;
@@ -819,6 +831,14 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
                 runtime_prepare_images.clear();
                 runtime_aliased_prepare_images.clear();
                 runtime_retry_tics.clear();
+                { // TEMP
+                    static uint64_t full; static auto last = std::chrono::steady_clock::now(); ++full;
+                    if (std::chrono::steady_clock::now() - last > std::chrono::seconds(3)) {
+                        LOG_INFO(HW_GPU, "TEMP table full resolves {} of {} entries, retired hits {} misses {} epoch {} pages {}", full, runtime_tics.size(), temp_retired_hits, temp_retired_misses, retired_table_epoch, retired_table_pages.size());
+                        temp_retired_hits = temp_retired_misses = 0;
+                        full = 0; last = std::chrono::steady_clock::now();
+                    }
+                }
                 for (uint32_t index = 0; index < runtime_tics.size(); ++index) {
                     const ImageViewId id = VisitImageView(channel_state->graphics_image_table,
                                                    channel_state->graphics_image_view_ids, index,
@@ -2681,7 +2701,8 @@ ImageViewId TextureCache<P>::VisitImageView(DescriptorTable<TICEntry> & table,
     if (is_new || image_view_id == CORRUPT_ID ||
         (revalidate_null && image_view_id == NULL_IMAGE_VIEW_ID))
     {
-        if (snapshot)
+        static const bool temp_no_cache = std::getenv("NXEMU_NO_RETIRED_CACHE") != nullptr; // TEMP
+        if (snapshot && !temp_no_cache)
         {
             if (const uint64_t verdict = RetiredTableVerdict(); retired_descriptors_verdict != verdict)
             {
@@ -2691,6 +2712,7 @@ ImageViewId TextureCache<P>::VisitImageView(DescriptorTable<TICEntry> & table,
             else if (retired_descriptors.contains(descriptor))
             {
                 // Found retired already, and nothing that could end it changed since
+                ++temp_retired_hits; // TEMP
                 image_view_id = CORRUPT_ID;
                 return NULL_IMAGE_VIEW_ID;
             }
@@ -2702,6 +2724,7 @@ ImageViewId TextureCache<P>::VisitImageView(DescriptorTable<TICEntry> & table,
         if (snapshot && visited_retired_image && retired_descriptors_verdict == RetiredTableVerdict())
         {
             retired_descriptors.insert(descriptor);
+            ++temp_retired_misses; // TEMP
         }
         if (visited_retired_image)
         {

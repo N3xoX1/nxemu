@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <tuple>
 #include <vector>
 
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
@@ -15,7 +16,7 @@ namespace Vulkan {
 // command buffer. No callbacks or counter branches in normal draw recording.
 class PassProfile {
     static constexpr uint32_t Slots = 64;
-    static constexpr uint32_t Capacity = 2048;
+    static constexpr uint32_t Capacity = 4096;
 
     struct Segment {
         uint32_t frame{}, width{}, height{}, clears{};
@@ -23,6 +24,7 @@ class PassProfile {
         uint32_t broad{}, images{}, queries{};
         uint32_t download_width{}, download_height{};
         const char* transfer{"-"};
+        uint64_t label{}; // TEMP: native program key of a dispatch
     };
     struct Batch {
         uint64_t tick{};
@@ -30,6 +32,7 @@ class PassProfile {
         std::vector<Segment> rows;
     };
     static inline thread_local PassProfile* worker{};
+    static inline thread_local uint64_t next_label{}; // TEMP
     const Device& device;
     const MasterSemaphore& timeline;
     const vk::DeviceDispatch& original;
@@ -44,6 +47,9 @@ class PassProfile {
     Segment current{};
     bool recording{};
     const bool detail = std::getenv("NXEMU_VK_PASS_DETAIL") != nullptr;
+    const bool draw_detail = std::getenv("NXEMU_VK_PASS_DRAWS") != nullptr; // TEMP
+    uint32_t pass_width{}, pass_height{};                                   // TEMP
+    uint64_t bound_pipeline{};                                              // TEMP
 
     void Mark(VkCommandBuffer cmd, VkPipelineStageFlagBits stage) {
         Batch& batch = batches[tail % Slots];
@@ -63,11 +69,15 @@ class PassProfile {
         worker->current.width = info->renderArea.extent.width;
         worker->current.height = info->renderArea.extent.height;
         worker->current.clears = info->clearValueCount;
+        worker->pass_width = info->renderArea.extent.width;   // TEMP
+        worker->pass_height = info->renderArea.extent.height; // TEMP
         worker->original.vkCmdBeginRenderPass(cmd, info, contents);
     }
     static void VKAPI_CALL EndPass(VkCommandBuffer cmd) {
         worker->original.vkCmdEndRenderPass(cmd);
         worker->Mark(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+        worker->pass_width = 0;  // TEMP
+        worker->pass_height = 0; // TEMP
     }
     static void VKAPI_CALL Barrier(VkCommandBuffer cmd, VkPipelineStageFlags src,
                                    VkPipelineStageFlags dst, VkDependencyFlags flags,
@@ -105,8 +115,22 @@ class PassProfile {
         if constexpr (Counter == &Segment::copies) {
             worker->current.transfer = worker->current.copies ? "mixed" : Names[static_cast<size_t>(Kind)];
         }
+        if constexpr (Counter == &Segment::dispatches) {
+            worker->current.label = next_label; // TEMP
+        }
+        if constexpr (Counter == &Segment::pipelines) { // TEMP
+            worker->bound_pipeline = reinterpret_cast<uint64_t>(std::get<1>(std::tuple<Args...>{args...}));
+        }
         ++(worker->current.*Counter);
         (worker->original.*Method)(cmd, args...);
+        if constexpr (Counter == &Segment::draws) { // TEMP: one row per draw
+            if (worker->draw_detail && worker->pass_width >= 1000) {
+                worker->current.label = worker->bound_pipeline;
+                worker->Mark(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
+                worker->current.width = worker->pass_width;
+                worker->current.height = worker->pass_height;
+            }
+        }
         if (split && worker->detail) {
             worker->Mark(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
         }
@@ -129,12 +153,13 @@ class PassProfile {
                 for (uint32_t i = 1; i < batch.count; ++i) {
                     const Segment& row = batch.rows[i];
                     const double ns = static_cast<double>((times[i] - times[i - 1]) & mask) * period;
-                    std::fprintf(file, "%u,%llu,%u,%.0f,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%s\n",
+                    std::fprintf(file, "%u,%llu,%u,%.0f,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u,%s,%016llx\n",
                                  row.frame, static_cast<unsigned long long>(batch.tick), i, ns,
                                  row.width, row.height, row.clears, row.draws, row.pipelines,
                                  row.descriptors, row.dynamic, row.dispatches, row.copies,
                                  row.barriers, row.broad, row.images, row.queries,
-                                 row.download_width, row.download_height, row.transfer);
+                                 row.download_width, row.download_height, row.transfer,
+                                 static_cast<unsigned long long>(row.label));
                 }
             } else {
                 ++skipped;
@@ -204,7 +229,7 @@ public:
             return false;
         }
         std::fputs("frame,tick,marker,ns,width,height,clear_values,draws,pipelines,descriptors,"
-                   "dynamic,dispatches,copies,barriers,all_dest,image_barriers,queries,download_width,download_height,transfer\n", file);
+                   "dynamic,dispatches,copies,barriers,all_dest,image_barriers,queries,download_width,download_height,transfer,label\n", file);
         return true;
     }
     ~PassProfile() {
@@ -214,6 +239,9 @@ public:
                          skipped, tail - head);
             std::fclose(file);
         }
+    }
+    static void Label(uint64_t value) { // TEMP
+        next_label = value;
     }
     static void NextFrame() {
         if (worker) {

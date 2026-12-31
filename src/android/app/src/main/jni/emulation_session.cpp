@@ -4,6 +4,8 @@
 #include <android/log.h>
 #include <android/native_window.h>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <vector>
 
 #include <common/base64.h>
@@ -310,6 +312,22 @@ bool EmulationSession::Run(ANativeWindow * native_window, float pixel_ratio, con
         std::snprintf(title_text, sizeof(title_text), "%016llX", static_cast<unsigned long long>(title_id));
     }
     SettingsStore::GetInstance().SetString(NXCoreSetting::GameTitleId, title_text);
+    // TEMP profiling: KEY=VALUE lines from the app's files folder become environment variables
+    if (std::FILE * env = std::fopen("/storage/emulated/0/Android/data/org.nxemu.oot/files/nxenv.txt", "r"))
+    {
+        char line[512];
+        while (std::fgets(line, sizeof(line), env))
+        {
+            line[std::strcspn(line, "\r\n")] = '\0';
+            if (char * eq = std::strchr(line, '='))
+            {
+                *eq = '\0';
+                setenv(line, eq + 1, 1);
+                __android_log_print(ANDROID_LOG_INFO, kLogTag, "TEMP env %s=%s", line, eq + 1);
+            }
+        }
+        std::fclose(env);
+    }
     LoadModules();
 
     if (!m_system_modules->IsValid())

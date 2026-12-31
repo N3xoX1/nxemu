@@ -366,7 +366,7 @@ void VideoManager::EmulationStarting()
 {
     impl->EmulationStarting();
     VideoCore::presentation_status.Reset();
-    VideoCore::gpu_time_status.Measure(false);
+    VideoCore::gpu_time_status.Measure(std::getenv("NXEMU_VK_PASS_CSV") != nullptr); // TEMP profiling
 }
 
 void VideoManager::EmulationStopping(bool wait)

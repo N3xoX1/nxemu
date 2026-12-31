@@ -3,11 +3,13 @@
 
 #include <chrono>
 #include <cstddef>
+#include <cstdlib>
 #include <limits>
 #include <map>
 #include <memory>
 #include <span>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -172,6 +174,20 @@ public:
             .pQueueFamilyIndices = nullptr,
         };
         accumulation_buffer = memory_allocator.CreateBuffer(buffer_ci, MemoryUsage::DeviceLocal);
+        if (std::getenv("NXEMU_GPU_PREDICATES")) { // TEMP
+            const VkBufferCreateInfo predicate_ci{
+                .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+                .pNext = nullptr,
+                .flags = 0,
+                .size = PREDICATE_ENTRIES * sizeof(uint32_t),
+                .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                         VK_BUFFER_USAGE_CONDITIONAL_RENDERING_BIT_EXT,
+                .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+                .queueFamilyIndexCount = 0,
+                .pQueueFamilyIndices = nullptr,
+            };
+            predicate_buffer = memory_allocator.CreateBuffer(predicate_ci, MemoryUsage::DeviceLocal);
+        }
         scheduler.RequestOutsideRenderPassOperationContext();
         scheduler.Record([buffer = *accumulation_buffer](vk::CommandBuffer cmdbuf) {
             cmdbuf.FillBuffer(buffer, 0, 8, 0);
@@ -182,7 +198,8 @@ public:
 
     void StartCounter() override {
         counter_enabled = true;
-        if (has_started || !scheduler.IsInsideRenderPass()) {
+        static const bool temp_skip = std::getenv("NXEMU_SKIP_HOST_SAMPLES") != nullptr; // TEMP
+        if (temp_skip || has_started || !scheduler.IsInsideRenderPass()) {
             return;
         }
         // A host query stays within one render pass. The existing query accumulator
@@ -202,7 +219,11 @@ public:
         EndQuery();
     }
 
+    uint64_t temp_passes_ended{}; // TEMP
     void NotifyRenderPass(bool begin) override {
+        if (!begin) {
+            ++temp_passes_ended; // TEMP
+        }
         if (begin) {
             if (counter_enabled) {
                 StartCounter();
@@ -410,7 +431,13 @@ public:
         if (has_timestamp) {
             new_query->flags |= VideoCommon::QueryFlagBits::HasTimestamp;
         }
+        new_query->temp_samples = true;                   // TEMP
+        new_query->temp_pass_serial = temp_passes_ended;  // TEMP
         if (!current_query) {
+            static const char* const temp_skip = std::getenv("NXEMU_SKIP_HOST_SAMPLES"); // TEMP
+            if (temp_skip && temp_skip[0] == 'v') {
+                new_query->value = 0x10000; // TEMP: report every skipped query as visible
+            }
             new_query->MarkFinalValueSynced();
             return index;
         }
@@ -421,6 +448,13 @@ public:
         ApplyBankOp(new_query, [](SamplesQueryBank* bank, size_t start, size_t amount) {
             bank->AddReference(amount);
         });
+        if (predicate_buffer && new_query->size_slots == 1 && new_query->size_banks == 1) { // TEMP
+            SamplesQueryBank& bank = bank_pool.GetBank(new_query->start_bank_id);
+            bank.AddReference(1);
+            const uint32_t entry = predicate_next++ % PREDICATE_ENTRIES;
+            new_query->temp_predicate = entry + 1;
+            pending_predicates.push_back({&bank, static_cast<uint32_t>(new_query->start_slot), entry, index});
+        }
         pending_sync.push_back(index);
         pending_flush_queries.push_back(index);
         return index;
@@ -461,6 +495,58 @@ public:
             query->value = total;
             query->MarkFinalValueSynced();
         }
+    }
+
+    // TEMP prototype: GPU predicates from single-query reports
+    static constexpr uint32_t PREDICATE_ENTRIES = 1U << 16;
+    struct PendingPredicate {
+        SamplesQueryBank* bank;
+        uint32_t slot;
+        uint32_t entry;
+        size_t query;
+    };
+    vk::Buffer predicate_buffer;
+    uint32_t predicate_next{};
+    std::vector<PendingPredicate> pending_predicates;
+
+    VkBuffer PredicateBuffer() const {
+        return predicate_buffer ? *predicate_buffer : VK_NULL_HANDLE;
+    }
+
+    void FlushPredicates() {
+        if (pending_predicates.empty()) {
+            return;
+        }
+        ASSERT(!scheduler.IsInsideRenderPass());
+        std::vector<std::tuple<VkQueryPool, uint32_t, uint32_t>> copies;
+        copies.reserve(pending_predicates.size());
+        const uint64_t tick = scheduler.CurrentTick();
+        for (const PendingPredicate& p : pending_predicates) {
+            copies.emplace_back(p.bank->GetInnerPool(), p.slot, p.entry);
+            // The pool is not reset before this submission completes
+            p.bank->DeferReuseUntil(tick);
+            p.bank->CloseReference(1);
+            std::scoped_lock lk(guard);
+            VideoCommon::HostQueryBase* query = GetQuery(p.query);
+            if (query && query->temp_predicate == p.entry + 1) {
+                query->temp_predicate_ready = true;
+            }
+        }
+        pending_predicates.clear();
+        scheduler.Record([copies = std::move(copies), buffer = *predicate_buffer](vk::CommandBuffer cmdbuf) {
+            for (const auto& [pool, slot, entry] : copies) {
+                cmdbuf.CopyQueryPoolResults(pool, slot, 1, buffer, entry * sizeof(uint32_t),
+                                            sizeof(uint32_t), VK_QUERY_RESULT_WAIT_BIT);
+            }
+            const VkMemoryBarrier barrier{
+                .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+                .pNext = nullptr,
+                .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+                .dstAccessMask = VK_ACCESS_CONDITIONAL_RENDERING_READ_BIT_EXT,
+            };
+            cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                   VK_PIPELINE_STAGE_CONDITIONAL_RENDERING_BIT_EXT, 0, barrier);
+        });
     }
 
 private:
@@ -1456,6 +1542,10 @@ void QueryCacheRuntime::NotifyHostConditionalRenderPass(bool begin) {
     impl->RecordHostConditionalRendering(begin);
 }
 
+void QueryCacheRuntime::FlushHostPredicates() { // TEMP
+    impl->sample_streamer.FlushPredicates();
+}
+
 void QueryCacheRuntime::PauseHostConditionalRendering() {
     if (!impl->is_hcr_running) {
         return;
@@ -1556,6 +1646,24 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::Looku
         return value == 0;
     };
     std::array<VideoCommon::LookupData*, 2> objects{&object_1, &object_2};
+    // TEMP: shapes of the guest's report pairs
+    struct TempPairStats {
+        uint64_t calls, none_ac, not_dirty, fast, tagged, a_zero, same_start, d0, d1, dn,
+            ended_before, same_pass, other, qc0, qc1, bc0, bc1, host0, host1, tag0, tag1;
+    };
+    static TempPairStats tps{};
+    const auto temp_flush = [&] {
+        if (++tps.calls % 20000 == 0) {
+            LOG_INFO(Render_Vulkan,
+                     "TEMP pairs calls={} none_ac={} not_dirty={} fast={} tagged={} a_zero={} "
+                     "same_start={} d0={} d1={} dn={} ended_before={} same_pass={} other={} "
+                     "qc={}/{} bc={}/{} host={}/{} tag={}/{}",
+                     tps.calls, tps.none_ac, tps.not_dirty, tps.fast, tps.tagged, tps.a_zero,
+                     tps.same_start, tps.d0, tps.d1, tps.dn, tps.ended_before, tps.same_pass,
+                     tps.other, tps.qc0, tps.qc1, tps.bc0, tps.bc1, tps.host0, tps.host1, tps.tag0,
+                     tps.tag1);
+        }
+    };
     std::array<bool, 2> is_in_bc{};
     std::array<bool, 2> is_in_qc{};
     std::array<bool, 2> is_in_ac{};
@@ -1570,13 +1678,56 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::Looku
     }
 
     if (!is_in_ac[0] && !is_in_ac[1]) {
+        ++tps.none_ac; temp_flush(); // TEMP
         EndHostConditionalRendering();
         return false;
     }
 
     if (!qc_dirty && !is_in_bc[0] && !is_in_bc[1]) {
+        ++tps.not_dirty; temp_flush(); // TEMP
         EndHostConditionalRendering();
         return false;
+    }
+    { // TEMP
+        ++tps.fast;
+        tps.qc0 += is_in_qc[0]; tps.qc1 += is_in_qc[1]; tps.bc0 += is_in_bc[0]; tps.bc1 += is_in_bc[1];
+        for (size_t i = 0; i < 2; ++i) {
+            if (is_in_qc[i]) {
+                const bool host = True(objects[i]->found_query->flags & VideoCommon::QueryFlagBits::IsHostManaged);
+                (i ? tps.host1 : tps.host0) += host;
+                if (host) {
+                    (i ? tps.tag1 : tps.tag0) += static_cast<VideoCommon::HostQueryBase*>(objects[i]->found_query)->temp_samples;
+                }
+            }
+        }
+        auto* qa = is_in_qc[0] ? static_cast<VideoCommon::HostQueryBase*>(object_1.found_query) : nullptr;
+        auto* qb = is_in_qc[1] ? static_cast<VideoCommon::HostQueryBase*>(object_2.found_query) : nullptr;
+        if (qa && !qb && qa->temp_samples) { // TEMP: report compared with plain memory
+            ++tps.tagged;
+            (qa->size_slots == 0 ? tps.a_zero : qa->size_slots == 1 ? tps.d1 : tps.dn)++;
+            uint64_t second{};
+            if (const uint8_t* ptr = impl->device_memory.GetPointer<uint8_t>(object_2.address)) {
+                std::memcpy(&second, ptr, sizeof(second));
+            }
+            tps.d0 += second == 0;
+            const uint64_t now = impl->sample_streamer.temp_passes_ended;
+            (qa->temp_pass_serial < now ? tps.ended_before : tps.same_pass)++;
+            tps.same_start += now - qa->temp_pass_serial >= 2;
+        } else if (qa && qb && qa->temp_samples && qb->temp_samples) {
+            ++tps.tagged;
+            if (qa->size_slots == 0) {
+                ++tps.a_zero;
+            } else if (qa->start_bank_id == qb->start_bank_id && qa->start_slot == qb->start_slot) {
+                ++tps.same_start;
+                const size_t d = qb->size_slots - qa->size_slots;
+                (d == 0 ? tps.d0 : d == 1 ? tps.d1 : tps.dn)++;
+            }
+            const uint64_t now = impl->sample_streamer.temp_passes_ended;
+            (qb->temp_pass_serial < now ? tps.ended_before : tps.same_pass)++;
+        } else {
+            ++tps.other;
+        }
+        temp_flush();
     }
 
     const bool accurate_conditionals = videoSettings.accurate_conditional_rendering;
@@ -1584,9 +1735,44 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::Looku
     if ((!accurate_conditionals && driver_id == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS) ||
         driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
         driver_id == VK_DRIVER_ID_ARM_PROPRIETARY || driver_id == VK_DRIVER_ID_MESA_TURNIP) {
+        // TEMP prototype: a single-query report compared with zero is the copied query result
+        if (const VkBuffer predicates = impl->sample_streamer.PredicateBuffer();
+            predicates && is_in_qc[0] && !is_in_ac[1] &&
+            True(object_1.found_query->flags & VideoCommon::QueryFlagBits::IsHostManaged)) {
+            auto* const query = static_cast<VideoCommon::HostQueryBase*>(object_1.found_query);
+            uint64_t second = ~0ULL;
+            if (const uint8_t* ptr = impl->device_memory.GetPointer<uint8_t>(object_2.address)) {
+                std::memcpy(&second, ptr, sizeof(second));
+            }
+            static uint64_t temp_gpu_hits, temp_gpu_misses;
+            if (query->temp_samples && query->temp_predicate != 0 && query->temp_predicate_ready &&
+                second == 0) {
+                if (++temp_gpu_hits % 20000 == 0) {
+                    LOG_INFO(Render_Vulkan, "TEMP gpu predicates hits={} misses={}", temp_gpu_hits, temp_gpu_misses);
+                }
+                const VkDeviceSize offset = (query->temp_predicate - 1) * sizeof(uint32_t);
+                const VkConditionalRenderingFlagsEXT flags =
+                    equal_check ? VK_CONDITIONAL_RENDERING_INVERTED_BIT_EXT : 0;
+                if (impl->hcr_is_set && impl->hcr_setup.buffer == predicates &&
+                    impl->hcr_setup.offset == offset && impl->hcr_setup.flags == flags) {
+                    ResumeHostConditionalRendering();
+                    return true;
+                }
+                PauseHostConditionalRendering();
+                impl->hcr_setup.buffer = predicates;
+                impl->hcr_setup.offset = offset;
+                impl->hcr_setup.flags = flags;
+                impl->hcr_is_set = true;
+                impl->is_hcr_running = false;
+                ResumeHostConditionalRendering();
+                return true;
+            }
+            ++temp_gpu_misses;
+        }
         // Do not let an earlier host condition leak into the guest's fast path.
         EndHostConditionalRendering();
-        return true;
+        static const bool temp_cr_wait = std::getenv("NXEMU_CR_WAIT") != nullptr; // TEMP: CPU waits, culls exactly
+        return !temp_cr_wait;
     }
 
     for (size_t i = 0; i < 2; i++) {

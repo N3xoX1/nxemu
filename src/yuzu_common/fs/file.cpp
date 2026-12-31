@@ -251,6 +251,8 @@ void IOFile::Open(const fs::path& path, FileAccessMode mode, FileType type, File
     errno = 0;
 
 #ifdef _WIN32
+    static const int temp_max_stdio = _setmaxstdio(8192); // TEMP: loose RomFS keeps thousands of files open
+    (void)temp_max_stdio;
     if (flag != FileShareFlag::ShareNone) {
         file = _wfsopen(path.c_str(), AccessModeToWStr(mode, type), ToWindowsFileShareFlag(flag));
     } else {
