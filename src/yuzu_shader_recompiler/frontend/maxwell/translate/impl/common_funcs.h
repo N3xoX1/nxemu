@@ -20,6 +20,14 @@ namespace Shader::Maxwell {
 
 [[nodiscard]] bool IsCompareOpOrdered(FPCompareOp op);
 
+/// LOP3.LUT: bit i of the table is the result for a = bit 2, b = bit 1, c = bit 0 of i
+[[nodiscard]] IR::U32 ApplyLop3Lut(IR::IREmitter& ir, const IR::U32& a, const IR::U32& b, const IR::U32& c,
+                                   uint64_t lut);
+
+/// The special register S2R reads, by its index
+[[nodiscard]] IR::U32 ReadSpecialRegister(IR::IREmitter& ir, uint32_t index);
+
+
 [[nodiscard]] IR::U1 FloatingPointCompare(IR::IREmitter& ir, const IR::F16F32F64& operand_1,
                                           const IR::F16F32F64& operand_2, FPCompareOp compare_op,
                                           IR::FpControl control = {});

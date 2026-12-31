@@ -53,6 +53,10 @@
     <ClInclude Include="frontend\ir\reg.h" />
     <ClInclude Include="frontend\ir\type.h" />
     <ClInclude Include="frontend\ir\value.h" />
+    <ClInclude Include="frontend\ampere\direct\ampere_code.h" />
+    <ClInclude Include="frontend\ampere\direct\decoding.h" />
+    <ClInclude Include="frontend\ampere\direct\translate.h" />
+    <ClInclude Include="frontend\ampere\direct\visitor.h" />
     <ClInclude Include="frontend\ampere\geometry_exit.h" />
     <ClInclude Include="frontend\ampere\instruction.h" />
     <ClInclude Include="frontend\ampere\lower_to_maxwell.h" />
@@ -219,6 +223,13 @@
     <ClCompile Include="frontend\maxwell\translate\impl\video_minimum_maximum.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\video_multiply_add.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\video_set_predicate.cpp" />
+    <ClCompile Include="frontend\ampere\direct\direct_alu_float.cpp" />
+    <ClCompile Include="frontend\ampere\direct\direct_alu_integer.cpp" />
+    <ClCompile Include="frontend\ampere\direct\direct_attribute.cpp" />
+    <ClCompile Include="frontend\ampere\direct\direct_control_flow.cpp" />
+    <ClCompile Include="frontend\ampere\direct\direct_memory.cpp" />
+    <ClCompile Include="frontend\ampere\direct\direct_texture.cpp" />
+    <ClCompile Include="frontend\ampere\direct\direct_translate.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\vote.cpp" />
     <ClCompile Include="frontend\maxwell\translate\impl\warp_shuffle.cpp" />
     <ClCompile Include="frontend\maxwell\translate\translate.cpp" />

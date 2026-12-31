@@ -155,6 +155,14 @@ private:
                              FunctionId function_id);
     AnalysisState AnalyzeEXIT(Block* block, FunctionId function_id, Location pc, Instruction inst);
 
+    /// Analysis of a Switch 2 program's own Ampere code (frontend/ampere/direct/control_flow.cpp)
+    AnalysisState AnalyzeAmpereInst(Block* block, FunctionId function_id, Location pc);
+    AnalysisState AnalyzeAmpereBRX(Block* block, FunctionId function_id, Location pc);
+    Block* SplitAmpereGuard(Block* block, FunctionId function_id, Location pc, IR::Condition guard);
+    void AnalyzeAmpereCall(Block* block, FunctionId function_id, Location pc, Location target,
+                           IR::Condition cond);
+
+
     /// Return the branch target block id
     Block* AddLabel(Block* block, Stack stack, Location pc, FunctionId function_id);
 

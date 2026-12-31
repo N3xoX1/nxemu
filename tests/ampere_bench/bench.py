@@ -277,6 +277,9 @@ def move_registers_up(program, fields):
     return bytes(result)
 
 
+RUNNER_FLAGS = []
+
+
 def run_translator(runner, directories):
     """Runs the cases in batches; a case that kills the runner is reported and the rest continue."""
     results = {}
@@ -284,7 +287,7 @@ def run_translator(runner, directories):
     while pending:
         batch = pending[:40]
         try:
-            process = subprocess.run([runner, *batch], capture_output=True, text=True, timeout=300, errors='replace')
+            process = subprocess.run([runner, *RUNNER_FLAGS, *batch], capture_output=True, text=True, timeout=300, errors='replace')
             text, code = process.stdout, process.returncode
             error = process.stderr.strip()
         except subprocess.TimeoutExpired as expired:
@@ -368,7 +371,11 @@ def main():
     parser.add_argument('--high-registers', action='store_true',
                         help='give the translator the same programs with their registers renamed to the last ones')
     parser.add_argument('-v', '--verbose', action='store_true', help='list every op')
+    parser.add_argument('--direct', action='store_true',
+                        help='translate the Ampere code directly (NXEMU_AMPERE_DIRECT) instead of lowering it')
     args = parser.parse_args()
+    if args.direct:
+        RUNNER_FLAGS.append('--direct')
     selected = [entry for entry in ops.OPS if not args.only or re.search(args.only, entry['name'])]
     cases = args.out / 'cases'
     runner = args.out / 'runner.exe'

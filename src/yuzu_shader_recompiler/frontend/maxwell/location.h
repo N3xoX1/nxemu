@@ -14,6 +14,7 @@ namespace Shader::Maxwell {
 
 class Location {
     static constexpr uint32_t VIRTUAL_BIAS{4};
+    static constexpr uint32_t OUTER_VIRTUAL_BIAS{6};
 
 public:
     constexpr Location() = default;
@@ -31,12 +32,20 @@ public:
         return virtual_location;
     }
 
+    /// A second virtual location in front of Virtual(), for an instruction tested by two
+    /// conditions in turn (an Ampere flow instruction's guard, then its own condition)
+    constexpr Location OuterVirtual() const noexcept {
+        Location virtual_location;
+        virtual_location.offset = offset - OUTER_VIRTUAL_BIAS;
+        return virtual_location;
+    }
+
     [[nodiscard]] constexpr uint32_t Offset() const noexcept {
         return offset;
     }
 
     [[nodiscard]] constexpr bool IsVirtual() const {
-        return offset % 8 == VIRTUAL_BIAS;
+        return offset % 8 == VIRTUAL_BIAS || offset % 8 == OUTER_VIRTUAL_BIAS;
     }
 
     constexpr std::strong_ordering operator<=>(const Location&) const noexcept = default;

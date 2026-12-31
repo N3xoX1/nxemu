@@ -417,7 +417,8 @@ void GenericEnvironment::Serialize(std::ostream& file) const {
     std::unordered_map<uint64_t, uint32_t> native_values;
     if (native_program) {
         native_values = cbuf_values;
-        native_values[NativeKey(NATIVE_PROGRAM)] = 1;
+        // 2: the code is the program's own Ampere instructions
+        native_values[NativeKey(NATIVE_PROGRAM)] = native_program->ampere_code ? 2 : 1;
         native_values[NativeKey(NATIVE_LOCAL_HIGH_SIZE)] = LocalMemoryHighSize();
         if (stage == Shader::Stage::Task || stage == Shader::Stage::Mesh) {
             for (uint32_t i = 0; i < mesh_registers.size(); ++i) {
@@ -1232,7 +1233,9 @@ void FileEnvironment::Deserialize(std::istream& file, std::shared_ptr<const std:
         throw std::ios_base::failure("Truncated shader cache environment");
     }
     native = cbuf_values.contains(NativeKey(NATIVE_PROGRAM));
+    ampere_code = native && cbuf_values.at(NativeKey(NATIVE_PROGRAM)) == 2;
     if (native) {
+
         const auto fact = [this](uint32_t index) {
             const std::unordered_map<uint64_t, uint32_t>::const_iterator it = cbuf_values.find(NativeKey(index));
             return it != cbuf_values.end() ? it->second : 0U;

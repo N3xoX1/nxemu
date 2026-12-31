@@ -276,6 +276,10 @@ bool CFG::InspectVisitedBlocks(FunctionId function_id, const Label& label) {
 }
 
 CFG::AnalysisState CFG::AnalyzeInst(Block* block, FunctionId function_id, Location pc) {
+    if (env.IsAmpereCode()) {
+        return AnalyzeAmpereInst(block, function_id, pc);
+    }
+
     // A program with no reachable end would be followed through the memory after it without
     // bound: zero words decode, and so does most data. Calls and branches before the start are
     // allowed as far as after it.
@@ -547,6 +551,13 @@ Block* CFG::AddLabel(Block* block, Stack stack, Location pc, FunctionId function
             // expected because the node impersonated with its virtual node.
             const boost::intrusive::set<Block>::iterator prev{std::prev(it)};
             if (it->begin.Virtual() == prev->begin) {
+                // An outer virtual node may test another condition first (Ampere guards)
+                if (function.blocks.begin() != prev && std::prev(prev)->begin == it->begin.OuterVirtual()) {
+                    return &*std::prev(prev);
+                }
+                return &*prev;
+            }
+            if (it->begin.OuterVirtual() == prev->begin) {
                 return &*prev;
             }
         }

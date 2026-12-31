@@ -68,6 +68,11 @@ public:
 
     [[nodiscard]] virtual bool IsNativeProgram() const { return false; }
 
+    /// True when the code is the Switch 2 program's own Ampere instructions, 16 bytes each from
+    /// AMPERE_CODE_START, rather than Maxwell code converted from them
+    [[nodiscard]] virtual bool IsAmpereCode() const { return false; }
+
+
     /// Bytes of local memory at the end of the 24 bit local address space.
     [[nodiscard]] virtual uint32_t LocalMemoryHighSize() const { return 0; }
 

@@ -570,6 +570,11 @@ uint64_t GetLut48(uint64_t insn) {
 }
 } // Anonymous namespace
 
+IR::U32 ApplyLop3Lut(IR::IREmitter& ir, const IR::U32& a, const IR::U32& b, const IR::U32& c, uint64_t lut) {
+    return ApplyLUT(ir, a, b, c, lut);
+}
+
+
 void TranslatorVisitor::LOP3_reg(uint64_t insn) {
     union {
         uint64_t insn;

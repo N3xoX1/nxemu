@@ -59,14 +59,14 @@ struct ReadState {
 // Variable slots. Incomplete phis are completed in this order, which decides the order of the phis
 // they create.
 //   [0 .. num_regs)                 : registers
-//   [num_regs + 0 .. num_regs + 6]  : user predicates P0..P6
-//   num_regs + 7                    : ZeroFlag
-//   num_regs + 8                    : SignFlag
-//   num_regs + 9                    : CarryFlag
-//   num_regs + 10                   : OverflowFlag
-//   [num_regs + 11 .. num_slots-1)  : GotoVariables, in increasing id
+//   [num_regs + 0 .. num_regs + 14] : predicates P0..P6, (PT, unused), UP0..UP6
+//   num_regs + 15                   : ZeroFlag
+//   num_regs + 16                   : SignFlag
+//   num_regs + 17                   : CarryFlag
+//   num_regs + 18                   : OverflowFlag
+//   [num_regs + 19 .. num_slots-1)  : GotoVariables, in increasing id
 //   num_slots - 1                   : IndirectBranchVariable
-constexpr uint32_t kDenseNonRegSlots = static_cast<uint32_t>(IR::NUM_USER_PREDS) + 4u;
+constexpr uint32_t kDenseNonRegSlots = static_cast<uint32_t>(IR::NUM_PRED_SLOTS) + 4u;
 
 struct IncompletePhiEntry {
     uint32_t slot;
@@ -160,16 +160,16 @@ public:
         return num_regs + static_cast<uint32_t>(IR::PredIndex(pred));
     }
     [[nodiscard]] uint32_t ZeroFlagSlot() const noexcept {
-        return num_regs + static_cast<uint32_t>(IR::NUM_USER_PREDS) + 0u;
+        return num_regs + static_cast<uint32_t>(IR::NUM_PRED_SLOTS) + 0u;
     }
     [[nodiscard]] uint32_t SignFlagSlot() const noexcept {
-        return num_regs + static_cast<uint32_t>(IR::NUM_USER_PREDS) + 1u;
+        return num_regs + static_cast<uint32_t>(IR::NUM_PRED_SLOTS) + 1u;
     }
     [[nodiscard]] uint32_t CarryFlagSlot() const noexcept {
-        return num_regs + static_cast<uint32_t>(IR::NUM_USER_PREDS) + 2u;
+        return num_regs + static_cast<uint32_t>(IR::NUM_PRED_SLOTS) + 2u;
     }
     [[nodiscard]] uint32_t OverflowFlagSlot() const noexcept {
-        return num_regs + static_cast<uint32_t>(IR::NUM_USER_PREDS) + 3u;
+        return num_regs + static_cast<uint32_t>(IR::NUM_PRED_SLOTS) + 3u;
     }
     [[nodiscard]] uint32_t IndirectBranchSlot() const noexcept {
         return num_slots - 1u;
@@ -436,7 +436,7 @@ void VisitInst(Pass& pass, IR::Block* block, IR::Inst& inst) {
         }
         break;
     case IR::Opcode::SetPred:
-        if (const IR::Pred pred{inst.Arg(0).Pred()}; pred != IR::Pred::PT) {
+        if (const IR::Pred pred{inst.Arg(0).Pred()}; !IR::IsTruePred(pred)) {
             pass.WriteSlot(pass.PredSlot(pred), block, inst.Arg(1));
         }
         break;
@@ -464,8 +464,9 @@ void VisitInst(Pass& pass, IR::Block* block, IR::Inst& inst) {
         }
         break;
     case IR::Opcode::GetPred:
-        if (const IR::Pred pred{inst.Arg(0).Pred()}; pred != IR::Pred::PT) {
+        if (const IR::Pred pred{inst.Arg(0).Pred()}; !IR::IsTruePred(pred)) {
             inst.ReplaceUsesWith(pass.ReadSlot(pass.PredSlot(pred), block));
+
         }
         break;
     case IR::Opcode::GetGotoVariable:

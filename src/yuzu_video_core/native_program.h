@@ -34,6 +34,10 @@ struct NativeProgram {
     std::optional<uint32_t> texture_bound;
     /// Instructions that decide whether a trap is reachable, checked on each dispatch
     std::vector<Shader::Ampere::Instruction> trap_prefix;
+    /// The code holds the original Ampere instructions after the header, which the shader
+    /// recompiler translates itself, instead of Maxwell code converted from them
+    bool ampere_code{};
+
 
     [[nodiscard]] size_t CodeBytes() const noexcept {
         return code->size() * sizeof(uint64_t);

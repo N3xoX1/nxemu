@@ -162,6 +162,17 @@ add_library(shader_recompiler STATIC
     frontend/maxwell/translate/impl/video_minimum_maximum.cpp
     frontend/maxwell/translate/impl/video_multiply_add.cpp
     frontend/maxwell/translate/impl/video_set_predicate.cpp
+    frontend/ampere/direct/direct_alu_float.cpp
+    frontend/ampere/direct/direct_alu_integer.cpp
+    frontend/ampere/direct/ampere_code.h
+    frontend/ampere/direct/direct_attribute.cpp
+    frontend/ampere/direct/direct_control_flow.cpp
+    frontend/ampere/direct/decoding.h
+    frontend/ampere/direct/direct_memory.cpp
+    frontend/ampere/direct/direct_texture.cpp
+    frontend/ampere/direct/direct_translate.cpp
+    frontend/ampere/direct/translate.h
+    frontend/ampere/direct/visitor.h
     frontend/maxwell/translate/impl/vote.cpp
     frontend/maxwell/translate/impl/warp_shuffle.cpp
     frontend/maxwell/translate/translate.cpp

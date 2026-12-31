@@ -20,6 +20,7 @@
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/structured_control_flow.h"
+#include "yuzu_shader_recompiler/frontend/ampere/direct/translate.h"
 #include "yuzu_shader_recompiler/frontend/maxwell/translate/translate.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
 #include "yuzu_shader_recompiler/object_pool.h"
@@ -797,7 +798,11 @@ private:
                 break;
             case StatementType::Code: {
                 ensure_block();
-                Translate(env, current_block, stmt.block->begin.Offset(), stmt.block->end.Offset());
+                if (env.IsAmpereCode()) {
+                    Ampere::Translate(env, current_block, stmt.block->begin.Offset(), stmt.block->end.Offset());
+                } else {
+                    Translate(env, current_block, stmt.block->begin.Offset(), stmt.block->end.Offset());
+                }
                 break;
             }
             case StatementType::SetVariable: {

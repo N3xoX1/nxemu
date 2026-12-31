@@ -426,8 +426,9 @@ void FoldGetRegister(IR::Inst& inst) {
 }
 
 void FoldGetPred(IR::Inst& inst) {
-    if (inst.Arg(0).Pred() == IR::Pred::PT) {
+    if (IR::IsTruePred(inst.Arg(0).Pred())) {
         inst.ReplaceUsesWith(IR::Value{true});
+
     }
 }
 

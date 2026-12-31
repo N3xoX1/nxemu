@@ -42,6 +42,15 @@
     <Filter Include="Header Files\frontend">
       <UniqueIdentifier>{cbd6d2fa-f26a-4d6a-b3cf-6ebfe4bf762b}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\frontend\ampere">
+      <UniqueIdentifier>{8dc0a716-0f90-4d15-ac98-9a18729d757f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\frontend\ampere\direct">
+      <UniqueIdentifier>{874c1121-6cd9-44a1-a485-601e0a692768}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\frontend\ampere\direct">
+      <UniqueIdentifier>{2909f2e2-ab8f-4927-b0b6-5613a5db6ec1}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Header Files\frontend\ampere">
       <UniqueIdentifier>{5f0d3c7e-41f8-4f0b-9a53-6a1f2f7d8e14}</UniqueIdentifier>
     </Filter>
@@ -160,6 +169,18 @@
     </ClInclude>
     <ClInclude Include="frontend\ir\value.h">
       <Filter>Header Files\frontend\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="frontend\ampere\direct\ampere_code.h">
+      <Filter>Header Files\frontend\ampere\direct</Filter>
+    </ClInclude>
+    <ClInclude Include="frontend\ampere\direct\decoding.h">
+      <Filter>Header Files\frontend\ampere\direct</Filter>
+    </ClInclude>
+    <ClInclude Include="frontend\ampere\direct\translate.h">
+      <Filter>Header Files\frontend\ampere\direct</Filter>
+    </ClInclude>
+    <ClInclude Include="frontend\ampere\direct\visitor.h">
+      <Filter>Header Files\frontend\ampere\direct</Filter>
     </ClInclude>
     <ClInclude Include="frontend\ampere\geometry_exit.h">
       <Filter>Header Files\frontend\ampere</Filter>
@@ -620,6 +641,27 @@
     </ClCompile>
     <ClCompile Include="frontend\maxwell\translate\impl\video_set_predicate.cpp">
       <Filter>Source Files\frontend\maxwell\translate\impl</Filter>
+    </ClCompile>
+    <ClCompile Include="frontend\ampere\direct\direct_alu_float.cpp">
+      <Filter>Source Files\frontend\ampere\direct</Filter>
+    </ClCompile>
+    <ClCompile Include="frontend\ampere\direct\direct_alu_integer.cpp">
+      <Filter>Source Files\frontend\ampere\direct</Filter>
+    </ClCompile>
+    <ClCompile Include="frontend\ampere\direct\direct_attribute.cpp">
+      <Filter>Source Files\frontend\ampere\direct</Filter>
+    </ClCompile>
+    <ClCompile Include="frontend\ampere\direct\direct_control_flow.cpp">
+      <Filter>Source Files\frontend\ampere\direct</Filter>
+    </ClCompile>
+    <ClCompile Include="frontend\ampere\direct\direct_memory.cpp">
+      <Filter>Source Files\frontend\ampere\direct</Filter>
+    </ClCompile>
+    <ClCompile Include="frontend\ampere\direct\direct_texture.cpp">
+      <Filter>Source Files\frontend\ampere\direct</Filter>
+    </ClCompile>
+    <ClCompile Include="frontend\ampere\direct\direct_translate.cpp">
+      <Filter>Source Files\frontend\ampere\direct</Filter>
     </ClCompile>
     <ClCompile Include="frontend\maxwell\translate\impl\vote.cpp">
       <Filter>Source Files\frontend\maxwell\translate\impl</Filter>

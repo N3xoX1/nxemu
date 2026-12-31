@@ -6,9 +6,14 @@
 //        runner --lower <file>
 // Prints one line per case: name, tab, stage reached ("ok" or where it failed), tab, message.
 //        runner --pixel <file>
+//        runner --all <file>
+//        runner --direct <any of the above>
 // --lower only converts the programs of a file, each preceded by its size in bytes as a u32. --pixel
 // translates the fragment programs among them to SPIR-V with every color output enabled; its message
-// is the number of words and of 32-bit multiplications.
+// is the number of words and of 32-bit multiplications. --all translates every program to SPIR-V,
+// as a fragment program when it interpolates inputs, a vertex program when it stores attributes and
+// a compute program otherwise. --direct keeps the programs as Ampere code for the direct translator
+// (NXEMU_AMPERE_DIRECT) instead of converting them to Maxwell code.
 
 #define VK_NO_PROTOTYPES
 #include <Windows.h>
@@ -30,6 +35,7 @@
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/exception.h"
+#include "yuzu_shader_recompiler/frontend/ampere/direct/translate.h"
 #include "yuzu_shader_recompiler/frontend/ampere/lower_to_maxwell.h"
 #include "yuzu_shader_recompiler/frontend/ampere/program_address_map.h"
 #include "yuzu_shader_recompiler/frontend/ampere/program_capture.h"
@@ -59,6 +65,8 @@ constexpr u64 INPUT_ADDRESS = 0x100000000ULL;
 constexpr u64 OUTPUT_ADDRESS = 0x200000000ULL;
 constexpr u32 PUSH_CONSTANTS_SIZE = 128;
 constexpr u32 CODE_START = 0x50;
+
+bool g_direct = false;
 
 #define VK_FUNCTIONS(X)                                                                            \
     X(vkEnumeratePhysicalDevices)                                                                  \
@@ -128,6 +136,8 @@ struct Case {
     std::vector<u8> input;
     std::map<std::string, u32> values;
     bool fragment{};
+    bool vertex{};
+    bool ampere{};
     u32 texture_buffer{};
 
     u32 Value(const std::string& key) const {
@@ -167,7 +177,13 @@ public:
         if (test.fragment) {
             stage = Shader::Stage::Fragment;
             sph.ps.omap.target = ~0U;
+        } else if (test.vertex) {
+            stage = Shader::Stage::VertexB;
         }
+    }
+
+    bool IsAmpereCode() const override {
+        return test.ampere;
     }
 
     u64 ReadInstruction(u32 address) override {
@@ -641,6 +657,30 @@ void Lower(Case& test) {
             break;
         }
     }
+    if (g_direct) {
+        Shader::ProgramHeader header{};
+        Shader::Stage stage = Shader::Stage::Compute;
+        if (test.fragment) {
+            header.ps.omap.target = ~0U;
+            stage = Shader::Stage::Fragment;
+        } else if (test.vertex) {
+            stage = Shader::Stage::VertexB;
+        }
+        try {
+            Shader::Ampere::CheckTranslatable(code, stage, header);
+        } catch (const Shader::Exception& exception) {
+            throw StageError{"direct", exception.what()};
+        }
+        test.ampere = true;
+        test.texture_buffer = 0;
+        test.maxwell.assign(CODE_START / sizeof(u64), 0);
+        std::memcpy(test.maxwell.data(), &header, sizeof(header));
+        for (const Instruction& instruction : code) {
+            test.maxwell.push_back(instruction.words[0] | (u64{instruction.words[1]} << 32));
+            test.maxwell.push_back(instruction.words[2] | (u64{instruction.words[3]} << 32));
+        }
+        return;
+    }
     const Shader::Ampere::LoweredProgram lowered =
         Shader::Ampere::LowerToMaxwell(code, {.tensor = true});
     if (!lowered) {
@@ -717,6 +757,8 @@ int ForEachProgram(const std::filesystem::path& path, Func&& func) {
             const std::string message{error.what()}; // some carry the whole program after it
             std::printf("%u\t%s\t%s\n", number, error.stage.c_str(),
                         message.substr(0, message.find('\n')).c_str());
+        } catch (const std::exception& error) {
+            std::printf("%u\tcrash\t%s\n", number, error.what());
         }
     }
     return 0;
@@ -754,10 +796,45 @@ int TranslatePixelFile(const std::filesystem::path& path) {
     });
 }
 
+int TranslateAllFile(const std::filesystem::path& path) {
+    const Gpu gpu;
+    const Shader::Profile profile{gpu.MakeProfile()};
+    const Shader::HostTranslateInfo host_info{gpu.MakeHostInfo()};
+    return ForEachProgram(path, [&](Case& test, u32 number) {
+        const auto has = [&](u32 opcode) {
+            return std::ranges::any_of(test.code, [opcode](const Instruction& instruction) {
+                return instruction.Bits(0, 12) == opcode;
+            });
+        };
+        test.fragment = has(0x326);
+        test.vertex = !test.fragment && has(0x322);
+        Lower(test);
+        Shader::Info info;
+        const std::vector<u32> spirv{Translate(test, profile, host_info, info)};
+        std::printf("%u\tok\t%zu\n", number, spirv.size());
+        if (const char* dump = std::getenv("RUNNER_DUMP"); dump && std::strtoul(dump, nullptr, 0) == number) {
+            WriteFile("dump.spv", spirv.data(), spirv.size() * sizeof(u32));
+        }
+    });
+}
+
 } // Anonymous namespace
 
 int main(int argc, char** argv) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    if (argc >= 2 && std::strcmp(argv[1], "--direct") == 0) {
+        g_direct = true;
+        --argc;
+        ++argv;
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--all") == 0) {
+        try {
+            return TranslateAllFile(argv[2]);
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "%s\n", error.what());
+            return 1;
+        }
+    }
     if (argc == 3 && std::strcmp(argv[1], "--lower") == 0) {
         return LowerFile(argv[2]);
     }

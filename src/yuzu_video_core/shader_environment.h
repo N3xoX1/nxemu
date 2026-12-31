@@ -71,6 +71,10 @@ public:
         return native_program != nullptr;
     }
 
+    [[nodiscard]] bool IsAmpereCode() const final {
+        return native_program != nullptr && native_program->ampere_code;
+    }
+
     [[nodiscard]] std::optional<uint64_t> Analyze();
 
     void SetCachedSize(size_t size_bytes);
@@ -374,6 +378,10 @@ public:
         return native;
     }
 
+    [[nodiscard]] bool IsAmpereCode() const override {
+        return ampere_code;
+    }
+
     [[nodiscard]] uint32_t LocalMemoryHighSize() const override {
         return local_memory_high_size;
     }
@@ -450,6 +458,8 @@ private:
     uint32_t local_memory_high_size{};
     /// Converted from Switch 2 code: the code ends with the map of original addresses
     bool native{};
+    bool ampere_code{};
+
 
     [[nodiscard]] bool StoredPointerAnswer(uint64_t key);
 };

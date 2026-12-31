@@ -168,6 +168,10 @@ enum class SpecialRegister : uint64_t {
 }
 } // Anonymous namespace
 
+IR::U32 ReadSpecialRegister(IR::IREmitter& ir, uint32_t index) {
+    return Read(ir, static_cast<SpecialRegister>(index));
+}
+
 void TranslatorVisitor::S2R(uint64_t insn) {
     union {
         uint64_t raw;

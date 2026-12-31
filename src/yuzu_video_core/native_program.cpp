@@ -3,12 +3,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
 #include <span>
 
 #include "common/cityhash.h"
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/exception.h"
+#include "yuzu_shader_recompiler/frontend/ampere/direct/translate.h"
 #include "yuzu_shader_recompiler/frontend/ampere/lower_to_maxwell.h"
 #include "yuzu_shader_recompiler/frontend/ampere/program_address_map.h"
 #include "yuzu_shader_recompiler/frontend/ampere/program_capture.h"
@@ -29,6 +31,34 @@ constexpr uint32_t OPCODE_BPT = 0x95c;
 
 // Changes the hashes of converted programs whenever their layout does
 constexpr uint64_t HASH_VERSION = 0x4f554e4345000002ULL;
+// The same for programs kept as Ampere code
+constexpr uint64_t DIRECT_HASH_VERSION = 0x4f554e4344000001ULL;
+
+/// NXEMU_AMPERE_DIRECT=1: translate Switch 2 programs from their Ampere code where the direct
+/// translator handles every instruction, instead of converting them to Maxwell code first
+bool DirectTranslationEnabled() {
+    static const bool enabled = [] {
+        const char* const value = std::getenv("NXEMU_AMPERE_DIRECT");
+        return value != nullptr && value[0] == '1';
+    }();
+    return enabled;
+}
+
+bool DirectTranslationStage(Shader::Stage stage) {
+    return stage == Shader::Stage::VertexB || stage == Shader::Stage::Fragment || stage == Shader::Stage::Compute;
+}
+
+/// The header, then each instruction as two words: what the direct translator reads
+std::vector<uint64_t> LayOutAmpereCode(const Shader::ProgramHeader& header, std::span<const Instruction> instructions) {
+    std::vector<uint64_t> code(sizeof(header) / sizeof(uint64_t));
+    std::memcpy(code.data(), &header, sizeof(header));
+    code.reserve(code.size() + instructions.size() * 2);
+    for (const Instruction& instruction : instructions) {
+        code.push_back(instruction.words[0] | (uint64_t{instruction.words[1]} << 32));
+        code.push_back(instruction.words[2] | (uint64_t{instruction.words[3]} << 32));
+    }
+    return code;
+}
 
 // Reads a program one page at a time, so code the GPU wrote is flushed once per page.
 class InstructionReader {
@@ -156,6 +186,24 @@ std::shared_ptr<const NativeProgram> LoadNativeProgram(Tegra::MemoryManager& gpu
         const size_t prefix_size = traps.back() / sizeof(Instruction) + 1;
         program->trap_prefix.assign(instructions.begin(), instructions.begin() + prefix_size);
         CheckTrapGuards(*program, read_constant);
+    }
+
+    if (DirectTranslationEnabled() && traps.empty() && DirectTranslationStage(stage)) {
+        try {
+            Shader::Ampere::CheckTranslatable(instructions, stage, header);
+            std::vector<uint64_t> code = LayOutAmpereCode(header, instructions);
+            program->hash = Common::CityHash64(reinterpret_cast<const char*>(code.data()),
+                                               code.size() * sizeof(uint64_t)) ^
+                            DIRECT_HASH_VERSION;
+            program->key = Shader::Ampere::NativeProgramKey(instructions);
+            program->code = std::make_shared<const std::vector<uint64_t>>(std::move(code));
+            program->source_size = header_size + instructions.size() * sizeof(Instruction);
+            program->ampere_code = true;
+            LOG_DEBUG(HW_GPU, "Kept shader at 0x{:x} as Ampere code: {} bytes", address, program->source_size);
+            return program;
+        } catch (const Shader::Exception& exception) {
+            LOG_INFO(HW_GPU, "Shader at 0x{:x} converted to Maxwell code: {}", address, exception.what());
+        }
     }
 
     const Shader::Ampere::LoweredProgram lowered =
