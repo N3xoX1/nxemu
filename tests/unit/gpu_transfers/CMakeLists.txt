@@ -1,0 +1,4 @@
+add_executable(test_gpu_transfers main.cpp)
+target_link_libraries(test_gpu_transfers PRIVATE nxemu_shader_profile_test_sources)
+target_compile_features(test_gpu_transfers PRIVATE cxx_std_20)
+nxemu_unit_test(test_gpu_transfers LINUX)

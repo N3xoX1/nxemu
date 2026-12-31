@@ -82,6 +82,7 @@ public:
                               StateTracker& state_tracker_, Scheduler& scheduler_);
     ~RasterizerVulkan() override;
     void WaitForShaderBuilds() { pipeline_cache.WaitForBuilds(); }
+    void SetWaitingForScene(bool waiting) noexcept { pipeline_cache.SetWaitingForScene(waiting); }
 
     void Draw(bool is_indexed, uint32_t instance_count) override;
     bool DrawIndirect() override;
@@ -211,6 +212,8 @@ private:
 
     const Device& device;
     const bool has_dynamic_vertex_input;
+    const bool track_depth_bias_topology;
+    const VideoCommon::IR::DirtyState::Flags dynamic_mask;
     MemoryAllocator& memory_allocator;
     StateTracker& state_tracker;
     Scheduler& scheduler;
@@ -263,6 +266,9 @@ private:
     bool in_place_waits_stopped{};
     std::atomic<bool> in_place_submit_requested{};
 
+    /// Lets the open pass go on after a guest barrier when the next draws can tell whether they
+    /// need it to end. False when it has to end now.
+    [[nodiscard]] bool KeepPassAtBarrier();
     /// Source stages ordered by a guest wait for idle.
     [[nodiscard]] VkPipelineStageFlags IdleBarrierStages() const noexcept;
     /// Records the barrier of a guest wait for idle.

@@ -5051,3 +5051,18 @@ msgstr ""
 #: src/android/app/src/main/java/org/nxemu/utils/GpuDriverFetcher.kt
 msgid "Couldn't reach GitHub"
 msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
+msgstr ""

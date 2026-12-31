@@ -203,14 +203,14 @@ PixelFormat PixelFormatFromRenderTargetFormat(Tegra::RenderTargetFormat format) 
     }
 }
 
-PixelFormat PixelFormatFromGPUPixelFormat(Service::android::PixelFormat format) {
+PixelFormat PixelFormatFromGPUPixelFormat(VideoPixelFormat format) {
     switch (format) {
-    case Service::android::PixelFormat::Rgba8888:
-    case Service::android::PixelFormat::Rgbx8888:
+    case VideoPixelFormat::Rgba8888:
+    case VideoPixelFormat::Rgbx8888:
         return PixelFormat::A8B8G8R8_UNORM;
-    case Service::android::PixelFormat::Rgb565:
+    case VideoPixelFormat::Rgb565:
         return PixelFormat::R5G6B5_UNORM;
-    case Service::android::PixelFormat::Bgra8888:
+    case VideoPixelFormat::Bgra8888:
         return PixelFormat::B8G8R8A8_UNORM;
     default:
         UNIMPLEMENTED_MSG("Unimplemented format={}", format);

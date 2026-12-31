@@ -4925,6 +4925,21 @@ msgstr ""
 "\n"
 "Seinen Ordner öffnen?"
 
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr "Kopie wiederherstellen"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
+msgstr "Den Spielstand von %1 durch die Kopie vom %2 ersetzen?\n\nDer jetzige Spielstand wird zuerst kopiert, damit du zurückkehren kannst."
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
+msgstr "Die Kopie konnte nicht wiederhergestellt werden. Der Spielstand wurde nicht geändert."
+
 msgid "Ctrl + Shift + G · GPU capture"
 msgstr "Strg + Umschalt + G · GPU-Aufnahme"
 

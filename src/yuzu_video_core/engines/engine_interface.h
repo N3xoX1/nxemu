@@ -3,14 +3,13 @@
 
 #pragma once
 
-#include <bitset>
-#include <limits>
 #include <span>
 #include <vector>
 
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include "yuzu_video_core/command_header.h"
+#include "yuzu_video_core/engines/execution_mask.h"
 
 namespace Tegra::Engines {
 
@@ -60,7 +59,7 @@ public:
         ConsumeSinkImpl();
     }
 
-    std::bitset<std::numeric_limits<uint16_t>::max()> execution_mask{};
+    ExecutionMask execution_mask{};
     std::vector<std::pair<uint32_t, uint32_t>> method_sink{};
     bool current_dirty{};
     /// The parameters of the current call come from their own GP entry

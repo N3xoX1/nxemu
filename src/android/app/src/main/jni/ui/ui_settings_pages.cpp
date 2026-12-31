@@ -863,6 +863,22 @@ void UiActivity::RenderGameSaveData()
     {
         AppendEmptyHint(Tr("Play the game once before importing save data, so NXEmu knows which user it belongs to."));
     }
+    if (!running && !m_properties.saveBackups.empty())
+    {
+        AppendHeader(Tr("Restore a copy"));
+        for (const SaveBackupInfo & backup : m_properties.saveBackups)
+        {
+            AppendLink(backup.time, SizeText(backup.size), [this, backup] {
+                Confirm(Tr("Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back.", {m_propertiesGame.title, backup.time}), [this, backup] {
+                    if (!EmulationSession::GetInstance().RestoreSaveBackup(backup))
+                    {
+                        m_host.Request("alert", {Tr("The copy could not be restored. The save data was not changed.")});
+                    }
+                    ReloadGameProperties();
+                });
+            });
+        }
+    }
     CommitBody();
 }
 

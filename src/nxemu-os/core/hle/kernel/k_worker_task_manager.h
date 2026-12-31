@@ -4,7 +4,7 @@
 #pragma once
 
 #include <cstdint>
-#include "yuzu_common/thread_worker.h"
+#include "common/thread_worker.h"
 
 namespace Kernel {
 

@@ -137,6 +137,7 @@ bool RasterizerMetal::PrepareVtgDispatch(const VtgEmulation& vtg, VtgStageBindin
         }
         const uint64_t aligned = Common::AlignDown(uint64_t{off}, SSBO_ALIGN);
         misalignment = static_cast<uint32_t>(off - aligned);
+        bindings.reads_submission_writes |= m_scheduler.IsBufferWritten(buf->Handle());
         return buf->GpuAddress() + aligned;
     };
 
@@ -225,7 +226,15 @@ bool RasterizerMetal::RecordVtgDispatch(
         return false;
     }
 
-    m_scheduler.RequestOutsideRenderPassOperationContext();
+    // Commands on the upload buffer run before the ones of the submission being recorded. The
+    // stages are recorded there, leaving the render pass open, unless they take what it writes.
+    const bool run_ahead =
+        !videoSettings.disable_buffer_reorder && !bindings.reads_submission_writes &&
+        vertex_stage.can_run_ahead && geometry_stage.can_run_ahead &&
+        !(bindings.is_indirect && m_scheduler.IsBufferWritten(bindings.indirect_args_buffer));
+    if (!run_ahead) {
+        m_scheduler.RequestOutsideRenderPassOperationContext();
+    }
 
     PatchedIndirect indirect_commands{};
     if (bindings.is_indirect) {
@@ -244,7 +253,7 @@ bool RasterizerMetal::RecordVtgDispatch(
             bindings.info_buffer.buffer, static_cast<uint32_t>(bindings.info_buffer.offset),
             vtg.feedback_buffer.get(), 0, static_cast<uint32_t>(vtg.topology),
             bindings.indirect_capacity, vtg.geometry_bindings.indices_per_primitive,
-            bindings.indirect_instance_mask);
+            bindings.indirect_instance_mask, run_ahead);
         if (!indirect_commands.valid) {
             return false;
         }
@@ -274,16 +283,29 @@ bool RasterizerMetal::RecordVtgDispatch(
     const Shader::Backend::SPIRV::RescalingLayout vtg_vs_push = vtg_push(vertex_stage);
     const Shader::Backend::SPIRV::RescalingLayout vtg_gs_push = vtg_push(geometry_stage);
 
-    m_scheduler.Record([pipeline_ptr, vertex_arg = vertex_stage.argument_buffer,
-                        vertex_table = vertex_stage.table_argument_buffer, vertex_groups,
-                        indirect_commands, vtg_vs_push_size, vtg_vs_push](CommandContext& context) {
+    const auto record_stage = [&](auto&& encode) {
+        if (run_ahead) {
+            m_scheduler.RecordUploadCompute([encode](ComputeEncoder& encoder) {
+                // Nothing orders the dispatches of one encoder
+                encoder->barrierBetweenDispatches();
+                encode(encoder);
+            });
+            return;
+        }
+        m_scheduler.Record([encode](CommandContext& context) {
+            ComputeEncoder encoder = context.RequestCompute();
+            if (encoder != nullptr) {
+                encode(encoder);
+            }
+        });
+    };
+
+    record_stage([pipeline_ptr, vertex_arg = vertex_stage.argument_buffer,
+                  vertex_table = vertex_stage.table_argument_buffer, vertex_groups,
+                  indirect_commands, vtg_vs_push_size, vtg_vs_push](ComputeEncoder& encoder) {
         pipeline_ptr->WaitBuilt();
         MTL::ComputePipelineState* const state = pipeline_ptr->VtgVertexHandle();
         if (state == nullptr) {
-            return;
-        }
-        ComputeEncoder encoder = context.RequestCompute();
-        if (encoder == nullptr) {
             return;
         }
         encoder->setComputePipelineState(state);
@@ -308,7 +330,15 @@ bool RasterizerMetal::RecordVtgDispatch(
         }
     });
 
-    if (!bindings.emits_points && bindings.index_size > 0) {
+    if (!bindings.emits_points && bindings.index_size > 0 && run_ahead) {
+        m_scheduler.RecordUpload([index_buf = bindings.index_out.buffer,
+                                  index_offset = bindings.index_out.offset,
+                                  index_size = bindings.index_size](
+                                     Scheduler& self, MTL4::ComputeCommandEncoder* encoder) {
+            self.EnsureUploadOrder(encoder, index_buf, index_offset, index_offset + index_size);
+            encoder->fillBuffer(index_buf, NS::Range::Make(index_offset, index_size), 0xFF);
+        });
+    } else if (!bindings.emits_points && bindings.index_size > 0) {
         m_scheduler.Record([index_buf = bindings.index_out.buffer,
                             index_offset = bindings.index_out.offset,
                             index_size = bindings.index_size](CommandContext& context) {
@@ -320,16 +350,12 @@ bool RasterizerMetal::RecordVtgDispatch(
         });
     }
 
-    m_scheduler.Record([pipeline_ptr, geometry_arg = geometry_stage.argument_buffer,
-                        geometry_table = geometry_stage.table_argument_buffer, geometry_groups,
-                        indirect_commands, vtg_gs_push_size, vtg_gs_push](CommandContext& context) {
+    record_stage([pipeline_ptr, geometry_arg = geometry_stage.argument_buffer,
+                  geometry_table = geometry_stage.table_argument_buffer, geometry_groups,
+                  indirect_commands, vtg_gs_push_size, vtg_gs_push](ComputeEncoder& encoder) {
         pipeline_ptr->WaitBuilt();
         MTL::ComputePipelineState* const state = pipeline_ptr->VtgGeometryHandle();
         if (state == nullptr) {
-            return;
-        }
-        ComputeEncoder encoder = context.RequestCompute();
-        if (encoder == nullptr) {
             return;
         }
         encoder->setComputePipelineState(state);

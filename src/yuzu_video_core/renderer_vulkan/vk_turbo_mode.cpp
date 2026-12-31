@@ -223,10 +223,17 @@ void TurboMode::Run(std::stop_token stop_token) {
 #endif
         // Wait for the next graphics queue submission if necessary.
         std::unique_lock lk{m_submission_lock};
-        Common::CondvarWait(m_submission_cv, lk, stop_token, [this] {
+        const auto is_active = [this] {
             return (std::chrono::steady_clock::now() - m_submission_time) <=
                    std::chrono::milliseconds{100};
-        });
+        };
+#if defined(ANDROID) && (defined(_M_ARM64) || defined(ARCHITECTURE_arm64))
+        // The request holds until it is taken back: a paused game would keep heating the phone.
+        if (!is_active()) {
+            adrenotools_set_turbo(false);
+        }
+#endif
+        Common::CondvarWait(m_submission_cv, lk, stop_token, is_active);
     }
 #if defined(ANDROID) && (defined(_M_ARM64) || defined(ARCHITECTURE_arm64))
     adrenotools_set_turbo(false);

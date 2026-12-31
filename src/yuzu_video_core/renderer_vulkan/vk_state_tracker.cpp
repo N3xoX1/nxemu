@@ -117,30 +117,11 @@ const GroupFlags GROUP_FLAGS = MakeGroupFlags();
 
 /// Flags the dynamic state is recorded for, see RasterizerVulkan::UpdateDynamicStates
 Flags MakeDynamicFlags(const DynamicFeatures& features) {
-    Flags flags{};
-    for (const int flag : std::initializer_list<int>{
-             Viewports, RescaleViewports, Scissors, RescaleScissors, DepthBias, DepthBiasGlobal,
-             BlendConstants, DepthBounds, StencilProperties, LineWidth}) {
-        flags[flag] = true;
-    }
-    if (features.has_extended_dynamic_state) {
-        for (const int flag : std::initializer_list<int>{CullMode, DepthCompareOp, FrontFace,
-                                                         StencilOp, StateEnable}) {
-            flags[flag] = true;
-        }
-        if (features.has_extended_dynamic_state_2) {
-            flags[DepthBiasEnable] = true;
-        }
-        if (features.has_extended_dynamic_state_2_extra) {
-            flags[LogicOp] = true;
-        }
-        if (features.has_extended_dynamic_state_3_blend) {
-            flags[Blending] = true;
-        }
-    }
-    if (features.has_dynamic_vertex_input) {
-        flags[VertexInput] = true;
-    }
+    Flags flags = StateTracker::DynamicMask(
+        features.has_extended_dynamic_state, features.has_extended_dynamic_state_2,
+        features.has_extended_dynamic_state_2_extra, features.has_extended_dynamic_state_3_blend,
+        features.has_dynamic_vertex_input);
+    flags.set(Viewports).set(RescaleViewports);
     return flags;
 }
 } // Anonymous namespace

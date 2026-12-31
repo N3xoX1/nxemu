@@ -4925,6 +4925,21 @@ msgstr ""
 "\n"
 "De map openen?"
 
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr "Een kopie terugzetten"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
+msgstr "De opslaggegevens van %1 vervangen door de kopie van %2?\n\nDe huidige opslaggegevens worden eerst gekopieerd, zodat je terug kunt."
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
+msgstr "De kopie kon niet worden teruggezet. De opslaggegevens zijn niet gewijzigd."
+
 msgid "Ctrl + Shift + G · GPU capture"
 msgstr "Ctrl + Shift + G · GPU-opname"
 

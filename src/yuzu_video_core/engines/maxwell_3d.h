@@ -3201,7 +3201,7 @@ public:
 
     /// Decode side: register value read by the macro engine.
     uint32_t GetFrontRegisterValue(uint32_t method) const {
-        return front_regs.reg_array[method];
+        return method < Regs::NUM_REGS ? front_regs.reg_array[method] : 0;
     }
 
     /// Decode side: queues a plain register write, for HLE macros lowered to writes.
