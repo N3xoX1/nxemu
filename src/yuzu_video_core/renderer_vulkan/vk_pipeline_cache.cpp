@@ -1000,8 +1000,9 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
                                               ? device.GetMaxComputeSharedMemorySize()
                                               : 0,
         .texel_buffer_size_view = device.NeedsTexelBufferPad(),
-        // Only measured on Metal: other drivers keep untracked stores and full readbacks
-        .track_storage_writes = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK,
+        // Measured on Metal and Turnip: other drivers keep untracked stores and full readbacks
+        .track_storage_writes = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK ||
+                                device.GetDriverID() == VK_DRIVER_ID_MESA_TURNIP,
     };
     LOG_INFO(Render_Vulkan, "Shaders: SPIR-V {}.{}, explicit workgroup layout {}",
              profile.supported_spirv >> 16, (profile.supported_spirv >> 8) & 0xff,
