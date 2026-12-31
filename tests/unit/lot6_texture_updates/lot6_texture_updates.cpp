@@ -349,7 +349,8 @@ void TestSparseUploads() {
         info.format = round % 2 != 0 ? PixelFormat::A8B8G8R8_UNORM : PixelFormat::BC7_UNORM;
         info.size = is_volume ? VideoCommon::Extent3D{250, 190, 60}
                               : VideoCommon::Extent3D{1900, 1300, 1};
-        info.block = {0, 1 + random() % 4, is_volume ? random() % 5 : 0};
+        info.block = {0, 1 + static_cast<uint32_t>(random()) % 4,
+                      is_volume ? static_cast<uint32_t>(random()) % 5 : 0};
         info.resources = {.levels = static_cast<int32_t>(1 + random() % 4), .layers = 1};
         info.num_samples = 1;
         info.layer_stride = VideoCommon::CalculateLayerStride(info);
@@ -645,11 +646,30 @@ void TestTrackedPageChanges() {
     for (int round = 0; round < 2000; ++round) {
         std::array<std::vector<std::pair<DAddr, uint64_t>>, 2> ranges;
         std::array<std::array<int32_t, pages>, 2> counts{};
-        for (size_t side = 0; side < 2; ++side) {
+        const auto random_range = [&random] {
+            const uint64_t begin = random() % (pages * Page - 1);
+            const uint64_t size = 1 + random() % std::min<uint64_t>(pages * Page - begin, 12 * Page);
+            return std::pair<DAddr, uint64_t>{begin, size};
+        };
+        for (std::vector<std::pair<DAddr, uint64_t>>& side : ranges) {
             for (uint32_t i = random() % 8; i > 0; --i) {
-                const uint64_t begin = random() % (pages * Page - 1);
-                const uint64_t size = 1 + random() % std::min<uint64_t>(pages * Page - begin, 12 * Page);
-                ranges[side].emplace_back(begin, size);
+                side.push_back(random_range());
+            }
+        }
+        if (round % 2 == 0) {
+            // As in a game: a few ranges are others, or gone
+            ranges[1] = ranges[0];
+            for (uint32_t i = random() % 3; i > 0 && !ranges[1].empty(); --i) {
+                const size_t place = random() % ranges[1].size();
+                if (random() % 3 == 0) {
+                    ranges[1].erase(ranges[1].begin() + static_cast<ptrdiff_t>(place));
+                } else {
+                    ranges[1][place] = random_range();
+                }
+            }
+        }
+        for (size_t side = 0; side < 2; ++side) {
+            for (const auto& [begin, size] : ranges[side]) {
                 for (uint64_t page = begin / Page; page * Page < begin + size; ++page) {
                     ++counts[side][page];
                 }

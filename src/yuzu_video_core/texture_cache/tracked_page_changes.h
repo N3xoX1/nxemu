@@ -3,7 +3,9 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -27,16 +29,29 @@ struct TrackedPageChange {
 [[nodiscard]] inline std::vector<TrackedPageChange> TrackedPageChanges(
     std::span<const std::pair<DAddr, uint64_t>> old_ranges,
     std::span<const std::pair<DAddr, uint64_t>> new_ranges, uint64_t page_size) {
+    // Both are in the order of the image, of which most of the time only a part changed
+    const auto [first_old, first_new] = std::ranges::mismatch(old_ranges, new_ranges);
+    old_ranges = {first_old, old_ranges.end()};
+    new_ranges = {first_new, new_ranges.end()};
+    const auto [last_old, last_new] =
+        std::ranges::mismatch(old_ranges | std::views::reverse, new_ranges | std::views::reverse);
+    old_ranges = {old_ranges.begin(), last_old.base()};
+    new_ranges = {new_ranges.begin(), last_new.base()};
+    const bool same_places = old_ranges.size() == new_ranges.size();
     std::vector<std::pair<DAddr, int32_t>> edges;
-    edges.reserve((old_ranges.size() + new_ranges.size()) * 2);
-    const auto add_edges = [&](std::span<const std::pair<DAddr, uint64_t>> ranges, int32_t delta) {
-        for (const std::pair<DAddr, uint64_t>& range : ranges) {
-            edges.emplace_back(Common::AlignDown(range.first, page_size), delta);
-            edges.emplace_back(Common::AlignUp(range.first + range.second, page_size), -delta);
+    const auto add_edges = [&](std::span<const std::pair<DAddr, uint64_t>> ranges,
+                               std::span<const std::pair<DAddr, uint64_t>> others, int32_t delta) {
+        for (size_t i = 0; i < ranges.size(); ++i) {
+            const auto& [address, size] = ranges[i];
+            if (same_places && ranges[i] == others[i]) {
+                continue;
+            }
+            edges.emplace_back(Common::AlignDown(address, page_size), delta);
+            edges.emplace_back(Common::AlignUp(address + size, page_size), -delta);
         }
     };
-    add_edges(old_ranges, -1);
-    add_edges(new_ranges, 1);
+    add_edges(old_ranges, new_ranges, -1);
+    add_edges(new_ranges, old_ranges, 1);
     std::ranges::sort(edges);
 
     std::vector<TrackedPageChange> changes;
