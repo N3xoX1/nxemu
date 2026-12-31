@@ -21,7 +21,7 @@ VmaAllocationInfo InfoOf(VmaAllocator allocator, VmaAllocation allocation) {
 }
 } // Anonymous namespace
 
-TileMemory::TileMemory(const Device& device_, const MasterSemaphore& master_semaphore_)
+TileMemory::TileMemory(const Device& device_, MasterSemaphore& master_semaphore_)
     : device{device_}, master_semaphore{master_semaphore_} {
     if (!device.IsSparseResidencySupported()) {
         return;
@@ -40,7 +40,7 @@ TileMemory::TileMemory(const Device& device_, const MasterSemaphore& master_sema
 }
 
 TileMemory::~TileMemory() {
-    changes.Reclaim([](uint64_t) { return true; }, [this](VmaAllocation allocation) {
+    changes.ReclaimAll([this](VmaAllocation allocation) {
         vmaFreeMemory(device.GetImageAllocator(), allocation);
     });
 }
@@ -58,7 +58,8 @@ std::unique_ptr<TiledImage> TileMemory::CreateImage(VkImageCreateInfo ci, vk::Im
         return nullptr;
     }
     const VkMemoryRequirements requirements = logical.GetImageMemoryRequirements(*image);
-    const auto sparse_requirements = logical.GetImageSparseMemoryRequirements(*image);
+    const std::vector<VkSparseImageMemoryRequirements> sparse_requirements =
+        logical.GetImageSparseMemoryRequirements(*image);
     // More than one is for depth-stencil images, and for hosts that need memory for metadata
     if (sparse_requirements.size() != 1 || sparse_requirements[0].formatProperties.aspectMask !=
                                                VK_IMAGE_ASPECT_COLOR_BIT) {
@@ -68,7 +69,7 @@ std::unique_ptr<TiledImage> TileMemory::CreateImage(VkImageCreateInfo ci, vk::Im
     if (sparse.imageMipTailFirstLod == 0) {
         return nullptr;
     }
-    auto tiled = std::make_unique<TiledImage>();
+    std::unique_ptr<TiledImage> tiled = std::make_unique<TiledImage>();
     const VkExtent3D& granularity = sparse.formatProperties.imageGranularity;
     tiled->layout = {
         .tile{granularity.width, granularity.height, granularity.depth},
@@ -123,33 +124,47 @@ VmaAllocation TileMemory::Allocate(const VkMemoryRequirements& requirements) con
     const VkResult result =
         vmaAllocateMemory(device.GetImageAllocator(), &requirements, &ci, &allocation, nullptr);
     if (result != VK_SUCCESS) {
-        LOG_ERROR(Render_Vulkan, "No memory for a part of a sparse image: {}",
-                  string_VkResult(result));
+        static uint32_t logged{};
+        if (logged++ < 32) {
+            LOG_ERROR(Render_Vulkan, "No memory for a part of a sparse image: {}",
+                      string_VkResult(result));
+        }
         return nullptr;
     }
     return allocation;
 }
 
-bool TileMemory::Map(TiledImage& image, uint32_t index, const VideoCommon::ImageTile& tile) {
-    if (const auto kept = changes.TakeBack(image.image, index)) {
-        image.pages[index] = *kept;
+bool TileMemory::TakeBack(TiledImage& image, uint32_t index) {
+    const std::optional<VmaAllocation> kept = changes.TakeBack(image.image, index);
+    if (!kept) {
         return false;
     }
+    image.pages[index] = *kept;
+    return true;
+}
+
+bool TileMemory::AllocateTile(TiledImage& image, uint32_t index) {
     image.pages[index] = Allocate({
         .size = image.layout.tile_bytes,
         .alignment = image.layout.tile_bytes,
         .memoryTypeBits = image.memory_type_bits,
     });
-    if (image.pages[index] == nullptr) {
-        return false;
-    }
+    return image.pages[index] != nullptr;
+}
+
+void TileMemory::Map(const TiledImage& image, uint32_t index, const VideoCommon::ImageTile& tile) {
     changes.Map(image.image, index, tile, image.pages[index]);
-    return true;
 }
 
 void TileMemory::Unmap(TiledImage& image, uint32_t index, const VideoCommon::ImageTile& tile,
                        uint64_t tick) {
     changes.Unmap(image.image, index, tile, std::exchange(image.pages[index], nullptr), tick);
+}
+
+void TileMemory::KeepTiles(TiledImage& image) {
+    changes.TakeBackAll(image.image, [&image](uint32_t index, VmaAllocation memory) {
+        image.pages[index] = memory;
+    });
 }
 
 void TileMemory::Release(TiledImage& image, uint64_t tick) {
@@ -185,8 +200,9 @@ TimelinePoint TileMemory::Submit(const Binds& binds, uint64_t tick) {
         std::vector<VkSparseImageMemoryBind> tiles;
     };
     std::vector<ImageBinds> images;
-    for (const auto& change : binds.tiles) {
-        auto it = std::ranges::find(images, change.image, &ImageBinds::image);
+    for (const VideoCommon::TileChanges<VkImage, VmaAllocation>::Change& change : binds.tiles) {
+        std::vector<ImageBinds>::iterator it =
+            std::ranges::find(images, change.image, &ImageBinds::image);
         if (it == images.end()) {
             it = images.insert(it, {change.image, {}});
         }
@@ -247,11 +263,18 @@ TimelinePoint TileMemory::Submit(const Binds& binds, uint64_t tick) {
         .signalSemaphoreCount = 1,
         .pSignalSemaphores = &done,
     };
-    const VkResult result = device.GetGraphicsQueue().BindSparse(bind_info);
+    VkResult result = device.GetGraphicsQueue().BindSparse(bind_info);
+    if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+        // The driver can reuse what the submissions before needed
+        master_semaphore.Wait(previous_tick);
+        result = device.GetGraphicsQueue().BindSparse(bind_info);
+    }
     if (result != VK_SUCCESS) {
         // Nothing will signal the semaphore. A lost device is found by the submission.
         LOG_ERROR(Render_Vulkan, "vkQueueBindSparse returned {}: {} tiles are not updated",
                   string_VkResult(result), binds.tiles.size());
+        // The images still use the memory that some tiles should have lost
+        changes.KeepMemory(binds.tiles);
         --last_value;
         return {};
     }

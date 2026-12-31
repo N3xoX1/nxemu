@@ -49,8 +49,13 @@ public:
     /// Gives memory to the tiles that these copies touch, and takes it from the others.
     [[nodiscard]] Change Update(std::span<const BufferImageCopy> copies);
 
-    /// For a tile the host had no memory for
+    /// For a tile the host had no memory for. The next update adds it again.
     void Remove(uint32_t index);
+
+    /// Whether the host had no memory for some of the tiles of the last update
+    [[nodiscard]] bool LacksMemory() const noexcept {
+        return lacks_memory;
+    }
 
     [[nodiscard]] ImageTile At(uint32_t index) const;
 
@@ -96,6 +101,7 @@ private:
     uint32_t tiles_per_layer = 0;
     std::vector<bool> bound;
     uint32_t num_bound = 0;
+    bool lacks_memory = false;
 };
 
 } // namespace VideoCommon

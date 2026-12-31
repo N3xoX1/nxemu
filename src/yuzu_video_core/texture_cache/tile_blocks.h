@@ -56,7 +56,7 @@ public:
 
     /// Returns the number of the new block. The numbers of removed blocks are used again.
     [[nodiscard]] uint32_t AddBlock() {
-        auto it = std::ranges::find(blocks, false, &Block::exists);
+        std::vector<Block>::iterator it = std::ranges::find(blocks, false, &Block::exists);
         if (it == blocks.end()) {
             it = blocks.insert(it, Block{});
         }

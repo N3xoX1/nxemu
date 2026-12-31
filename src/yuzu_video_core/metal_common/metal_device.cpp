@@ -373,17 +373,21 @@ void Device::SaveMetal4Archive(bool save_graphics, bool save_compute) const {
     if (save_graphics) {
         std::scoped_lock lock{archive_mutex, graphics_compiler_rw_mutex};
         // Metal already has their code: this only adds them to the serializer
-        for (const auto& descriptor : take_uncaptured(uncaptured_graphics)) {
-            const auto pipeline = Adopt(mtl4_compiler->newRenderPipelineState(
-                descriptor.get(), mtl4_lookup_options.get(), &error));
+        for (const Owned<MTL4::PipelineDescriptor>& descriptor :
+             take_uncaptured(uncaptured_graphics)) {
+            const Owned<MTL::RenderPipelineState> pipeline =
+                Adopt(mtl4_compiler->newRenderPipelineState(
+                    descriptor.get(), mtl4_lookup_options.get(), &error));
         }
         save_one(mtl4_serializer, mtl4_archive_path, "graphics");
     }
     if (save_compute) {
         std::scoped_lock lock{archive_mutex, compute_compiler_rw_mutex};
-        for (const auto& descriptor : take_uncaptured(uncaptured_compute)) {
-            const auto pipeline = Adopt(mtl4_compute_compiler->newComputePipelineState(
-                descriptor.get(), mtl4_compute_lookup_options.get(), &error));
+        for (const Owned<MTL4::ComputePipelineDescriptor>& descriptor :
+             take_uncaptured(uncaptured_compute)) {
+            const Owned<MTL::ComputePipelineState> pipeline =
+                Adopt(mtl4_compute_compiler->newComputePipelineState(
+                    descriptor.get(), mtl4_compute_lookup_options.get(), &error));
         }
         save_one(mtl4_compute_serializer, mtl4_compute_archive_path, "compute");
     }

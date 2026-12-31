@@ -204,8 +204,9 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
 
 /// Calls create(create_info) for the image
 template <typename Func>
-[[nodiscard]] auto WithImageCreateInfo(const Device& device, const ImageInfo& info,
-                                       std::span<const VkFormat> view_formats, Func&& create) {
+[[nodiscard]] std::invoke_result_t<Func, const VkImageCreateInfo&> WithImageCreateInfo(
+    const Device& device, const ImageInfo& info, std::span<const VkFormat> view_formats,
+    Func&& create) {
     VkImageCreateInfo image_ci = MakeImageCreateInfo(device, info);
     const VkImageFormatListCreateInfo image_format_list = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO,
@@ -2020,18 +2021,28 @@ void Image::BindTiles(std::span<const uint32_t> indices) {
     TileMemory& memory = scheduler->GetTileMemory();
     boost::container::small_vector<uint32_t, 64> added;
     for (const uint32_t index : indices) {
-        if (memory.Map(*tiled_image, index, tiles->At(index))) {
+        if (memory.TakeBack(*tiled_image, index)) {
+            continue;
+        }
+        bool has_memory = memory.AllocateTile(*tiled_image, index);
+        if (!has_memory && !std::exchange(waited_for_tile_memory, true)) {
+            // As for the other images: the staging pool holds most of the memory that can be freed
+            // now. Once, to not wait again each time the image changes.
+            runtime->staging_pool.ReleaseMemory();
+            has_memory = memory.AllocateTile(*tiled_image, index);
+        }
+        if (has_memory) {
             added.push_back(index);
-        } else if (tiled_image->pages[index] == nullptr) {
+        } else {
             tiles->Remove(index);
         }
     }
-    // The memory is there before all the commands of the submission: its zeros must be too
     boost::container::small_vector<VideoCommon::BufferImageCopy, 16> copies =
         tiles->ClearCopies(added);
     const bool is_initialized = std::exchange(initialized, true);
     if (!is_initialized) {
-        const auto tail_copies = tiles->ClearTailCopies();
+        const boost::container::small_vector<VideoCommon::BufferImageCopy, 16> tail_copies =
+            tiles->ClearTailCopies();
         copies.insert(copies.end(), tail_copies.begin(), tail_copies.end());
     }
     if (copies.empty()) {
@@ -2045,8 +2056,14 @@ void Image::BindTiles(std::span<const uint32_t> indices) {
         }
         return;
     }
+    // Looking for memory, above and here, can submit what is recorded so far
     const StagingBufferRef zeros = runtime->UploadStagingBuffer(tiled_image->layout.tile_bytes);
     std::ranges::fill(zeros.mapped_span, uint8_t{0});
+    // The memory is there before all the commands of a submission: its zeros must be in the same
+    // one, before them too
+    for (const uint32_t index : added) {
+        memory.Map(*tiled_image, index, tiles->At(index));
+    }
     scheduler->RecordWithUploadBuffer(
         [buffer = zeros.buffer, image = current_image, aspect = aspect_mask, is_initialized,
          vk_copies = TransformBufferImageCopies(copies, zeros.offset, aspect_mask)](
@@ -2060,6 +2077,10 @@ void Image::UnbindTiles(std::span<const uint32_t> indices) {
         scheduler->GetTileMemory().Unmap(*tiled_image, index, tiles->At(index),
                                          scheduler->CurrentTick());
     }
+}
+
+void Image::KeepTiles() {
+    scheduler->GetTileMemory().KeepTiles(*tiled_image);
 }
 
 void Image::UploadMemory(VkBuffer buffer, VkDeviceSize offset,

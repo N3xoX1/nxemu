@@ -78,6 +78,7 @@ ImageTiles::Change ImageTiles::Update(std::span<const BufferImageCopy> copies) {
     bound = std::move(needed);
     num_bound += static_cast<uint32_t>(change.added.size());
     num_bound -= static_cast<uint32_t>(change.removed.size());
+    lacks_memory = false;
     return change;
 }
 
@@ -85,12 +86,14 @@ void ImageTiles::Remove(uint32_t index) {
     if (bound[index]) {
         bound[index] = false;
         --num_bound;
+        lacks_memory = true;
     }
 }
 
 ImageTile ImageTiles::At(uint32_t index) const {
     const uint32_t in_layer = index % tiles_per_layer;
-    const auto next = std::ranges::upper_bound(levels, in_layer, {}, &Level::first_tile);
+    const std::vector<Level>::const_iterator next =
+        std::ranges::upper_bound(levels, in_layer, {}, &Level::first_tile);
     const Level& level = *std::prev(next);
     ImageTile tile = TileOf(level, in_layer - level.first_tile);
     tile.level = static_cast<int32_t>(&level - levels.data());

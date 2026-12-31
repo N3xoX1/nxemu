@@ -1925,8 +1925,9 @@ struct StagingLayout {
 }
 
 /// Copies the data of a staging buffer into a texture
-void EncodeBufferCopies(auto* encoder, MTL::Texture* target, MTL::Buffer* buffer, uint64_t offset,
-                        const StagingLayout& layout, MTL::BlitOption options,
+template <typename Encoder>
+void EncodeBufferCopies(Encoder* encoder, MTL::Texture* target, MTL::Buffer* buffer,
+                        uint64_t offset, const StagingLayout& layout, MTL::BlitOption options,
                         std::span<const VideoCommon::BufferImageCopy> copies) {
     for (const VideoCommon::BufferImageCopy& copy : copies) {
         // Metal wants bytes, not texels, and whole blocks for compressed
@@ -2061,17 +2062,20 @@ void Image::BindTiles(std::span<const uint32_t> indices) {
     TileMemory& memory = runtime->scheduler.GetTileMemory();
     boost::container::small_vector<uint32_t, 64> added;
     for (const uint32_t index : indices) {
-        if (memory.Map(*tiled_texture, index, tiles->At(index))) {
+        if (memory.TakeBack(*tiled_texture, index)) {
+            continue;
+        }
+        if (memory.AllocateTile(*tiled_texture, index)) {
             added.push_back(index);
-        } else if (!tiled_texture->pages[index]) {
+        } else {
             tiles->Remove(index);
         }
     }
-    // The memory is there before all the commands of the submission: its zeros must be too
     boost::container::small_vector<VideoCommon::BufferImageCopy, 16> copies =
         tiles->ClearCopies(added);
-    if (!std::exchange(is_tail_cleared, true)) {
-        const auto tail_copies = tiles->ClearTailCopies();
+    if (!is_tail_cleared) {
+        const boost::container::small_vector<VideoCommon::BufferImageCopy, 16> tail_copies =
+            tiles->ClearTailCopies();
         copies.insert(copies.end(), tail_copies.begin(), tail_copies.end());
     }
     if (copies.empty()) {
@@ -2079,8 +2083,13 @@ void Image::BindTiles(std::span<const uint32_t> indices) {
     }
     const StagingBufferRef zeros = runtime->UploadStagingBuffer(tiled_texture->layout.tile_bytes);
     if (zeros.buffer == nullptr || zeros.mapped_span.empty()) {
+        for (const uint32_t index : added) {
+            memory.FreeTile(*tiled_texture, index);
+            tiles->Remove(index);
+        }
         return;
     }
+    is_tail_cleared = true;
     std::ranges::fill(zeros.mapped_span, uint8_t{0});
     MemoryAllocator::FlushRange(zeros.buffer, zeros.offset, zeros.mapped_span.size());
     runtime->scheduler.RecordUpload(
@@ -2089,7 +2098,18 @@ void Image::BindTiles(std::span<const uint32_t> indices) {
          copies = std::move(copies)](Scheduler&, MTL4::ComputeCommandEncoder* encoder) {
             EncodeBufferCopies(encoder, target, buffer, offset, layout, MTL::BlitOptionNone,
                                copies);
+        },
+        // The memory is there before all the commands of a submission: its zeros must be in the
+        // same one, before them too
+        [&] {
+            for (const uint32_t index : added) {
+                memory.Map(*tiled_texture, index, tiles->At(index));
+            }
         });
+}
+
+void Image::KeepTiles() {
+    runtime->scheduler.GetTileMemory().KeepTiles(*tiled_texture);
 }
 
 void Image::UnbindTiles(std::span<const uint32_t> indices) {

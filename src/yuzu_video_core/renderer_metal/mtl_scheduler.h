@@ -432,15 +432,22 @@ public:
         upload_order.Add(dst_buffer, begin, end);
     }
 
+    struct NoPreparation {
+        void operator()() const noexcept {}
+    };
+
     /// Records a staging upload onto the upload command buffer, so it doesn't evict the open
     /// render pass (one open encoder is per command buffer, not per queue). Only safe for copies
     /// the buffer cache marks can_reorder_upload: MTL4 runs the two buffers in commit order, so
     /// this lands ahead of every draw in that submission. Templated so captures live inline in
     /// CommandChunk without heap-allocating std::function.
-    template <typename T>
+    /// Calls prepare() first, with no submission between it and the upload, from any thread.
+    template <typename T, typename Prepare = NoPreparation>
         requires std::is_invocable_v<T, Scheduler&, MTL4::ComputeCommandEncoder*>
-    void RecordUpload(T&& command) {
-        Record([cmd = std::forward<T>(command)](CommandContext& context) {
+    void RecordUpload(T&& command, Prepare&& prepare = {}) {
+        std::scoped_lock lock{chunk_mutex};
+        prepare();
+        RecordLocked([cmd = std::forward<T>(command)](CommandContext& context) {
             Scheduler& self = context.OwningScheduler();
             self.WorkerBeginUpload();
             if (!self.mtl4_upload_encoder) {
