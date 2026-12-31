@@ -153,6 +153,12 @@ public:
     void SetName(unsigned value) { name = value; }
     unsigned GetName() const { return name; }
 
+    // A block belongs to one emitter. Store the reverse mapping in the space
+    // before args. Aliases share a slot and move together, including spills.
+    void SetHostLocation(int slot) const { host_location = slot; }
+    int GetHostLocation() const { return host_location; }
+    void RetireHostLocation() const { host_location = -2; }
+    bool WasDefined() const { return host_location != -1; }
     static constexpr unsigned no_guest_index = ~0u;
     void SetGuestIndex(unsigned value) { guest_index = value; }
     unsigned GetGuestIndex() const { return guest_index; }
@@ -164,6 +170,7 @@ private:
     Opcode op;
     unsigned use_count = 0;
     unsigned name = 0;
+    mutable int host_location = -1; // -1 undefined, -2 defined without a live location
     unsigned guest_index = no_guest_index;
     std::array<Value, max_arg_count> args;
 

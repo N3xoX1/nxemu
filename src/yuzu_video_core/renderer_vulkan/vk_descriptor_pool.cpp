@@ -121,13 +121,22 @@ void DescriptorAllocator::Allocate(size_t begin, size_t end) {
 }
 
 vk::DescriptorSets DescriptorAllocator::AllocateDescriptors(size_t count) {
-    const std::vector<VkDescriptorSetLayout> layouts(count, layout);
+    std::array<VkDescriptorSetLayout, SETS_GROW_RATE> stack_layouts;
+    std::vector<VkDescriptorSetLayout> heap_layouts;
+    const VkDescriptorSetLayout* layout_ptr = nullptr;
+    if (count <= SETS_GROW_RATE) {
+        stack_layouts.fill(layout);
+        layout_ptr = stack_layouts.data();
+    } else {
+        heap_layouts.assign(count, layout);
+        layout_ptr = heap_layouts.data();
+    }
     VkDescriptorSetAllocateInfo allocate_info{
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
         .pNext = nullptr,
         .descriptorPool = *bank->pools.back(),
         .descriptorSetCount = static_cast<uint32_t>(count),
-        .pSetLayouts = layouts.data(),
+        .pSetLayouts = layout_ptr,
     };
     vk::DescriptorSets new_sets = bank->pools.back().Allocate(allocate_info);
     if (!new_sets.IsOutOfPoolMemory()) {

@@ -57,6 +57,7 @@ enum class RelaxedOptions : uint32_t {
     Format = 1 << 1,
     Samples = 1 << 2,
     ForceBrokenViews = 1 << 3,
+    Newest = 1 << 4, ///< Of several matches take the one written last, not the first one
 };
 DECLARE_ENUM_FLAG_OPERATORS(RelaxedOptions)
 

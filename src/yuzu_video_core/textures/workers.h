@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "yuzu_common/thread_worker.h"
+#include "common/thread_worker.h"
 
 namespace Tegra::Texture {
 

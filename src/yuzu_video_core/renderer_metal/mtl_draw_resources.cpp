@@ -537,6 +537,12 @@ void RasterizerMetal::ConfigureGraphicsResources(
     // memory, so sampling it returns pre-pass contents.
     m_texture_cache.CheckFeedbackLoop(
         std::span<const VideoCommon::ImageViewInOut>(views.data(), views.size()));
+    // What this draw reads through a table is unknown, and what it writes may have been read
+    // before the guest's barrier.
+    if (m_texture_cache_runtime.IsReadBarrierPending() &&
+        (runtime_table != nullptr || pipeline.HasStorageWrites())) {
+        m_scheduler.RequestOutsideRenderPassOperationContext();
+    }
 
     {
         size_t texel_view_it = 0;
@@ -658,6 +664,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
             draw_pipeline.ExpectedArgumentSlots(static_cast<PipelineStage>(metal_index)));
         m_buffer_cache_runtime.ClearPendingBindings();
 
+        const size_t first_view = view_it;
         m_buffer_cache.BindHostStageBuffers(stage);
         const std::span<const BufferBinding> pending = m_buffer_cache_runtime.GetPendingBindings();
 
@@ -984,6 +991,24 @@ void RasterizerMetal::ConfigureGraphicsResources(
 
         if (vtg != nullptr && track_stage_rescaling) {
             out[metal_index].rescaling_masks = stage_rescaling.Data();
+        }
+        if (vtg != nullptr && metal_index != static_cast<size_t>(PipelineStage::Fragment)) {
+            // After the bindings: they can record copies and uploads
+            const std::span stage_views = std::span(views).subspan(first_view, view_it - first_view);
+            out[metal_index].can_run_ahead =
+                runtime_table == nullptr && info.image_descriptors.empty() &&
+                info.image_buffer_descriptors.empty() &&
+                std::ranges::none_of(pending,
+                                     [this](const BufferBinding& bound) {
+                                         return bound.is_written ||
+                                                m_scheduler.IsBufferWritten(bound.buffer);
+                                     }) &&
+                !m_buffer_cache.TextureBuffersWrittenInSubmission(stage) &&
+                !m_texture_cache.AreViewsWrittenInSubmission(stage_views) &&
+                std::ranges::none_of(stage_views, [this](const VideoCommon::ImageViewInOut& view) {
+                    // Its copy is refreshed by commands of its own
+                    return m_texture_cache.GetImageView(view.id).HasVolumeCopy();
+                });
         }
 
         // Nothing in Metal checks that the slots written line up with the ones

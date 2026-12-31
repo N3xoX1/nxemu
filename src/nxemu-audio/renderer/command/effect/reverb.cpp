@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2022 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <cstring>
 #include <numbers>
 #include <ranges>
@@ -9,6 +10,39 @@
 #include "module_common/formatter.h"
 #include "nxemu-audio/adsp/apps/audio_renderer/command_list_processor.h"
 #include "nxemu-audio/renderer/command/effect/reverb.h"
+
+namespace
+{
+constexpr uint32_t REVERB_BLOCK_SAMPLES = 256;
+
+inline void ReverbDry(const int32_t * in, int64_t * out_dry, uint32_t count,
+                      int32_t dry_gain_raw) noexcept
+{
+    const int64_t dg = dry_gain_raw;
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        out_dry[i] = static_cast<int64_t>(in[i]) * dg;
+    }
+}
+
+inline void ReverbSum2(const int32_t * a, const int32_t * b, int64_t * out,
+                       uint32_t count) noexcept
+{
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        out[i] = static_cast<int64_t>(a[i]) + static_cast<int64_t>(b[i]);
+    }
+}
+
+inline void ReverbAcc2(const int32_t * a, const int32_t * b, int64_t * acc,
+                       uint32_t count) noexcept
+{
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        acc[i] += static_cast<int64_t>(a[i]) + static_cast<int64_t>(b[i]);
+    }
+}
+} // namespace
 
 constexpr std::array<float, ReverbState::MaxDelayLines> FdnMaxDelayLineTimes = {
     53.9532470703125f,
@@ -260,97 +294,242 @@ static void ApplyReverbEffect(const ReverbParameterVersion2 & params, ReverbStat
         tap_indexes = OutTapIndexes6Ch;
     }
 
-    for (uint32_t sample_index = 0; sample_index < sample_count; sample_index++)
+    const Common::FixedPoint<50, 14> base_gain{Common::FixedPoint<50, 14>::from_base(params.base_gain)};
+    const Common::FixedPoint<50, 14> late_gain{Common::FixedPoint<50, 14>::from_base(params.late_gain)};
+    const Common::FixedPoint<50, 14> wet_gain{Common::FixedPoint<50, 14>::from_base(params.wet_gain)};
+    const Common::FixedPoint<50, 14> lfe_scale{0.2f};
+    const Common::FixedPoint<50, 14> center_scale{0.5f};
+    const int32_t dry_gain_raw = params.dry_gain;
+
+    std::array<const int32_t *, NumChannels> in_ptrs{};
+    std::array<int32_t *, NumChannels> out_ptrs{};
+    for (uint32_t ch = 0; ch < NumChannels; ++ch)
     {
-        std::array<Common::FixedPoint<50, 14>, NumChannels> output_samples{};
+        in_ptrs[ch] = inputs[ch].data();
+        out_ptrs[ch] = outputs[ch].data();
+    }
 
-        for (uint32_t early_tap = 0; early_tap < ReverbState::MaxDelayTaps; early_tap++)
+    const std::array<Common::FixedPoint<50, 14>, ReverbState::MaxDelayTaps> early_gains = state.early_gains;
+    const std::array<Common::FixedPoint<50, 14>, ReverbState::MaxDelayLines> hf_prev_gain = state.hf_decay_prev_gain;
+    const std::array<Common::FixedPoint<50, 14>, ReverbState::MaxDelayLines> hf_gain = state.hf_decay_gain;
+    std::array<Common::FixedPoint<50, 14>, ReverbState::MaxDelayLines> prev_fb = state.prev_feedback_output;
+
+    // Fast lockstep tap pointers when pre_delay_line wraps cleanly over its full ring
+    // (sample_count == sample_count_max > 0 and all tap offsets <= sample_count).
+    ReverbDelayLine & pre_line = state.pre_delay_line;
+    Common::FixedPoint<50, 14> * const pre_base = pre_line.buffer.data();
+    Common::FixedPoint<50, 14> * const pre_end = pre_line.buffer_end;
+    bool fast_taps = pre_line.sample_count > 0 && pre_line.sample_count == pre_line.sample_count_max &&
+                     pre_end == pre_base + pre_line.sample_count &&
+                     state.pre_delay_time >= 0 && state.pre_delay_time <= pre_line.sample_count;
+    if (fast_taps)
+    {
+        for (uint32_t t = 0; t < ReverbState::MaxDelayTaps; ++t)
         {
-            const Common::FixedPoint<50, 14> sample{state.pre_delay_line.TapOut(state.early_delay_times[early_tap]) * state.early_gains[early_tap]};
-            output_samples[tap_indexes[early_tap]] += sample;
-            if constexpr (NumChannels == 6)
+            if (state.early_delay_times[t] < 0 || state.early_delay_times[t] > pre_line.sample_count)
             {
-                output_samples[static_cast<uint32_t>(Channels::LFE)] += sample;
-            }
-        }
-
-        if constexpr (NumChannels == 6)
-        {
-            output_samples[static_cast<uint32_t>(Channels::LFE)] *= 0.2f;
-        }
-
-        Common::FixedPoint<50, 14> input_sample{};
-        for (uint32_t channel = 0; channel < NumChannels; channel++)
-        {
-            input_sample += inputs[channel][sample_index];
-        }
-
-        input_sample *= 64;
-        input_sample *= Common::FixedPoint<50, 14>::from_base(params.base_gain);
-        state.pre_delay_line.Write(input_sample);
-
-        for (uint32_t i = 0; i < ReverbState::MaxDelayLines; i++)
-        {
-            state.prev_feedback_output[i] = state.prev_feedback_output[i] * state.hf_decay_prev_gain[i] + state.fdn_delay_lines[i].Read() * state.hf_decay_gain[i];
-        }
-
-        Common::FixedPoint<50, 14> pre_delay_sample{state.pre_delay_line.TapOut(state.pre_delay_time) * Common::FixedPoint<50, 14>::from_base(params.late_gain)};
-
-        std::array<Common::FixedPoint<50, 14>, ReverbState::MaxDelayLines> mix_matrix{
-            state.prev_feedback_output[2] + state.prev_feedback_output[1] + pre_delay_sample,
-            -state.prev_feedback_output[0] - state.prev_feedback_output[3] + pre_delay_sample,
-            state.prev_feedback_output[0] - state.prev_feedback_output[3] + pre_delay_sample,
-            state.prev_feedback_output[1] - state.prev_feedback_output[2] + pre_delay_sample,
-        };
-
-        std::array<Common::FixedPoint<50, 14>, ReverbState::MaxDelayLines> allpass_samples{};
-        for (uint32_t i = 0; i < ReverbState::MaxDelayLines; i++)
-        {
-            allpass_samples[i] = Axfx2AllPassTick(state.decay_delay_lines[i], state.fdn_delay_lines[i], mix_matrix[i]);
-        }
-
-        const Common::FixedPoint<50, 14> dry_gain{Common::FixedPoint<50, 14>::from_base(params.dry_gain)};
-        const Common::FixedPoint<50, 14> wet_gain{Common::FixedPoint<50, 14>::from_base(params.wet_gain)};
-
-        if constexpr (NumChannels == 6)
-        {
-            const std::array<Common::FixedPoint<50, 14>, MaxChannels> allpass_outputs{
-                allpass_samples[0],
-                allpass_samples[1],
-                allpass_samples[2] - allpass_samples[3],
-                allpass_samples[3],
-                allpass_samples[2],
-                allpass_samples[3],
-            };
-
-            for (uint32_t channel = 0; channel < NumChannels; channel++)
-            {
-                Common::FixedPoint<50, 14> in_sample{inputs[channel][sample_index] * dry_gain};
-
-                Common::FixedPoint<50, 14> allpass{};
-                if (channel == static_cast<uint32_t>(Channels::Center))
-                {
-                    allpass = state.center_delay_line.Tick(allpass_outputs[channel] * 0.5f);
-                }
-                else
-                {
-                    allpass = allpass_outputs[channel];
-                }
-
-                Common::FixedPoint<50, 14> out_sample{((output_samples[channel] + allpass) * wet_gain) / 64};
-                outputs[channel][sample_index] = (in_sample + out_sample).to_int();
-            }
-        }
-        else
-        {
-            for (uint32_t channel = 0; channel < NumChannels; channel++)
-            {
-                Common::FixedPoint<50, 14> in_sample{inputs[channel][sample_index] * dry_gain};
-                Common::FixedPoint<50, 14> out_sample{((output_samples[channel] + allpass_samples[channel]) * wet_gain) / 64};
-                outputs[channel][sample_index] = (in_sample + out_sample).to_int();
+                fast_taps = false;
+                break;
             }
         }
     }
+
+    const auto init_tap_ptr = [&](int32_t index) -> Common::FixedPoint<50, 14> * {
+        Common::FixedPoint<50, 14> * p = pre_line.input - index;
+        if (p < pre_base)
+        {
+            p += pre_line.sample_count;
+        }
+        if (p >= pre_end)
+        {
+            p = pre_base + ((p - pre_base) % (pre_line.sample_count_max + 1));
+        }
+        return p;
+    };
+
+    std::array<Common::FixedPoint<50, 14> *, ReverbState::MaxDelayTaps> early_tap_ptrs{};
+    Common::FixedPoint<50, 14> * late_tap_ptr{nullptr};
+    if (fast_taps)
+    {
+        for (uint32_t t = 0; t < ReverbState::MaxDelayTaps; ++t)
+        {
+            early_tap_ptrs[t] = init_tap_ptr(state.early_delay_times[t]);
+        }
+        // Note: late_tap is sampled AFTER pre_delay_line.Write(input_sample), which advances input by 1.
+        Common::FixedPoint<50, 14> * next_in = pre_line.input + 1;
+        if (next_in >= pre_end)
+        {
+            next_in = pre_base;
+        }
+        Common::FixedPoint<50, 14> * p = next_in - state.pre_delay_time;
+        if (p < pre_base)
+        {
+            p += pre_line.sample_count;
+        }
+        if (p >= pre_end)
+        {
+            p = pre_base + ((p - pre_base) % (pre_line.sample_count_max + 1));
+        }
+        late_tap_ptr = p;
+    }
+
+    std::array<int64_t, REVERB_BLOCK_SAMPLES> input_sums{};
+    std::array<std::array<int64_t, REVERB_BLOCK_SAMPLES>, NumChannels> dry_blk{};
+
+    for (uint32_t block_start = 0; block_start < sample_count; block_start += REVERB_BLOCK_SAMPLES)
+    {
+        const uint32_t block_len = (std::min)(REVERB_BLOCK_SAMPLES, sample_count - block_start);
+
+        // Precompute dry samples (inputs[ch][i] * dry_gain) and channel input sums.
+        for (uint32_t ch = 0; ch < NumChannels; ++ch)
+        {
+            ReverbDry(in_ptrs[ch] + block_start, dry_blk[ch].data(), block_len, dry_gain_raw);
+        }
+        if constexpr (NumChannels == 1)
+        {
+            for (uint32_t i = 0; i < block_len; ++i)
+            {
+                input_sums[i] = in_ptrs[0][block_start + i];
+            }
+        }
+        else if constexpr (NumChannels == 2)
+        {
+            ReverbSum2(in_ptrs[0] + block_start, in_ptrs[1] + block_start, input_sums.data(), block_len);
+        }
+        else if constexpr (NumChannels == 4)
+        {
+            ReverbSum2(in_ptrs[0] + block_start, in_ptrs[1] + block_start, input_sums.data(), block_len);
+            ReverbAcc2(in_ptrs[2] + block_start, in_ptrs[3] + block_start, input_sums.data(), block_len);
+        }
+        else if constexpr (NumChannels == 6)
+        {
+            ReverbSum2(in_ptrs[0] + block_start, in_ptrs[1] + block_start, input_sums.data(), block_len);
+            ReverbAcc2(in_ptrs[2] + block_start, in_ptrs[3] + block_start, input_sums.data(), block_len);
+            ReverbAcc2(in_ptrs[4] + block_start, in_ptrs[5] + block_start, input_sums.data(), block_len);
+        }
+
+        for (uint32_t i = 0; i < block_len; ++i)
+        {
+            std::array<Common::FixedPoint<50, 14>, NumChannels> output_samples{};
+
+            if (fast_taps)
+            {
+                for (uint32_t early_tap = 0; early_tap < ReverbState::MaxDelayTaps; ++early_tap)
+                {
+                    Common::FixedPoint<50, 14> * tp = early_tap_ptrs[early_tap];
+                    const Common::FixedPoint<50, 14> sample{*tp * early_gains[early_tap]};
+                    if (++tp >= pre_end)
+                    {
+                        tp = pre_base;
+                    }
+                    early_tap_ptrs[early_tap] = tp;
+                    output_samples[tap_indexes[early_tap]] += sample;
+                    if constexpr (NumChannels == 6)
+                    {
+                        output_samples[static_cast<uint32_t>(Channels::LFE)] += sample;
+                    }
+                }
+            }
+            else
+            {
+                for (uint32_t early_tap = 0; early_tap < ReverbState::MaxDelayTaps; ++early_tap)
+                {
+                    const Common::FixedPoint<50, 14> sample{
+                        pre_line.TapOut(state.early_delay_times[early_tap]) * early_gains[early_tap]};
+                    output_samples[tap_indexes[early_tap]] += sample;
+                    if constexpr (NumChannels == 6)
+                    {
+                        output_samples[static_cast<uint32_t>(Channels::LFE)] += sample;
+                    }
+                }
+            }
+
+            if constexpr (NumChannels == 6)
+            {
+                output_samples[static_cast<uint32_t>(Channels::LFE)] *= lfe_scale;
+            }
+
+            const Common::FixedPoint<50, 14> input_sample{
+                Common::FixedPoint<50, 14>::from_base((input_sums[i] << 14) << 6) * base_gain};
+            pre_line.Write(input_sample);
+
+            for (uint32_t l = 0; l < ReverbState::MaxDelayLines; ++l)
+            {
+                prev_fb[l] = prev_fb[l] * hf_prev_gain[l] + state.fdn_delay_lines[l].Read() * hf_gain[l];
+            }
+
+            Common::FixedPoint<50, 14> pre_delay_sample{};
+            if (fast_taps)
+            {
+                pre_delay_sample = *late_tap_ptr * late_gain;
+                if (++late_tap_ptr >= pre_end)
+                {
+                    late_tap_ptr = pre_base;
+                }
+            }
+            else
+            {
+                pre_delay_sample = pre_line.TapOut(state.pre_delay_time) * late_gain;
+            }
+
+            const std::array<Common::FixedPoint<50, 14>, ReverbState::MaxDelayLines> mix_matrix{
+                prev_fb[2] + prev_fb[1] + pre_delay_sample,
+                -prev_fb[0] - prev_fb[3] + pre_delay_sample,
+                prev_fb[0] - prev_fb[3] + pre_delay_sample,
+                prev_fb[1] - prev_fb[2] + pre_delay_sample,
+            };
+
+            std::array<Common::FixedPoint<50, 14>, ReverbState::MaxDelayLines> allpass_samples{};
+            for (uint32_t l = 0; l < ReverbState::MaxDelayLines; ++l)
+            {
+                allpass_samples[l] = Axfx2AllPassTick(state.decay_delay_lines[l], state.fdn_delay_lines[l], mix_matrix[l]);
+            }
+
+            const uint32_t sample_index = block_start + i;
+            if constexpr (NumChannels == 6)
+            {
+                const std::array<Common::FixedPoint<50, 14>, MaxChannels> allpass_outputs{
+                    allpass_samples[0],
+                    allpass_samples[1],
+                    allpass_samples[2] - allpass_samples[3],
+                    allpass_samples[3],
+                    allpass_samples[2],
+                    allpass_samples[3],
+                };
+
+                for (uint32_t channel = 0; channel < NumChannels; ++channel)
+                {
+                    const Common::FixedPoint<50, 14> in_sample =
+                        Common::FixedPoint<50, 14>::from_base(dry_blk[channel][i]);
+
+                    Common::FixedPoint<50, 14> allpass{};
+                    if (channel == static_cast<uint32_t>(Channels::Center))
+                    {
+                        allpass = state.center_delay_line.Tick(allpass_outputs[channel] * center_scale);
+                    }
+                    else
+                    {
+                        allpass = allpass_outputs[channel];
+                    }
+
+                    const Common::FixedPoint<50, 14> out_sample{((output_samples[channel] + allpass) * wet_gain) / 64};
+                    out_ptrs[channel][sample_index] = (in_sample + out_sample).to_int();
+                }
+            }
+            else
+            {
+                for (uint32_t channel = 0; channel < NumChannels; ++channel)
+                {
+                    const Common::FixedPoint<50, 14> in_sample =
+                        Common::FixedPoint<50, 14>::from_base(dry_blk[channel][i]);
+                    const Common::FixedPoint<50, 14> out_sample{((output_samples[channel] + allpass_samples[channel]) * wet_gain) / 64};
+                    out_ptrs[channel][sample_index] = (in_sample + out_sample).to_int();
+                }
+            }
+        }
+    }
+
+    state.prev_feedback_output = prev_fb;
 }
 
 static void ApplyReverbEffect(const ReverbParameterVersion2 & params, ReverbState & state, const bool enabled, std::span<std::span<const int32_t>> inputs, std::span<std::span<int32_t>> outputs, const uint32_t sample_count)

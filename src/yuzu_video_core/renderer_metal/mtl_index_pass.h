@@ -157,7 +157,8 @@ public:
                                                      MTL::Buffer* feedback_buffer,
                                                      uint32_t feedback_offset, uint32_t topology,
                                                      uint32_t capacity, uint32_t indices_per_primitive,
-                                                     uint32_t instance_mask);
+                                                     uint32_t instance_mask,
+                                                     bool use_upload_compute);
 
     [[nodiscard]] bool HasVtgIndirect() const noexcept {
         return static_cast<bool>(vtg_indirect_state);

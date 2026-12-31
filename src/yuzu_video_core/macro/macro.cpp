@@ -12,8 +12,10 @@
 #include "yuzu_video_core/macro/macro_hle.h"
 #include "yuzu_video_core/macro/macro_interpreter.h"
 
-#if defined(_M_X64) || defined(ARCHITECTURE_x86_64)
+#if (defined(_M_X64) || defined(__x86_64__) || defined(ARCHITECTURE_x86_64)) && !defined(_M_ARM64EC)
 #include "yuzu_video_core/macro/macro_jit_x64.h"
+#elif defined(__aarch64__) || defined(_M_ARM64) || defined(ARCHITECTURE_arm64)
+#include "yuzu_video_core/macro/macro_jit_arm64.h"
 #endif
 
 namespace Tegra {
@@ -132,8 +134,10 @@ void MacroEngine::Execute(uint32_t method, const std::vector<uint32_t>& paramete
 }
 
 std::unique_ptr<MacroEngine> GetMacroEngine(Engines::Maxwell3D& maxwell3d) {
-#if defined(_M_X64) || defined(ARCHITECTURE_x86_64)
+#if (defined(_M_X64) || defined(__x86_64__) || defined(ARCHITECTURE_x86_64)) && !defined(_M_ARM64EC)
     return std::make_unique<MacroJITx64>(maxwell3d);
+#elif defined(__aarch64__) || defined(_M_ARM64) || defined(ARCHITECTURE_arm64)
+    return std::make_unique<MacroJITArm64>(maxwell3d);
 #else
     return std::make_unique<MacroInterpreter>(maxwell3d);
 #endif

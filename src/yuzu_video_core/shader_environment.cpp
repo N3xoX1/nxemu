@@ -28,6 +28,7 @@
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_video_core/memory_manager.h"
+#include "yuzu_video_core/shader_code_scan.h"
 #include "yuzu_video_core/shader_environment.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
 #include "yuzu_video_core/textures/texture.h"
@@ -407,9 +408,6 @@ std::optional<uint64_t> GenericEnvironment::TryFindSize() {
     // Control flow analysis refuses a program past the same size.
     static constexpr size_t MAXIMUM_SIZE = Shader::MAX_PROGRAM_SIZE;
 
-    static constexpr uint64_t SELF_BRANCH_A = 0xE2400FFFFF87000FULL;
-    static constexpr uint64_t SELF_BRANCH_B = 0xE2400FFFFF07000FULL;
-
     GPUVAddr guest_addr{program_base + start_address};
     size_t offset{0};
     size_t size{BLOCK_SIZE};
@@ -417,11 +415,9 @@ std::optional<uint64_t> GenericEnvironment::TryFindSize() {
         code.resize(size / INST_SIZE);
         uint64_t* const data = code.data() + offset / INST_SIZE;
         gpu_memory->ReadBlock(guest_addr, data, BLOCK_SIZE);
-        for (size_t index = 0; index < BLOCK_SIZE; index += INST_SIZE) {
-            const uint64_t inst = data[index / INST_SIZE];
-            if (inst == SELF_BRANCH_A || inst == SELF_BRANCH_B) {
-                return offset + index;
-            }
+        const size_t index = FindShaderEnd({data, BLOCK_SIZE / INST_SIZE});
+        if (index != BLOCK_SIZE / INST_SIZE) {
+            return offset + index * INST_SIZE;
         }
         guest_addr += BLOCK_SIZE;
         size += BLOCK_SIZE;

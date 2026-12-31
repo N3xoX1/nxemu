@@ -151,10 +151,10 @@ Buffer::~Buffer() {
         return;
     }
 
-    for (BufferView& view : views) {
-        if (view.texture) {
-            scheduler->KeepAlive(view.texture.get(), view.texture.get());
-        }
+    if (views) {
+        views->RetireAll([this](auto& texture) {
+            scheduler->KeepAlive(texture.get(), texture.get());
+        });
     }
     if (buffer) {
         // Passed as an allocation too, so the sweep drops it from the residency set.
@@ -196,13 +196,11 @@ MTL::Texture* Buffer::View(uint32_t offset, uint32_t size, VideoCore::Surface::P
         return nullptr;
     }
 
-    for (std::vector<BufferView>::iterator it = views.begin(); it != views.end(); ++it) {
-        if (it->offset == offset && it->size == size && it->format == format) {
-            if (it != views.begin()) {
-                std::rotate(views.begin(), it, it + 1);
-            }
-            return views.front().texture.get();
-        }
+    const VideoCommon::TexelViewKey key{offset, size, format};
+    if (views) {
+        if (const Owned<MTL::Texture>* cached = views->Find(key)) return cached->get();
+    } else {
+        views = std::make_unique<Views>();
     }
 
     const FormatInfo info = SurfaceFormat(*device, format);
@@ -268,20 +266,9 @@ MTL::Texture* Buffer::View(uint32_t offset, uint32_t size, VideoCore::Surface::P
 
     // Bounded, or a streaming buffer viewed at a moving offset keeps one texture per slice.
     // Keep the evicted view alive and resident until the GPU finishes any submission using it.
-    constexpr size_t MAX_VIEWS = 64;
-    if (views.size() >= MAX_VIEWS) {
-        if (scheduler != nullptr && views.back().texture) {
-            scheduler->KeepAlive(views.back().texture.get(), views.back().texture.get());
-        }
-        views.pop_back();
-    }
-    views.insert(views.begin(), BufferView{
-                                    .offset = offset,
-                                    .size = size,
-                                    .format = format,
-                                    .texture = std::move(texture),
-                                });
-    return views.front().texture.get();
+    return views->Insert(key, std::move(texture), [this](auto& evicted) {
+        scheduler->KeepAlive(evicted.get(), evicted.get());
+    }).get();
 }
 
 // ---------------------------------------------------------------------------
@@ -685,7 +672,8 @@ void BufferCacheRuntime::CopyBuffer(MTL::Buffer* dst_buffer, MTL::Buffer* src_bu
     const size_t src_size = src_buffer->length();
     const size_t dst_size = dst_buffer->length();
     for (const VideoCommon::BufferCopy& copy : copies) {
-        if (copy.src_offset + copy.size > src_size || copy.dst_offset + copy.size > dst_size) {
+        if (copy.src_offset > src_size || copy.size > src_size - copy.src_offset ||
+            copy.dst_offset > dst_size || copy.size > dst_size - copy.dst_offset) {
             static std::atomic<uint32_t> rejected{0};
             const uint32_t n = ++rejected;
             if (n == 1 || n % 500 == 0) {
@@ -704,49 +692,60 @@ void BufferCacheRuntime::CopyBuffer(MTL::Buffer* dst_buffer, MTL::Buffer* src_bu
     }
 
     // The shared cache never flushes, Vulkan's staging memory is host coherent.
-    for (const VideoCommon::BufferCopy& copy : owned_copies) {
-        MemoryAllocator::FlushRange(src_buffer, copy.src_offset, copy.size);
+    if (MemoryAllocator::HasManagedBuffers()) {
+        for (const VideoCommon::BufferCopy& copy : owned_copies) {
+            MemoryAllocator::FlushRange(src_buffer, copy.src_offset, copy.size);
+        }
     }
 
     // Reorderable uploads get their own command buffer and leave the render pass open,
     // the path below ends it. Disabling this cost Odyssey 43 fps -> 28. Re-enabled:
     // Legends Z-A's wasted shadow map tile traffic halved, 26.0 -> 12.6 GB/s and
     // 2087 -> 1058 store/reload round trips a second, with no frame rate change.
-    if (can_reorder_upload) {
-        scheduler.RecordUpload(
-            [src_buffer, dst_buffer, copies = std::move(owned_copies)](
-                Scheduler& self, MTL4::ComputeCommandEncoder* encoder) {
-                for (const VideoCommon::BufferCopy& copy : copies) {
-                    self.EnsureUploadOrder(encoder, dst_buffer, copy.dst_offset,
-                                           copy.dst_offset + copy.size);
-                    encoder->copyFromBuffer(src_buffer, copy.src_offset, dst_buffer,
-                                            copy.dst_offset, copy.size);
-                }
-            });
-        return;
-    }
-
-    // Without this the recording thread's mirror still reports a pass open.
-    scheduler.MarkBufferWrite(dst_buffer);
-    scheduler.RequestOutsideRenderPassOperationContext();
-    if (barrier && owned_copies.size() == 1 && owned_copies[0].size != 0) {
-        const MtlBufferTransferBatch header{};
-        const MtlBufferTransferBatch::Item item =
-            MtlBufferTransferBatch::Item::MakeCopy(dst_buffer, src_buffer, owned_copies[0]);
-        scheduler.RecordVariableBatch(header, item, MtlBufferTransferBatch::MaxItems);
-        return;
-    }
-    scheduler.Record([src_buffer, dst_buffer, barrier,
-                      copies = std::move(owned_copies)](CommandContext& context) {
-        BlitEncoder encoder = context.RequestBlit(barrier);
-        if (encoder == nullptr) {
+    const auto record = [&](auto&& regions) {
+        if (can_reorder_upload) {
+            scheduler.RecordUpload(
+                [src_buffer, dst_buffer, copies = std::move(regions)](
+                    Scheduler& self, MTL4::ComputeCommandEncoder* encoder) {
+                    for (const VideoCommon::BufferCopy& copy : copies) {
+                        self.EnsureUploadOrder(encoder, dst_buffer, copy.dst_offset,
+                                               copy.dst_offset + copy.size);
+                        encoder->copyFromBuffer(src_buffer, copy.src_offset, dst_buffer,
+                                                copy.dst_offset, copy.size);
+                    }
+                });
             return;
         }
-        for (const VideoCommon::BufferCopy& copy : copies) {
-            encoder->copyFromBuffer(src_buffer, copy.src_offset, dst_buffer, copy.dst_offset,
-                                    copy.size);
+
+        // Without this the recording thread's mirror still reports a pass open.
+        scheduler.MarkBufferWrite(dst_buffer);
+        scheduler.RequestOutsideRenderPassOperationContext();
+        if (barrier && regions.size() == 1 && regions[0].size != 0) {
+            // Copies that don't touch each other share one encoder and one barrier.
+            const MtlBufferTransferBatch header{};
+            const MtlBufferTransferBatch::Item item =
+                MtlBufferTransferBatch::Item::MakeCopy(dst_buffer, src_buffer, regions[0]);
+            scheduler.RecordVariableBatch(header, item, MtlBufferTransferBatch::MaxItems);
+            return;
         }
-    });
+        scheduler.Record([src_buffer, dst_buffer, barrier,
+                          copies = std::move(regions)](CommandContext& context) {
+            BlitEncoder encoder = context.RequestBlit(barrier);
+            if (encoder == nullptr) {
+                return;
+            }
+            for (const VideoCommon::BufferCopy& copy : copies) {
+                encoder->copyFromBuffer(src_buffer, copy.src_offset, dst_buffer, copy.dst_offset,
+                                        copy.size);
+            }
+        });
+    };
+    if (owned_copies.size() == 1) {
+        // Keep only the live 24 bytes in the command stream for single copies.
+        record(std::array{owned_copies.front()});
+    } else {
+        record(std::move(owned_copies));
+    }
 }
 
 void BufferCacheRuntime::ClearBuffer(MTL::Buffer* dest_buffer, uint32_t offset, size_t size,

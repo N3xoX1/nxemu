@@ -23,6 +23,7 @@
 #include "common/scope_exit.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
+#include "yuzu_video_core/buffer_cache/copy_ranges.h"
 #include "yuzu_video_core/buffer_cache/overlap_placement.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
 #include "yuzu_video_core/coherence/guest_readbacks.h"
@@ -42,12 +43,6 @@ struct MaxwellDeviceMemoryManager {
 namespace VideoCommon {
 using namespace Common::Literals;
 using BufferId = Common::SlotId;
-
-struct BufferCopy {
-    uint64_t src_offset;
-    uint64_t dst_offset;
-    uint64_t size;
-};
 using Interval = std::pair<DAddr, uint64_t>;
 
 namespace Coherence {
