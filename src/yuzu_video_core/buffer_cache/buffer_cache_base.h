@@ -1313,7 +1313,8 @@ private:
     std::array<FindMemo, 256> find_memos{};
     uint64_t buffer_deletions = 0;
 
-    std::array<BufferId, ((1ULL << 34) >> CACHING_PAGEBITS)> page_table;
+    std::array<BufferId, ((1ULL << Tegra::MaxwellDeviceMemoryManager::AS_BITS) >> CACHING_PAGEBITS)>
+        page_table;
     /// Raised each time a buffer is registered in or unregistered from page_table
     uint64_t page_table_generation = 1;
     Common::ScratchBuffer<uint8_t> tmp_buffer;
