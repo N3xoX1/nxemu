@@ -15,7 +15,6 @@
 #include "common/bit_field.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
-#include "yuzu_common/nvdata.h"
 #include "yuzu_video_core/cdma_pusher.h"
 #include "yuzu_video_core/framebuffer_config.h"
 #include "yuzu_video_core/lock_order.h"
@@ -242,7 +241,7 @@ public:
     void RendererFrameEndNotify();
 
     void RequestComposite(std::vector<Tegra::FramebufferConfig>&& layers,
-                          std::vector<Service::Nvidia::NvFence>&& fences);
+                          std::vector<VideoNvFence>&& fences);
 
     /// True while the requested frame waits for its acquire fences.
     [[nodiscard]] bool CompositeAwaitsFences();

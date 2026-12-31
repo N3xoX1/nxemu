@@ -150,7 +150,15 @@ struct Runtime {
         tile_gpu.Submit(submission);
         ++submission;
     }
+    /// The staging pools submit what is recorded when they run out of memory
+    bool out_of_staging{};
+    void TakeStaging() {
+        if (out_of_staging) {
+            Finish();
+        }
+    }
     AsyncBuffer UploadStagingBuffer(size_t size) {
+        TakeStaging();
         staging.resize(size);
         return {staging};
     }
@@ -189,10 +197,26 @@ struct Runtime {
         return true;
     }
     void ReinterpretImage(Image&, Image&, std::span<const VideoCommon::ImageCopy>) {}
-    void CopyImage(Image&, Image&, std::span<const VideoCommon::ImageCopy>) {}
+    // Metal copies some images through a staging buffer
+    uint32_t copies{};
+    void CopyImage(Image&, Image&, std::span<const VideoCommon::ImageCopy>) {
+        TakeStaging();
+        ++copies;
+    }
     void CopyImageMSAA(Image&, Image&, std::span<const VideoCommon::ImageCopy>) {}
+    uint32_t depth_alias_copies{};
+    bool CopyDepthToMSAAAlias(Image&, Image&) {
+        ++depth_alias_copies;
+        return true;
+    }
     template <typename Framebuffer, typename ImageView>
     void ConvertImage(Framebuffer*, ImageView&, ImageView&) {}
+    /// Render passes ended so far
+    uint64_t passes{};
+    std::optional<uint64_t> read_barrier;
+    void BarrierFeedbackLoop() {
+        ++passes;
+    }
     template <typename Framebuffer, typename ImageView>
     void BlitImage(Framebuffer*, ImageView&, ImageView& src, const VideoCommon::Region2D&,
                    const VideoCommon::Region2D&, VideoCommon::IR::BlitFilter,
@@ -200,9 +224,14 @@ struct Runtime {
         blit_source = src.image_id;
     }
     VideoCommon::ImageId blit_source{};
-    void BarrierFeedbackLoop() {}
     uint64_t AttachmentBarrierTick() const {
-        return 0;
+        return passes;
+    }
+    void DeferReadBarrier() {
+        read_barrier = passes;
+    }
+    bool IsReadBarrierPending() const {
+        return read_barrier == passes;
     }
 };
 

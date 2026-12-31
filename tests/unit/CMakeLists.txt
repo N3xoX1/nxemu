@@ -416,12 +416,14 @@ set(_loader_files "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys")
 add_executable(test_guest_service_inputs guest_service_inputs/inputs.cpp "${_avatar_generated}/avatar.inc"
     "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/service/psc/time/time_zone.cpp"
     "${CMAKE_SOURCE_DIR}/src/3rd_party/tz/tz.cpp" "${_loader_files}/savedata_factory.cpp"
+    "${_loader_files}/save_backup.cpp" "${_loader_files}/save_file.cpp"
     "${_loader_files}/save_journal.cpp" "${_loader_files}/save_transaction.cpp"
     "${_loader_files}/vfs/vfs.cpp" "${_loader_files}/vfs/vfs_real.cpp"
     "${_loader_files}/vfs/vfs_types.cpp")
 target_include_directories(test_guest_service_inputs PRIVATE "${_avatar_generated}"
     $<TARGET_PROPERTY:nxemu-os,INCLUDE_DIRECTORIES> "${CMAKE_SOURCE_DIR}/src/nxemu-loader")
-target_link_libraries(test_guest_service_inputs PRIVATE nxemu_test_support yuzu_common common fmt::fmt Threads::Threads)
+target_link_libraries(test_guest_service_inputs PRIVATE nxemu_test_support yuzu_common common fmt::fmt
+    minizip::minizip zstd::zstd Threads::Threads)
 nxemu_unit_test(test_guest_service_inputs)
 
 add_executable(test_parallel_unswizzle parallel_unswizzle/unswizzle.cpp
@@ -1136,6 +1138,10 @@ if(NOT APPLE)
     target_link_libraries(test_engine_commands PRIVATE nxemu_test_support video_core)
     nxemu_unit_test(test_engine_commands)
 endif()
+
+add_executable(test_texture_lru texture_hotpaths/lru.cpp)
+target_include_directories(test_texture_lru PRIVATE "${CMAKE_SOURCE_DIR}/src")
+nxemu_unit_test(test_texture_lru LINUX)
 
 set(_texture_hotpaths_generated "${CMAKE_CURRENT_BINARY_DIR}/texture_hotpaths")
 add_custom_command(

@@ -25,11 +25,11 @@ Common::Rectangle<float> NormalizeCrop(const FramebufferConfig& framebuffer, uin
     }
 
     // Apply the flips. The rotation comes after them, in ScreenTexCoords.
-    if (True(framebuffer.transform_flags & Service::android::BufferTransformFlags::FlipH)) {
+    if (True(framebuffer.transform_flags & VideoTransformFlags::FlipH)) {
         // Switch left and right.
         std::swap(left, right);
     }
-    if (True(framebuffer.transform_flags & Service::android::BufferTransformFlags::FlipV)) {
+    if (True(framebuffer.transform_flags & VideoTransformFlags::FlipV)) {
         // Switch top and bottom.
         std::swap(top, bottom);
     }
@@ -44,8 +44,8 @@ Common::Rectangle<float> NormalizeCrop(const FramebufferConfig& framebuffer, uin
 }
 
 std::array<std::array<float, 2>, 4> ScreenTexCoords(
-    const Common::Rectangle<float>& crop, Service::android::BufferTransformFlags transform_flags) {
-    if (True(transform_flags & Service::android::BufferTransformFlags::Rotate90)) {
+    const Common::Rectangle<float>& crop, VideoTransformFlags transform_flags) {
+    if (True(transform_flags & VideoTransformFlags::Rotate90)) {
         // Clockwise: the bottom left of the image goes to the top left of the screen
         return {{{crop.left, crop.bottom},
                  {crop.left, crop.top},

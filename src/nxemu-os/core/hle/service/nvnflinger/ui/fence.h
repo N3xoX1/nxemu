@@ -9,7 +9,7 @@
 #include <array>
 
 #include <cstdint>
-#include "yuzu_common/nvdata.h"
+#include "core/hle/service/nvdrv/nvdata.h"
 
 namespace Service::Nvidia {
 

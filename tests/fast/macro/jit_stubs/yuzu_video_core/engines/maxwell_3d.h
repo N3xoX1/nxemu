@@ -20,8 +20,13 @@ public:
     Regs front_regs{};
     std::vector<std::pair<std::uint32_t, std::uint32_t>> calls;
 
+    std::vector<uint32_t>* caller_fifo{};
+
     void CallMethod(std::uint32_t method, std::uint32_t value, bool) {
         calls.emplace_back(method, value);
+        if (caller_fifo && method >= 0xE00) {
+            caller_fifo->assign(4096, 0xDEADBEEF);
+        }
     }
 
     std::uint32_t GetFrontRegisterValue(std::uint32_t method) const {

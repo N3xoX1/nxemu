@@ -2,15 +2,16 @@
 // Manual headless integration test. Uses the real Vulkan runtime and texture
 // cache.
 #include "../fast_copy/fixture.h"
-#include "module_common/log.h"
 #include "nxemu-video/video_settings.h"
 #include "common/dynamic_library.h"
+#include "module_common/log.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/kepler_memory.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
+#include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_render_pass_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
@@ -51,6 +52,40 @@ Validation(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
     std::fprintf(stderr, "VALIDATION: %s\n", data->pMessage);
   }
   return VK_FALSE;
+}
+
+void BufferTransfers(Vulkan::Device &device, Vulkan::MemoryAllocator &allocator,
+                     Vulkan::Scheduler &scheduler, Vulkan::StagingBufferPool &staging,
+                     Vulkan::DescriptorPool &descriptors,
+                     Vulkan::ComputePassDescriptorQueue &compute) {
+  Vulkan::GuestDescriptorQueue guest{device, scheduler};
+  Vulkan::BufferCacheRuntime buffers{device, allocator, scheduler, staging,
+                                     guest, compute, descriptors};
+  Vulkan::Buffer buffer{buffers, 0x10000, 256 * 1024};
+  std::array<VkBufferView, 64> handles{};
+  for (uint32_t pass = 0; pass < 2; ++pass) {
+    for (uint32_t i = 0; i < handles.size(); ++i) {
+      const uint32_t index = pass ? 63 - i : i;
+      guest.Acquire(2);
+      buffers.BindTextureBuffer(buffer, index * 4096, 4096,
+                                VideoCore::Surface::PixelFormat::R32_UINT);
+      const std::span<const Vulkan::DescriptorUpdateEntry> entries = guest.Entries();
+      Require(entries.size() == (device.NeedsTexelBufferPad() ? 2 : 1),
+              "texel descriptor count");
+      const VkBufferView handle = entries.front().texel_buffer;
+      Require(handle && entries.back().texel_buffer == handle,
+              "aligned texel descriptors");
+      if (pass) {
+        Require(handle == handles[index], "indexed texel handle reuse");
+      } else {
+        Require(std::find(handles.begin(), handles.end(), handle) == handles.end(),
+                "distinct texel ranges");
+        handles[index] = handle;
+      }
+    }
+  }
+
+  std::fprintf(stderr, "64 texel handles reused\n");
 }
 
 void DeferredStaging(Vulkan::StagingBufferPool &staging,
@@ -311,6 +346,8 @@ int main(int argc, char **argv) {
       library, dispatch, VK_API_VERSION_1_1,
 #ifdef _WIN32
       Core::Frontend::WindowSystemType::Windows, validation);
+#elif defined(__APPLE__)
+      Core::Frontend::WindowSystemType::Cocoa, validation);
 #else
       Core::Frontend::WindowSystemType::Headless, validation);
 #endif
@@ -491,6 +528,7 @@ int main(int argc, char **argv) {
       }
     }
   }
+  BufferTransfers(device, allocator, scheduler, staging, descriptors, descriptor_queue);
   DeferredStaging(staging, scheduler);
   ChainedCopies(runtime, staging, scheduler);
   ReinterpretRegions(runtime, staging, scheduler, argc == 2);

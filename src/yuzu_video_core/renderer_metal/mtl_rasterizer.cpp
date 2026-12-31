@@ -837,6 +837,9 @@ void RasterizerMetal::DrawTexture(const VideoCommon::IR::DrawTextureCommand& sta
         }
     }
 
+    if (m_texture_cache_runtime.IsReadBarrierPending()) {
+        m_scheduler.RequestOutsideRenderPassOperationContext();
+    }
     m_blit_image.BlitColor(dst, src, regions.dst, regions.src,
                            VideoCommon::IR::BlitFilter::Bilinear, scissor, override_sampler);
     if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
@@ -1391,7 +1394,7 @@ void RasterizerMetal::FragmentBarrier() {
     if (!m_scheduler.PassDrew() && m_scheduler.PassWrittenAttachments() == 0) {
         return;
     }
-    m_scheduler.RequestOutsideRenderPassOperationContext();
+    EndPassAtBarrier();
 }
 
 void RasterizerMetal::TiledCacheBarrier() {
@@ -1410,7 +1413,17 @@ void RasterizerMetal::TiledCacheBarrier() {
     if (!m_scheduler.PassDrew()) {
         return;
     }
-    m_scheduler.RequestOutsideRenderPassOperationContext();
+    EndPassAtBarrier();
+}
+
+void RasterizerMetal::EndPassAtBarrier() {
+    // Most draws after a barrier read none of the targets, and ending the pass stores and loads
+    // all of them. Shader writes have no such check at the next draw.
+    if (m_texture_cache.DeferReadBarrier()) {
+        m_scheduler.RequestDeferredFragmentBarrier();
+    } else {
+        m_scheduler.RequestOutsideRenderPassOperationContext();
+    }
 }
 
 void RasterizerMetal::OnChannelBound(Tegra::Control::ChannelState& channel) {

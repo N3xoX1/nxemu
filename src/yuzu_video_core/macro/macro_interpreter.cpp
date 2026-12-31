@@ -14,7 +14,8 @@ namespace {
 class MacroInterpreterImpl final : public CachedMacro {
 public:
     explicit MacroInterpreterImpl(Engines::Maxwell3D& maxwell3d_, const std::vector<uint32_t>& code_)
-        : maxwell3d{maxwell3d_}, code{code_} {}
+        : maxwell3d{maxwell3d_}, code{code_}, code_data{code_.data()},
+          code_bytes{static_cast<uint32_t>(code_.size() * sizeof(uint32_t))} {}
 
     void Execute(const std::vector<uint32_t>& params, uint32_t method) override;
 
@@ -86,6 +87,8 @@ private:
 
     bool carry_flag = false;
     const std::vector<uint32_t>& code;
+    const uint32_t* code_data{};
+    uint32_t code_bytes{};
 };
 
 void MacroInterpreterImpl::Execute(const std::vector<uint32_t>& params, uint32_t method) {
@@ -320,7 +323,7 @@ Macro::Opcode MacroInterpreterImpl::GetOpcode() const {
     DEBUG_ASSERT((pc % sizeof(uint32_t)) == 0);
     // ASSERT is implemented as a non-inlined lambda. Check bounds in the hot path, but only
     // enter the reporting function for an invalid program counter.
-    if (pc >= code.size() * sizeof(uint32_t)) [[unlikely]] {
+    if (pc >= code_bytes) [[unlikely]] {
         ASSERT_MSG(false, "MME macro program counter is out of bounds");
         // Asserts may be non-fatal: end the macro instead of reading past its code.
         Macro::Opcode exit{};
@@ -329,7 +332,7 @@ Macro::Opcode MacroInterpreterImpl::GetOpcode() const {
         exit.is_exit.Assign(1);
         return exit;
     }
-    return {code[pc / sizeof(uint32_t)]};
+    return {code_data[pc >> 2]};
 }
 
 uint32_t MacroInterpreterImpl::GetRegister(uint32_t register_id) const {
@@ -339,13 +342,9 @@ uint32_t MacroInterpreterImpl::GetRegister(uint32_t register_id) const {
 }
 
 void MacroInterpreterImpl::SetRegister(uint32_t register_id, uint32_t value) {
-    // Register 0 is hardwired as the zero register.
-    // Ensure no writes to it actually occur.
-    if (register_id == 0) {
-        return;
-    }
-
+    // Register 0 is hardwired as the zero register; branchless write + clear avoids mispredicts.
     registers[register_id] = value;
+    registers[0] = 0;
 }
 
 void MacroInterpreterImpl::SetMethodAddress(uint32_t address) {
@@ -355,7 +354,7 @@ void MacroInterpreterImpl::SetMethodAddress(uint32_t address) {
 void MacroInterpreterImpl::Send(uint32_t value) {
     // A write to a macro method can recursively invoke ProcessMacro and reallocate or clear the
     // caller's macro_params vector. Preserve the original FIFO only for this uncommon case.
-    if (method_address.address.Value() >= 0xE00 && !parameters_snapshotted) {
+    if (method_address.address.Value() >= 0xE00 && !parameters_snapshotted) [[unlikely]] {
         stable_parameters.assign(parameters, parameters + num_parameters);
         parameters = stable_parameters.data();
         parameters_snapshotted = true;

@@ -20,7 +20,6 @@
 
 #include "frontend/emu_window.h"
 #include "module_common/log.h"
-#include "yuzu_common/nvdata.h"
 #include "common/polyfill_thread.h"
 #include "common/asserts.h"
 #include "yuzu_video_core/address_types.h"
@@ -632,7 +631,7 @@ struct GPU::Impl :
         gpu_thread.FlushAndInvalidateRegion(addr, size);
     }
 
-    void RequestComposite(std::vector<Tegra::FramebufferConfig> && layers, std::vector<Service::Nvidia::NvFence> && fences)
+    void RequestComposite(std::vector<Tegra::FramebufferConfig> && layers, std::vector<VideoNvFence> && fences)
     {
         composite_requests.Submit(std::move(layers), fences.size(), [&](const auto& request) {
             (void)RequestSyncOperation(
@@ -666,7 +665,7 @@ struct GPU::Impl :
                         }
                     };
                     Host1x::SyncpointManager & syncpoint_manager = host1x.GetSyncpointManager();
-                    for (const Service::Nvidia::NvFence & fence : composite_fences)
+                    for (const VideoNvFence & fence : composite_fences)
                     {
                         syncpoint_manager.RegisterGuestAction(fence.id, fence.value, executer);
                     }
@@ -760,9 +759,9 @@ struct GPU::Impl :
     /// When true, we are about to shut down emulation session, so terminate outstanding tasks
     std::atomic_bool shutting_down{};
 
-    std::array<std::atomic<uint32_t>, Service::Nvidia::MaxSyncPoints> syncpoints{};
+    std::array<std::atomic<uint32_t>, VIDEO_MAX_SYNC_POINTS> syncpoints{};
 
-    std::array<std::list<uint32_t>, Service::Nvidia::MaxSyncPoints> syncpt_interrupts;
+    std::array<std::list<uint32_t>, VIDEO_MAX_SYNC_POINTS> syncpt_interrupts;
 
     std::mutex sync_mutex;
     std::mutex device_mutex;
@@ -952,7 +951,7 @@ VideoCommon::CpuReadTextures * GPU::CpuReadTextures()
     return impl->cpu_read_textures.get();
 }
 
-void GPU::RequestComposite(std::vector<Tegra::FramebufferConfig> && layers, std::vector<Service::Nvidia::NvFence> && fences)
+void GPU::RequestComposite(std::vector<Tegra::FramebufferConfig> && layers, std::vector<VideoNvFence> && fences)
 {
     impl->RequestComposite(std::move(layers), std::move(fences));
 }

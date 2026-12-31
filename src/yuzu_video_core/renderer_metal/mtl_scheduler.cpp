@@ -220,7 +220,7 @@ void Scheduler::CreateMetal4Bindings() {
         make_table("nxemu fragment args", MAX_TABLE_BUFFERS, MAX_TABLE_TEXTURES, MAX_TABLE_SAMPLERS);
     mtl4_compute_table =
         make_table("nxemu compute args", MAX_TABLE_BUFFERS, MAX_TABLE_TEXTURES, MAX_TABLE_SAMPLERS);
-    mtl4_upload_table = make_table("nxemu upload compute args", 4, 0, 0);
+    mtl4_upload_table = make_table("nxemu upload compute args", UPLOAD_COMPUTE_BUFFERS, 0, 0);
 
     constexpr uint64_t INLINE_RING_SIZE = 4_MiB;
     for (size_t i = 0; i < MAX_MTL4_ALLOCATORS; ++i) {

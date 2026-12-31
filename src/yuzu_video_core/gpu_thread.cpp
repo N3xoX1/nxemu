@@ -478,7 +478,7 @@ static void RunDecodeThread(std::stop_token stop_token, Tegra::GPU& gpu,
             state.back.Push([rasterizer, addr = invalidate->addr, size = invalidate->size] {
                 rasterizer->OnCacheInvalidation(addr, size);
             });
-        } else if (const auto* mappings = std::get_if<ApplyMappingsCommand>(&next.data)) {
+        } else if (const ApplyMappingsCommand* mappings = std::get_if<ApplyMappingsCommand>(&next.data)) {
             ApplyMappings(state, *mappings);
         } else {
             ASSERT(false);
@@ -564,7 +564,7 @@ static void RunThread(std::stop_token stop_token, Tegra::GPU & gpu, VideoCore::R
             {
                 rasterizer->OnCacheInvalidation(invalidate->addr, invalidate->size);
             }
-            else if (const auto * mappings = std::get_if<ApplyMappingsCommand>(&next.data))
+            else if (const ApplyMappingsCommand * mappings = std::get_if<ApplyMappingsCommand>(&next.data))
             {
                 ApplyMappings(state, *mappings);
             }

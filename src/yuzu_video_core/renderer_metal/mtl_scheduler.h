@@ -29,7 +29,7 @@
 #include "yuzu_video_core/renderer_metal/mtl_render_pass_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_tile_memory.h"
 #include "yuzu_video_core/upload_order_tracker.h"
-#include "yuzu_video_core/written_buffers.h"
+#include "yuzu_video_core/buffer_writes.h"
 
 namespace Metal {
 
@@ -163,6 +163,9 @@ class Scheduler : Common::NonCopyable, Common::NonMoveable {
     friend class CommandContext;
 
 public:
+    /// Buffer slots of the kernels recorded with RecordUploadCompute
+    static constexpr uint32_t UPLOAD_COMPUTE_BUFFERS = 5;
+
     explicit Scheduler(const Device& device);
     ~Scheduler();
 
@@ -460,6 +463,7 @@ public:
     /// and before the current main command buffer, WITHOUT closing the open render
     /// pass. Only valid when every GPU resource read by the kernel was written in a
     /// strictly earlier submission (tick < CurrentTick()) or uploaded via RecordUpload.
+    /// The kernel can bind buffers below UPLOAD_COMPUTE_BUFFERS, and no textures or samplers.
     template <typename T>
         requires std::is_invocable_v<T, ComputeEncoder&>
     void RecordUploadCompute(T&& command) {
@@ -619,7 +623,7 @@ private:
     /// Guards `chunk` itself. Taking queue_mutex here instead would mean holding it across
     /// every command's construction.
     mutable std::mutex chunk_mutex;
-    VideoCommon::WrittenBuffers<const MTL::Buffer*> written_buffers;
+    VideoCommon::BufferWrites<const MTL::Buffer*> written_buffers;
     std::function<void()> on_submit;
 
     VideoCommon::CommandRing<CommandChunk> work_queue;

@@ -8,63 +8,85 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <queue>
 #include <string>
 #include <thread>
 #include <type_traits>
 #include <vector>
-#include <queue>
 
 #include "common/polyfill_thread.h"
 #include "common/stack_thread.h"
 #include "common/thread.h"
 #include "common/unique_function.h"
 
-namespace Common {
+namespace Common
+{
 
 template <class StateType = void>
-class StatefulThreadWorker {
+class StatefulThreadWorker
+{
     static constexpr bool with_state = !std::is_same_v<StateType, void>;
 
-    struct DummyCallable {
-        int operator()() const noexcept {
+    struct DummyCallable
+    {
+        int operator()() const noexcept
+        {
             return 0;
         }
     };
 
     using Task =
-        std::conditional_t<with_state, UniqueFunction<void, StateType*>, UniqueFunction<void>>;
+        std::conditional_t<with_state, UniqueFunction<void, StateType *>, UniqueFunction<void>>;
     using StateMaker = std::conditional_t<with_state, std::function<StateType()>, DummyCallable>;
 
 public:
     explicit StatefulThreadWorker(size_t num_workers, std::string name, StateMaker func = {},
                                   ThreadPriority priority = ThreadPriority::Normal,
-                                  size_t stack_size = 0)
-        : workers_queued{num_workers}, thread_name{std::move(name)} {
+                                  size_t stack_size = 0) :
+        workers_queued{num_workers},
+        desired_priority{priority},
+        thread_name{std::move(name)}
+    {
         const auto lambda = [this, func, priority](std::stop_token stop_token) {
             Common::SetCurrentThreadName(thread_name.c_str());
-            if (priority != ThreadPriority::Normal) {
+            ThreadPriority applied_priority = ThreadPriority::Normal;
+            if (priority != ThreadPriority::Normal)
+            {
                 Common::SetCurrentThreadPriority(priority);
+                applied_priority = priority;
             }
             {
                 [[maybe_unused]] std::conditional_t<with_state, StateType, int> state{func()};
-                while (!stop_token.stop_requested()) {
+                while (!stop_token.stop_requested())
+                {
                     Task task;
                     {
                         std::unique_lock lock{queue_mutex};
-                        if (requests.empty()) {
+                        if (requests.empty())
+                        {
                             wait_condition.notify_all();
                         }
                         Common::CondvarWait(condition, lock, stop_token,
                                             [this] { return !requests.empty(); });
-                        if (stop_token.stop_requested()) {
+                        if (stop_token.stop_requested())
+                        {
                             break;
                         }
                         task = std::move(requests.front());
                         requests.pop_front();
                     }
-                    if constexpr (with_state) {
+                    const ThreadPriority target = desired_priority.load(std::memory_order_relaxed);
+                    if (target != applied_priority)
+                    {
+                        Common::SetCurrentThreadPriority(target);
+                        applied_priority = target;
+                    }
+                    if constexpr (with_state)
+                    {
                         task(&state);
-                    } else {
+                    }
+                    else
+                    {
                         task();
                     }
                     ++work_done;
@@ -74,23 +96,33 @@ public:
             wait_condition.notify_all();
         };
         threads.reserve(num_workers);
-        for (size_t i = 0; i < num_workers; ++i) {
+        for (size_t i = 0; i < num_workers; ++i)
+        {
             threads.emplace_back(stack_size, lambda);
         }
     }
 
-    StatefulThreadWorker& operator=(const StatefulThreadWorker&) = delete;
-    StatefulThreadWorker(const StatefulThreadWorker&) = delete;
+    StatefulThreadWorker & operator=(const StatefulThreadWorker &) = delete;
+    StatefulThreadWorker(const StatefulThreadWorker &) = delete;
 
-    StatefulThreadWorker& operator=(StatefulThreadWorker&&) = delete;
-    StatefulThreadWorker(StatefulThreadWorker&&) = delete;
+    StatefulThreadWorker & operator=(StatefulThreadWorker &&) = delete;
+    StatefulThreadWorker(StatefulThreadWorker &&) = delete;
 
-    void QueueWork(Task work, bool high_priority = false) {
+    void SetPriority(ThreadPriority priority) noexcept
+    {
+        desired_priority.store(priority, std::memory_order_relaxed);
+    }
+
+    void QueueWork(Task work, bool high_priority = false)
+    {
         {
             std::unique_lock lock{queue_mutex};
-            if (high_priority) {
+            if (high_priority)
+            {
                 requests.emplace_front(std::move(work));
-            } else {
+            }
+            else
+            {
                 requests.emplace_back(std::move(work));
             }
             ++work_scheduled;
@@ -98,9 +130,11 @@ public:
         condition.notify_one();
     }
 
-    void WaitForRequests(std::stop_token stop_token = {}) {
+    void WaitForRequests(std::stop_token stop_token = {})
+    {
         std::stop_callback callback(stop_token, [this] {
-            for (auto& thread : threads) {
+            for (StackThread & thread : threads)
+            {
                 thread.request_stop();
             }
         });
@@ -119,6 +153,7 @@ private:
     std::atomic<size_t> work_done{};
     std::atomic<size_t> workers_stopped{};
     std::atomic<size_t> workers_queued{};
+    std::atomic<ThreadPriority> desired_priority{ThreadPriority::Normal};
     std::string thread_name;
     std::vector<StackThread> threads;
 };

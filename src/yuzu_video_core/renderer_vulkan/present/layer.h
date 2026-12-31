@@ -88,7 +88,7 @@ private:
     uint32_t raw_width{};
     uint32_t raw_height{};
     uint32_t raw_stride{};
-    Service::android::PixelFormat pixel_format{};
+    VideoPixelFormat pixel_format{};
 
     AntiAliasing anti_alias_setting{};
     VkExtent2D anti_alias_extent{};

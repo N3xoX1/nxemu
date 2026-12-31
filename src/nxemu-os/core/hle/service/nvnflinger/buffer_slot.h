@@ -9,7 +9,7 @@
 #include <memory>
 
 #include <cstdint>
-#include "yuzu_common/fence.h"
+#include "core/hle/service/nvnflinger/ui/fence.h"
 
 namespace Service::android {
 
