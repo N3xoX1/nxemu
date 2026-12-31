@@ -144,7 +144,14 @@ try :
     }
     else if (device.ShouldBoostClocks() && !device.IsIntegrated())
     {
-        clock_waker.emplace(device, memory_allocator);
+        try
+        {
+            clock_waker.emplace(device, memory_allocator);
+        }
+        catch (const vk::Exception & exception)
+        {
+            LOG_WARNING(Render_Vulkan, "The GPU clocks are left alone: {}", exception.what());
+        }
     }
     InitializeWatermark();
     Report();

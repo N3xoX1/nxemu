@@ -3,8 +3,11 @@
 
 #pragma once
 
+#include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 
 #include "common/polyfill_thread.h"
@@ -32,8 +35,15 @@ public:
 private:
     void Run(std::stop_token stop_token);
 
-    /// Waits for the GPU to fill the buffer. Returns false when it could not.
-    [[nodiscard]] bool Fill();
+    /// Fills the buffer. Returns how long the GPU did the work of the game before, or nothing when
+    /// it could not.
+    [[nodiscard]] std::optional<std::chrono::nanoseconds> Fill();
+
+    void CreateTimestamps();
+
+    /// Time the GPU took for the last fills themselves: a card with low clocks is slow, not busy.
+    /// Zero when it cannot tell.
+    [[nodiscard]] std::chrono::nanoseconds FillTime();
 
     const Device& device;
 
@@ -41,6 +51,11 @@ private:
     vk::Fence fence;
     vk::CommandPool command_pool;
     vk::CommandBuffers command_buffers;
+
+    /// Start and end of the fills, when the queue has timestamps
+    vk::QueryPool timestamps;
+    uint64_t timestamp_mask = 0;
+    double timestamp_period = 0.0;
 
     std::mutex mutex;
     std::condition_variable_any condition;
