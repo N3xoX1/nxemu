@@ -17,6 +17,10 @@ enum class Stage : uint32_t {
     Compute,
 
     VertexA,
+
+    // Switch 2 task and mesh programs, bound in the vertex and tessellation slots
+    Task,
+    Mesh,
 };
 constexpr uint32_t MaxStageTypes = 6;
 

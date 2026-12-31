@@ -94,16 +94,16 @@ void EmitLoadGlobalS16(EmitContext&) {
     throw NotImplementedException("SPIR-V Instruction");
 }
 
-Id EmitLoadGlobal32(EmitContext& ctx, Id address) {
-    return ctx.OpFunctionCall(ctx.U32[1], ctx.load_global_func_u32, address);
+Id EmitLoadGlobal32(EmitContext& ctx, IR::Inst* inst, Id address) {
+    return ctx.OpFunctionCall(ctx.U32[1], ctx.GlobalMemoryFunctionsOf(inst).load_global_func_u32, address);
 }
 
-Id EmitLoadGlobal64(EmitContext& ctx, Id address) {
-    return ctx.OpFunctionCall(ctx.U32[2], ctx.load_global_func_u32x2, address);
+Id EmitLoadGlobal64(EmitContext& ctx, IR::Inst* inst, Id address) {
+    return ctx.OpFunctionCall(ctx.U32[2], ctx.GlobalMemoryFunctionsOf(inst).load_global_func_u32x2, address);
 }
 
-Id EmitLoadGlobal128(EmitContext& ctx, Id address) {
-    return ctx.OpFunctionCall(ctx.U32[4], ctx.load_global_func_u32x4, address);
+Id EmitLoadGlobal128(EmitContext& ctx, IR::Inst* inst, Id address) {
+    return ctx.OpFunctionCall(ctx.U32[4], ctx.GlobalMemoryFunctionsOf(inst).load_global_func_u32x4, address);
 }
 
 void EmitWriteGlobalU8(EmitContext&) {
@@ -122,16 +122,16 @@ void EmitWriteGlobalS16(EmitContext&) {
     throw NotImplementedException("SPIR-V Instruction");
 }
 
-void EmitWriteGlobal32(EmitContext& ctx, Id address, Id value) {
-    ctx.OpFunctionCall(ctx.void_id, ctx.write_global_func_u32, address, value);
+void EmitWriteGlobal32(EmitContext& ctx, IR::Inst* inst, Id address, Id value) {
+    ctx.OpFunctionCall(ctx.void_id, ctx.GlobalMemoryFunctionsOf(inst).write_global_func_u32, address, value);
 }
 
-void EmitWriteGlobal64(EmitContext& ctx, Id address, Id value) {
-    ctx.OpFunctionCall(ctx.void_id, ctx.write_global_func_u32x2, address, value);
+void EmitWriteGlobal64(EmitContext& ctx, IR::Inst* inst, Id address, Id value) {
+    ctx.OpFunctionCall(ctx.void_id, ctx.GlobalMemoryFunctionsOf(inst).write_global_func_u32x2, address, value);
 }
 
-void EmitWriteGlobal128(EmitContext& ctx, Id address, Id value) {
-    ctx.OpFunctionCall(ctx.void_id, ctx.write_global_func_u32x4, address, value);
+void EmitWriteGlobal128(EmitContext& ctx, IR::Inst* inst, Id address, Id value) {
+    ctx.OpFunctionCall(ctx.void_id, ctx.GlobalMemoryFunctionsOf(inst).write_global_func_u32x4, address, value);
 }
 
 Id EmitLoadStorageU8(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset) {

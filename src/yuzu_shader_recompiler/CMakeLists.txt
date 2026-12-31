@@ -19,6 +19,7 @@ add_library(shader_recompiler STATIC
     backend/spirv/emit_spirv_integer.cpp
     backend/spirv/emit_spirv_logical.cpp
     backend/spirv/emit_spirv_memory.cpp
+    backend/spirv/emit_spirv_mesh.cpp
     backend/spirv/emit_spirv_select.cpp
     backend/spirv/emit_spirv_shared_memory.cpp
     backend/spirv/emit_spirv_special.cpp
@@ -175,6 +176,7 @@ add_library(shader_recompiler STATIC
     ir_opt/dead_code_elimination_pass.cpp
     ir_opt/dual_vertex_pass.cpp
     ir_opt/global_memory_to_storage_buffer_pass.cpp
+    ir_opt/native_global_memory_pass.cpp
     ir_opt/identity_removal_pass.cpp
     ir_opt/layer_pass.cpp
     ir_opt/lower_fp16_to_fp32.cpp
@@ -234,4 +236,9 @@ create_target_directory_groups(shader_recompiler)
 
 if (YUZU_USE_PRECOMPILED_HEADERS)
     target_precompile_headers(shader_recompiler PRIVATE precompiled_headers.h)
+endif()
+
+# OoT scratch build: the Switch 2 code was only built with MSVC so far; keep conversion findings as warnings
+if (ANDROID)
+    target_compile_options(shader_recompiler PRIVATE -Wno-error=conversion -Wno-error=sign-conversion -Wno-error=shorten-64-to-32 -Wno-error=implicit-int-conversion)
 endif()

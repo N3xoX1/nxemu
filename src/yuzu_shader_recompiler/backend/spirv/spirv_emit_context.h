@@ -176,6 +176,27 @@ struct GenericElementInfo {
     uint32_t num_components{};
 };
 
+/// Functions that find the storage buffer holding a guest address
+struct GlobalMemoryFunctions {
+    Id load_global_func_u32{};
+    Id load_global_func_u32x2{};
+    Id load_global_func_u32x4{};
+    Id write_global_func_u32{};
+    Id write_global_func_u32x2{};
+    Id write_global_func_u32x4{};
+
+    Id global_atomic_iadd_func_u32{};
+    Id global_atomic_smin_func_u32{};
+    Id global_atomic_umin_func_u32{};
+    Id global_atomic_smax_func_u32{};
+    Id global_atomic_umax_func_u32{};
+    Id global_atomic_and_func_u32{};
+    Id global_atomic_or_func_u32{};
+    Id global_atomic_xor_func_u32{};
+    Id global_atomic_exchange_func_u32{};
+    Id global_atomic_compare_exchange_func_u32{};
+};
+
 class EmitContext final : public Sirit::Module {
 public:
     Id runtime_samplers{};
@@ -414,6 +435,8 @@ public:
     Id decrement_cas_shared{};
     Id decrement_cas_ssbo{};
     Id f32_add_cas{};
+    /// 32-bit float additions to storage buffers use the host's atomic instead of f32_add_cas
+    bool native_f32_add{};
     Id f16x2_add_cas{};
     Id f16x2_min_cas{};
     Id f16x2_max_cas{};
@@ -423,29 +446,46 @@ public:
 
     boost::container::small_vector<Id, 8> write_storage_cas_loop_funcs;
 
-    Id load_global_func_u32{};
-    Id load_global_func_u32x2{};
-    Id load_global_func_u32x4{};
-    Id write_global_func_u32{};
-    Id write_global_func_u32x2{};
-    Id write_global_func_u32x4{};
+    /// The first entry reaches every storage buffer, the others those of each
+    /// IR::Program::global_memory_routes entry
+    std::vector<GlobalMemoryFunctions> global_memory_functions{1};
+    std::unordered_map<const IR::Inst*, uint32_t> global_memory_route;
 
-    Id global_atomic_iadd_func_u32{};
-    Id global_atomic_smin_func_u32{};
-    Id global_atomic_umin_func_u32{};
-    Id global_atomic_smax_func_u32{};
-    Id global_atomic_umax_func_u32{};
-    Id global_atomic_and_func_u32{};
-    Id global_atomic_or_func_u32{};
-    Id global_atomic_xor_func_u32{};
-    Id global_atomic_exchange_func_u32{};
-    Id global_atomic_compare_exchange_func_u32{};
+    [[nodiscard]] const GlobalMemoryFunctions& GlobalMemoryFunctionsOf(const IR::Inst* inst) const;
 
     bool need_input_position_indirect{};
     Id input_position{};
     /// The fragment shader emulates the alpha-to-coverage dither of render target 0
     bool alpha_to_coverage_dither{};
     std::array<InputGenericInfo, 32> input_generics{};
+
+    // Task and mesh programs. Their stage buffer: the task's output region is the task payload
+    // (the mesh stage's input region); the mesh output regions live in workgroup memory until
+    // the epilogue copies them to the outputs. The two mesh instructions Sirit lacks are emitted
+    // as OpStore markers with these operands and replaced after assembly (PatchMeshInstructions).
+    struct MeshLineTarget {
+        Id variable;    ///< arrayed output
+        uint32_t element;    ///< vector element, or ~0 for a scalar output
+        bool is_float;  ///< bitcast the stage buffer word to F32
+    };
+    Id mesh_payload{};
+    Id mesh_payload_u32{};  ///< pointer type to one payload word
+    Id mesh_attributes{};
+    Id mesh_map{};
+    Id mesh_primitive_count{};
+    Id mesh_shared_u32{};   ///< pointer type to one workgroup word
+    Id mesh_primitive_indices{};
+    Id mesh_cull_primitive{};
+    Id mesh_point_size{}; ///< PointSize output array of a mesh program, if any
+    MeshInfo mesh_info{};
+    uint32_t mesh_threads{};
+    uint32_t mesh_attribute_words{};
+    uint32_t mesh_map_bytes{};
+    uint32_t mesh_primitive_base{}; ///< first word of the per-primitive groups
+    std::vector<MeshLineTarget> mesh_vertex_targets;
+    std::vector<MeshLineTarget> mesh_primitive_targets;
+    std::array<Id, 2> mesh_outputs_marker{};
+    std::array<Id, 4> mesh_tasks_marker{};
 
     Id output_point_size{};
     Id output_position{};
@@ -508,6 +548,7 @@ private:
 
     void DefineInputs(const IR::Program& program);
     void DefineOutputs(const IR::Program& program);
+    void DefineMesh(const IR::Program& program);
 };
 
 } // namespace Shader::Backend::SPIRV

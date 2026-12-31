@@ -50,6 +50,27 @@ public:
 
     [[nodiscard]] virtual uint64_t ReadInstruction(uint32_t address) = 0;
 
+    /// Where the instruction at a guest address is. The code of converted programs has other addresses.
+    [[nodiscard]] virtual uint32_t TranslateProgramAddress(uint32_t address) const { return address; }
+
+    /// The program was converted from Switch 2 code and can use instructions Maxwell does not have.
+    /// Returns true when the constant buffer holds a pointer to mapped memory at this offset
+    [[nodiscard]] virtual bool IsCbufStorageBufferPointer(uint32_t cbuf_index, uint32_t cbuf_offset) {
+        return true;
+    }
+
+    /// Returns true when the memory that constant buffer pointer points to holds a pointer to
+    /// mapped memory at the indirect offset
+    [[nodiscard]] virtual bool IsCbufIndirectStorageBufferPointer(uint32_t cbuf_index, uint32_t cbuf_offset,
+                                                                  uint32_t indirect_offset) {
+        return true;
+    }
+
+    [[nodiscard]] virtual bool IsNativeProgram() const { return false; }
+
+    /// Bytes of local memory at the end of the 24 bit local address space.
+    [[nodiscard]] virtual uint32_t LocalMemoryHighSize() const { return 0; }
+
     [[nodiscard]] virtual uint32_t ReadCbufValue(uint32_t cbuf_index, uint32_t cbuf_offset) = 0;
 
     // Preserve the source of a handle used only to classify a texture. Literal
@@ -125,6 +146,17 @@ public:
         return gp_passthrough_mask;
     }
 
+    /// Task and mesh programs: SET_MESH_SHADER_A, SET_MESH_SHADER_B and SET_MESH_INIT_SHADER
+    [[nodiscard]] const std::array<uint32_t, 3>& MeshRegisters() const noexcept {
+        return mesh_registers;
+    }
+
+    /// Mesh programs: the header of the pass-through geometry program bound with them, whose
+    /// output map names the per-primitive outputs
+    [[nodiscard]] const ProgramHeader& MeshPrimitiveHeader() const noexcept {
+        return mesh_primitive_header;
+    }
+
     [[nodiscard]] Stage ShaderStage() const noexcept {
         return stage;
     }
@@ -140,6 +172,8 @@ public:
 protected:
     ProgramHeader sph{};
     std::array<uint32_t, 8> gp_passthrough_mask{};
+    std::array<uint32_t, 3> mesh_registers{};
+    ProgramHeader mesh_primitive_header{};
     Stage stage{};
     uint32_t start_address{};
     bool is_proprietary_driver{};

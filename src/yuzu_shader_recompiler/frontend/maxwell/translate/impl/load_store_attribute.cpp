@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/bit_field.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include "yuzu_shader_recompiler/exception.h"
@@ -174,7 +175,14 @@ void TranslatorVisitor::IPA(uint64_t insn) {
         const uint32_t attr_index{IR::GenericAttributeIndex(attribute)};
         const uint32_t element{static_cast<uint32_t>(attribute) % 4};
         const std::array input_map{sph.ps.GenericInputMap(attr_index)};
-        const bool is_perspective{input_map[element] == Shader::PixelImap::Perspective};
+        Shader::PixelImap mode{input_map[element]};
+        if (env.IsNativeProgram()) {
+            // The components of an input share their mode, which the header may only give for some
+            const std::array<Shader::PixelImap, 4>::const_iterator used{std::ranges::find_if(
+                input_map, [](Shader::PixelImap imap) { return imap != Shader::PixelImap::Unused; })};
+            mode = used != input_map.end() ? *used : Shader::PixelImap::Perspective;
+        }
+        const bool is_perspective{mode == Shader::PixelImap::Perspective};
         if (is_perspective) {
             const IR::F32 position_w{ir.GetAttribute(IR::Attribute::PositionW)};
             value = ir.FPMul(value, position_w);

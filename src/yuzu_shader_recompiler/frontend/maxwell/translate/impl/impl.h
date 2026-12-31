@@ -83,6 +83,7 @@ public:
     void CAL();
     void CCTL(uint64_t insn);
     void CCTLL(uint64_t insn);
+    void CCTLT(uint64_t insn);
     void CONT(uint64_t insn);
     void CS2R(uint64_t insn);
     void CSET(uint64_t insn);
@@ -206,6 +207,7 @@ public:
     void IMUL32I(uint64_t insn);
     void IPA(uint64_t insn);
     void ISBERD(uint64_t insn);
+    void ISBE_nx2(uint64_t insn);
     void ISCADD_reg(uint64_t insn);
     void ISCADD_cbuf(uint64_t insn);
     void ISCADD_imm(uint64_t insn);
@@ -310,6 +312,7 @@ public:
     void SYNC(uint64_t insn);
     void TEX(uint64_t insn);
     void TEX_b(uint64_t insn);
+    void TENSOR_MUL_ADD(uint64_t insn);
     void TEXS(uint64_t insn);
     void TLD(uint64_t insn);
     void TLD_b(uint64_t insn);

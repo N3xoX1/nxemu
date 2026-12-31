@@ -5,6 +5,7 @@
 
 #include <array>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "yuzu_shader_recompiler/frontend/ir/abstract_syntax_list.h"
@@ -54,6 +55,10 @@ struct Program {
     uint64_t cfg_generation{1};
     uint64_t const_prop_generation{0};
     DominatorTree dominator_tree;
+    MeshInfo mesh{};
+    /// Storage buffers that accesses left global can reach, for those known to stay within a few
+    std::vector<std::vector<uint32_t>> global_memory_routes;
+    std::unordered_map<const Inst*, uint32_t> global_memory_route;
 
     void InvalidateIR() noexcept {
         ++ir_generation;

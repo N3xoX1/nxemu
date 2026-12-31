@@ -49,6 +49,14 @@ void TranslatorVisitor::CONT(uint64_t) {
     ThrowNotImplemented(Opcode::CONT);
 }
 
+void TranslatorVisitor::CCTLT(uint64_t) {
+    ThrowNotImplemented(Opcode::CCTLT);
+}
+
+void TranslatorVisitor::TENSOR_MUL_ADD(uint64_t) {
+    ThrowNotImplemented(Opcode::TENSOR_MUL_ADD);
+}
+
 void TranslatorVisitor::CS2R(uint64_t) {
     ThrowNotImplemented(Opcode::CS2R);
 }

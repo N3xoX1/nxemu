@@ -206,6 +206,9 @@ struct StorageBufferDescriptor {
     // Proven [begin, end) byte write range within the storage buffer when bounded == true.
     // Remains {0, 0, false} whenever any write offset is unproven or raw pointers may alias.
     StorageBufferWriteRange write_range{};
+    // When set, the buffer pointer is read from memory, at this offset from the pointer in the
+    // constant buffer. That pointer's buffer has a descriptor of its own.
+    uint32_t indirect_offset{~0U};
 
     std::strong_ordering operator<=>(const StorageBufferDescriptor&) const = default;
 };
@@ -357,6 +360,24 @@ struct ImageDescriptor {
 };
 using ImageDescriptors = boost::container::small_vector<ImageDescriptor, 4>;
 
+/// Switch 2 task and mesh programs: the sizes their mesh registers set and, for mesh programs, the
+/// attribute (IR::Attribute index) held by each 128-byte line of a 32-element group in the stage
+/// buffer: per-vertex lines from the program's output map, per-primitive lines from the
+/// pass-through geometry header bound with it, in attribute order.
+struct MeshInfo {
+    uint32_t payload_words{}; ///< Task output region and mesh input region, in 32-bit words
+    uint32_t max_vertices{};
+    uint32_t max_primitives{};
+    uint32_t topology{}; ///< 0 = points, 1 = lines, 4 = triangles
+    boost::container::static_vector<uint32_t, 136> vertex_lines;
+    boost::container::static_vector<uint32_t, 136> primitive_lines;
+
+    /// Vertex indices per primitive, which is also its byte count in the map region.
+    [[nodiscard]] uint32_t PrimitiveVertices() const noexcept {
+        return topology == 0 ? 1 : topology == 1 ? 2 : 3;
+    }
+};
+
 struct Info {
     bool operator==(const Info&) const = default;
     uint32_t runtime_image_write_mask_words{};
@@ -368,11 +389,15 @@ struct Info {
     bool runtime_samplers_linked{};
     static constexpr size_t MAX_INDIRECT_CBUFS{14};
     static constexpr size_t MAX_CBUFS{18};
-    static constexpr size_t MAX_SSBOS{32};
+    /// Switch 2 programs take their storage buffers from raw pointers, as many as they read:
+    /// Ocarina of Time's foliage culling binds 37.
+    static constexpr size_t MAX_SSBOS{64};
     static constexpr size_t NUM_NVN_STORAGE_BUFFERS{16};
     static constexpr uint32_t NVN_STORAGE_BUFFER_DESCRIPTOR_SIZE{0x10};
     static constexpr uint32_t NVN_STORAGE_BUFFER_CBUF_INDEX{0};
 
+    bool is_task{}; ///< Switch 2 task program (Stage::Task)
+    bool is_mesh{}; ///< Switch 2 mesh program (Stage::Mesh)
     bool uses_workgroup_id{};
     bool uses_local_invocation_id{};
     bool uses_invocation_id{};
@@ -465,6 +490,9 @@ struct Info {
     /// pointer windows, the last storage buffers, cover what they point to
     boost::container::static_vector<PointerTableDescriptor, 4> pointer_table_descriptors;
     bool uses_pointer_windows{};
+    /// The storage buffers carry no size word: an address belongs to the one whose base is the
+    /// closest at or below it
+    bool native_global_bounds{};
 
     bool requires_layer_emulation{};
     IR::Attribute emulated_layer{};

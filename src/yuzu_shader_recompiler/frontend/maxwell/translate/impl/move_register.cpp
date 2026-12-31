@@ -27,6 +27,25 @@ void MOV(TranslatorVisitor& v, uint64_t insn, const IR::U32& src, bool is_mov32i
 } // Anonymous namespace
 
 void TranslatorVisitor::MOV_reg(uint64_t insn) {
+    union {
+        uint64_t raw;
+        BitField<0, 8, uint64_t> dest;
+        BitField<8, 2, uint64_t> dest_bank;
+        BitField<10, 2, uint64_t> source_bank;
+        BitField<20, 8, uint64_t> source;
+        BitField<39, 4, uint64_t> mask;
+        BitField<44, 4, uint64_t> marker;
+    } const copy{insn};
+
+    if (env.IsNativeProgram() && copy.mask == 0 && copy.marker == 10) {
+        // Copy between register banks
+        if (copy.dest_bank > 2 || copy.source_bank > 2) {
+            throw NotImplementedException("Invalid register bank");
+        }
+        X(static_cast<IR::Reg>(copy.dest_bank * 256 + copy.dest),
+          X(static_cast<IR::Reg>(copy.source_bank * 256 + copy.source)));
+        return;
+    }
     MOV(*this, insn, GetReg20(insn));
 }
 

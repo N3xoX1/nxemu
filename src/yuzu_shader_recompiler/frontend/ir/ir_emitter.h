@@ -85,6 +85,13 @@ public:
     [[nodiscard]] F32 GetPatch(Patch patch);
     void SetPatch(Patch patch, const F32& value);
 
+    /// Stage buffer of Switch 2 task and mesh programs. Addresses are in bytes.
+    [[nodiscard]] U32 IsbeRead(const U32& address);
+    [[nodiscard]] U32 IsbeReadOutput(const U32& address);
+    void IsbeWriteAttribute(const U32& address, const U32& value);
+    void IsbeWriteMapU8(const U32& address, const U32& value);
+    void IsbeWriteMapU32(const U32& address, const U32& value);
+
     void SetFragColor(uint32_t index, uint32_t component, const F32& value);
     void SetSampleMask(const U32& value);
     void SetFragDepth(const F32& value);

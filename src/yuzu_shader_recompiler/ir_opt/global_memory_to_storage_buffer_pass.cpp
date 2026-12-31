@@ -823,7 +823,8 @@ void JoinStorageInfo(Info& base, Info& source) {
         boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>::iterator it{std::ranges::find_if(descriptors, [&desc](const auto& existing) {
             return desc.cbuf_index == existing.cbuf_index &&
                    desc.cbuf_offset == existing.cbuf_offset && desc.count == existing.count &&
-                   desc.is_pointer_window == existing.is_pointer_window;
+                   desc.is_pointer_window == existing.is_pointer_window &&
+                   desc.indirect_offset == existing.indirect_offset;
         })};
         if (it != descriptors.end()) {
             const bool written_directly = (it->is_written && !it->untracked_writes_only) ||
@@ -855,6 +856,7 @@ void JoinStorageInfo(Info& base, Info& source) {
         }
     }
     base.uses_pointer_windows |= source.uses_pointer_windows;
+    base.native_global_bounds |= source.native_global_bounds;
 }
 
 } // namespace Shader::Optimization

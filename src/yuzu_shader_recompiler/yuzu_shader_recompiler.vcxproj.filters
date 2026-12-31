@@ -42,6 +42,9 @@
     <Filter Include="Header Files\frontend">
       <UniqueIdentifier>{cbd6d2fa-f26a-4d6a-b3cf-6ebfe4bf762b}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Header Files\frontend\ampere">
+      <UniqueIdentifier>{5f0d3c7e-41f8-4f0b-9a53-6a1f2f7d8e14}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Header Files\frontend\ir">
       <UniqueIdentifier>{d6fb2ec3-f1cb-412b-88f8-9f90fede0b21}</UniqueIdentifier>
     </Filter>
@@ -158,6 +161,30 @@
     <ClInclude Include="frontend\ir\value.h">
       <Filter>Header Files\frontend\ir</Filter>
     </ClInclude>
+    <ClInclude Include="frontend\ampere\geometry_exit.h">
+      <Filter>Header Files\frontend\ampere</Filter>
+    </ClInclude>
+    <ClInclude Include="frontend\ampere\instruction.h">
+      <Filter>Header Files\frontend\ampere</Filter>
+    </ClInclude>
+    <ClInclude Include="frontend\ampere\lower_to_maxwell.h">
+      <Filter>Header Files\frontend\ampere</Filter>
+    </ClInclude>
+    <ClInclude Include="frontend\ampere\program_address_map.h">
+      <Filter>Header Files\frontend\ampere</Filter>
+    </ClInclude>
+    <ClInclude Include="frontend\ampere\program_capture.h">
+      <Filter>Header Files\frontend\ampere</Filter>
+    </ClInclude>
+    <ClInclude Include="frontend\ampere\program_override.h">
+      <Filter>Header Files\frontend\ampere</Filter>
+    </ClInclude>
+    <ClInclude Include="frontend\ampere\register_pressure.h">
+      <Filter>Header Files\frontend\ampere</Filter>
+    </ClInclude>
+    <ClInclude Include="frontend\ampere\trap_guards.h">
+      <Filter>Header Files\frontend\ampere</Filter>
+    </ClInclude>
     <ClInclude Include="frontend\maxwell\control_flow.h">
       <Filter>Header Files\frontend\maxwell</Filter>
     </ClInclude>
@@ -259,6 +286,9 @@
       <Filter>Source Files\backend\spirv</Filter>
     </ClCompile>
     <ClCompile Include="backend\spirv\emit_spirv_memory.cpp">
+      <Filter>Source Files\backend\spirv</Filter>
+    </ClCompile>
+    <ClCompile Include="backend\spirv\emit_spirv_mesh.cpp">
       <Filter>Source Files\backend\spirv</Filter>
     </ClCompile>
     <ClCompile Include="backend\spirv\emit_spirv_select.cpp">
@@ -613,6 +643,9 @@
       <Filter>Source Files\ir_opt</Filter>
     </ClCompile>
     <ClCompile Include="ir_opt\global_memory_to_storage_buffer_pass.cpp">
+      <Filter>Source Files\ir_opt</Filter>
+    </ClCompile>
+    <ClCompile Include="ir_opt\native_global_memory_pass.cpp">
       <Filter>Source Files\ir_opt</Filter>
     </ClCompile>
     <ClCompile Include="ir_opt\identity_removal_pass.cpp">

@@ -35,7 +35,16 @@ IR::U32 Offset(TranslatorVisitor& v, uint64_t insn) {
 }
 
 std::pair<IR::U32, IR::U32> WordOffset(TranslatorVisitor& v, uint64_t insn) {
-    const IR::U32 offset{Offset(v, insn)};
+    IR::U32 offset{Offset(v, insn)};
+    if (const uint32_t high_size{v.env.LocalMemoryHighSize()}; high_size != 0) {
+        // Both ends of the address space are in use: rotate the high end in front of the low one
+        constexpr uint32_t address_mask = 0xFFFFFF;
+        if (offset.IsImmediate()) {
+            offset = v.ir.Imm32((offset.U32() + high_size) & address_mask);
+        } else {
+            offset = v.ir.BitwiseAnd(v.ir.IAdd(offset, v.ir.Imm32(high_size)), v.ir.Imm32(address_mask));
+        }
+    }
     if (offset.IsImmediate()) {
         return {v.ir.Imm32(offset.U32() / 4), offset};
     } else {

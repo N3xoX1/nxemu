@@ -53,6 +53,14 @@
     <ClInclude Include="frontend\ir\reg.h" />
     <ClInclude Include="frontend\ir\type.h" />
     <ClInclude Include="frontend\ir\value.h" />
+    <ClInclude Include="frontend\ampere\geometry_exit.h" />
+    <ClInclude Include="frontend\ampere\instruction.h" />
+    <ClInclude Include="frontend\ampere\lower_to_maxwell.h" />
+    <ClInclude Include="frontend\ampere\program_address_map.h" />
+    <ClInclude Include="frontend\ampere\program_capture.h" />
+    <ClInclude Include="frontend\ampere\program_override.h" />
+    <ClInclude Include="frontend\ampere\register_pressure.h" />
+    <ClInclude Include="frontend\ampere\trap_guards.h" />
     <ClInclude Include="frontend\maxwell\control_flow.h" />
     <ClInclude Include="frontend\maxwell\decode.h" />
     <ClInclude Include="frontend\maxwell\indirect_branch_table_track.h" />
@@ -98,6 +106,7 @@
     <ClCompile Include="backend\spirv\emit_spirv_integer.cpp" />
     <ClCompile Include="backend\spirv\emit_spirv_logical.cpp" />
     <ClCompile Include="backend\spirv\emit_spirv_memory.cpp" />
+    <ClCompile Include="backend\spirv\emit_spirv_mesh.cpp" />
     <ClCompile Include="backend\spirv\emit_spirv_select.cpp" />
     <ClCompile Include="backend\spirv\emit_spirv_shared_memory.cpp" />
     <ClCompile Include="backend\spirv\emit_spirv_special.cpp" />
@@ -220,6 +229,7 @@
     <ClCompile Include="ir_opt\dead_code_elimination_pass.cpp" />
     <ClCompile Include="ir_opt\dual_vertex_pass.cpp" />
     <ClCompile Include="ir_opt\global_memory_to_storage_buffer_pass.cpp" />
+    <ClCompile Include="ir_opt\native_global_memory_pass.cpp" />
     <ClCompile Include="ir_opt\identity_removal_pass.cpp" />
     <ClCompile Include="ir_opt\layer_pass.cpp" />
     <ClCompile Include="ir_opt\lower_fp16_to_fp32.cpp" />

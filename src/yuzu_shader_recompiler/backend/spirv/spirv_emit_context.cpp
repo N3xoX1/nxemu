@@ -6,7 +6,10 @@
 #include <bit>
 #include <climits>
 #include <limits>
+#include <numeric>
+#include <span>
 #include <unordered_map>
+#include <vector>
 
 #include <boost/container/static_vector.hpp>
 
@@ -311,6 +314,10 @@ std::string_view StageName(Stage stage) {
         return "fs";
     case Stage::Compute:
         return "cs";
+    case Stage::Task:
+        return "ts";
+    case Stage::Mesh:
+        return "ms";
     }
     throw InvalidArgument("Invalid stage {}", stage);
 }
@@ -1235,6 +1242,12 @@ void EmitContext::DefineWriteStorageCasLoopFunction(const IR::Program& program) 
     }
 }
 
+const GlobalMemoryFunctions& EmitContext::GlobalMemoryFunctionsOf(const IR::Inst* inst) const {
+    const std::unordered_map<const IR::Inst*, uint32_t>::const_iterator it{
+        global_memory_route.find(inst)};
+    return global_memory_functions[it == global_memory_route.end() ? 0 : it->second + 1];
+}
+
 void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
     const Info& info{program.info};
     if (!info.uses_global_memory) {
@@ -1266,9 +1279,120 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                            OpLogicalAnd(U1, high_equal,
                                         OpUGreaterThanEqual(U1, low_word(lhs), low_word(rhs))));
     }};
+    std::vector<uint32_t> every_buffer(info.storage_buffers_descriptors.size());
+    std::iota(every_buffer.begin(), every_buffer.end(), 0U);
+    const std::span<const uint32_t> all_buffers{every_buffer};
+    // The storage buffers the functions being defined can reach
+    std::span<const uint32_t> buffers;
+    const bool native{info.native_global_bounds && profile.support_int64};
+    if (native) {
+        global_memory_route = program.global_memory_route;
+        global_memory_functions.resize(program.global_memory_routes.size() + 1);
+    }
+    // Reads the aligned base of a native program's storage buffer
+    const auto native_base{[&](const StorageBufferDescriptor& ssbo) {
+        const Id align_mask{
+            Constant(U64, ~(static_cast<uint64_t>(profile.min_ssbo_alignment) - uint64_t{1}))};
+        const Id pointer{EmitGetCbufU32x2(*this, IR::Value{ssbo.cbuf_index},
+                                          IR::Value{ssbo.cbuf_offset})};
+        if (ssbo.indirect_offset == ~0U) {
+            return OpBitwiseAnd(U64, OpBitcast(U64, pointer), align_mask);
+        }
+        // The pointer is in the buffer the constant buffer points to
+        StorageBufferDescriptor holder{ssbo};
+        holder.indirect_offset = ~0U;
+        const auto it{std::ranges::find_if(
+            info.storage_buffers_descriptors, [&holder](const StorageBufferDescriptor& desc) {
+                return desc.cbuf_index == holder.cbuf_index &&
+                       desc.cbuf_offset == holder.cbuf_offset && desc.indirect_offset == ~0U;
+            })};
+        if (it == info.storage_buffers_descriptors.end()) {
+            return Constant(U64, ~uint64_t{0});
+        }
+        const Id holder_ssbo{
+            ssbos[std::distance(info.storage_buffers_descriptors.begin(), it)].U32};
+        const Id padding{OpBitwiseAnd(U32[1], low_word(pointer),
+                                      Const(static_cast<uint32_t>(profile.min_ssbo_alignment) - 1U))};
+        const Id word{OpShiftRightLogical(
+            U32[1], OpIAdd(U32[1], padding, Const(ssbo.indirect_offset)), Const(2U))};
+        const auto load_word{[&](Id index) {
+            return OpLoad(U32[1],
+                          OpAccessChain(storage_types.U32.element, holder_ssbo, zero, index));
+        }};
+        const Id low{load_word(word)};
+        const Id high{load_word(OpIAdd(U32[1], word, Const(1U)))};
+        return OpBitwiseAnd(U64, OpBitcast(U64, OpCompositeConstruct(U32[2], low, high)),
+                            align_mask);
+    }};
+    // Returns the index of the buffer with the closest base at or below an address, and the
+    // address's offset in it.
+    const auto search{[&](Id addr) {
+        Id best_index{Const(~0U)};
+        Id best_offset{Constant(U64, uint64_t{0xffff'ffff})};
+        for (const uint32_t index : buffers) {
+            const Id base{native_base(info.storage_buffers_descriptors[index])};
+            const Id offset{OpISub(U64, addr, base)};
+            const Id better{OpLogicalAnd(U1, OpUGreaterThanEqual(U1, addr, base),
+                                         OpULessThan(U1, offset, best_offset))};
+            best_index = OpSelect(U32[1], better, Const(index), best_index);
+            best_offset = OpSelect(U64, better, offset, best_offset);
+        }
+        return OpCompositeConstruct(U32[2], best_index, OpUConvert(U32[1], best_offset));
+    }};
+    // Drivers inline the accesses; the search is kept out of them. Task and mesh programs search
+    // inline: as a call, NVIDIA returns zero for the first of two consecutive loads.
+    const bool calls_search{stage != Stage::Task && stage != Stage::Mesh};
+    Id search_function{};
+    const auto define_search{[&] {
+        search_function = OpFunction(U32[2], spv::FunctionControlMask::DontInline,
+                                     TypeFunction(U32[2], U64));
+        const Id addr{OpFunctionParameter(U64)};
+        AddLabel();
+        OpReturnValue(search(addr));
+        OpFunctionEnd();
+    }};
+    const auto define_native_body{[&](DefPtr ssbo_member, Id addr, Id element_pointer, uint32_t shift,
+                                      uint32_t scalar_components, bool is_write, auto&& callback) {
+        const Id found{calls_search ? OpFunctionCall(U32[2], search_function, addr) : search(addr)};
+        const Id found_buffer{OpCompositeExtract(U32[1], found, 0U)};
+        Id ssbo_index{OpShiftRightLogical(U32[1], OpCompositeExtract(U32[1], found, 1U),
+                                          Const(shift))};
+        if (scalar_components > 1) {
+            ssbo_index =
+                OpShiftLeftLogical(U32[1], ssbo_index,
+                                   Const(static_cast<uint32_t>(std::countr_zero(scalar_components))));
+        }
+        std::vector<Sirit::Literal> literals;
+        std::vector<Id> labels;
+        for (const uint32_t index : buffers) {
+            if (!is_write || info.storage_buffers_descriptors[index].is_written) {
+                literals.push_back(index);
+                labels.push_back(OpLabel());
+            }
+        }
+        const Id merge_label{OpLabel()};
+        if (labels.empty()) {
+            OpBranch(merge_label);
+        } else {
+            OpSelectionMerge(merge_label, spv::SelectionControlMask::MaskNone);
+            OpSwitch(found_buffer, merge_label, literals, labels);
+        }
+        for (size_t i = 0; i < labels.size(); ++i) {
+            AddLabel(labels[i]);
+            const Id ssbo_id{ssbos[std::get<uint32_t>(literals[i])].*ssbo_member};
+            callback(OpAccessChain(element_pointer, ssbo_id, zero, ssbo_index), ssbo_id,
+                     ssbo_index);
+        }
+        AddLabel(merge_label);
+    }};
     const auto define_body{[&](DefPtr ssbo_member, Id addr, Id element_pointer, uint32_t shift,
                                uint32_t scalar_components, bool is_write, auto&& callback) {
         AddLabel();
+        if (native) {
+            define_native_body(ssbo_member, addr, element_pointer, shift, scalar_components,
+                               is_write, callback);
+            return;
+        }
         const size_t num_buffers{info.storage_buffers_descriptors.size()};
         for (size_t index = 0; index < num_buffers; ++index) {
             // Indirect reads can also reference explicitly tracked buffers outside
@@ -1438,96 +1562,123 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
             define_write(ssbo_member, element_type, type, shift, scalar_components)};
         return std::make_pair(load_func, write_func);
     }};
-    std::tie(load_global_func_u32, write_global_func_u32) =
-        define(&StorageDefinitions::U32, storage_types.U32, U32[1], sizeof(uint32_t));
-    std::tie(load_global_func_u32x2, write_global_func_u32x2) =
-        define(&StorageDefinitions::U32x2, storage_types.U32x2, U32[2], sizeof(uint32_t[2]));
-    std::tie(load_global_func_u32x4, write_global_func_u32x4) =
-        define(&StorageDefinitions::U32x4, storage_types.U32x4, U32[4], sizeof(uint32_t[4]));
+    const auto is_routed{[&](const IR::Inst& inst, size_t route) {
+        const std::unordered_map<const IR::Inst*, uint32_t>::const_iterator it{
+            global_memory_route.find(&inst)};
+        return (it == global_memory_route.end() ? 0 : it->second + 1) == route;
+    }};
+    const auto uses_any{[&](size_t route, IR::Opcode load, IR::Opcode write) {
+        return std::ranges::any_of(program.blocks, [&](const IR::Block* block) {
+            return std::ranges::any_of(block->Instructions(), [&](const IR::Inst& inst) {
+                return (inst.GetOpcode() == load || inst.GetOpcode() == write) &&
+                       is_routed(inst, route);
+            });
+        });
+    }};
+    for (size_t route = 0; route < global_memory_functions.size(); ++route) {
+        GlobalMemoryFunctions& functions{global_memory_functions[route]};
+        buffers = route == 0 ? all_buffers : std::span<const uint32_t>{program.global_memory_routes[route - 1]};
+        if (native && calls_search) {
+            define_search();
+        }
+        if (route == 0 || uses_any(route, IR::Opcode::LoadGlobal32, IR::Opcode::WriteGlobal32)) {
+            std::tie(functions.load_global_func_u32, functions.write_global_func_u32) =
+                define(&StorageDefinitions::U32, storage_types.U32, U32[1], sizeof(uint32_t));
+        }
+        if (route == 0 || uses_any(route, IR::Opcode::LoadGlobal64, IR::Opcode::WriteGlobal64)) {
+            std::tie(functions.load_global_func_u32x2, functions.write_global_func_u32x2) =
+                define(&StorageDefinitions::U32x2, storage_types.U32x2, U32[2], sizeof(uint32_t[2]));
+        }
+        if (route == 0 || uses_any(route, IR::Opcode::LoadGlobal128, IR::Opcode::WriteGlobal128)) {
+            std::tie(functions.load_global_func_u32x4, functions.write_global_func_u32x4) =
+                define(&StorageDefinitions::U32x4, storage_types.U32x4, U32[4], sizeof(uint32_t[4]));
+        }
 
-    // Atomics left on global memory had a pointer the optimizer could not track. Find their
-    // buffer at runtime like loads and writes. Only define the helpers this shader uses.
-    using AtomicFunc = Id (Sirit::Module::*)(Id, Id, Id, Id, Id);
-    struct GlobalAtomic {
-        IR::Opcode opcode;
-        AtomicFunc atomic_func;
-        Id EmitContext::*func_id;
-    };
-    static constexpr std::array global_atomics{
-        GlobalAtomic{IR::Opcode::GlobalAtomicIAdd32, &Sirit::Module::OpAtomicIAdd,
-                     &EmitContext::global_atomic_iadd_func_u32},
-        GlobalAtomic{IR::Opcode::GlobalAtomicSMin32, &Sirit::Module::OpAtomicSMin,
-                     &EmitContext::global_atomic_smin_func_u32},
-        GlobalAtomic{IR::Opcode::GlobalAtomicUMin32, &Sirit::Module::OpAtomicUMin,
-                     &EmitContext::global_atomic_umin_func_u32},
-        GlobalAtomic{IR::Opcode::GlobalAtomicSMax32, &Sirit::Module::OpAtomicSMax,
-                     &EmitContext::global_atomic_smax_func_u32},
-        GlobalAtomic{IR::Opcode::GlobalAtomicUMax32, &Sirit::Module::OpAtomicUMax,
-                     &EmitContext::global_atomic_umax_func_u32},
-        GlobalAtomic{IR::Opcode::GlobalAtomicAnd32, &Sirit::Module::OpAtomicAnd,
-                     &EmitContext::global_atomic_and_func_u32},
-        GlobalAtomic{IR::Opcode::GlobalAtomicOr32, &Sirit::Module::OpAtomicOr,
-                     &EmitContext::global_atomic_or_func_u32},
-        GlobalAtomic{IR::Opcode::GlobalAtomicXor32, &Sirit::Module::OpAtomicXor,
-                     &EmitContext::global_atomic_xor_func_u32},
-        GlobalAtomic{IR::Opcode::GlobalAtomicExchange32, &Sirit::Module::OpAtomicExchange,
-                     &EmitContext::global_atomic_exchange_func_u32},
-    };
-    std::bitset<global_atomics.size()> used_atomics;
-    for (const IR::Block* const block : program.blocks) {
-        for (const IR::Inst& inst : block->Instructions()) {
-            for (size_t i = 0; i < global_atomics.size(); ++i) {
-                if (inst.GetOpcode() == global_atomics[i].opcode) {
-                    used_atomics.set(i);
+        // Atomics left on global memory had a pointer the optimizer could not track. Find their
+        // buffer at runtime like loads and writes. Only define the helpers this shader uses.
+        using AtomicFunc = Id (Sirit::Module::*)(Id, Id, Id, Id, Id);
+        struct GlobalAtomic {
+            IR::Opcode opcode;
+            AtomicFunc atomic_func;
+            Id GlobalMemoryFunctions::*func_id;
+        };
+        static constexpr std::array global_atomics{
+            GlobalAtomic{IR::Opcode::GlobalAtomicIAdd32, &Sirit::Module::OpAtomicIAdd,
+                         &GlobalMemoryFunctions::global_atomic_iadd_func_u32},
+            GlobalAtomic{IR::Opcode::GlobalAtomicSMin32, &Sirit::Module::OpAtomicSMin,
+                         &GlobalMemoryFunctions::global_atomic_smin_func_u32},
+            GlobalAtomic{IR::Opcode::GlobalAtomicUMin32, &Sirit::Module::OpAtomicUMin,
+                         &GlobalMemoryFunctions::global_atomic_umin_func_u32},
+            GlobalAtomic{IR::Opcode::GlobalAtomicSMax32, &Sirit::Module::OpAtomicSMax,
+                         &GlobalMemoryFunctions::global_atomic_smax_func_u32},
+            GlobalAtomic{IR::Opcode::GlobalAtomicUMax32, &Sirit::Module::OpAtomicUMax,
+                         &GlobalMemoryFunctions::global_atomic_umax_func_u32},
+            GlobalAtomic{IR::Opcode::GlobalAtomicAnd32, &Sirit::Module::OpAtomicAnd,
+                         &GlobalMemoryFunctions::global_atomic_and_func_u32},
+            GlobalAtomic{IR::Opcode::GlobalAtomicOr32, &Sirit::Module::OpAtomicOr,
+                         &GlobalMemoryFunctions::global_atomic_or_func_u32},
+            GlobalAtomic{IR::Opcode::GlobalAtomicXor32, &Sirit::Module::OpAtomicXor,
+                         &GlobalMemoryFunctions::global_atomic_xor_func_u32},
+            GlobalAtomic{IR::Opcode::GlobalAtomicExchange32, &Sirit::Module::OpAtomicExchange,
+                         &GlobalMemoryFunctions::global_atomic_exchange_func_u32},
+        };
+        std::bitset<global_atomics.size()> used_atomics;
+        for (const IR::Block* const block : program.blocks) {
+            for (const IR::Inst& inst : block->Instructions()) {
+                for (size_t i = 0; i < global_atomics.size(); ++i) {
+                    if (inst.GetOpcode() == global_atomics[i].opcode && is_routed(inst, route)) {
+                        used_atomics.set(i);
+                    }
                 }
             }
         }
-    }
-    const Id scope{Const(static_cast<uint32_t>(spv::Scope::Device))};
-    for (size_t i = 0; i < global_atomics.size(); ++i) {
-        if (!used_atomics[i]) {
-            continue;
+        const Id scope{Const(static_cast<uint32_t>(spv::Scope::Device))};
+        for (size_t i = 0; i < global_atomics.size(); ++i) {
+            if (!used_atomics[i]) {
+                continue;
+            }
+            const Id function_type{TypeFunction(U32[1], address_type, U32[1])};
+            const Id func_id{OpFunction(U32[1], function_control, function_type)};
+            const Id addr{OpFunctionParameter(address_type)};
+            const Id value{OpFunctionParameter(U32[1])};
+            define_body(&StorageDefinitions::U32, addr, storage_types.U32.element, 2, 1, true,
+                        [&](Id ssbo_pointer, Id, Id) {
+                            OpReturnValue((this->*global_atomics[i].atomic_func)(
+                                U32[1], ssbo_pointer, scope, zero, value));
+                        });
+            // No bound buffer holds the address: the access is dropped like a global write.
+            OpReturnValue(zero);
+            OpFunctionEnd();
+            functions.*global_atomics[i].func_id = func_id;
         }
-        const Id function_type{TypeFunction(U32[1], address_type, U32[1])};
-        const Id func_id{OpFunction(U32[1], function_control, function_type)};
-        const Id addr{OpFunctionParameter(address_type)};
-        const Id value{OpFunctionParameter(U32[1])};
-        define_body(&StorageDefinitions::U32, addr, storage_types.U32.element, 2, 1, true,
-                    [&](Id ssbo_pointer, Id, Id) {
-                        OpReturnValue((this->*global_atomics[i].atomic_func)(
-                            U32[1], ssbo_pointer, scope, zero, value));
-                    });
-        // No bound buffer holds the address: the access is dropped like a global write.
-        OpReturnValue(zero);
-        OpFunctionEnd();
-        this->*global_atomics[i].func_id = func_id;
-    }
-    bool uses_global_cas_u32{false};
-    for (const IR::Block* const block : program.blocks) {
-        for (const IR::Inst& inst : block->Instructions()) {
-            if (inst.GetOpcode() == IR::Opcode::GlobalAtomicCompareExchange32) {
-                uses_global_cas_u32 = true;
+        bool uses_global_cas_u32{false};
+        for (const IR::Block* const block : program.blocks) {
+            for (const IR::Inst& inst : block->Instructions()) {
+                if (inst.GetOpcode() == IR::Opcode::GlobalAtomicCompareExchange32 &&
+                    is_routed(inst, route)) {
+                    uses_global_cas_u32 = true;
+                    break;
+                }
+            }
+            if (uses_global_cas_u32) {
                 break;
             }
         }
         if (uses_global_cas_u32) {
-            break;
+            const Id function_type{TypeFunction(U32[1], address_type, U32[1], U32[1])};
+            const Id func_id{OpFunction(U32[1], function_control, function_type)};
+            const Id addr{OpFunctionParameter(address_type)};
+            const Id value{OpFunctionParameter(U32[1])};
+            const Id compare{OpFunctionParameter(U32[1])};
+            define_body(&StorageDefinitions::U32, addr, storage_types.U32.element, 2, 1, true,
+                        [&](Id ssbo_pointer, Id, Id) {
+                            OpReturnValue(OpAtomicCompareExchange(U32[1], ssbo_pointer, scope, zero,
+                                                                  zero, value, compare));
+                        });
+            OpReturnValue(zero);
+            OpFunctionEnd();
+            functions.global_atomic_compare_exchange_func_u32 = func_id;
         }
-    }
-    if (uses_global_cas_u32) {
-        const Id function_type{TypeFunction(U32[1], address_type, U32[1], U32[1])};
-        const Id func_id{OpFunction(U32[1], function_control, function_type)};
-        const Id addr{OpFunctionParameter(address_type)};
-        const Id value{OpFunctionParameter(U32[1])};
-        const Id compare{OpFunctionParameter(U32[1])};
-        define_body(&StorageDefinitions::U32, addr, storage_types.U32.element, 2, 1, true,
-                    [&](Id ssbo_pointer, Id, Id) {
-                        OpReturnValue(OpAtomicCompareExchange(U32[1], ssbo_pointer, scope, zero,
-                                                              zero, value, compare));
-                    });
-        OpReturnValue(zero);
-        OpFunctionEnd();
-        global_atomic_compare_exchange_func_u32 = func_id;
     }
 }
 
@@ -1950,6 +2101,11 @@ void EmitContext::DefineStorageBuffers(const Info& info, uint32_t& binding) {
     if (atomic64_add_reduction_buffers.any()) {
         used_types |= IR::Type::U32;
     }
+    native_f32_add = info.uses_atomic_f32_add && profile.support_float32_atomic_add &&
+                     profile.support_descriptor_aliasing;
+    if (native_f32_add) {
+        used_types |= IR::Type::F32;
+    }
     // Narrow accesses emulated with 32-bit loads/CAS need a U32 descriptor alias.
     if ((!profile.SupportsNativeStorage8Bit() && True(used_types & IR::Type::U8)) ||
         (!profile.SupportsNativeStorage16Bit() && True(used_types & IR::Type::U16))) {
@@ -1991,7 +2147,8 @@ void EmitContext::DefineStorageBuffers(const Info& info, uint32_t& binding) {
         binding += desc.count;
     }
     const bool needs_function{
-        info.uses_global_increment || info.uses_global_decrement || info.uses_atomic_f32_add ||
+        info.uses_global_increment || info.uses_global_decrement ||
+        (info.uses_atomic_f32_add && !native_f32_add) ||
         info.uses_atomic_f16x2_add || info.uses_atomic_f16x2_min || info.uses_atomic_f16x2_max ||
         info.uses_atomic_f32x2_add || info.uses_atomic_f32x2_min || info.uses_atomic_f32x2_max};
     if (needs_function) {
@@ -2005,7 +2162,7 @@ void EmitContext::DefineStorageBuffers(const Info& info, uint32_t& binding) {
         decrement_cas_ssbo = CasLoop(*this, Operation::Decrement, storage_types.U32.array,
                                      storage_types.U32.element, U32[1], U32[1], spv::Scope::Device);
     }
-    if (info.uses_atomic_f32_add) {
+    if (info.uses_atomic_f32_add && !native_f32_add) {
         f32_add_cas = CasLoop(*this, Operation::FPAdd, storage_types.U32.array,
                               storage_types.U32.element, F32[1], U32[1], spv::Scope::Device);
     }
@@ -2397,6 +2554,13 @@ void EmitContext::DefineInputs(const IR::Program& program) {
         if (stage != Stage::Fragment) {
             continue;
         }
+        if (runtime_info.per_primitive_generics.test(index)) {
+            // Written per primitive by a mesh program: constant over the primitive.
+            AddExtension("SPV_EXT_mesh_shader");
+            AddCapability(spv::Capability::MeshShadingEXT);
+            Decorate(id, spv::Decoration::PerPrimitiveEXT);
+            continue;
+        }
         switch (info.interpolation[index]) {
         case Interpolation::Smooth:
             // Default
@@ -2423,8 +2587,134 @@ void EmitContext::DefineInputs(const IR::Program& program) {
     }
 }
 
+void EmitContext::DefineMesh(const IR::Program& program) {
+    if (stage != Stage::Task && stage != Stage::Mesh) {
+        return;
+    }
+    AddExtension("SPV_EXT_mesh_shader");
+    AddCapability(spv::Capability::MeshShadingEXT);
+    mesh_info = program.mesh;
+    mesh_threads = program.workgroup_size[0];
+    // The task's output region, which its mesh workgroups read as their input region.
+    const spv::StorageClass payload_class{spv::StorageClass::TaskPayloadWorkgroupEXT};
+    const Id payload_type{TypeArray(U32[1], Const(std::max(mesh_info.payload_words, 1U)))};
+    mesh_payload = DefineVariable(*this, payload_type, std::nullopt, payload_class);
+    Name(mesh_payload, "task_payload");
+    mesh_payload_u32 = TypePointer(payload_class, U32[1]);
+    if (stage == Stage::Task) {
+        return;
+    }
+    // Output attribute region: groups of 32 vertices, then groups of 32 primitives, one 32-word
+    // line per attribute. The map region keeps one map byte per word.
+    const uint32_t vertex_lines{static_cast<uint32_t>(mesh_info.vertex_lines.size())};
+    const uint32_t primitive_lines{static_cast<uint32_t>(mesh_info.primitive_lines.size())};
+    mesh_primitive_base = Common::DivCeil(mesh_info.max_vertices, 32U) * vertex_lines * 32;
+    mesh_attribute_words = std::max(
+        mesh_primitive_base + Common::DivCeil(mesh_info.max_primitives, 32U) * primitive_lines * 32,
+        1U);
+    mesh_map_bytes = 4 + mesh_info.PrimitiveVertices() * mesh_info.max_primitives;
+    mesh_shared_u32 = TypePointer(spv::StorageClass::Workgroup, U32[1]);
+    mesh_attributes = DefineVariable(*this, TypeArray(U32[1], Const(mesh_attribute_words)),
+                                     std::nullopt, spv::StorageClass::Workgroup);
+    Name(mesh_attributes, "isbe_attributes");
+    mesh_map = DefineVariable(*this, TypeArray(U32[1], Const(mesh_map_bytes)), std::nullopt,
+                              spv::StorageClass::Workgroup);
+    Name(mesh_map, "isbe_map");
+    mesh_primitive_count =
+        DefineVariable(*this, U32[1], std::nullopt, spv::StorageClass::Workgroup);
+    Name(mesh_primitive_count, "isbe_primitive_count");
+
+    const Id vertex_count{Const(mesh_info.max_vertices)};
+    const Id primitive_count{Const(mesh_info.max_primitives)};
+    const uint32_t primitive_vertices{mesh_info.PrimitiveVertices()};
+    mesh_primitive_indices = DefineVariable(
+        *this, TypeArray(U32[primitive_vertices], primitive_count),
+        primitive_vertices == 1   ? spv::BuiltIn::PrimitivePointIndicesEXT
+        : primitive_vertices == 2 ? spv::BuiltIn::PrimitiveLineIndicesEXT
+                                  : spv::BuiltIn::PrimitiveTriangleIndicesEXT,
+        spv::StorageClass::Output);
+    mesh_cull_primitive =
+        DefineVariable(*this, TypeArray(U1, primitive_count), spv::BuiltIn::CullPrimitiveEXT,
+                       spv::StorageClass::Output);
+    Decorate(mesh_cull_primitive, spv::Decoration::PerPrimitiveEXT);
+    std::array<Id, IR::NUM_GENERICS> generics[2]{};
+    Id& point_size{mesh_point_size};
+    Id primitive_layer{}, primitive_viewport{}, primitive_id_output{};
+    if (primitive_vertices == 1) {
+        point_size = DefineVariable(*this, TypeArray(F32[1], vertex_count), spv::BuiltIn::PointSize,
+                                    spv::StorageClass::Output);
+    }
+    const auto per_primitive_builtin = [&](Id& variable, spv::BuiltIn builtin) {
+        if (!Sirit::ValidId(variable)) {
+            variable = DefineVariable(*this, TypeArray(U32[1], primitive_count), builtin,
+                                      spv::StorageClass::Output);
+            Decorate(variable, spv::Decoration::PerPrimitiveEXT);
+        }
+        return MeshLineTarget{variable, ~0U, false};
+    };
+    const auto target = [&](uint32_t line, bool per_primitive) -> MeshLineTarget {
+        const IR::Attribute attribute{line};
+        if (IR::IsGeneric(attribute)) {
+            const uint32_t index{IR::GenericAttributeIndex(attribute)};
+            Id& variable{generics[per_primitive][index]};
+            if (!Sirit::ValidId(variable)) {
+                variable = DefineVariable(
+                    *this, TypeArray(F32[4], per_primitive ? primitive_count : vertex_count),
+                    std::nullopt, spv::StorageClass::Output);
+                Decorate(variable, spv::Decoration::Location, index);
+                if (per_primitive) {
+                    Decorate(variable, spv::Decoration::PerPrimitiveEXT);
+                }
+            }
+            return {variable, IR::GenericAttributeElement(attribute), true};
+        }
+        if (per_primitive) {
+            switch (attribute) {
+            case IR::Attribute::PrimitiveId:
+                return per_primitive_builtin(primitive_id_output, spv::BuiltIn::PrimitiveId);
+            case IR::Attribute::Layer:
+                return per_primitive_builtin(primitive_layer, spv::BuiltIn::Layer);
+            case IR::Attribute::ViewportIndex:
+                return per_primitive_builtin(primitive_viewport, spv::BuiltIn::ViewportIndex);
+            default:
+                return {};
+            }
+        }
+        switch (attribute) {
+        case IR::Attribute::PositionX:
+        case IR::Attribute::PositionY:
+        case IR::Attribute::PositionZ:
+        case IR::Attribute::PositionW:
+            if (!Sirit::ValidId(output_position)) {
+                output_position = DefineVariable(*this, TypeArray(F32[4], vertex_count),
+                                                 spv::BuiltIn::Position, spv::StorageClass::Output);
+            }
+            return {output_position,
+                    static_cast<uint32_t>(attribute) - static_cast<uint32_t>(IR::Attribute::PositionX), true};
+        case IR::Attribute::PointSize:
+            if (!Sirit::ValidId(point_size)) {
+                point_size = DefineVariable(*this, TypeArray(F32[1], vertex_count),
+                                            spv::BuiltIn::PointSize, spv::StorageClass::Output);
+            }
+            return {point_size, ~0U, true};
+        default:
+            return {}; // per-primitive values in vertex lines have no vertex output
+        }
+    };
+    for (const uint32_t line : mesh_info.vertex_lines) {
+        mesh_vertex_targets.push_back(target(line, false));
+    }
+    for (const uint32_t line : mesh_info.primitive_lines) {
+        mesh_primitive_targets.push_back(target(line, true));
+    }
+}
+
 void EmitContext::DefineOutputs(const IR::Program& program) {
     const Info& info{program.info};
+    if (stage == Stage::Task || stage == Stage::Mesh) {
+        DefineMesh(program);
+        return;
+    }
     const std::optional<uint32_t> invocations{program.invocations};
     if (stage != Stage::Fragment && stage != Stage::Compute &&
         (runtime_info.convert_depth_mode || info.stores.AnyComponent(IR::Attribute::PositionX) ||

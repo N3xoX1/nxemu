@@ -4,10 +4,12 @@
 #pragma once
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <type_traits>
 #include <unordered_set>
+#include <vector>
 
 #include <boost/container/small_vector.hpp>
 
@@ -15,9 +17,11 @@
 
 namespace Shader::IR {
 
-template <typename Pred>
-auto BreadthFirstSearch(const Value& value, Pred&& pred)
+/// The search goes on from what `resolve` returns for each operand.
+template <typename Pred, typename Resolve = std::identity>
+auto BreadthFirstSearch(Value value, Pred&& pred, Resolve&& resolve = {})
     -> std::invoke_result_t<Pred, const Inst*> {
+    value = resolve(value);
     if (value.IsImmediate()) {
         // Nothing to do with immediates
         return std::nullopt;
@@ -58,7 +62,7 @@ auto BreadthFirstSearch(const Value& value, Pred&& pred)
         }
         // Visit the right most arguments first
         for (size_t arg = inst->NumArgs(); arg--;) {
-            const Value arg_value{inst->Arg(arg)};
+            const Value arg_value{resolve(inst->Arg(arg))};
             if (arg_value.IsImmediate()) {
                 continue;
             }
@@ -71,6 +75,32 @@ auto BreadthFirstSearch(const Value& value, Pred&& pred)
     }
     // SSA tree has been traversed and the result hasn't been found
     return std::nullopt;
+}
+
+/// BreadthFirstSearch for many searches with the same predicate over instructions that do not
+/// change. `exhausted` holds the instructions no match can be reached from, so later searches
+/// skip what failed ones walked.
+template <typename Pred, typename Resolve = std::identity>
+auto BreadthFirstSearchPruned(Value value, Pred&& pred, std::unordered_set<const Inst*>& exhausted,
+                              Resolve&& resolve = {}) -> std::invoke_result_t<Pred, const Inst*> {
+    std::vector<const Inst*> visited;
+    const std::invoke_result_t<Pred, const Inst*> result{BreadthFirstSearch(
+        value,
+        [&](const Inst* inst) {
+            visited.push_back(inst);
+            return pred(inst);
+        },
+        [&](const Value& operand) {
+            const Value resolved{resolve(operand)};
+            if (!resolved.IsImmediate() && exhausted.contains(resolved.InstRecursive())) {
+                return Value{uint32_t{0}};
+            }
+            return resolved;
+        })};
+    if (!result) {
+        exhausted.insert(visited.begin(), visited.end());
+    }
+    return result;
 }
 
 } // namespace Shader::IR

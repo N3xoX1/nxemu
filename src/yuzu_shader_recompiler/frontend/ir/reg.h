@@ -271,7 +271,9 @@ enum class Reg : uint64_t {
 static_assert(static_cast<int>(Reg::RZ) == 255);
 
 constexpr size_t NUM_USER_REGS = 255;
-constexpr size_t NUM_REGS = 256;
+// Converted Switch 2 programs keep more values in two further banks of 256 registers (R256-R767). Only a form
+// of MOV that Maxwell does not have reaches them.
+constexpr size_t NUM_REGS = 768;
 
 [[nodiscard]] constexpr Reg operator+(Reg reg, int num) {
     if (reg == Reg::RZ) {
@@ -322,7 +324,7 @@ struct fmt::formatter<Shader::IR::Reg> {
     typename FormatContext::iterator format(const Shader::IR::Reg& reg, FormatContext& ctx) const {
         if (reg == Shader::IR::Reg::RZ) {
             return fmt::format_to(ctx.out(), "RZ");
-        } else if (static_cast<int>(reg) >= 0 && static_cast<int>(reg) < 255) {
+        } else if (static_cast<size_t>(reg) < Shader::IR::NUM_REGS) {
             return fmt::format_to(ctx.out(), "R{}", static_cast<int>(reg));
         } else {
             throw Shader::LogicError("Invalid register with raw value {}", static_cast<int>(reg));

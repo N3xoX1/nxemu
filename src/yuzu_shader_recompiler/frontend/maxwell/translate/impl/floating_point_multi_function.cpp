@@ -18,6 +18,7 @@ enum class Operation : uint64_t {
     Rcp64H = 6, // 64-bit reciprocal
     Rsq64H = 7, // 64-bit reciprocal square root
     Sqrt = 8,
+    Tanh = 9, // Only converted Switch 2 programs have it
 };
 } // Anonymous namespace
 
@@ -54,6 +55,16 @@ void TranslatorVisitor::MUFU(uint64_t insn) {
             throw NotImplementedException("MUFU.RSQ64H");
         case Operation::Sqrt:
             return ir.FPSqrt(op_a);
+        case Operation::Tanh: {
+            if (!env.IsNativeProgram()) {
+                throw NotImplementedException("MUFU.TANH");
+            }
+            // The result rounds to one long before the limits, where the exponent would overflow
+            const IR::F32 limited{ir.FPClamp(op_a, ir.Imm32(-16.0f), ir.Imm32(16.0f))};
+            const IR::F32 power{ir.FPExp2(ir.FPMul(limited, ir.Imm32(2.0f * 1.44269504f)))};
+            return ir.FPMul(ir.FPAdd(power, ir.Imm32(-1.0f)),
+                            ir.FPRecip(ir.FPAdd(power, ir.Imm32(1.0f))));
+        }
         default:
             throw NotImplementedException("Invalid MUFU operation {}", mufu.operation.Value());
         }

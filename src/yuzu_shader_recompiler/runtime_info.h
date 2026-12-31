@@ -4,6 +4,7 @@
 #pragma once
 
 #include <array>
+#include <bitset>
 #include <map>
 #include <optional>
 #include <vector>
@@ -84,6 +85,8 @@ struct RuntimeInfo {
     /// Dense host locations for sparse guest vertex inputs on devices with limited slots.
     std::optional<std::array<uint32_t, 32>> vertex_input_locations;
     VaryingState previous_stage_stores;
+    /// Fragment stage after a mesh program: generic inputs it writes per primitive.
+    std::bitset<32> per_primitive_generics{};
     std::map<IR::Attribute, IR::Attribute> previous_stage_legacy_stores_mapping;
 
     bool convert_depth_mode{};

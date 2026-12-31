@@ -446,6 +446,13 @@ Id EmitStorageAtomicCompareExchange32x2(EmitContext&, const IR::Value&, const IR
 
 Id EmitStorageAtomicAddF32(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset,
                            Id value) {
+    if (ctx.native_f32_add) {
+        const Id pointer{StoragePointer(ctx, ctx.storage_types.F32, &StorageDefinitions::F32,
+                                        binding, offset, sizeof(float))};
+        const auto [scope, semantics]{AtomicArgs(ctx)};
+        // PatchFloatAtomics turns this into OpAtomicFAddEXT, which Sirit cannot emit
+        return ctx.OpAtomicIAdd(ctx.F32[1], pointer, scope, semantics, value);
+    }
     const Id ssbo{ctx.ssbos[binding.U32()].U32};
     const Id base_index{StorageIndex(ctx, offset, sizeof(uint32_t))};
     return ctx.OpFunctionCall(ctx.F32[1], ctx.f32_add_cas, base_index, value, ssbo);
@@ -499,24 +506,24 @@ Id EmitStorageAtomicMaxF32x2(EmitContext& ctx, const IR::Value& binding, const I
     return ctx.OpPackHalf2x16(ctx.U32[1], result);
 }
 
-Id EmitGlobalAtomicIAdd32(EmitContext& ctx, Id address, Id value) {
-    return GlobalAtomicU32(ctx, ctx.global_atomic_iadd_func_u32, address, value);
+Id EmitGlobalAtomicIAdd32(EmitContext& ctx, IR::Inst* inst, Id address, Id value) {
+    return GlobalAtomicU32(ctx, ctx.GlobalMemoryFunctionsOf(inst).global_atomic_iadd_func_u32, address, value);
 }
 
-Id EmitGlobalAtomicSMin32(EmitContext& ctx, Id address, Id value) {
-    return GlobalAtomicU32(ctx, ctx.global_atomic_smin_func_u32, address, value);
+Id EmitGlobalAtomicSMin32(EmitContext& ctx, IR::Inst* inst, Id address, Id value) {
+    return GlobalAtomicU32(ctx, ctx.GlobalMemoryFunctionsOf(inst).global_atomic_smin_func_u32, address, value);
 }
 
-Id EmitGlobalAtomicUMin32(EmitContext& ctx, Id address, Id value) {
-    return GlobalAtomicU32(ctx, ctx.global_atomic_umin_func_u32, address, value);
+Id EmitGlobalAtomicUMin32(EmitContext& ctx, IR::Inst* inst, Id address, Id value) {
+    return GlobalAtomicU32(ctx, ctx.GlobalMemoryFunctionsOf(inst).global_atomic_umin_func_u32, address, value);
 }
 
-Id EmitGlobalAtomicSMax32(EmitContext& ctx, Id address, Id value) {
-    return GlobalAtomicU32(ctx, ctx.global_atomic_smax_func_u32, address, value);
+Id EmitGlobalAtomicSMax32(EmitContext& ctx, IR::Inst* inst, Id address, Id value) {
+    return GlobalAtomicU32(ctx, ctx.GlobalMemoryFunctionsOf(inst).global_atomic_smax_func_u32, address, value);
 }
 
-Id EmitGlobalAtomicUMax32(EmitContext& ctx, Id address, Id value) {
-    return GlobalAtomicU32(ctx, ctx.global_atomic_umax_func_u32, address, value);
+Id EmitGlobalAtomicUMax32(EmitContext& ctx, IR::Inst* inst, Id address, Id value) {
+    return GlobalAtomicU32(ctx, ctx.GlobalMemoryFunctionsOf(inst).global_atomic_umax_func_u32, address, value);
 }
 
 Id EmitGlobalAtomicInc32(EmitContext&) {
@@ -527,24 +534,24 @@ Id EmitGlobalAtomicDec32(EmitContext&) {
     throw NotImplementedException("SPIR-V Instruction");
 }
 
-Id EmitGlobalAtomicAnd32(EmitContext& ctx, Id address, Id value) {
-    return GlobalAtomicU32(ctx, ctx.global_atomic_and_func_u32, address, value);
+Id EmitGlobalAtomicAnd32(EmitContext& ctx, IR::Inst* inst, Id address, Id value) {
+    return GlobalAtomicU32(ctx, ctx.GlobalMemoryFunctionsOf(inst).global_atomic_and_func_u32, address, value);
 }
 
-Id EmitGlobalAtomicOr32(EmitContext& ctx, Id address, Id value) {
-    return GlobalAtomicU32(ctx, ctx.global_atomic_or_func_u32, address, value);
+Id EmitGlobalAtomicOr32(EmitContext& ctx, IR::Inst* inst, Id address, Id value) {
+    return GlobalAtomicU32(ctx, ctx.GlobalMemoryFunctionsOf(inst).global_atomic_or_func_u32, address, value);
 }
 
-Id EmitGlobalAtomicXor32(EmitContext& ctx, Id address, Id value) {
-    return GlobalAtomicU32(ctx, ctx.global_atomic_xor_func_u32, address, value);
+Id EmitGlobalAtomicXor32(EmitContext& ctx, IR::Inst* inst, Id address, Id value) {
+    return GlobalAtomicU32(ctx, ctx.GlobalMemoryFunctionsOf(inst).global_atomic_xor_func_u32, address, value);
 }
 
-Id EmitGlobalAtomicExchange32(EmitContext& ctx, Id address, Id value) {
-    return GlobalAtomicU32(ctx, ctx.global_atomic_exchange_func_u32, address, value);
+Id EmitGlobalAtomicExchange32(EmitContext& ctx, IR::Inst* inst, Id address, Id value) {
+    return GlobalAtomicU32(ctx, ctx.GlobalMemoryFunctionsOf(inst).global_atomic_exchange_func_u32, address, value);
 }
 
-Id EmitGlobalAtomicCompareExchange32(EmitContext& ctx, Id address, Id value, Id compare) {
-    return ctx.OpFunctionCall(ctx.U32[1], ctx.global_atomic_compare_exchange_func_u32, address,
+Id EmitGlobalAtomicCompareExchange32(EmitContext& ctx, IR::Inst* inst, Id address, Id value, Id compare) {
+    return ctx.OpFunctionCall(ctx.U32[1], ctx.GlobalMemoryFunctionsOf(inst).global_atomic_compare_exchange_func_u32, address,
                               value, compare);
 }
 
