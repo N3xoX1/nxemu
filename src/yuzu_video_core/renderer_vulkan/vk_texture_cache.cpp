@@ -1754,10 +1754,12 @@ bool TextureCacheRuntime::CopyDepthToMSAAAlias(Image& dst, Image& src) {
 }
 
 StagingBufferRef TextureCacheRuntime::ZeroStagingBuffer(size_t size) {
+    // A fill takes whole words: the smallest levels can need less
+    size = Common::AlignUp(size, sizeof(uint32_t));
     const StagingBufferRef staging = staging_pool.Request(size, MemoryUsage::DeviceLocal);
     scheduler.RequestOutsideRenderPassOperationContext();
     scheduler.Record([buffer = staging.buffer, offset = staging.offset,
-                      size = Common::AlignUp(size, sizeof(uint32_t))](vk::CommandBuffer cmdbuf) {
+                      size](vk::CommandBuffer cmdbuf) {
         cmdbuf.FillBuffer(buffer, offset, size, 0);
         const VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr,
                                       VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT};

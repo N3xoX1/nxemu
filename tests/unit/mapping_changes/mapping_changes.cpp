@@ -132,6 +132,14 @@ void TestSameMappingIsIgnored() {
     g.changes.ApplyNow(g.Map(0, 0));
     g.device.Unmap(Dev + Page, Page);
     Check(g.changes.TryQueue(g.Map(0, 0)) == Result::Queued, "host memory changed");
+    // A device address in the middle of a big page
+    Fixture h;
+    MappingChange shifted = h.Map(0, 0);
+    shifted.dev_addr += Page;
+    h.changes.ApplyNow(shifted);
+    Check(h.changes.TryQueue(shifted) == Result::Done, "same shifted mapping");
+    h.device.Unmap(Dev + BigPage, Page);
+    Check(h.changes.TryQueue(shifted) == Result::Queued, "end of its host memory changed");
 }
 
 void TestChangesWaitForTheirSubmission() {
@@ -148,6 +156,27 @@ void TestChangesWaitForTheirSubmission() {
     Check(!f.changes.HasQueued(first) && f.changes.HasQueued(second), "what waits");
     f.changes.ApplyQueued(second);
     Check(f.IsAt(2, 2), "not applied");
+}
+
+void TestChangesOfOtherAddressesStillWait() {
+    Fixture f;
+    f.changes.ApplyNow(f.Map(20, 20));
+    // The commands submitted here may run after the changes below
+    f.changes.NextSubmission();
+    const uint64_t submission = f.changes.Submission();
+    Check(f.changes.TryQueue(f.Map(1, 1)) == Result::Queued, "first of a chain");
+    Check(f.changes.TryQueue(f.Map(0, 0)) == Result::Queued, "alone");
+    Check(f.changes.TryQueue(f.Map(1, 1, 2)) == Result::Queued, "second of a chain");
+    f.changes.ApplyNow(f.Unmap(20));
+    Check(f.IsAt(20, std::nullopt), "the memory is not taken away");
+    Check(f.IsAt(0, std::nullopt) && f.IsAt(1, std::nullopt) && f.IsAt(2, std::nullopt),
+          "commands submitted before must not see the changes of other addresses");
+    f.changes.ApplyNow(f.Unmap(2));
+    Check(f.IsAt(1, 1) && f.IsAt(2, std::nullopt), "the changes of the same addresses come first");
+    Check(f.IsAt(0, std::nullopt) && f.changes.HasQueued(submission), "the other one still waits");
+    f.changes.ApplyQueued(submission);
+    Check(f.IsAt(0, 0) && f.IsAt(1, 1) && f.IsAt(2, std::nullopt), "not applied in order");
+    Check(!f.changes.HasQueued(submission), "applied twice");
 }
 
 /// The page tables must end the same as when each change is applied at once
@@ -197,6 +226,7 @@ int main() {
         TestMemoryTakenAwayDoesNotWait();
         TestSameMappingIsIgnored();
         TestChangesWaitForTheirSubmission();
+        TestChangesOfOtherAddressesStillWait();
         TestRandomChanges();
         std::puts("PASS: mapping changes");
         return 0;

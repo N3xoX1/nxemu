@@ -1406,12 +1406,47 @@ void WrittenDepthAlias() {
     Check(!written() && f.runtime.depth_alias_copies == copies + 1, "once");
 }
 
+/// Once all the memory of a sparse image is written again, nothing the GPU wrote stays: pages
+/// without memory read as zero
+void SparseHolesWrittenByTheGpu() {
+    constexpr GPUVAddr address = 0x4000000;
+    constexpr size_t page_size = 0x10000;
+    Fixture f;
+    videoSettings.resolution_info = {};
+    VideoCommon::Coherence::Manager coherence;
+    f.cache->SetCoherenceManager(&coherence);
+    TestBackend::Image::keeps_texels = true;
+    std::memset(f.memory.physical.bytes.data() + SHARED_ADDRESS, 0x11, page_size);
+    f.memory.gpu.Map(address, SHARED_ADDRESS, page_size);
+    TICEntry sparse = MakeTexture(address, 1024);
+    sparse.width_minus_one.Assign(2047);
+    f.WriteTexture(0, sparse);
+
+    const TestBackend::ImageView& view = f.LookUpTexture(0);
+    const VideoCommon::ImageId image_id = view.image_id;
+    TestBackend::Image& image = const_cast<TestBackend::Image&>((*view.images)[image_id]);
+    const size_t size = image.texels.size() * sizeof(image.texels[0]);
+    const auto count = [&image, size](uint8_t value) {
+        const uint8_t* const bytes = reinterpret_cast<const uint8_t*>(image.texels.data());
+        return static_cast<size_t>(std::count(bytes, bytes + size, value));
+    };
+    Check(count(0x11) == page_size && count(0) == size - page_size, "one page has memory");
+
+    std::memset(image.texels.data(), 0xAA, size);
+    f.cache->MarkModification(image_id);
+    f.cache->WriteMemory(SHARED_ADDRESS, page_size, false);
+    Check(f.LookUpTexture(0).image_id == image_id, "the texture keeps its image");
+    Check(count(0x11) == page_size && count(0) == size - page_size,
+          "the parts without memory are cleared again");
+    TestBackend::Image::keeps_texels = false;
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 38> SCENARIOS{{
+constexpr std::array<Scenario, 39> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -1446,6 +1481,7 @@ constexpr std::array<Scenario, 38> SCENARIOS{{
     {"changes_of_tile_memory", ChangesOfTileMemory},
     {"sparse_tile_without_memory", SparseTileWithoutMemory},
     {"memory_blocks_of_tiles", MemoryBlocksOfTiles},
+    {"sparse_holes_written_by_the_gpu", SparseHolesWrittenByTheGpu},
     {"pass_kept_at_barrier", PassKeptAtBarrier},
     {"written_in_submission", WrittenInSubmission},
     {"written_after_submit", WrittenAfterSubmit},

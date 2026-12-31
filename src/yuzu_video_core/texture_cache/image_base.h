@@ -150,6 +150,9 @@ struct ImageBase {
     // The parts of a sparse image that had memory at the last upload: the others are cleared, as
     // pages without memory read as zero. Empty when what the others hold is not known.
     std::optional<std::vector<DirtyByteSpan>> uploaded_spans;
+    // `modification_tick` when the parts without memory were last all cleared: the GPU can have
+    // written to them since.
+    uint64_t cleared_tick = 0;
 
     // Set by a host that gave the image no memory of its own, only to the tiles in use. Reads of
     // the other tiles return zero, and writes to them do nothing.
