@@ -824,6 +824,13 @@ private:
     /// Create a new image view from a guest descriptor
     [[nodiscard]] ImageViewId CreateImageView(const TICEntry& config);
 
+    /// Leaves the image out of the indexed texture tables when newer images overwrote its memory.
+    /// Their old entries would otherwise keep every render target the game ever allocated.
+    bool HideOverwrittenImage(ImageBase& image);
+
+    /// Returns true when the entry is of a hidden image that has been deleted
+    [[nodiscard]] bool IsRetiredTableImage(const ImageInfo& info, GPUVAddr gpu_addr);
+
     /// Find or create an image from the given parameters
     [[nodiscard]] ImageId FindOrInsertImage(const ImageInfo& info, GPUVAddr gpu_addr,
                                             RelaxedOptions options = RelaxedOptions{},
@@ -1223,6 +1230,10 @@ private:
     uint64_t image_structure_epoch = 1;
     uint64_t alias_dirty_epoch = 1;
     uint64_t image_view_epoch = 1;
+    bool visiting_runtime_table = false;
+    bool visited_retired_image = false;
+    /// Sizes of deleted hidden images, by address: their table entries stay empty
+    std::unordered_map<GPUVAddr, boost::container::small_vector<Extent3D, 2>> retired_table_images;
     RuntimeTextureTable graphics_texture_table;
     std::vector<RuntimeTextureTable::Entry> runtime_resolved_images;
     std::vector<ImageId> runtime_prepare_images;

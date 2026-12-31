@@ -25,6 +25,7 @@
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/rare_readbacks.h"
+#include "yuzu_video_core/switch2.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
 #include "yuzu_video_core/texture_cache/full_clear.h"
 #include "yuzu_video_core/texture_cache/image_copy_coverage.h"
@@ -450,7 +451,8 @@ void TextureCache<P>::RunGarbageCollector()
                 }
             }
         }
-        const bool is_cheap_evict = is_bad_overlap || is_superseded_alias;
+        const bool is_cheap_evict =
+            is_bad_overlap || is_superseded_alias || image.hidden_from_tables;
         if (!high_priority_mode && !is_cheap_evict &&
             True(image.flags & ImageFlagBits::GpuModified) &&
             False(image.flags & ImageFlagBits::CpuModified))
@@ -799,6 +801,9 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
                         (image.info.num_samples == 1 || image.overlapping_images.empty())) {
                         continue;
                     }
+                    if (HideOverwrittenImage(slot_images[id])) {
+                        continue;
+                    }
                     PrepareImage(id, false, false);
                     if (has_deleted_images) {
                         break;
@@ -911,6 +916,10 @@ const RuntimeTextureTable& TextureCache<P>::PrepareComputeTextureTable(
         } else {
             // A dispatch may read any entry, so every live view is prepared like a binding
             for (const RuntimeTextureTable::Entry& entry : table.images) {
+                const ImageView& view = slot_image_views[entry.view];
+                if (!view.IsBuffer() && HideOverwrittenImage(slot_images[view.image_id])) {
+                    continue;
+                }
                 PrepareImageView(entry.view, false, false);
                 if (has_deleted_images) {
                     break;
@@ -2506,7 +2515,16 @@ ImageViewId TextureCache<P>::VisitImageView(DescriptorTable<TICEntry> & table,
     if (is_new || image_view_id == CORRUPT_ID ||
         (revalidate_null && image_view_id == NULL_IMAGE_VIEW_ID))
     {
+        visiting_runtime_table = snapshot != nullptr;
+        visited_retired_image = false;
         image_view_id = FindImageView(descriptor);
+        visiting_runtime_table = false;
+        if (visited_retired_image)
+        {
+            // Look again on the next visit, the game may have drawn the image by then
+            image_view_id = CORRUPT_ID;
+            return NULL_IMAGE_VIEW_ID;
+        }
     }
     if (fast_graphics && CanUseGraphicsDescriptorCache() && image_view_id != CORRUPT_ID &&
         image_view_id != NULL_IMAGE_VIEW_ID)
@@ -2516,6 +2534,23 @@ ImageViewId TextureCache<P>::VisitImageView(DescriptorTable<TICEntry> & table,
     if (image_view_id == NULL_IMAGE_VIEW_ID)
     {
         return NULL_IMAGE_VIEW_ID;
+    }
+    if (snapshot)
+    {
+        const ImageViewBase & image_view = slot_image_views[image_view_id];
+        if (!image_view.IsBuffer())
+        {
+            ImageBase & image = slot_images[image_view.image_id];
+            if (image.hidden_from_tables && True(image.flags & ImageFlagBits::CpuModified))
+            {
+                // The game wrote new contents: the image is in use again
+                image.hidden_from_tables = false;
+            }
+            if (image.hidden_from_tables)
+            {
+                return NULL_IMAGE_VIEW_ID;
+            }
+        }
     }
     return PrepareVisitedImageView(image_view_id);
 }
@@ -4307,8 +4342,72 @@ ImageViewId TextureCache<P>::FindImageView(const TICEntry & config)
         {
             image_view_descriptors.Register(image_view_id, current_channel_id, config);
         }
+        else if (visiting_runtime_table && visited_retired_image)
+        {
+            channel_state->image_views.erase(config);
+            return NULL_IMAGE_VIEW_ID;
+        }
     }
     return image_view_id;
+}
+
+template <class P>
+bool TextureCache<P>::HideOverwrittenImage(ImageBase & image)
+{
+    // Entries of images in use are written before they are sampled, give them time
+    static constexpr uint64_t MIN_AGE = 4;
+    if (image.hidden_from_tables)
+    {
+        return true;
+    }
+    if (image.overlapping_images.empty() || image.last_write_frame + MIN_AGE > frame_tick ||
+        False(image.flags & ImageFlagBits::GpuModified) ||
+        True(image.flags & ImageFlagBits::CpuModified) || image.info.resources.levels != 1 ||
+        image.info.num_samples != 1 || !Tegra::IsSwitch2Gpu())
+    {
+        return false;
+    }
+    const bool is_overwritten = std::ranges::any_of(image.overlapping_images, [&](ImageId id) {
+        const ImageBase & other = slot_images[id];
+        return True(other.flags & ImageFlagBits::GpuModified) &&
+               other.gpu_write_tick > image.gpu_write_tick;
+    });
+    if (is_overwritten)
+    {
+        image.hidden_from_tables = true;
+        ++image_view_epoch;
+    }
+    return is_overwritten;
+}
+
+template <class P>
+bool TextureCache<P>::IsRetiredTableImage(const ImageInfo & info, GPUVAddr gpu_addr)
+{
+    const auto it = retired_table_images.find(gpu_addr);
+    if (it == retired_table_images.end() ||
+        std::ranges::find(it->second, info.size) == it->second.end())
+    {
+        return false;
+    }
+    if (!FindImage(info, gpu_addr, RelaxedOptions{}))
+    {
+        // Stays retired while GPU written images cover its memory
+        bool is_overwritten = false;
+        if (const std::optional<DAddr> cpu_addr = gpu_memory->GpuToCpuAddress(gpu_addr); cpu_addr)
+        {
+            ForEachImageInRegion(*cpu_addr, CalculateGuestSizeInBytes(info),
+                                 [&](ImageId, ImageBase & image) {
+                                     is_overwritten |= True(image.flags & ImageFlagBits::GpuModified);
+                                     return is_overwritten;
+                                 });
+        }
+        if (is_overwritten)
+        {
+            return true;
+        }
+    }
+    retired_table_images.erase(it);
+    return false;
 }
 
 template <class P>
@@ -4323,6 +4422,11 @@ ImageViewId TextureCache<P>::CreateImageView(const TICEntry & raw_config)
     }
     const uint32_t layer_offset = config.BaseLayer() * info.layer_stride;
     const GPUVAddr image_gpu_addr = config.Address() - layer_offset;
+    if (visiting_runtime_table && IsRetiredTableImage(info, image_gpu_addr))
+    {
+        visited_retired_image = true;
+        return NULL_IMAGE_VIEW_ID;
+    }
     const ImageId image_id = FindOrInsertImage(info, image_gpu_addr);
     if (!image_id)
     {
@@ -6044,6 +6148,20 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
     // The slot can be reused right away; pending decodes must not upload into it.
     // The first finished decode clears IsDecoding, so check every pending one.
     ImageBase & image = slot_images[image_id];
+    if (ImageBase & retired = slot_images[image_id]; retired.hidden_from_tables)
+    {
+        // Table entries of the image would create it again over the newer images
+        static constexpr size_t MAX_RETIRED_IMAGES = 8192;
+        if (retired_table_images.size() >= MAX_RETIRED_IMAGES)
+        {
+            retired_table_images.clear();
+        }
+        auto & sizes = retired_table_images[retired.gpu_addr];
+        if (std::ranges::find(sizes, retired.info.size) == sizes.end())
+        {
+            sizes.push_back(retired.info.size);
+        }
+    }
     CancelAsyncDecode(image_id);
     CancelGCReadback(image_id);
     CancelPendingDownloads(image_id);
@@ -6413,6 +6531,12 @@ void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id,
                                  IsBoundRenderTarget(image_id), write,
                              videoSettings.resolution_info.active ? 0 : width);
     image.gpu_write_tick = modification_tick;
+    image.last_write_frame = frame_tick;
+    if (image.hidden_from_tables)
+    {
+        image.hidden_from_tables = false;
+        ++image_view_epoch;
+    }
     if constexpr (requires { runtime.GetReadbackTick(); })
     {
         image.host_write_tick = runtime.GetReadbackTick();
