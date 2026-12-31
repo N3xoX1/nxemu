@@ -631,6 +631,10 @@ Id EmitShuffleDown(EmitContext& ctx, IR::Inst* inst, Id value, Id index, Id clam
 Id EmitShuffleButterfly(EmitContext& ctx, IR::Inst* inst, Id value, Id index, Id clamp,
                         Id segmentation_mask);
 Id EmitFSwizzleAdd(EmitContext& ctx, Id op_a, Id op_b, Id swizzle);
+Id EmitHalfMatrixStep(EmitContext& ctx, Id a_rows_low, Id a_rows_high, Id b, Id sums);
+/// The value of a lane of the guest's 32-lane warp (in the partition of this lane when the host
+/// subgroup holds several warps)
+Id ShuffleGuestLane(EmitContext& ctx, Id value, Id guest_lane);
 Id EmitDPdxFine(EmitContext& ctx, Id op_a);
 Id EmitDPdyFine(EmitContext& ctx, Id op_a);
 Id EmitDPdxCoarse(EmitContext& ctx, Id op_a);

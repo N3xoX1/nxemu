@@ -530,58 +530,31 @@ void Visitor::HMMA() {
     const IR::Reg b = VReg(32);
     const IR::Reg c = VReg(64);
     Require(a != IR::Reg::RZ && b != IR::Reg::RZ, "HMMA zero register operand");
-    const IR::U32 lane = ir.LaneId();
-    const IR::U32 group_lane = ir.BitwiseAnd(lane, ir.Imm32(~3u)); // 4 g
-    const IR::U32 t = ir.BitwiseAnd(lane, ir.Imm32(3u));
-    const auto shuffle = [&](IR::Reg reg, const IR::U32& source) {
-        return ir.ShuffleIndex(X(reg), source, ir.Imm32(31), ir.Imm32(0));
-    };
+    // Each K = 8 step gathers the rows and columns of this lane from the others (HalfMatrixStep,
+    // a loop over the column pairs of A, so that the shader stays small)
     const auto unpack = [&](const IR::U32& word) {
         const IR::Value pair = ir.UnpackHalf2x16(word);
         return std::array<IR::F32, 2>{IR::F32{ir.CompositeExtract(pair, 0)},
                                       IR::F32{ir.CompositeExtract(pair, 1)}};
     };
-    // The rows of A this lane needs (g and g + 8) come from lanes 4 g .. 4 g + 3, and its columns
-    // of B (2 t and 2 t + 1) from lanes 8 t .. 8 t + 7.
-    std::array<std::array<IR::F32, 16>, 2> a_rows;
-    std::array<std::array<IR::F32, 16>, 2> b_columns;
-    const uint32_t a_regs = k16 ? 4 : 2;
-    const uint32_t b_regs = k16 ? 2 : 1;
-    for (uint32_t j = 0; j < 4; ++j) {
-        const IR::U32 a_source = ir.IAdd(group_lane, ir.Imm32(j));
-        for (uint32_t q = 0; q < a_regs; ++q) {
-            const auto [low, high] = unpack(shuffle(Next(a, static_cast<int>(q)), a_source));
-            const uint32_t k = 2 * j + (q >= 2 ? 8 : 0);
-            a_rows[q & 1][k] = low;
-            a_rows[q & 1][k + 1] = high;
-        }
-        for (uint32_t column = 0; column < 2; ++column) {
-            const IR::U32 b_source = ir.IAdd(ir.ShiftLeftLogical(t, ir.Imm32(3)), ir.Imm32(4 * column + j));
-            for (uint32_t q = 0; q < b_regs; ++q) {
-                const auto [low, high] = unpack(shuffle(Next(b, static_cast<int>(q)), b_source));
-                b_columns[column][2 * j + 8 * q] = low;
-                b_columns[column][2 * j + 8 * q + 1] = high;
-            }
-        }
+    const auto c_row = [&](int row) {
+        return unpack(c == IR::Reg::RZ ? ir.Imm32(0) : X(Next(c, row)));
+    };
+    const auto [c00, c01] = c_row(0);
+    const auto [c10, c11] = c_row(1);
+    IR::Value sums = ir.CompositeConstruct(c00, c01, c10, c11); // rows g, g + 8 by columns 2 t, 2 t + 1
+    sums = ir.HalfMatrixStep(X(a), X(Next(a)), X(b), sums);
+    const auto sum = [&](uint32_t i) {
+        return IR::F32{ir.CompositeExtract(sums, i)};
+    };
+    if (k16) {
+        // Rounded to half between the steps
+        sums = ir.CompositeConstruct(RoundToHalf(ir, sum(0)), RoundToHalf(ir, sum(1)),
+                                     RoundToHalf(ir, sum(2)), RoundToHalf(ir, sum(3)));
+        sums = ir.HalfMatrixStep(X(Next(a, 2)), X(Next(a, 3)), X(Next(b)), sums);
     }
-    const IR::FpControl control{.no_contraction = false, .rounding = IR::FpRounding::RN,
-                                .fmz_mode = IR::FmzMode::DontCare};
-    std::array<IR::U32, 2> result;
-    for (uint32_t row = 0; row < 2; ++row) {
-        const IR::U32 c_word = c == IR::Reg::RZ ? ir.Imm32(0) : X(Next(c, static_cast<int>(row)));
-        std::array<IR::F32, 2> sums = unpack(c_word);
-        for (uint32_t step = 0; step < (k16 ? 2u : 1u); ++step) {
-            for (uint32_t column = 0; column < 2; ++column) {
-                if (step != 0) {
-                    sums[column] = RoundToHalf(ir, sums[column]); // rounded to half between the steps
-                }
-                for (uint32_t k = 8 * step; k < 8 * step + 8; ++k) {
-                    sums[column] = IR::F32{ir.FPFma(a_rows[row][k], b_columns[column][k], sums[column], control)};
-                }
-            }
-        }
-        result[row] = ir.PackHalf2x16(ir.CompositeConstruct(sums[0], sums[1]));
-    }
+    const std::array<IR::U32, 2> result{ir.PackHalf2x16(ir.CompositeConstruct(sum(0), sum(1))),
+                                        ir.PackHalf2x16(ir.CompositeConstruct(sum(2), sum(3)))};
     const IR::Reg d = Dst();
     X(d, result[0]);
     X(Next(d), result[1]);

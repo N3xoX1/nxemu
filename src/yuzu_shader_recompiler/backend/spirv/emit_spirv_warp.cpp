@@ -285,6 +285,20 @@ Id EmitShuffleButterfly(EmitContext& ctx, IR::Inst* inst, Id value, Id index, Id
     return SelectValue(ctx, in_range, value, src_thread_id);
 }
 
+Id ShuffleGuestLane(EmitContext& ctx, Id value, Id guest_lane) {
+    if (ctx.single_lane_subgroup) {
+        return value;
+    }
+    const Id source{ctx.profile.warp_size_potentially_larger_than_guest
+                        ? AddPartitionBase(ctx, guest_lane)
+                        : guest_lane};
+    return ShuffleAbsolute(ctx, value, source);
+}
+
+Id EmitHalfMatrixStep(EmitContext& ctx, Id a_rows_low, Id a_rows_high, Id b, Id sums) {
+    return ctx.OpFunctionCall(ctx.F32[4], ctx.half_matrix_step_func, a_rows_low, a_rows_high, b, sums);
+}
+
 Id EmitFSwizzleAdd(EmitContext& ctx, Id op_a, Id op_b, Id swizzle) {
     const Id three{ctx.Const(3U)};
     Id mask{GetThreadId(ctx)};

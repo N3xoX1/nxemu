@@ -398,6 +398,11 @@ public:
                                   const IR::U32& seg_mask);
     [[nodiscard]] U32 ShuffleButterfly(const IR::U32& value, const IR::U32& index,
                                        const IR::U32& clamp, const IR::U32& seg_mask);
+    /// One K = 8 step of a warp's 16x8x8 half matrix product (HMMA.1688): adds to the four float
+    /// sums of this lane (rows g and g + 8, columns 2 t and 2 t + 1 of lane 4 g + t) the products
+    /// of the A rows (the registers of rows g and g + 8 in their lanes) and the B register
+    [[nodiscard]] Value HalfMatrixStep(const U32& a_rows_low, const U32& a_rows_high, const U32& b,
+                                       const Value& sums);
     [[nodiscard]] F32 FSwizzleAdd(const F32& a, const F32& b, const U32& swizzle,
                                   FpControl control = {});
 

@@ -394,6 +394,7 @@ public:
     Id primitive_id{};
 
     Id fswzadd_lut_a{};
+    Id half_matrix_step_func{};
     Id fswzadd_lut_b{};
 
     Id indexed_load_func{};
@@ -528,6 +529,7 @@ private:
     void DefineSharedMemoryFunctions(const IR::Program& program);
     void DefineConstantBuffers(const Info& info, uint32_t& binding);
     void DefineConstantBufferIndirectFunctions(const Info& info);
+    void DefineHalfMatrixFunction(const Info& info);
     void FindReadOnlyStorageBuffers(const IR::Program& program);
     void DefineStorageBuffers(const Info& info, uint32_t& binding);
     void DefineTextureBuffers(const Info& info, uint32_t& binding);

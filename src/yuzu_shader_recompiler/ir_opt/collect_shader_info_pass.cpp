@@ -610,6 +610,11 @@ void VisitUsages(Info& info, IR::Inst& inst) {
     case IR::Opcode::FSwizzleAdd:
         info.uses_fswzadd = true;
         break;
+    case IR::Opcode::HalfMatrixStep:
+        info.uses_half_matrix = true;
+        info.uses_subgroup_invocation_id = true;
+        info.uses_subgroup_shuffles = true;
+        break;
     case IR::Opcode::DPdxFine:
     case IR::Opcode::DPdyFine:
     case IR::Opcode::DPdxCoarse:

@@ -660,6 +660,7 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
     DefineSharedMemoryFunctions(program);
     DefineConstantBuffers(program.info, binding);
     DefineConstantBufferIndirectFunctions(program.info);
+    DefineHalfMatrixFunction(program.info);
     FindReadOnlyStorageBuffers(program);
     DefineStorageBuffers(program.info, binding);
     DefineTextureBuffers(program.info, binding);
@@ -1997,6 +1998,69 @@ void EmitContext::DefineConstantBuffers(const Info& info, uint32_t& binding) {
                            sizeof(uint32_t[2]));
     }
     binding += static_cast<uint32_t>(info.constant_buffer_descriptors.size());
+}
+
+void EmitContext::DefineHalfMatrixFunction(const Info& info) {
+    if (!info.uses_half_matrix) {
+        return;
+    }
+    // A loop over the four column pairs of a K = 8 step, kept a loop (DontUnroll): unrolled, the
+    // 192 steps of a network shader are too large for some drivers to compile (Turnip runs out of
+    // memory). Each turn j adds, to each of the four sums, the products for k = 2 j and 2 j + 1
+    // in that order, the order of the unrolled form.
+    const Id func_type{TypeFunction(F32[4], U32[1], U32[1], U32[1], F32[4])};
+    half_matrix_step_func = OpFunction(F32[4], spv::FunctionControlMask::MaskNone, func_type);
+    const Id a_rows_low{OpFunctionParameter(U32[1])};
+    const Id a_rows_high{OpFunctionParameter(U32[1])};
+    const Id b_word{OpFunctionParameter(U32[1])};
+    const Id initial_sums{OpFunctionParameter(F32[4])};
+    AddLabel();
+    const Id counter{AddLocalVariable(TypePointer(spv::StorageClass::Function, U32[1]),
+                                      spv::StorageClass::Function)};
+    const Id sums{AddLocalVariable(TypePointer(spv::StorageClass::Function, F32[4]),
+                                   spv::StorageClass::Function)};
+    const Id lane{EmitLaneId(*this)};
+    const Id group_lane{OpBitwiseAnd(U32[1], lane, Const(~3u))};                        // 4 g
+    const Id b_lane{OpShiftLeftLogical(U32[1], OpBitwiseAnd(U32[1], lane, Const(3u)), Const(3u))}; // 8 t
+    OpStore(counter, u32_zero_value);
+    OpStore(sums, initial_sums);
+    const Id header{OpLabel()};
+    const Id body{OpLabel()};
+    const Id continue_block{OpLabel()};
+    const Id merge{OpLabel()};
+    OpBranch(header);
+    AddLabel(header);
+    const Id j{OpLoad(U32[1], counter)};
+    const Id more{OpULessThan(U1, j, Const(4u))};
+    OpLoopMerge(merge, continue_block, spv::LoopControlMask::DontUnroll);
+    OpBranchConditional(more, body, merge);
+    AddLabel(body);
+    const auto halves = [&](Id value, Id source_lane) {
+        return OpUnpackHalf2x16(F32[2], ShuffleGuestLane(*this, value, source_lane));
+    };
+    const Id a_lane{OpIAdd(U32[1], group_lane, j)};
+    const std::array<Id, 2> rows{halves(a_rows_low, a_lane), halves(a_rows_high, a_lane)};
+    const std::array<Id, 2> columns{halves(b_word, OpIAdd(U32[1], b_lane, j)),
+                                    halves(b_word, OpIAdd(U32[1], b_lane, OpIAdd(U32[1], j, Const(4u))))};
+    const Id old_sums{OpLoad(F32[4], sums)};
+    std::array<Id, 4> new_sums;
+    for (uint32_t i = 0; i < 4; ++i) {
+        const Id row{rows[i / 2]};
+        const Id column{columns[i % 2]};
+        Id sum{OpCompositeExtract(F32[1], old_sums, i)};
+        for (uint32_t k = 0; k < 2; ++k) {
+            sum = OpFma(F32[1], OpCompositeExtract(F32[1], row, k), OpCompositeExtract(F32[1], column, k), sum);
+        }
+        new_sums[i] = sum;
+    }
+    OpStore(sums, OpCompositeConstruct(F32[4], new_sums[0], new_sums[1], new_sums[2], new_sums[3]));
+    OpBranch(continue_block);
+    AddLabel(continue_block);
+    OpStore(counter, OpIAdd(U32[1], j, Const(1u)));
+    OpBranch(header);
+    AddLabel(merge);
+    OpReturnValue(OpLoad(F32[4], sums));
+    OpFunctionEnd();
 }
 
 void EmitContext::DefineConstantBufferIndirectFunctions(const Info& info) {

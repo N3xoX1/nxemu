@@ -240,6 +240,9 @@ public:
         return test.Value("local");
     }
     u32 SharedMemorySize() const override {
+        if (const char* shared = std::getenv("RUNNER_SHARED")) {
+            return static_cast<u32>(std::strtoul(shared, nullptr, 0)); // game programs from --all
+        }
         return test.Value("shared");
     }
     std::array<u32, 3> WorkgroupSize() const override {
@@ -819,6 +822,10 @@ int TranslateAllFile(const std::filesystem::path& path) {
         std::printf("%u\tok\t%zu\n", number, spirv.size());
         if (const char* dump = std::getenv("RUNNER_DUMP"); dump && std::strtoul(dump, nullptr, 0) == number) {
             WriteFile("dump.spv", spirv.data(), spirv.size() * sizeof(u32));
+        }
+        if (const char* directory = std::getenv("RUNNER_DUMP_ALL")) {
+            WriteFile(std::filesystem::path{directory} / (std::to_string(number) + ".spv"), spirv.data(),
+                      spirv.size() * sizeof(u32));
         }
     });
 }
