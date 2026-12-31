@@ -4,7 +4,6 @@
 #pragma once
 
 #include <array>
-#include <chrono>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -13,6 +12,7 @@
 #include "device_interface.h"
 #include "motion_input.h"
 #include "switch_hid_types.h"
+#include "vibration_filter.h"
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_common/param_package.h"
 #include <cstdint>
@@ -154,8 +154,7 @@ private:
 
     bool m_isInitialized{false};
     float m_motionSensitivity{MotionInput::AT_REST_THRESHOLD_STANDARD};
-    std::array<SwitchHid_VibrationValue, 2> m_lastVibrationValue{SWITCHHID_DEFAULT_VIBRATION_VALUE, SWITCHHID_DEFAULT_VIBRATION_VALUE};
-    std::array<std::chrono::steady_clock::time_point, 2> m_lastVibrationTimepoint{};
+    std::array<VibrationFilter, 2> m_vibrationFilters{};
 
     ButtonParams m_buttonParams;
     StickParams m_stickParams;

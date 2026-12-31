@@ -76,6 +76,7 @@ void MakeRoom(const std::filesystem::path& directory) {
 
 #ifdef _WIN32
 constexpr DWORD WriteTimeoutMs = 30000;
+constexpr size_t ExtendedRegistersRoom = 64 * 1024;
 
 using MiniDumpWriteDumpFn = decltype(&MiniDumpWriteDump);
 
@@ -87,17 +88,18 @@ struct DumpWriter {
     wchar_t directory[MAX_PATH] = {};
     wchar_t path[MAX_PATH] = {};
     DWORD thread_id = 0;
-    EXCEPTION_POINTERS* exception = nullptr;
+    EXCEPTION_POINTERS exception = {};
+    CONTEXT registers = {};
+    char extended_registers[ExtendedRegistersRoom] = {};
     bool written = false;
     DWORD error = 0;
-    CONTEXT context;
 };
 DumpWriter writer;
 std::atomic_bool prepared{false};
 std::atomic_flag used = ATOMIC_FLAG_INIT;
 
-bool TryWriteDump(HANDLE file, MINIDUMP_TYPE type, EXCEPTION_POINTERS* exception) {
-    MINIDUMP_EXCEPTION_INFORMATION information{writer.thread_id, exception, FALSE};
+bool TryWriteDump(HANDLE file, MINIDUMP_TYPE type) {
+    MINIDUMP_EXCEPTION_INFORMATION information{writer.thread_id, &writer.exception, FALSE};
     __try {
         if (writer.write(GetCurrentProcess(), GetCurrentProcessId(), file, type, &information,
                          nullptr, nullptr) != FALSE) {
@@ -113,12 +115,8 @@ bool TryWriteDump(HANDLE file, MINIDUMP_TYPE type, EXCEPTION_POINTERS* exception
 
 // Some machines refuse the full dump. The second one has the stacks and the main registers only.
 bool TryWriteSimpleDump(HANDLE file) {
-    constexpr DWORD ExtendedState = 0x40; // CONTEXT_XSTATE without the processor
-    writer.context = *writer.exception->ContextRecord;
-    writer.context.ContextFlags &= ~ExtendedState;
-    EXCEPTION_POINTERS exception{writer.exception->ExceptionRecord, &writer.context};
     return SetFilePointer(file, 0, nullptr, FILE_BEGIN) == 0 && SetEndOfFile(file) &&
-           TryWriteDump(file, MiniDumpNormal, &exception);
+           TryWriteDump(file, MiniDumpNormal);
 }
 
 // A thread of its own, started beforehand: the crashing one may have no stack left, or hold the
@@ -132,7 +130,7 @@ DWORD WINAPI WriteRequestedDump(void*) {
         const MINIDUMP_TYPE type = static_cast<MINIDUMP_TYPE>(
             MiniDumpNormal | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules |
             MiniDumpWithIndirectlyReferencedMemory);
-        writer.written = TryWriteDump(file, type, writer.exception) || TryWriteSimpleDump(file);
+        writer.written = TryWriteDump(file, type) || TryWriteSimpleDump(file);
         CloseHandle(file);
         if (!writer.written) {
             DeleteFileW(writer.path);
@@ -535,7 +533,11 @@ const wchar_t* WriteCrashDump(_EXCEPTION_POINTERS* exception) {
                    writer.directory, now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
                    now.wSecond);
         writer.thread_id = GetCurrentThreadId();
-        writer.exception = exception;
+        // Windows 10 always reads the extended registers behind these, even past the end of the stack,
+        // and then writes no dump. The copy has room behind it, but does not hold them.
+        writer.registers = *exception->ContextRecord;
+        writer.registers.ContextFlags &= ~(CONTEXT_XSTATE & ~CONTEXT_AMD64);
+        writer.exception = {exception->ExceptionRecord, &writer.registers};
         SetEvent(writer.requested);
     }
     const bool finished = WaitForSingleObject(writer.finished, WriteTimeoutMs) == WAIT_OBJECT_0;

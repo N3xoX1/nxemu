@@ -13,10 +13,10 @@
 #include "common/scratch_buffer.h"
 #include <string>
 
-#include "yuzu_video_core/incomplete_frame_hold.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
+#include "yuzu_video_core/frame_hold.h"
 #include "yuzu_video_core/renderer_base.h"
 #include "yuzu_video_core/renderer_metal/mtl_blit_screen.h"
 #include "yuzu_video_core/renderer_metal/mtl_rasterizer.h"
@@ -114,7 +114,7 @@ private:
     uint32_t m_framebuffer_height{};
     MTL::PixelFormat m_framebuffer_format{MTL::PixelFormatInvalid};
 
-    VideoCommon::IncompleteFrameHold m_incomplete_frames;
+    VideoCore::FrameHold m_frame_hold;
 };
 
 } // namespace Metal

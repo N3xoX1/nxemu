@@ -443,6 +443,9 @@ void EmitX64::ClearCache() {
 }
 
 void EmitX64::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescriptor>& locations) {
+    if (locations.empty()) {
+        return;
+    }
     code.EnableWriting();
     SCOPE_EXIT {
         code.DisableWriting();

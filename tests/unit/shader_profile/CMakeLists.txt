@@ -105,3 +105,9 @@ endforeach()
 add_executable(nxshader_tool nxshader_tool.cpp base_pack.cpp pair_pack.cpp bfres_layouts.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/shader_profile_static.cpp")
 target_link_libraries(nxshader_tool PRIVATE nxemu_shader_profile_test_sources shader_recompiler)
+
+# Source sharing and lifetime are independent of the Metal runtime.
+add_executable(test_metal_source metal_source.cpp)
+target_include_directories(test_metal_source PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(test_metal_source PRIVATE common Threads::Threads)
+nxemu_unit_test(test_metal_source LINUX)

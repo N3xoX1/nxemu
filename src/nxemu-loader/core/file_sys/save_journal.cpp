@@ -8,6 +8,7 @@
 #include <charconv>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -15,6 +16,7 @@
 
 #include "common/cityhash.h"
 #include "common/durable_file.h"
+#include "core/file_sys/save_file.h"
 #include "module_common/log.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs_util.h"
@@ -232,8 +234,9 @@ void SyncJournal(const fs::path & path)
 class SaveJournalReplay
 {
 public:
-    explicit SaveJournalReplay(const fs::path & root) :
-        m_root(root)
+    SaveJournalReplay(const fs::path & root, const ReplaceSaveFile & replace) :
+        m_root(root),
+        m_replace(replace)
     {
     }
 
@@ -246,6 +249,8 @@ public:
         {
             if (record.header.kind == RecordKind::Save)
             {
+                CloseFile();
+                m_save = record.path;
                 // Its owner deleted the whole save since.
                 skip = !fs::is_directory(HostPath(m_root, record.path));
             }
@@ -273,6 +278,11 @@ private:
         if (header.kind == RecordKind::Data)
         {
             Step();
+            if (m_writer)
+            {
+                m_writer->Write(header.first, record.data);
+                return;
+            }
             if (!m_file.Seek(static_cast<int64_t>(header.first)) ||
                 m_file.WriteSpan(std::span<const uint8_t>{record.data}) != record.data.size())
             {
@@ -323,7 +333,14 @@ private:
         {
             MakeWritable(path);
         }
-        else
+        // As a whole, for a compressed file cannot be changed in place.
+        if (IsCompressedSave(m_save))
+        {
+            m_writer.emplace(path, keep, size);
+            m_target = path;
+            return;
+        }
+        if (!fs::exists(path))
         {
             const IOFile created(path, FileAccessMode::Write);
         }
@@ -342,6 +359,15 @@ private:
 
     void CloseFile()
     {
+        if (m_writer)
+        {
+            Step();
+            const fs::path & staging = m_writer->Finish();
+            Step();
+            m_replace(m_save, staging, m_target);
+            m_writer.reset();
+            return;
+        }
         if (!m_file.IsOpen())
         {
             return;
@@ -357,7 +383,12 @@ private:
     }
 
     const fs::path m_root;
+    const ReplaceSaveFile & m_replace;
+    std::string m_save;
     IOFile m_file;
+    // In its place for a file that is compressed.
+    std::optional<SaveFileWriter> m_writer;
+    fs::path m_target;
     std::set<fs::path> m_directories;
 };
 
@@ -513,7 +544,7 @@ bool HasSaveJournals(const std::filesystem::path & directory)
     return !ListJournals(directory).empty();
 }
 
-SaveReplayResult ReplaySaveJournals(const std::filesystem::path & directory, const std::filesystem::path & root)
+SaveReplayResult ReplaySaveJournals(const std::filesystem::path & directory, const std::filesystem::path & root, const ReplaceSaveFile & replace)
 {
     SaveReplayResult result;
     std::set<std::string, std::less<>> & blocked = result.blocked;
@@ -539,7 +570,7 @@ SaveReplayResult ReplaySaveJournals(const std::filesystem::path & directory, con
             if (std::none_of(saves.begin(), saves.end(), [&](const std::string & save) { return blocked.contains(save); }))
             {
                 SyncJournal(journal);
-                SaveJournalReplay(root).Apply(journal);
+                SaveJournalReplay(root, replace).Apply(journal);
                 Step();
                 fs::remove(journal);
                 Step();

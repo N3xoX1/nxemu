@@ -1304,6 +1304,31 @@ void MainWindow::Run(Action action)
         }
         break;
     }
+    case Action::ExportMenuGameSaves:
+    {
+        const std::vector<GameEntry>::iterator game = std::find_if(m_games.begin(), m_games.end(), [this](const GameEntry & entry) { return entry.path == m_menuGame; });
+        if (m_session.IsRunning() || game == m_games.end() || game->programId == 0)
+        {
+            break;
+        }
+        // Translators: the name of the file a game's save data is exported to.
+        std::string name = Tr("%1 save data.zip", {game->title});
+        for (char & c : name)
+        {
+            if (std::strchr("<>:\"/\\|?*", c) != nullptr || static_cast<unsigned char>(c) < 0x20)
+            {
+                c = '_';
+            }
+        }
+        const std::string filter = FileFilter({{Tr("Save data"), "*.zip"}});
+        Path chosen;
+        if (FileSave(m_window.NativeHandle(), "", filter.c_str(), name.c_str(), chosen) &&
+            !m_session.Modules().Systemloader().ExportSaveData(SaveDirectory(game->programId).c_str(), static_cast<const char *>(chosen)))
+        {
+            g_notify->DisplayError(Tr("Could not write the zip file").c_str(), Tr("Export save data").c_str());
+        }
+        break;
+    }
     case Action::StartMenuGame: OpenGame(m_menuGame); break;
     case Action::OpenMenuGameDirectory:
         OpenDirectory(Common::FS::PathToUTF8String(std::filesystem::path{Common::FS::ToU8String(m_menuGame)}.parent_path()));
@@ -1481,6 +1506,12 @@ void MainWindow::Run(Action action)
                 m_session.FlushSettings();
                 UpdateStatusWidgets();
             }
+            break;
+        }
+        const int backup = static_cast<int>(action) - static_cast<int>(Action::SaveBackupFirst);
+        if (backup >= 0 && static_cast<int>(action) < static_cast<int>(Action::AntiAliasingFirst))
+        {
+            RestoreSaves(static_cast<size_t>(backup));
             break;
         }
         const int aa = static_cast<int>(action) - static_cast<int>(Action::AntiAliasingFirst);
@@ -2572,6 +2603,31 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
     const uint64_t id = m_games[index].programId;
     std::error_code error;
     const bool cacheExists = id != 0 && std::filesystem::is_directory(GameCache::Directory(Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir), id), error);
+    const std::string saveDirectory = SaveDirectory(id);
+    const bool canChangeSaves = !m_session.IsRunning() && m_pendingGame.empty();
+    std::vector<MenuItem> saves = {
+        MenuItem::Action(static_cast<int>(Action::OpenMenuGameSaves), Tr("Open saves"), {}, id != 0),
+        MenuItem::Action(static_cast<int>(Action::ExportMenuGameSaves), Tr("Export..."), {},
+                         !saveDirectory.empty() && canChangeSaves && std::filesystem::is_directory(std::filesystem::path{Common::FS::ToU8String(saveDirectory)}, error)),
+    };
+    m_menuSaveBackups.assign(static_cast<size_t>(Action::AntiAliasingFirst) - static_cast<size_t>(Action::SaveBackupFirst), {});
+    m_menuSaveBackups.resize(id == 0 || !m_session.IsValid()
+                                 ? 0
+                                 : m_session.Modules().Systemloader().GetSaveBackups(id, ActiveUser(), m_menuSaveBackups.data(),
+                                                                                     static_cast<uint32_t>(m_menuSaveBackups.size())));
+    if (!m_menuSaveBackups.empty())
+    {
+        saves.push_back(MenuItem::Separator());
+        saves.push_back(MenuItem::Heading(Tr("Restore a copy")));
+        // Few games have both. The copies of the save data that all users share are marked then.
+        const bool mark = std::any_of(m_menuSaveBackups.begin(), m_menuSaveBackups.end(), [](const SaveBackupInfo & info) { return !info.shared; });
+        for (size_t backup = 0; backup < m_menuSaveBackups.size(); backup++)
+        {
+            const SaveBackupInfo & info = m_menuSaveBackups[backup];
+            saves.push_back(MenuItem::Action(static_cast<int>(Action::SaveBackupFirst) + static_cast<int>(backup), info.time,
+                                             mark && info.shared ? Tr("Console") : std::string(), canChangeSaves));
+        }
+    }
     const std::vector<MenuItem> items = {
         MenuItem::Action(static_cast<int>(Action::StartMenuGame), Tr("Start Game"),{},!m_shaderProfileDialog->Busy()),
         MenuItem::Action(static_cast<int>(Action::ConfigureMenuGame), Tr("Configure"), {}, m_settingsContext.CanConfigure(id)),
@@ -2586,7 +2642,7 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
             MenuItem::Action(static_cast<int>(Action::ExportMenuGameRecipes),Tr("Export..."),{},id != 0 && !m_session.IsRunning()),
         }),
         MenuItem::Separator(),
-        MenuItem::Action(static_cast<int>(Action::OpenMenuGameSaves), Tr("Open saves"), {}, id != 0),
+        MenuItem::Submenu(Tr("Saves"), std::move(saves)),
         MenuItem::Action(static_cast<int>(Action::OpenMenuGameDirectory), Tr("Open Containing Folder")),
         MenuItem::Action(static_cast<int>(Action::CopyMenuGamePath), Tr("Copy File Path")),
     };
@@ -2950,17 +3006,44 @@ void MainWindow::RenderDetails()
                                 m_settingsContext.CanConfigure(m_details.programId));
 }
 
+std::string MainWindow::SaveDirectory(uint64_t programId) const
+{
+    return GameDetailsReader::SaveDirectory(programId, ActiveUser());
+}
+
+const uint8_t * MainWindow::ActiveUser() const
+{
+    return m_profiles.empty() ? nullptr : m_profiles[UserProfiles::Active(m_profiles.size())].info.uuid;
+}
+
+void MainWindow::RestoreSaves(size_t backup)
+{
+    const std::vector<GameEntry>::iterator game = std::find_if(m_games.begin(), m_games.end(), [this](const GameEntry & entry) { return entry.path == m_menuGame; });
+    if (backup >= m_menuSaveBackups.size() || game == m_games.end() || m_session.IsRunning() || !m_pendingGame.empty())
+    {
+        return;
+    }
+    const SaveBackupInfo info = m_menuSaveBackups[backup];
+    const std::string title = Tr("Restore a copy");
+    const std::string message = Tr("Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back.", {game->title, info.time});
+    if (g_notify->Query(message.c_str(), title.c_str()) != NotificationResponse::Yes)
+    {
+        return;
+    }
+    if (!m_session.Modules().Systemloader().RestoreSaveBackup(info))
+    {
+        g_notify->DisplayError(Tr("The copy could not be restored. The save data was not changed.").c_str(), title.c_str());
+    }
+}
+
 void MainWindow::OpenGameFolder(Action action, uint64_t programId)
 {
     std::string directory;
     switch (action)
     {
     case Action::OpenSelectedSaveDirectory:
-    {
-        const uint8_t * user = m_profiles.empty() ? nullptr : m_profiles[UserProfiles::Active(m_profiles.size())].info.uuid;
-        directory = GameDetailsReader::SaveDirectory(programId, user);
+        directory = SaveDirectory(programId);
         break;
-    }
     case Action::OpenSelectedCacheDirectory:
         directory = GameDetailsReader::CacheDirectory(programId);
         break;

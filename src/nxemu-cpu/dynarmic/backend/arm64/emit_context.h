@@ -7,6 +7,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <oaknut/oaknut.hpp>
@@ -42,6 +43,9 @@ struct EmitContext {
 
     std::vector<std::function<void()>> deferred_emits;
     CodePtr host_flags_are_guest_nzcv_at{};
+    std::optional<oaknut::XReg> terminal_pc;
+    CodePtr terminal_pc_at{};
+    bool block_sets_fpcr{};
 
     FP::FPCR FPCR(bool fpcr_controlled = true) const {
         const FP::FPCR fpcr = conf.descriptor_to_fpcr(block.Location());

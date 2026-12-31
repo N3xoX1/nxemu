@@ -431,6 +431,14 @@ public:
         if (mtl4) mtl4->setLabel(label);
     }
 
+    /// Orders the next dispatches of this encoder after its previous ones
+    void barrierBetweenDispatches() {
+        if (mtl4) {
+            mtl4->barrierAfterEncoderStages(MTL::StageDispatch, MTL::StageDispatch,
+                                            MTL4::VisibilityOptionDevice);
+        }
+    }
+
     /// Makes everything encoded here visible to LATER queue stages, the only outbound barrier
     /// direction we have.
     void barrierBeforeQueueStages(MTL::Stages after_encoder_stages,

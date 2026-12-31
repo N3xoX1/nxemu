@@ -5296,6 +5296,21 @@ msgstr ""
 "\n"
 "Öppna dess mapp?"
 
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr "Återställ en kopia"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
+msgstr "Ersätt spardata för %1 med kopian från %2?\n\nNuvarande spardata kopieras först, så att du kan gå tillbaka."
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
+msgstr "Kopian kunde inte återställas. Spardata har inte ändrats."
+
 msgid "Ctrl + Shift + G · GPU capture"
 msgstr "Ctrl + Skift + G · GPU-inspelning"
 

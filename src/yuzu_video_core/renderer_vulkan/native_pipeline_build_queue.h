@@ -10,7 +10,7 @@
 #include <utility>
 
 #include "common/scope_exit.h"
-#include "yuzu_common/thread_worker.h"
+#include "common/thread_worker.h"
 
 namespace Vulkan {
 
@@ -86,6 +86,18 @@ public:
                 // promotion, and repeated promotion cannot duplicate a build.
                 critical_requests.splice(critical_requests.end(), background_requests, it);
                 return;
+            }
+        }
+    }
+
+    // During a held frame, pending background shader builds are on the display's critical path:
+    // promote them ahead of speculative work and raise worker scheduling priority until presentation resumes.
+    void SetWaitingForScene(bool waiting) noexcept {
+        workers.SetPriority(waiting ? Common::ThreadPriority::High : Common::ThreadPriority::Normal);
+        if (waiting) {
+            std::scoped_lock lock{requests_mutex};
+            if (!background_requests.empty()) {
+                critical_requests.splice(critical_requests.end(), background_requests);
             }
         }
     }

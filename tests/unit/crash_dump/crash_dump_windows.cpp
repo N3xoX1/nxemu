@@ -87,6 +87,26 @@ __declspec(noinline) static int Overflow(int depth) {
     return Overflow(depth + 1) + block[0];
 }
 
+static LONG DumpWithRegistersAtEndOfMemory(const EXCEPTION_POINTERS* exception) {
+    constexpr size_t PageSize = 4096;
+    char* const pages =
+        static_cast<char*>(VirtualAlloc(nullptr, 2 * PageSize, MEM_RESERVE, PAGE_NOACCESS));
+    VirtualAlloc(pages, PageSize, MEM_COMMIT, PAGE_READWRITE);
+    CONTEXT* const registers = reinterpret_cast<CONTEXT*>(pages + PageSize - sizeof(CONTEXT));
+    *registers = *exception->ContextRecord;
+    EXCEPTION_POINTERS copy{exception->ExceptionRecord, registers};
+    Common::WriteCrashDump(&copy);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+static int RaiseWithRegistersAtEndOfMemory() {
+    __try {
+        RaiseException(0xE0000002, 0, 0, nullptr);
+    } __except (DumpWithRegistersAtEndOfMemory(GetExceptionInformation())) {
+    }
+    return 1;
+}
+
 static int RunChild(const std::string& mode, const std::filesystem::path& directory) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     Common::Log::Initialize("*:Info", (directory / "log.txt").string().c_str());
@@ -114,6 +134,9 @@ static int RunChild(const std::string& mode, const std::filesystem::path& direct
         });
         Sleep(300);
         RaiseException(0xE0000001, EXCEPTION_NONCONTINUABLE, 0, nullptr);
+    }
+    if (mode == "registers") {
+        return RaiseWithRegistersAtEndOfMemory();
     }
     if (mode == "exception") {
         throw std::runtime_error("not caught");
@@ -198,6 +221,8 @@ int main(int argc, char** argv) {
         // Logging it fails, the dump still holds the first exception.
         {"heap", 0xC0000005, 0xC0000005, {}},
         {"threads", 0xC0000005, 0, {"last step", "Unhandled exception 0xc0000005", "Crash dump: "}},
+        // As for a crash with hardly any stack in use, on a processor with many registers.
+        {"registers", 0xE0000002, 1, {}},
         // Not caught: std::terminate then calls abort().
         {"exception", 0xE06D7363, 0x40000015, {"last step", "Unhandled exception 0xe06d7363", "Crash dump: "}},
     };

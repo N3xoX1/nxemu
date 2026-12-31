@@ -144,7 +144,7 @@ bool OwnCompiler::LowerInst(u32 g) {
                     } else {
                         c.vmovd(px, v.cvt32());
                     }
-                    if (realias_set[Pos(g)] && !L(Ref(i, va)).alias) {
+                    if (realias_set[Pos(g)] && !L(Ref(i, va)).alias && gpr_xmm_pin[gg] < 16) {
                         const u32 vref = Ref(i, va);
                         FreeValue(vref);
                         Alias(vref, gpr_xmm_pin[gg], true, lane);
@@ -155,7 +155,7 @@ bool OwnCompiler::LowerInst(u32 g) {
                 if (v.getIdx() != px.getIdx()) {
                     c.vmovq(px, v);
                 }
-                if (realias_set[Pos(g)] && !L(Ref(i, va)).alias) {
+                if (realias_set[Pos(g)] && !L(Ref(i, va)).alias && gpr_xmm_pin[gg] < 16) {
                     const u32 vref = Ref(i, va);
                     FreeValue(vref);
                     Alias(vref, gpr_xmm_pin[gg], true, lane);
@@ -163,7 +163,7 @@ bool OwnCompiler::LowerInst(u32 g) {
             } else {
                 const Reg64 v = ArgGpr(i, va);
                 paired ? c.vpinsrq(px, px, v, lane) : c.vmovq(px, v);
-                if (realias_set[Pos(g)] && i.args[va].kind == 1 && !L(Ref(i, va)).alias) {
+                if (realias_set[Pos(g)] && i.args[va].kind == 1 && !L(Ref(i, va)).alias && gpr_xmm_pin[gg] < 16) {
                     const u32 vref = Ref(i, va);
                     FreeValue(vref);
                     Alias(vref, gpr_xmm_pin[gg], true, lane);

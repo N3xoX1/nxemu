@@ -7,7 +7,9 @@
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -38,8 +40,8 @@ public:
                               std::function<void()> finished_ = {},
                               WarmupPressurePolicy pressure_ = {})
         : queue(queue_), build(std::move(build_)), finished(std::move(finished_)),
-          pressure(std::move(pressure_)), jobs(count) {
-        completed.reserve(count); // Completion cannot allocate on a compiler worker.
+          pressure(std::move(pressure_)), jobs(count),
+          completed(std::make_unique_for_overwrite<size_t[]>(count)) {
         admission = std::jthread([this](std::stop_token stop) { Run(stop); });
     }
     ~ProgressivePipelineWarmup() {
@@ -79,22 +81,28 @@ public:
         return pressure_pauses.load(std::memory_order_relaxed);
     }
 
+    // Single consumer on the cache owner's GPU thread, then teardown after
+    // draining it. Take a snapshot so slow cache insertions and reuse proofs
+    // never hold up admission or a worker finishing the next pipeline.
     template<class Publish>
     void PublishReady(Publish publish) {
-        if (!has_ready.load(std::memory_order_acquire)) return;
-        std::scoped_lock lock(mutex);
-        for (const size_t index : completed) {
-            if (jobs[index].status != Status::Ready) continue;
-            publish(index);
-            jobs[index].status = Status::Published;
+        const size_t end = ready_count.load(std::memory_order_acquire);
+        while (published_count < end) {
+            publish(completed[published_count]);
+            ++published_count; // A throwing callback is retried on the next drain.
         }
-        completed.clear();
-        has_ready.store(false, std::memory_order_release);
     }
 
-    DemandResult Demand(size_t index, bool allow_skip) {
+    DemandResult Demand(size_t index, bool allow_skip,
+                        std::optional<size_t> next_variant = std::nullopt) {
         std::unique_lock lock(mutex);
         Job& job = jobs.at(index);
+        // The live draw just selected this shader family. Only reorder existing jobs.
+        // Leave urgent requests, the slow-frame pause and compiler limits untouched.
+        if (next_variant && *next_variant < jobs.size() && *next_variant != index &&
+            jobs[*next_variant].status == Status::Queued) {
+            preferred = next_variant;
+        }
         if (job.status == Status::Queued) {
             job.status = Status::Cancelled; // The runtime now owns this exact key.
             if (finished) finished();
@@ -112,12 +120,11 @@ public:
                 changed.wait(lock, [&] { return job.status != Status::Running; });
             }
         }
-        return job.status == Status::Ready || job.status == Status::Published
-                   ? DemandResult::Complete : DemandResult::Runtime;
+        return job.status == Status::Ready ? DemandResult::Complete : DemandResult::Runtime;
     }
 
 private:
-    enum class Status { Queued, Running, Ready, Failed, Cancelled, Published };
+    enum class Status { Queued, Running, Ready, Failed, Cancelled };
     struct Job {
         Status status{Status::Queued};
         NativePipelineBuildQueue::Handle request;
@@ -129,8 +136,11 @@ private:
             std::scoped_lock lock(mutex);
             jobs[index].status = success ? Status::Ready : Status::Failed;
             if (success) {
-                completed.push_back(index);
-                has_ready.store(true, std::memory_order_release);
+                // Writers are serialized by mutex. Each job finishes once and
+                // published slots remain immutable for the session.
+                const size_t slot = ready_count.load(std::memory_order_relaxed);
+                completed[slot] = index;
+                ready_count.store(slot + 1, std::memory_order_release);
             }
         }
         changed.notify_all();
@@ -164,11 +174,25 @@ private:
         }
     }
     void Run(std::stop_token stop) {
-        for (size_t i = 0; i < jobs.size(); ++i) {
+        size_t cursor{};
+        bool prioritize = true;
+        while (cursor < jobs.size()) {
             std::unique_lock lock(mutex);
-            WaitForAdmission(lock, stop, i);
+            // Alternate with the original order to bound delays for unrelated entries.
+            while (cursor < jobs.size() && jobs[cursor].status != Status::Queued) {
+                ++cursor;
+            }
+            if (cursor == jobs.size()) return;
+            WaitForAdmission(lock, stop, cursor);
             if (stop.stop_requested()) return;
-            if (jobs[i].status != Status::Queued) continue;
+            if (jobs[cursor].status != Status::Queued) continue;
+            size_t i = cursor;
+            if (prioritize && preferred && jobs[*preferred].status == Status::Queued) {
+                i = *preferred;
+                preferred.reset();
+            }
+            prioritize = i == cursor;
+            if (prioritize) ++cursor;
             jobs[i].status = Status::Running;
             lock.unlock();
             NativePipelineBuildQueue::Handle request;
@@ -186,6 +210,11 @@ private:
             jobs[i].request = std::move(request);
             changed.notify_all();
             changed.wait(lock, [&] { return stop.stop_requested() || jobs[i].status != Status::Running; });
+            // Only a still-running request needs a handle for Stop/Cancel.
+            // Avoid retaining every completed closure for the rest of the game.
+            if (jobs[i].status != Status::Running) {
+                jobs[i].request.reset();
+            }
         }
     }
 
@@ -194,8 +223,10 @@ private:
     std::function<void()> finished;
     WarmupPressurePolicy pressure;
     std::vector<Job> jobs;
-    std::vector<size_t> completed;
-    std::atomic<bool> has_ready{};
+    std::unique_ptr<size_t[]> completed;
+    std::atomic<size_t> ready_count{};
+    size_t published_count{};
+    std::optional<size_t> preferred;
     std::atomic<size_t> pressure_pauses{};
     std::mutex mutex;
     std::condition_variable changed;
