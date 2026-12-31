@@ -348,7 +348,7 @@ void TextureBuffers() {
 }
 
 void Present() {
-    using Flags = Service::android::BufferTransformFlags;
+    using Flags = VideoTransformFlags;
     // An image of 2x2 texels: A B / C D, sampled at the centre of each quarter of the screen
     const auto screen{[](Flags flags) {
         Tegra::FramebufferConfig config{};

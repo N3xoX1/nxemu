@@ -75,12 +75,6 @@
     <ClInclude Include="socket_types.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="fence.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="nvdata.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="hardware_properties.h">
       <Filter>Header Files</Filter>
     </ClInclude>

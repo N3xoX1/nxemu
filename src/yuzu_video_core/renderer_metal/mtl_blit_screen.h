@@ -47,10 +47,10 @@ public:
     /// a window with a different aspect ratio letterboxes instead of stretching.
     void Draw(MTL::Texture* source, MTL::Texture* target, uint32_t target_width, uint32_t target_height,
               float crop_left, float crop_top, float crop_right, float crop_bottom,
-              Tegra::BlendMode blending = Tegra::BlendMode::Opaque,
+              VideoBlendMode blending = VideoBlendMode::Opaque,
               bool is_base_layer = true, const Common::Rectangle<uint32_t>& screen = {},
               bool apply_post_processing = true,
-              Service::android::BufferTransformFlags transform_flags = {});
+              VideoTransformFlags transform_flags = {});
 
     /// Which program a pass runs. Nearest and bilinear aren't in here, those are
     /// just sampler state over the plain program.
@@ -126,7 +126,7 @@ private:
     /// than skipping the frame.
     [[nodiscard]] MTL::RenderPipelineState* GetPipeline(
         MTL::PixelFormat target_format, Filter filter,
-        Tegra::BlendMode blending = Tegra::BlendMode::Opaque);
+        VideoBlendMode blending = VideoBlendMode::Opaque);
 
     /// The library of a host shader, compiled once. Null if that failed.
     [[nodiscard]] MTL::Library* HostLibrary(std::span<const uint32_t> spirv, const char* name);

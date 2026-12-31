@@ -79,14 +79,14 @@ void WindowAdaptPass::Draw(RasterizerVulkan& rasterizer, Scheduler& scheduler, s
     std::list<Layer>::iterator layer_it = layers.begin();
     for (size_t i = 0; i < layer_count; i++) {
         switch (configs[i].blending) {
-        case Tegra::BlendMode::Opaque:
+        case VideoBlendMode::Opaque:
         default:
             prepared[i].pipeline = *opaque_pipeline;
             break;
-        case Tegra::BlendMode::Premultiplied:
+        case VideoBlendMode::Premultiplied:
             prepared[i].pipeline = *premultiplied_pipeline;
             break;
-        case Tegra::BlendMode::Coverage:
+        case VideoBlendMode::Coverage:
             prepared[i].pipeline = *coverage_pipeline;
             break;
         }
@@ -104,8 +104,8 @@ void WindowAdaptPass::Draw(RasterizerVulkan& rasterizer, Scheduler& scheduler, s
         if (fallback) {
             CreateFallback(*fallback, final_filter);
             switch (configs[i].blending) {
-            case Tegra::BlendMode::Premultiplied: prepared[i].pipeline = *fallback->premultiplied; break;
-            case Tegra::BlendMode::Coverage: prepared[i].pipeline = *fallback->coverage; break;
+            case VideoBlendMode::Premultiplied: prepared[i].pipeline = *fallback->premultiplied; break;
+            case VideoBlendMode::Coverage: prepared[i].pipeline = *fallback->coverage; break;
             default: prepared[i].pipeline = *fallback->opaque; break;
             }
         }

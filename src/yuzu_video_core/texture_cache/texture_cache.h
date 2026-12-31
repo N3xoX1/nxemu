@@ -3243,9 +3243,9 @@ std::pair<typename P::ImageView *, bool> TextureCache<P>::TryFindFramebufferImag
     const auto view_format = [&]() {
         switch (config.pixel_format)
         {
-        case Service::android::PixelFormat::Rgb565:
+        case VideoPixelFormat::Rgb565:
             return PixelFormat::R5G6B5_UNORM;
-        case Service::android::PixelFormat::Bgra8888:
+        case VideoPixelFormat::Bgra8888:
             return PixelFormat::B8G8R8A8_UNORM;
         default:
             return PixelFormat::A8B8G8R8_UNORM;
@@ -3254,7 +3254,7 @@ std::pair<typename P::ImageView *, bool> TextureCache<P>::TryFindFramebufferImag
 
     const auto GetImageViewForFramebuffer = [&](ImageId image_id) {
         ImageViewInfo info{ImageViewType::e2D, view_format};
-        if (config.blending == Tegra::BlendMode::Opaque)
+        if (config.blending == VideoBlendMode::Opaque)
         {
             info.x_source = static_cast<uint8_t>(SwizzleSource::R);
             info.y_source = static_cast<uint8_t>(SwizzleSource::G);
