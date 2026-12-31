@@ -260,6 +260,12 @@ uint64_t BufferCache<P>::WriteMemoryAhead(DAddr device_addr, uint64_t size) {
 
 template <class P>
 void BufferCache<P>::CoarseWriteMemory(DAddr device_addr, uint64_t size) {
+    // Uploading pages that await a readback would lose the GPU's writes. Those the readback
+    // finds unwritten keep the store: upload it after the readback publishes them.
+    coherence_manager.ForEachBufferGpuModifiedInRange(
+        device_addr, size, [&](DAddr start, DAddr end) {
+            deferred_coarse_writes.Add(start, end - start);
+        });
     // The OS keeps watching harvested pages. Keep them tracked across the next upload.
     coherence_manager.ForEachBufferGpuModifiedNotInRange(
         device_addr, size, [&](DAddr start, DAddr end) {
@@ -1694,6 +1700,7 @@ void BufferCache<P>::PopAsyncBuffers() {
                 }
                 write_run();
             }
+            boost::container::small_vector<std::pair<DAddr, uint64_t>, 4> stores_to_upload;
             async_downloads.Subtract(alive_start, alive_end - alive_start,
                                      [&](DAddr start, DAddr end) {
                 const uint64_t size = end - start;
@@ -1706,8 +1713,35 @@ void BufferCache<P>::PopAsyncBuffers() {
                                 clean_start, clean_size);
                         }
                         SubtractGpuModifiedRange(clean_start, clean_size);
+                        if (deferred_coarse_writes.Empty()) {
+                            return;
+                        }
+                        // Pages written back whole replaced the stores, as a GPU write would
+                        if (tracked_flags != std::numeric_limits<uint64_t>::max()) {
+                            const uint32_t* page_flags =
+                                reinterpret_cast<const uint32_t*>(flag_staging->mapped_span.data()) +
+                                tracked_flags;
+                            constexpr uint64_t page_size = 1ULL << WRITE_TRACK_PAGE_BITS;
+                            const DAddr first_page = device_addr / page_size;
+                            deferred_coarse_writes.ForEachInRange(
+                                clean_start, clean_size, [&](DAddr store_start, DAddr store_end) {
+                                    for (DAddr page = store_start / page_size;
+                                         page * page_size < store_end; ++page) {
+                                        if (page_flags[page - first_page] != 0) {
+                                            continue;
+                                        }
+                                        const DAddr from = std::max(store_start, page * page_size);
+                                        const DAddr to = std::min(store_end, (page + 1) * page_size);
+                                        stores_to_upload.emplace_back(from, to - from);
+                                    }
+                                });
+                        }
+                        deferred_coarse_writes.Subtract(clean_start, clean_size);
                     });
             });
+            for (const auto& [store_addr, store_size] : stores_to_upload) {
+                WriteMemory(store_addr, store_size);
+            }
         });
 
         ++copy_index;
