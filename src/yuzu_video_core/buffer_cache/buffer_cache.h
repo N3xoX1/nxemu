@@ -3788,15 +3788,52 @@ Binding BufferCache<P>::NativeStorageBufferBinding(GPUVAddr ssbo_addr, uint32_t 
         }
     }
     const GPUVAddr aligned_gpu_addr = Common::AlignDown(gpu_addr, runtime.GetStorageBufferAlignment());
+
+    // Looking the mapping up walks its pages
+    struct CachedSize {
+        size_t owner;
+        uint64_t generation;
+        GPUVAddr gpu_addr;
+        uint32_t wanted;
+        uint32_t size;
+    };
+    thread_local std::array<CachedSize, 4096> cached_sizes{};
+    const size_t owner = gpu_memory->GetID() + 1;
+    const uint64_t generation = gpu_memory->MappingGeneration();
+    CachedSize& cached = cached_sizes[((aligned_gpu_addr ^ size) * 0x9E3779B97F4A7C15ULL) >> 52];
+    // The size depends on the pages it covers and, if shorter than wanted, on the page that
+    // ended it: a mapping change elsewhere leaves it alone
+    const auto unchanged = [&] {
+        const size_t span = std::min<size_t>(size, size_t{cached.size} + 1);
+        if (!gpu_memory->MappingUnchangedSince(cached.generation, aligned_gpu_addr, span)) {
+            return false;
+        }
+        cached.generation = generation;
+        return true;
+    };
+    if (cached.owner != owner || cached.gpu_addr != aligned_gpu_addr || cached.wanted != size ||
+        (cached.generation != generation && !unchanged())) {
+        cached = {
+            .owner = owner,
+            .generation = generation,
+            .gpu_addr = aligned_gpu_addr,
+            .wanted = size,
+            .size = static_cast<uint32_t>(gpu_memory->MaxContinuousRange(
+                aligned_gpu_addr,
+                std::min<size_t>(gpu_memory->GetMemoryLayoutSize(aligned_gpu_addr), size))),
+        };
+        if (!gpu_memory->MappingStableAt(generation)) {
+            // Read during a change, which the log may not show as later than the generation
+            cached.owner = 0;
+        }
+    }
     const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(aligned_gpu_addr);
-    const uint32_t mapped_size = static_cast<uint32_t>(gpu_memory->MaxContinuousRange(
-        aligned_gpu_addr, std::min<size_t>(gpu_memory->GetMemoryLayoutSize(aligned_gpu_addr), size)));
-    if (!device_addr || mapped_size == 0) {
+    if (!device_addr || cached.size == 0) {
         return NULL_BINDING;
     }
     return Binding{
         .device_addr = *device_addr,
-        .size = mapped_size,
+        .size = cached.size,
         .buffer_id = BufferId{},
     };
 }

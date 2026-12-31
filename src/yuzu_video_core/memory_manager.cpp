@@ -272,6 +272,7 @@ GPUVAddr MemoryManager::Map(GPUVAddr gpu_addr, DAddr dev_addr, std::size_t size,
                             bool is_big_pages)
 {
     MappingChangeScope mapping_change{mapping_generation, mapping_updates_in_progress};
+    LogMappingChange(gpu_addr, size);
     NotifyMappingChanged(gpu_addr, dev_addr, size, EntryType::Mapped, kind, is_big_pages);
     std::unique_lock<std::shared_mutex> pte_lock;
     if (VideoCommon::Coherence::PhysicalDependencyTracker::AnyEnabled()) [[unlikely]] {
@@ -323,6 +324,7 @@ GPUVAddr MemoryManager::MapSparse(GPUVAddr gpu_addr, std::size_t size, bool is_b
         has_sparse_regions.store(true, std::memory_order_release);
     }
     MappingChangeScope mapping_change{mapping_generation, mapping_updates_in_progress};
+    LogMappingChange(gpu_addr, size);
     NotifyMappingChanged(gpu_addr, 0, size, EntryType::Reserved, PTEKind::INVALID, is_big_pages);
     std::unique_lock<std::shared_mutex> pte_lock;
     if (VideoCommon::Coherence::PhysicalDependencyTracker::AnyEnabled()) [[unlikely]] {
@@ -364,6 +366,7 @@ void MemoryManager::Unmap(GPUVAddr gpu_addr, std::size_t size)
         has_sparse_regions.store(!sparse_regions.empty(), std::memory_order_release);
     }
     MappingChangeScope mapping_change{mapping_generation, mapping_updates_in_progress};
+    LogMappingChange(gpu_addr, size);
     NotifyMappingChanged(gpu_addr, 0, size, EntryType::Free, PTEKind::INVALID, false);
     GetSubmappedRangeImpl<false>(gpu_addr, size, page_stash);
 
@@ -1039,6 +1042,36 @@ size_t MemoryManager::MaxContinuousRange(GPUVAddr gpu_addr, size_t size) const
         cache.Remember(unique_identifier, generation, gpu_addr, size);
     }
     return range_so_far;
+}
+
+void MemoryManager::LogMappingChange(GPUVAddr gpu_addr, std::size_t size)
+{
+    // Called inside the change: the generation it leaves behind is one more than now
+    const uint64_t generation = mapping_generation.load(std::memory_order_acquire) + 1;
+    std::scoped_lock lock{change_log_mutex};
+    MappingChange& entry = change_log[change_log_next];
+    change_log_floor = std::max(change_log_floor, entry.generation);
+    entry = {generation, gpu_addr, gpu_addr + size};
+    change_log_next = (change_log_next + 1) % change_log.size();
+}
+
+bool MemoryManager::MappingUnchangedSince(uint64_t generation, GPUVAddr address, std::size_t size) const
+{
+    if (mapping_updates_in_progress.load(std::memory_order_acquire) != 0) {
+        return false;
+    }
+    std::scoped_lock lock{change_log_mutex};
+    // Changes made before the oldest one kept are unknown
+    if (generation < change_log_floor) {
+        return false;
+    }
+    const GPUVAddr end = address + size;
+    for (const MappingChange& change : change_log) {
+        if (change.generation > generation && change.begin < end && address < change.end) {
+            return false;
+        }
+    }
+    return true;
 }
 
 size_t MemoryManager::GetMemoryLayoutSize(GPUVAddr gpu_addr, size_t max_size) const

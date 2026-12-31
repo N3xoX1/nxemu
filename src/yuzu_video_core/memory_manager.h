@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <map>
 #include <mutex>
@@ -194,6 +195,17 @@ public:
         return mapping_generation.load(std::memory_order_relaxed);
     }
 
+    /// True when no map or unmap after `generation` touched [address, address + size). False
+    /// when that can't be told: during a change, or after more changes than the log keeps.
+    [[nodiscard]] bool MappingUnchangedSince(uint64_t generation, GPUVAddr address, std::size_t size) const;
+
+    /// True when no mapping change is under way and none was made since `generation`: what
+    /// was read from the page tables since then holds
+    [[nodiscard]] bool MappingStableAt(uint64_t generation) const {
+        return mapping_updates_in_progress.load(std::memory_order_acquire) == 0 &&
+               mapping_generation.load(std::memory_order_acquire) == generation;
+    }
+
     size_t GetMemoryLayoutSize(GPUVAddr gpu_addr,
                                size_t max_size = std::numeric_limits<size_t>::max()) const;
 
@@ -289,6 +301,19 @@ private:
     std::atomic<bool> has_sparse_regions{};
     std::atomic<uint64_t> mapping_generation{};
     std::atomic<uint32_t> mapping_updates_in_progress{};
+
+    /// The ranges of the last mapping changes, with the generation each one left behind
+    struct MappingChange {
+        uint64_t generation;
+        GPUVAddr begin;
+        GPUVAddr end;
+    };
+    void LogMappingChange(GPUVAddr gpu_addr, std::size_t size);
+    mutable std::mutex change_log_mutex;
+    std::array<MappingChange, 64> change_log{};
+    std::size_t change_log_next{};
+    /// Every change after this generation is in the log
+    uint64_t change_log_floor{};
     Common::VirtualBuffer<uint32_t> big_page_table_dev;
 
     Common::VirtualBuffer<uint64_t> big_page_continuous;
