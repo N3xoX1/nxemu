@@ -59,7 +59,7 @@ using VideoCommon::ImageViewType;
 namespace {
 // Any intervening state, query, barrier or render pass command ends the batch.
 struct IndexedDrawBatch {
-    static constexpr uint32_t MaxBatchCount = 64;
+    static constexpr uint32_t MaxBatchCount = 128;
     const GraphicsPipeline* pipeline;
     uint32_t instances;
     uint32_t first_instance;
@@ -86,6 +86,32 @@ struct IndexedDrawBatch {
     }
 };
 
+struct NonIndexedDrawBatch {
+    static constexpr uint32_t MaxBatchCount = 128;
+    const GraphicsPipeline* pipeline;
+    uint32_t instances;
+    uint32_t first_instance;
+    uint32_t count;
+    uint32_t pad{};
+
+    bool CanAppend(const NonIndexedDrawBatch& next) const noexcept {
+        return pipeline == next.pipeline && instances == next.instances &&
+               first_instance == next.first_instance;
+    }
+
+    void operator()(vk::CommandBuffer cmdbuf, vk::CommandBuffer,
+                    const VkMultiDrawInfoEXT* draws, size_t draw_count) const {
+        if (!pipeline->IsBuilt()) {
+            return;
+        }
+        if (draw_count == 1) {
+            cmdbuf.Draw(draws[0].vertexCount, instances, draws[0].firstVertex, first_instance);
+        } else {
+            cmdbuf.DrawMulti(draws, static_cast<uint32_t>(draw_count), instances, first_instance);
+        }
+    }
+};
+
 Region2D ToRegion(const VkRect2D& rect) {
     return {
         Offset2D{.x = rect.offset.x, .y = rect.offset.y},
@@ -102,6 +128,12 @@ RasterizerVulkan::RasterizerVulkan(Core::Frontend::EmuWindow& emu_window_, Tegra
                                    StateTracker& state_tracker_, Scheduler& scheduler_)
     : gpu{gpu_}, device_memory{device_memory_}, device{device_},
       has_dynamic_vertex_input{SupportsDirectVertexInput(device)},
+      track_depth_bias_topology{device.IsExtExtendedDynamicStateSupported() &&
+                                device.IsExtExtendedDynamicState2Supported()},
+      dynamic_mask{StateTracker::DynamicMask(
+          device.IsExtExtendedDynamicStateSupported(), device.IsExtExtendedDynamicState2Supported(),
+          device.IsExtExtendedDynamicState2ExtrasSupported(),
+          device.IsExtExtendedDynamicState3Supported(), has_dynamic_vertex_input)},
       memory_allocator{memory_allocator_}, state_tracker{state_tracker_}, scheduler{scheduler_},
       staging_pool(device, memory_allocator, scheduler),
       indirect_scratch(device, scheduler, staging_pool), descriptor_pool(device, scheduler),
@@ -203,6 +235,12 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
                               blocks.raster->count_samples != 0);
     if (pipeline->WritesStorage() || blocks.transform_feedback->enable != 0) {
         has_storage_writes = true;
+    }
+    // What this draw reads through a table is unknown, and what it writes may have been read
+    // before the guest's barrier.
+    if (texture_cache_runtime.IsReadBarrierPending() &&
+        (has_storage_writes || pipeline->ImageWriteStages() != 0 || pipeline->UsesTextureTable())) {
+        scheduler.RequestOutsideRenderPassOperationContext();
     }
     buffer_cache_runtime.BeginIndexBinding(is_indexed && !is_indirect_draw &&
                                            !pipeline->IsVtgAsCompute() &&
@@ -337,20 +375,33 @@ void RasterizerVulkan::Draw([[maybe_unused]] bool is_indexed, uint32_t instance_
         }
         DrawParams draw_params{MakeDrawParams(ir_draw->command.args)};
         draw_params.first_index += buffer_cache_runtime.FirstIndexBias();
-        if (draw_params.is_indexed && device.MaxMultiDrawCount() >= 2 &&
-            pipeline->CanGroupDraws() && !ir_draw->transform_feedback->enable) {
+        if (device.MaxMultiDrawCount() >= 2 && pipeline->CanGroupDraws() &&
+            !ir_draw->transform_feedback->enable) {
+            if (draw_params.is_indexed) {
+                const uint32_t max_batch =
+                    std::min(device.MaxMultiDrawCount(), IndexedDrawBatch::MaxBatchCount);
+                scheduler.RecordVariableBatch(
+                    IndexedDrawBatch{
+                        .pipeline = pipeline,
+                        .instances = draw_params.num_instances,
+                        .first_instance = draw_params.base_instance,
+                        .count = 1,
+                    },
+                    VkMultiDrawIndexedInfoEXT{draw_params.first_index, draw_params.num_vertices,
+                                              static_cast<int32_t>(draw_params.base_vertex)},
+                    max_batch);
+                return;
+            }
             const uint32_t max_batch =
-                std::min(device.MaxMultiDrawCount(), IndexedDrawBatch::MaxBatchCount);
+                std::min(device.MaxMultiDrawCount(), NonIndexedDrawBatch::MaxBatchCount);
             scheduler.RecordVariableBatch(
-                IndexedDrawBatch{
+                NonIndexedDrawBatch{
                     .pipeline = pipeline,
                     .instances = draw_params.num_instances,
                     .first_instance = draw_params.base_instance,
                     .count = 1,
                 },
-                VkMultiDrawIndexedInfoEXT{draw_params.first_index, draw_params.num_vertices,
-                                          static_cast<int32_t>(draw_params.base_vertex)},
-                max_batch);
+                VkMultiDrawInfoEXT{draw_params.base_vertex, draw_params.num_vertices}, max_batch);
             return;
         }
         scheduler.Record([pipeline, draw_params](vk::CommandBuffer cmdbuf) {
@@ -1052,6 +1103,8 @@ void RasterizerVulkan::WaitForIdle() {
             IdleBarrier(true);
         }
         scheduler.MarkExecutionIdle();
+    } else if (KeepPassAtBarrier()) {
+        // Nothing to order before the pass ends
     } else if (scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages())) {
         scheduler.MarkExecutionIdle();
     } else if (!scheduler.IsExecutionIdle()) {
@@ -1059,6 +1112,17 @@ void RasterizerVulkan::WaitForIdle() {
         scheduler.MarkExecutionIdle();
     }
     fence_manager.SignalOrdering();
+}
+
+bool RasterizerVulkan::KeepPassAtBarrier() {
+    // Most draws after a barrier read none of the targets, and ending the pass stores and loads
+    // all of them on a tile GPU.
+    if (!scheduler.IsInsideRenderPass() || has_storage_writes || image_write_stages != 0 ||
+        !texture_cache.DeferReadBarrier()) {
+        return false;
+    }
+    scheduler.WaitAtPassEnd(IdleBarrierStages());
+    return true;
 }
 
 VkPipelineStageFlags RasterizerVulkan::IdleBarrierStages() const noexcept {
@@ -1128,6 +1192,9 @@ void RasterizerVulkan::FragmentBarrier() {
     // barrier so an immediately following WaitForIdle / invalidate_texture_data_cache does not
     // emit a second full-pipeline barrier.
     // The idle stages include every shader stage that can have written an image.
+    if (KeepPassAtBarrier()) {
+        return;
+    }
     if (scheduler.IsInsideRenderPass()) {
         const VkMemoryBarrier* const extra_barrier =
             has_storage_writes ? &WRITE_BARRIER
@@ -1164,7 +1231,7 @@ void RasterizerVulkan::TiledCacheBarrier() {
         coherence_manager.Dependencies().RecordBarrier(scheduler.CurrentTick());
     }
     // EndRenderPass publishes previous attachment writes before subsequent guest reads.
-    if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
+    if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK && !KeepPassAtBarrier()) {
         scheduler.RequestOutsideRenderPassOperationContext();
     }
     // As in Ryubing, apply the texture barrier when shaders wrote to images. Ending the render
@@ -1271,7 +1338,7 @@ std::optional<FramebufferTextureInfo> RasterizerVulkan::AccelerateDisplay(
 }
 
 void RasterizerVulkan::FlushWork(const VideoCommon::IR::DrawBlocks* draw) {
-#ifdef ANDROID
+#if defined(ANDROID) || defined(__ANDROID__)
     static constexpr uint32_t DRAWS_TO_DISPATCH = 1024;
 #else
     static constexpr uint32_t DRAWS_TO_DISPATCH = 4096;

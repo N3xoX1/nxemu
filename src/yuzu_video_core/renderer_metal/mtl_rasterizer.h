@@ -136,7 +136,14 @@ public:
                                                       uint32_t* unscaled_width = nullptr,
                                                       uint32_t* unscaled_height = nullptr);
 
+    void SetWaitingForScene(bool waiting) {
+        m_pipeline_cache.SetWaitingForScene(waiting);
+    }
+
 private:
+    /// Ends the open pass at a guest barrier, or leaves that to the next draws when they can tell.
+    void EndPassAtBarrier();
+
     friend class VideoCommon::RasterizerCore<RasterizerMetal>;
 
     // What RasterizerCore asks
@@ -288,6 +295,9 @@ private:
         /// Vertex stage: true when at least one bound texture/image was written by
         /// the GPU (so a StageFragment -> StageVertex barrier is needed).
         bool reads_gpu_texture{};
+        /// Emulated geometry stages: the stage takes nothing that the submission being recorded
+        /// writes, so it can run ahead of it and leave the render pass open.
+        bool can_run_ahead{};
     };
 
     /// Picks the color attachment each pixel local read of the fragment shader takes
@@ -324,6 +334,8 @@ private:
         StagingBufferRef vertex_out;
         StagingBufferRef geometry_out;
         StagingBufferRef index_out;
+        /// A vertex or index buffer is written by the submission being recorded
+        bool reads_submission_writes{};
         MTL::Buffer* indirect_args_buffer{};
         uint32_t indirect_args_offset{};
         uint64_t index_size{};

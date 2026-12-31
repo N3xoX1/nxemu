@@ -92,7 +92,15 @@ VirtualDir SaveDataFactory::Open(SaveDataSpaceId space, const SaveDataAttribute&
     {
         return out;
     }
-    return store->Open(std::string_view(save_directory).substr(save_directory.find_first_not_of('/')), out);
+    const std::string save_path = save_directory.substr(save_directory.find_first_not_of('/'));
+    {
+        std::scoped_lock lock(prepared_mutex);
+        if (prepared.insert(save_path).second)
+        {
+            store->Prepare(save_path);
+        }
+    }
+    return store->Open(save_path, out);
 }
 
 VirtualDir SaveDataFactory::GetSaveDataSpaceDirectory(SaveDataSpaceId space) const

@@ -30,6 +30,7 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="frontend\ir\visit_queue.h" />
     <ClInclude Include="backend\bindings.h" />
     <ClInclude Include="backend\spirv\emit_spirv.h" />
     <ClInclude Include="backend\spirv\emit_spirv_instructions.h" />

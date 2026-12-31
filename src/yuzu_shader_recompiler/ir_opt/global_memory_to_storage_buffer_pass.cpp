@@ -6,7 +6,6 @@
 #include <memory>
 #include <limits>
 #include <optional>
-#include <queue>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -19,6 +18,7 @@
 #include "yuzu_shader_recompiler/frontend/ir/breadth_first_search.h"
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"
 #include "yuzu_shader_recompiler/frontend/ir/value.h"
+#include "yuzu_shader_recompiler/frontend/ir/visit_queue.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
 
@@ -448,35 +448,15 @@ std::optional<StorageBufferAddr> TrackImpl(const IR::Value& value, const Bias* b
     if (value.IsImmediate()) {
         return std::nullopt;
     }
-    small_vector<const IR::Inst*, 16> visited;
-    std::unique_ptr<std::unordered_set<const IR::Inst*>> large_visited;
-    const auto mark_visited = [&](const IR::Inst* inst) {
-        if (large_visited) {
-            return large_visited->insert(inst).second;
-        }
-        if (std::ranges::find(visited, inst) != visited.end()) {
-            return false;
-        }
-        visited.push_back(inst);
-        if (visited.size() > 64) {
-            large_visited = std::make_unique<std::unordered_set<const IR::Inst*>>();
-            large_visited->reserve(visited.size() * 2);
-            large_visited->insert(visited.begin(), visited.end());
-        }
-        return true;
-    };
-    small_vector<const IR::Inst*, 32> pending;
+    IR::VisitQueue<IR::Inst> pending;
     const auto enqueue = [&](const IR::Value& arg) {
-        if (arg.IsImmediate()) return;
-        const IR::Inst* inst = arg.InstRecursive();
-        if (mark_visited(inst)) {
-            pending.push_back(inst);
+        if (!arg.IsImmediate()) {
+            pending.Push(arg.InstRecursive());
         }
     };
     enqueue(value);
-    size_t head{0};
-    while (head < pending.size()) {
-        const IR::Inst* inst = pending[head++];
+    while (!pending.Empty()) {
+        const IR::Inst* inst = pending.Pop();
         if (const auto result = pred(inst)) return result;
         if (inst->GetOpcode() == IR::Opcode::SelectU32 || inst->GetOpcode() == IR::Opcode::Phi) {
             std::unordered_map<const IR::Inst*, std::optional<StorageBufferAddr>>::iterator cached = state.selections.find(inst);

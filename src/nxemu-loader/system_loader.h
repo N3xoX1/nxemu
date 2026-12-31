@@ -79,6 +79,9 @@ public:
     bool GetActiveProgramContent(uint64_t program_id, ActiveProgramContent & out) override;
     bool ReloadCheats() override;
     bool SetCheatEnabled(uint32_t id, bool enabled) override;
+    uint32_t GetSaveBackups(uint64_t programId, const uint8_t * userId, SaveBackupInfo * backups, uint32_t maxCount) override;
+    bool RestoreSaveBackup(const SaveBackupInfo & backup) override;
+    bool ExportSaveData(const char * saveDirectory, const char * zipPath) override;
     void OnHookedCall(uint32_t index, uint64_t * arguments) override;
 
 private:

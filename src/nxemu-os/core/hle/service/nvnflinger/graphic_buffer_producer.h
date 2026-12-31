@@ -6,9 +6,9 @@
 
 #pragma once
 
+#include "core/hle/service/nvnflinger/ui/fence.h"
 #include "yuzu_common/common_funcs.h"
 #include <cstdint>
-#include "yuzu_common/fence.h"
 #include "common/math_util.h"
 #include "core/hle/service/nvnflinger/window.h"
 

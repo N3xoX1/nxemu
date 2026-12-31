@@ -11,8 +11,8 @@
 #include <mutex>
 #include <unordered_map>
 
-#include "yuzu_common/nvdata.h"
 #include "core/hle/service/nvdrv/core/host1x_mappings.h"
+#include "core/hle/service/nvdrv/nvdata.h"
 #include <nxemu-module-spec/video.h>
 
 namespace Kernel {

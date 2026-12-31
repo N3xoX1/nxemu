@@ -25,50 +25,191 @@
 #include "yuzu_video_core/textures/astc.h"
 #include "yuzu_video_core/textures/workers.h"
 
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+#include <arm_neon.h>
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+#include "yuzu_common/simd_x64.h"
+#endif
+
+namespace {
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+#if defined(_MSC_VER) && !defined(__clang__)
+#define NXEMU_ASTC_TARGET(isa) __declspec(noinline)
+#else
+#define NXEMU_ASTC_TARGET(isa) __attribute__((target(isa), noinline))
+#endif
+
+NXEMU_ASTC_TARGET("ssse3")
+void Reverse128BitsSsse3(const uint8_t* src, uint8_t* dst) noexcept {
+    const __m128i lut = _mm_setr_epi8(0x0, 0x8, 0x4, 0xC, 0x2, 0xA, 0x6, 0xE, 0x1, 0x9, 0x5, 0xD,
+                                      0x3, 0xB, 0x7, 0xF);
+    const __m128i rev = _mm_setr_epi8(15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0);
+    const __m128i mask0f = _mm_set1_epi8(0x0F);
+    const __m128i v = _mm_shuffle_epi8(_mm_loadu_si128(reinterpret_cast<const __m128i*>(src)), rev);
+    const __m128i lo = _mm_shuffle_epi8(lut, _mm_and_si128(v, mask0f));
+    const __m128i hi = _mm_shuffle_epi8(lut, _mm_and_si128(_mm_srli_epi16(v, 4), mask0f));
+    _mm_storeu_si128(reinterpret_cast<__m128i*>(dst), _mm_or_si128(_mm_slli_epi16(lo, 4), hi));
+}
+
+NXEMU_ASTC_TARGET("sse4.1")
+uint32_t InterpolateSinglePartSse41(const int32_t base[4], const int32_t diff[4],
+                                    const uint32_t* w0, const uint32_t* w1,
+                                    uint32_t second_plane_channel, uint32_t count,
+                                    uint32_t* out) noexcept {
+    const __m128i ba = _mm_set1_epi32(base[0]);
+    const __m128i br = _mm_set1_epi32(base[1]);
+    const __m128i bg = _mm_set1_epi32(base[2]);
+    const __m128i bb = _mm_set1_epi32(base[3]);
+    const __m128i da = _mm_set1_epi32(diff[0]);
+    const __m128i dr = _mm_set1_epi32(diff[1]);
+    const __m128i dg = _mm_set1_epi32(diff[2]);
+    const __m128i db = _mm_set1_epi32(diff[3]);
+    uint32_t t = 0;
+    if (second_plane_channel >= 4) {
+        for (; t + 4 <= count; t += 4) {
+            const __m128i w = _mm_loadu_si128(reinterpret_cast<const __m128i*>(w0 + t));
+            const __m128i a = _mm_srli_epi32(_mm_add_epi32(ba, _mm_mullo_epi32(da, w)), 14);
+            const __m128i r = _mm_srli_epi32(_mm_add_epi32(br, _mm_mullo_epi32(dr, w)), 14);
+            const __m128i g = _mm_srli_epi32(_mm_add_epi32(bg, _mm_mullo_epi32(dg, w)), 14);
+            const __m128i b = _mm_srli_epi32(_mm_add_epi32(bb, _mm_mullo_epi32(db, w)), 14);
+            const __m128i packed = _mm_or_si128(
+                _mm_or_si128(r, _mm_slli_epi32(g, 8)),
+                _mm_or_si128(_mm_slli_epi32(b, 16), _mm_slli_epi32(a, 24)));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(out + t), packed);
+        }
+    } else {
+        for (; t + 4 <= count; t += 4) {
+            const __m128i vw0 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(w0 + t));
+            const __m128i vw1 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(w1 + t));
+            const __m128i wa = second_plane_channel == 0 ? vw1 : vw0;
+            const __m128i wr = second_plane_channel == 1 ? vw1 : vw0;
+            const __m128i wg = second_plane_channel == 2 ? vw1 : vw0;
+            const __m128i wb = second_plane_channel == 3 ? vw1 : vw0;
+            const __m128i a = _mm_srli_epi32(_mm_add_epi32(ba, _mm_mullo_epi32(da, wa)), 14);
+            const __m128i r = _mm_srli_epi32(_mm_add_epi32(br, _mm_mullo_epi32(dr, wr)), 14);
+            const __m128i g = _mm_srli_epi32(_mm_add_epi32(bg, _mm_mullo_epi32(dg, wg)), 14);
+            const __m128i b = _mm_srli_epi32(_mm_add_epi32(bb, _mm_mullo_epi32(db, wb)), 14);
+            const __m128i packed = _mm_or_si128(
+                _mm_or_si128(r, _mm_slli_epi32(g, 8)),
+                _mm_or_si128(_mm_slli_epi32(b, 16), _mm_slli_epi32(a, 24)));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(out + t), packed);
+        }
+    }
+    return t;
+}
+
+NXEMU_ASTC_TARGET("avx2")
+uint32_t InterpolateSinglePartAvx2(const int32_t base[4], const int32_t diff[4],
+                                   const uint32_t* w0, const uint32_t* w1,
+                                   uint32_t second_plane_channel, uint32_t count,
+                                   uint32_t* out) noexcept {
+    const __m256i ba = _mm256_set1_epi32(base[0]);
+    const __m256i br = _mm256_set1_epi32(base[1]);
+    const __m256i bg = _mm256_set1_epi32(base[2]);
+    const __m256i bb = _mm256_set1_epi32(base[3]);
+    const __m256i da = _mm256_set1_epi32(diff[0]);
+    const __m256i dr = _mm256_set1_epi32(diff[1]);
+    const __m256i dg = _mm256_set1_epi32(diff[2]);
+    const __m256i db = _mm256_set1_epi32(diff[3]);
+    uint32_t t = 0;
+    if (second_plane_channel >= 4) {
+        for (; t + 8 <= count; t += 8) {
+            const __m256i w = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(w0 + t));
+            const __m256i a = _mm256_srli_epi32(_mm256_add_epi32(ba, _mm256_mullo_epi32(da, w)), 14);
+            const __m256i r = _mm256_srli_epi32(_mm256_add_epi32(br, _mm256_mullo_epi32(dr, w)), 14);
+            const __m256i g = _mm256_srli_epi32(_mm256_add_epi32(bg, _mm256_mullo_epi32(dg, w)), 14);
+            const __m256i b = _mm256_srli_epi32(_mm256_add_epi32(bb, _mm256_mullo_epi32(db, w)), 14);
+            const __m256i packed = _mm256_or_si256(
+                _mm256_or_si256(r, _mm256_slli_epi32(g, 8)),
+                _mm256_or_si256(_mm256_slli_epi32(b, 16), _mm256_slli_epi32(a, 24)));
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + t), packed);
+        }
+    } else {
+        for (; t + 8 <= count; t += 8) {
+            const __m256i vw0 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(w0 + t));
+            const __m256i vw1 = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(w1 + t));
+            const __m256i wa = second_plane_channel == 0 ? vw1 : vw0;
+            const __m256i wr = second_plane_channel == 1 ? vw1 : vw0;
+            const __m256i wg = second_plane_channel == 2 ? vw1 : vw0;
+            const __m256i wb = second_plane_channel == 3 ? vw1 : vw0;
+            const __m256i a = _mm256_srli_epi32(_mm256_add_epi32(ba, _mm256_mullo_epi32(da, wa)), 14);
+            const __m256i r = _mm256_srli_epi32(_mm256_add_epi32(br, _mm256_mullo_epi32(dr, wr)), 14);
+            const __m256i g = _mm256_srli_epi32(_mm256_add_epi32(bg, _mm256_mullo_epi32(dg, wg)), 14);
+            const __m256i b = _mm256_srli_epi32(_mm256_add_epi32(bb, _mm256_mullo_epi32(db, wb)), 14);
+            const __m256i packed = _mm256_or_si256(
+                _mm256_or_si256(r, _mm256_slli_epi32(g, 8)),
+                _mm256_or_si256(_mm256_slli_epi32(b, 16), _mm256_slli_epi32(a, 24)));
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(out + t), packed);
+        }
+    }
+    _mm256_zeroupper();
+    return t;
+}
+#undef NXEMU_ASTC_TARGET
+#endif
+} // namespace
+
 class InputBitStream {
 public:
-    constexpr explicit InputBitStream(std::span<const uint8_t> data, size_t start_offset = 0)
-        : cur_byte{data.data()}, total_bits{data.size()}, next_bit{start_offset % 8} {}
+    explicit InputBitStream(std::span<const uint8_t> data)
+        : total_bits{data.size() * 8} {
+        if (data.size() <= 16) {
+            uint8_t buf[16]{};
+            std::memcpy(buf, data.data(), data.size());
+            std::memcpy(&lo, buf, 8);
+            std::memcpy(&hi, buf + 8, 8);
+        } else {
+            overflow_data = data;
+        }
+    }
 
-    constexpr size_t GetBitsRead() const {
+    size_t GetBitsRead() const noexcept {
         return bits_read;
     }
 
-    constexpr bool ReadBit() {
-        if (bits_read >= total_bits * 8) {
-            return 0;
-        }
-        const bool bit = ((*cur_byte >> next_bit) & 1) != 0;
-        ++next_bit;
-        while (next_bit >= 8) {
-            next_bit -= 8;
-            ++cur_byte;
-        }
-        ++bits_read;
-        return bit;
+    bool ReadBit() noexcept {
+        return ReadBits<1>() != 0;
     }
 
-    constexpr uint32_t ReadBits(std::size_t nBits) {
-        uint32_t ret = 0;
-        for (std::size_t i = 0; i < nBits; ++i) {
-            ret |= (ReadBit() & 1) << i;
+    uint32_t ReadBits(std::size_t nBits) noexcept {
+        if (nBits == 0 || bits_read >= total_bits) {
+            return 0;
         }
+        const size_t avail = total_bits - bits_read;
+        const size_t take = nBits < avail ? nBits : avail;
+        uint32_t ret = 0;
+        if (overflow_data.empty()) {
+            const size_t p = bit_pos;
+            uint64_t word;
+            if (p < 64) {
+                word = (lo >> p) | (p ? (hi << (64 - p)) : 0ULL);
+            } else {
+                word = hi >> (p - 64);
+            }
+            const uint64_t mask = take >= 64 ? ~0ULL : ((uint64_t{1} << take) - 1);
+            ret = static_cast<uint32_t>(word & mask);
+        } else {
+            for (std::size_t i = 0; i < take; ++i) {
+                const size_t p = bit_pos + i;
+                ret |= static_cast<uint32_t>((overflow_data[p >> 3] >> (p & 7)) & 1u) << i;
+            }
+        }
+        bit_pos += take;
+        bits_read += take;
         return ret;
     }
 
     template <std::size_t nBits>
-    constexpr uint32_t ReadBits() {
-        uint32_t ret = 0;
-        for (std::size_t i = 0; i < nBits; ++i) {
-            ret |= (ReadBit() & 1) << i;
-        }
-        return ret;
+    uint32_t ReadBits() noexcept {
+        return ReadBits(nBits);
     }
 
 private:
-    const uint8_t* cur_byte;
+    uint64_t lo = 0;
+    uint64_t hi = 0;
+    std::span<const uint8_t> overflow_data{};
     size_t total_bits = 0;
-    size_t next_bit = 0;
+    size_t bit_pos = 0;
     size_t bits_read = 0;
 };
 
@@ -871,7 +1012,7 @@ static void DecodeColorValues(uint32_t* out, std::span<uint8_t> data, const uint
     // We now have enough to decode our integer sequence.
     IntegerEncodedVector decodedColorValues;
 
-    InputBitStream colorStream(data, 0);
+    InputBitStream colorStream(data);
     DecodeIntegerSequence(decodedColorValues, colorStream, range, nValues);
 
     // Once we have the decoded values, we need to dequantize them to the 0-255 range
@@ -1625,11 +1766,33 @@ static void DecompressBlock(std::span<const uint8_t, 16> inBuf, const uint32_t b
         ComputeEndpoints(endpoints[i][0], endpoints[i][1], colorValuesPtr, colorEndpointMode[i]);
     }
 
-    // Read the texel weight data..
+    // Read and bit-reverse the 128-bit texel weight data
     std::array<uint8_t, 16> texelWeightData;
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    {
+        uint8x16_t v = vld1q_u8(inBuf.data());
+        v = vrbitq_u8(v);
+        v = vrev64q_u8(v);
+        v = vextq_u8(v, v, 8);
+        vst1q_u8(texelWeightData.data(), v);
+    }
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+    static const bool has_ssse3 = Common::X64Simd::DetectFeatures().ssse3;
+    if (has_ssse3) {
+        Reverse128BitsSsse3(inBuf.data(), texelWeightData.data());
+    } else {
+        std::ranges::copy(inBuf, texelWeightData.begin());
+        for (uint32_t i = 0; i < 8; i++) {
+#define REVERSE_BYTE(b) (((b)*0x80200802ULL) & 0x0884422110ULL) * 0x0101010101ULL >> 32
+            uint8_t a = static_cast<uint8_t>(REVERSE_BYTE(texelWeightData[i]));
+            uint8_t b = static_cast<uint8_t>(REVERSE_BYTE(texelWeightData[15 - i]));
+#undef REVERSE_BYTE
+            texelWeightData[i] = b;
+            texelWeightData[15 - i] = a;
+        }
+    }
+#else
     std::ranges::copy(inBuf, texelWeightData.begin());
-
-    // Reverse everything
     for (uint32_t i = 0; i < 8; i++) {
 // Taken from http://graphics.stanford.edu/~seander/bithacks.html#ReverseByteWith64Bits
 #define REVERSE_BYTE(b) (((b)*0x80200802ULL) & 0x0884422110ULL) * 0x0101010101ULL >> 32
@@ -1640,6 +1803,7 @@ static void DecompressBlock(std::span<const uint8_t, 16> inBuf, const uint32_t b
         texelWeightData[i] = b;
         texelWeightData[15 - i] = a;
     }
+#endif
 
     // Make sure that higher non-texel bits are set to zero
     const uint32_t clearByteStart = (weightParams.GetPackedBitSize() >> 3) + 1;
@@ -1663,37 +1827,110 @@ static void DecompressBlock(std::span<const uint8_t, 16> inBuf, const uint32_t b
 
     // Now that we have endpoints and weights, we can interpolate and generate
     // the proper decoding. Endpoints widen to 16 bits (sRGB: the low byte is 0x80) once per
-    // partition, and each texel is the top 8 bits of the interpolation (ASTC spec C.2.19).
-    uint32_t wide[4][2][4];
+    // partition, and each texel is the top 8 bits of the interpolation (ASTC spec C.2.19):
+    //   ((wide0 * (64 - w) + wide1 * w + 32) / 64) >> 8 == ((wide0 * 64 + 32) + (wide1 - wide0) * w) >> 14
+    int32_t base[4][4];
+    int32_t diff[4][4];
     for (uint32_t part = 0; part < nPartitions; part++) {
-        for (uint32_t e = 0; e < 2; e++) {
-            for (uint32_t c = 0; c < 4; c++) {
-                const uint32_t value = static_cast<uint32_t>(endpoints[part][e].Component(c));
-                wide[part][e][c] = is_srgb ? ((value << 8) | 0x80) : ReplicateByteTo16(value);
-            }
+        for (uint32_t c = 0; c < 4; c++) {
+            const uint32_t v0 = static_cast<uint32_t>(endpoints[part][0].Component(c));
+            const uint32_t v1 = static_cast<uint32_t>(endpoints[part][1].Component(c));
+            const uint32_t w0 = is_srgb ? ((v0 << 8) | 0x80) : ReplicateByteTo16(v0);
+            const uint32_t w1 = is_srgb ? ((v1 << 8) | 0x80) : ReplicateByteTo16(v1);
+            base[part][c] = static_cast<int32_t>(w0 * 64U + 32U);
+            diff[part][c] = static_cast<int32_t>(w1) - static_cast<int32_t>(w0);
         }
     }
     // Pixel::Pack puts the components A, R, G, B at these bits
     static constexpr uint32_t component_shift[4] = {24, 0, 8, 16};
     // The channel that takes the second plane's weight, none (4) for a single plane
     const uint32_t second_plane_channel = weightParams.m_bDualPlane ? ((planeIdx + 1) & 3) : 4;
-    const bool small_block = (blockHeight * blockWidth) < 32;
+    const uint32_t total_texels = blockHeight * blockWidth;
+
+    if (nPartitions == 1) {
+        uint32_t t = 0;
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+        const int32x4_t ba = vdupq_n_s32(base[0][0]);
+        const int32x4_t br = vdupq_n_s32(base[0][1]);
+        const int32x4_t bg = vdupq_n_s32(base[0][2]);
+        const int32x4_t bb = vdupq_n_s32(base[0][3]);
+        const int32x4_t da = vdupq_n_s32(diff[0][0]);
+        const int32x4_t dr = vdupq_n_s32(diff[0][1]);
+        const int32x4_t dg = vdupq_n_s32(diff[0][2]);
+        const int32x4_t db = vdupq_n_s32(diff[0][3]);
+        if (second_plane_channel >= 4) {
+            for (; t + 4 <= total_texels; t += 4) {
+                const int32x4_t w = vreinterpretq_s32_u32(vld1q_u32(weights[0] + t));
+                const uint32x4_t a = vshrq_n_u32(vreinterpretq_u32_s32(vmlaq_s32(ba, da, w)), 14);
+                const uint32x4_t r = vshrq_n_u32(vreinterpretq_u32_s32(vmlaq_s32(br, dr, w)), 14);
+                const uint32x4_t g = vshrq_n_u32(vreinterpretq_u32_s32(vmlaq_s32(bg, dg, w)), 14);
+                const uint32x4_t b = vshrq_n_u32(vreinterpretq_u32_s32(vmlaq_s32(bb, db, w)), 14);
+                const uint32x4_t packed = vorrq_u32(
+                    vorrq_u32(r, vshlq_n_u32(g, 8)),
+                    vorrq_u32(vshlq_n_u32(b, 16), vshlq_n_u32(a, 24)));
+                vst1q_u32(outBuf.data() + t, packed);
+            }
+        } else {
+            for (; t + 4 <= total_texels; t += 4) {
+                const int32x4_t vw0 = vreinterpretq_s32_u32(vld1q_u32(weights[0] + t));
+                const int32x4_t vw1 = vreinterpretq_s32_u32(vld1q_u32(weights[1] + t));
+                const int32x4_t wa = second_plane_channel == 0 ? vw1 : vw0;
+                const int32x4_t wr = second_plane_channel == 1 ? vw1 : vw0;
+                const int32x4_t wg = second_plane_channel == 2 ? vw1 : vw0;
+                const int32x4_t wb = second_plane_channel == 3 ? vw1 : vw0;
+                const uint32x4_t a = vshrq_n_u32(vreinterpretq_u32_s32(vmlaq_s32(ba, da, wa)), 14);
+                const uint32x4_t r = vshrq_n_u32(vreinterpretq_u32_s32(vmlaq_s32(br, dr, wr)), 14);
+                const uint32x4_t g = vshrq_n_u32(vreinterpretq_u32_s32(vmlaq_s32(bg, dg, wg)), 14);
+                const uint32x4_t b = vshrq_n_u32(vreinterpretq_u32_s32(vmlaq_s32(bb, db, wb)), 14);
+                const uint32x4_t packed = vorrq_u32(
+                    vorrq_u32(r, vshlq_n_u32(g, 8)),
+                    vorrq_u32(vshlq_n_u32(b, 16), vshlq_n_u32(a, 24)));
+                vst1q_u32(outBuf.data() + t, packed);
+            }
+        }
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+        static const Common::X64Simd::Features features = Common::X64Simd::DetectFeatures();
+        if (features.avx2 && total_texels >= 8) {
+            t = InterpolateSinglePartAvx2(base[0], diff[0], weights[0], weights[1],
+                                          second_plane_channel, total_texels, outBuf.data());
+        }
+        if (features.sse41 && t + 4 <= total_texels) {
+            t += InterpolateSinglePartSse41(base[0], diff[0], weights[0] + t, weights[1] + t,
+                                            second_plane_channel, total_texels - t,
+                                            outBuf.data() + t);
+        }
+#endif
+        for (; t < total_texels; ++t) {
+            const int32_t w0 = static_cast<int32_t>(weights[0][t]);
+            const int32_t w1 =
+                second_plane_channel < 4 ? static_cast<int32_t>(weights[1][t]) : w0;
+            const uint32_t a =
+                static_cast<uint32_t>(base[0][0] + diff[0][0] * (second_plane_channel == 0 ? w1 : w0)) >> 14;
+            const uint32_t r =
+                static_cast<uint32_t>(base[0][1] + diff[0][1] * (second_plane_channel == 1 ? w1 : w0)) >> 14;
+            const uint32_t g =
+                static_cast<uint32_t>(base[0][2] + diff[0][2] * (second_plane_channel == 2 ? w1 : w0)) >> 14;
+            const uint32_t b =
+                static_cast<uint32_t>(base[0][3] + diff[0][3] * (second_plane_channel == 3 ? w1 : w0)) >> 14;
+            outBuf[t] = r | (g << 8) | (b << 16) | (a << 24);
+        }
+        return;
+    }
+
+    const bool small_block = total_texels < 32;
     for (uint32_t j = 0; j < blockHeight; j++) {
         for (uint32_t i = 0; i < blockWidth; i++) {
             const uint32_t partition =
-                nPartitions == 1
-                    ? 0
-                    : Select2DPartition(partitionIndex, i, j, nPartitions, small_block);
+                Select2DPartition(partitionIndex, i, j, nPartitions, small_block);
             assert(partition < nPartitions);
 
             const uint32_t texel = j * blockWidth + i;
             uint32_t packed = 0;
             for (uint32_t c = 0; c < 4; c++) {
-                const uint32_t weight = weights[c == second_plane_channel ? 1 : 0][texel];
-                const uint32_t C =
-                    (wide[partition][0][c] * (64 - weight) + wide[partition][1][c] * weight + 32) /
-                    64;
-                packed |= (C >> 8) << component_shift[c];
+                const int32_t weight =
+                    static_cast<int32_t>(weights[c == second_plane_channel ? 1 : 0][texel]);
+                const uint32_t C = static_cast<uint32_t>(base[partition][c] + diff[partition][c] * weight);
+                packed |= (C >> 14) << component_shift[c];
             }
             outBuf[texel] = packed;
         }

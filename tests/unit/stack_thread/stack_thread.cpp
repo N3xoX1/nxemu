@@ -8,7 +8,7 @@
 #include <utility>
 
 #include "common/stack_thread.h"
-#include "yuzu_common/thread_worker.h"
+#include "common/thread_worker.h"
 
 namespace
 {

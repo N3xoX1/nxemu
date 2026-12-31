@@ -12,18 +12,18 @@
 #include <utility>
 #include <vector>
 
+#include "common/uuid.h"
+#include "core/file_sys/save_file.h"
 #include "core/file_sys/savedata_factory.h"
 #include "core/file_sys/vfs/backing_read_traffic.h"
 #include "core/file_sys/vfs/vfs.h"
 #include "module_common/log.h"
-#include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs_util.h"
 
 namespace FileSys
 {
 
 namespace fs = std::filesystem;
-using Common::FS::IOFile;
 
 namespace
 {
@@ -80,7 +80,9 @@ std::string_view NextName(std::string_view & path)
 // when the guest gives it.
 bool IsHostName(std::string_view name)
 {
-    if (name.empty() || name == "." || name == ".." || name.size() > 255 || name.find('\0') != std::string_view::npos)
+    // '\\' is a separator for the guest and for Windows: a zip file can have it inside a name.
+    if (name.empty() || name == "." || name == ".." || name == SaveStagingName || name.size() > 255 ||
+        name.find_first_of(std::string_view("\\\0", 2)) != std::string_view::npos)
     {
         return false;
     }
@@ -112,6 +114,23 @@ bool IsHostPath(const fs::path & path, [[maybe_unused]] bool is_directory)
 
 } // namespace
 
+bool IsSavePath(const fs::path & save, std::string_view relative, bool is_directory)
+{
+    if (!IsHostName(relative.substr(relative.rfind('/') + 1)))
+    {
+        return false;
+    }
+    try
+    {
+        return IsHostPath(save / fs::path{Common::FS::ToU8String(relative)}, is_directory);
+    }
+    catch (const std::exception &)
+    {
+        // Not UTF-8.
+        return false;
+    }
+}
+
 struct SaveNode
 {
     std::string name;
@@ -142,7 +161,7 @@ struct SaveNode
     // A journal that may still be applied changes the host file.
     bool in_journal = false;
     std::map<uint64_t, Block> blocks;
-    std::unique_ptr<IOFile> reader;
+    std::unique_ptr<SaveFileReader> reader;
     uint32_t users = 0;
 };
 
@@ -391,6 +410,7 @@ VirtualDir SaveFile::GetContainingDirectory() const
 SaveTransaction::SaveTransaction(SaveStore & store, std::string path, VirtualDir host) :
     m_store(store),
     m_path(std::move(path)),
+    m_compressed(IsCompressedSave(m_path)),
     m_host_directory(std::move(host)),
     m_host(m_store.HostRoot() / fs::path{Common::FS::ToU8String(m_path)}),
     m_root(std::make_shared<SaveNode>())
@@ -426,9 +446,9 @@ void SaveTransaction::Load(const NodePtr & directory, const fs::path & host, uns
         {
             Load(node, entry.path(), depth + 1);
         }
-        else if (entry.is_regular_file() && (depth != 0 || node->name != GetSaveDataSizeFileName()))
+        else if (entry.is_regular_file() && node->name != SaveStagingName && (depth != 0 || node->name != GetSaveDataSizeFileName()))
         {
-            node->size = entry.file_size();
+            node->size = m_compressed ? SaveFileReader(entry.path(), true).Size() : entry.file_size();
         }
         else
         {
@@ -461,19 +481,7 @@ fs::path SaveTransaction::HostPath(std::string_view relative) const
 
 bool SaveTransaction::CanCreate(std::string_view relative, bool is_directory) const
 {
-    if (!IsHostName(relative.substr(relative.rfind('/') + 1)))
-    {
-        return false;
-    }
-    try
-    {
-        return IsHostPath(HostPath(relative), is_directory);
-    }
-    catch (const std::exception &)
-    {
-        // Not UTF-8.
-        return false;
-    }
+    return IsSavePath(m_host, relative, is_directory);
 }
 
 bool SaveTransaction::CanMove(const SaveNode & node, const std::string & relative) const
@@ -616,10 +624,17 @@ bool SaveTransaction::ReadHost(SaveNode & file, std::span<uint8_t> data, uint64_
     }
     if (!file.reader)
     {
-        file.reader = std::make_unique<IOFile>(HostPath(*file.base), Common::FS::FileAccessMode::Read, Common::FS::FileType::BinaryFile,
-                                               Common::FS::FileShareFlag::ShareReadWrite);
+        try
+        {
+            file.reader = std::make_unique<SaveFileReader>(HostPath(*file.base), m_compressed);
+        }
+        catch (const std::exception & error)
+        {
+            LOG_ERROR(Service_FS, "Could not read save {}: {}", m_path, error.what());
+            return false;
+        }
     }
-    const bool complete = file.reader->Seek(static_cast<int64_t>(offset)) && file.reader->ReadSpan(data) == data.size();
+    const bool complete = file.reader->Read(data, offset);
     if (complete)
     {
         backing_read_traffic.bytes[static_cast<uint32_t>(StorageReadDomain::Nand)] += data.size();
@@ -931,6 +946,7 @@ std::shared_ptr<SaveStore> SaveStore::Get(const fs::path & root)
 SaveStore::SaveStore(fs::path root, bool background) :
     m_root(std::move(root)),
     m_journals(m_root / "nxemu_save_journal"),
+    m_backups(m_root / "nxemu_save_backups"),
     m_background(background)
 {
 }
@@ -988,6 +1004,32 @@ std::shared_ptr<void> SaveStore::LockJournals()
     return lock;
 }
 
+// A replay and CompressSave write to a file of the same name in the save.
+class SaveStore::HostFilesLock
+{
+public:
+    explicit HostFilesLock(SaveStore & store) :
+        m_store(store)
+    {
+        std::scoped_lock lock(m_store.m_mutex);
+        fs::create_directories(m_store.m_journals);
+        m_lock = m_store.LockJournals();
+    }
+
+    ~HostFilesLock()
+    {
+        std::scoped_lock lock(m_store.m_mutex);
+        m_lock.reset();
+    }
+
+    HostFilesLock(const HostFilesLock &) = delete;
+    HostFilesLock & operator=(const HostFilesLock &) = delete;
+
+private:
+    SaveStore & m_store;
+    std::shared_ptr<void> m_lock;
+};
+
 std::optional<SaveReplayResult> SaveStore::Apply()
 {
     std::optional<SaveReplayResult> result;
@@ -1006,7 +1048,9 @@ std::optional<SaveReplayResult> SaveStore::Apply()
             }
             process_lock = LockJournals();
         }
-        result = ReplaySaveJournals(m_journals, m_root);
+        result = ReplaySaveJournals(m_journals, m_root, [this](const std::string & save, const fs::path & staging, const fs::path & target) {
+            ReplaceHostFile(save, staging, target);
+        });
     }
     catch (const std::exception & error)
     {
@@ -1178,6 +1222,218 @@ bool SaveStore::Commit(std::span<const std::shared_ptr<SaveTransaction>> saves)
     {
         m_wake.notify_one();
     }
+    return true;
+}
+
+fs::path SaveStore::HostPath(std::string_view path) const
+{
+    return m_root / fs::path{Common::FS::ToU8String(path)};
+}
+
+fs::path SaveStore::BackupDirectory(std::string_view path) const
+{
+    return m_backups / fs::path{Common::FS::ToU8String(path)};
+}
+
+void SaveStore::ReplaceHostFile(const std::string & save, const fs::path & staging, const fs::path & target)
+{
+    std::shared_ptr<SaveTransaction> transaction;
+    {
+        std::scoped_lock lock(m_mutex);
+        const std::map<std::string, std::weak_ptr<SaveTransaction>, std::less<>>::iterator open = m_open.find(save);
+        transaction = open == m_open.end() ? nullptr : open->second.lock();
+    }
+    if (!transaction)
+    {
+        fs::rename(staging, target);
+        return;
+    }
+    // The guest reads the same bytes from the old file and the new: those that changed are in memory.
+    std::scoped_lock save_lock(transaction->m_mutex);
+    transaction->CloseReaders(*transaction->m_root);
+    fs::rename(staging, target);
+}
+
+bool SaveStore::IsOpen(std::string_view path)
+{
+    std::scoped_lock lock(m_mutex);
+    const std::map<std::string, std::weak_ptr<SaveTransaction>, std::less<>>::iterator open = m_open.find(path);
+    return open != m_open.end() && !open->second.expired();
+}
+
+void SaveStore::Prepare(std::string_view path)
+{
+    if (!IsCompressedSave(path))
+    {
+        return;
+    }
+    std::scoped_lock apply_lock(m_apply_mutex);
+    try
+    {
+        const HostFilesLock host_files_lock(*this);
+        const std::optional<SaveReplayResult> result = Apply();
+        if (!result || result->blocked.contains(path) || IsOpen(path))
+        {
+            return;
+        }
+        // In this order: a file is only touched once there is a copy that every emulator can read.
+        BackUpSave(HostPath(path), BackupDirectory(path));
+        CompressSave(HostPath(path));
+    }
+    catch (const std::exception & error)
+    {
+        LOG_ERROR(Service_FS, "Could not copy or compress save {}: {}", path, error.what());
+    }
+}
+
+std::vector<SaveBackup> SaveStore::Backups(std::string_view path) const
+{
+    std::vector<SaveBackup> backups = ListSaveBackups(BackupDirectory(path));
+    for (SaveBackup & backup : backups)
+    {
+        backup.save = path;
+    }
+    return backups;
+}
+
+std::vector<SaveBackup> SaveStore::GameBackups(uint64_t program_id, const uint8_t * user) const
+{
+    // The paths that SaveDataFactory::GetFullPath makes.
+    const std::string title = fmt::format("{:016X}", program_id);
+    const std::string new_title = fmt::format("{:016X}/0", program_id & ~uint64_t{0xFF});
+    const std::string users = fmt::format("user/save/{:016X}", 0);
+    const std::string new_users = "user/save/account";
+    const std::string shared = fmt::format("{:032X}", 0);
+    std::set<std::string> saves{Join("user/save/device", new_title), Join(Join(users, shared), title)};
+    if (user != nullptr)
+    {
+        Common::UUID uuid;
+        std::copy_n(user, uuid.uuid.size(), uuid.uuid.begin());
+        std::array<uint64_t, 2> id{};
+        std::memcpy(id.data(), user, sizeof(id));
+        saves.insert(Join(Join(new_users, uuid.RawString()), new_title));
+        saves.insert(Join(Join(users, fmt::format("{:016X}{:016X}", id[1], id[0])), title));
+    }
+    else
+    {
+        for (const auto & [directory, game] : {std::pair{new_users, new_title}, std::pair{users, title}})
+        {
+            std::error_code error;
+            for (fs::directory_iterator it(BackupDirectory(directory), error), end; !error && it != end; it.increment(error))
+            {
+                saves.insert(Join(Join(directory, Common::FS::PathToUTF8String(it->path().filename())), game));
+            }
+        }
+    }
+    std::vector<SaveBackup> backups;
+    for (const std::string & save : saves)
+    {
+        std::vector<SaveBackup> copies = Backups(save);
+        std::move(copies.begin(), copies.end(), std::back_inserter(backups));
+    }
+    std::stable_sort(backups.begin(), backups.end(), [](const SaveBackup & a, const SaveBackup & b) { return a.time > b.time; });
+    return backups;
+}
+
+bool SaveStore::Export(std::string_view path, const fs::path & zip)
+{
+    std::scoped_lock apply_lock(m_apply_mutex);
+    try
+    {
+        const HostFilesLock host_files_lock(*this);
+        const std::optional<SaveReplayResult> result = Apply();
+        if (!IsCompressedSave(path) || !result || result->blocked.contains(path))
+        {
+            return false;
+        }
+        WriteSaveZip(HostPath(path), zip);
+        return true;
+    }
+    catch (const std::exception & error)
+    {
+        LOG_ERROR(Service_FS, "Could not export save {}: {}", path, error.what());
+        return false;
+    }
+}
+
+bool SaveStore::Restore(std::string_view path, std::string_view backup)
+{
+    std::scoped_lock apply_lock(m_apply_mutex);
+    const fs::path save = HostPath(path);
+    try
+    {
+        const HostFilesLock host_files_lock(*this);
+        const std::optional<SaveReplayResult> result = Apply();
+        if (!IsCompressedSave(path) || !result || result->blocked.contains(path) || IsOpen(path))
+        {
+            return false;
+        }
+        // Read before the copy of the save as it is now: that one may take the place of the oldest.
+        SaveZipReader zip(BackupDirectory(path) / fs::path{Common::FS::ToU8String(backup)});
+        fs::create_directories(save);
+        try
+        {
+            BackUpSave(save, BackupDirectory(path));
+        }
+        catch (const DamagedSaveFile & error)
+        {
+            // This may be why it is restored. After an error of the disk it stays: it may well be whole.
+            LOG_WARNING(Service_FS, "The files of save {} are put aside as they are: {}", path, error.what());
+            SetAsideSave(save, BackupDirectory(path));
+        }
+
+        std::scoped_lock lock(m_mutex);
+        fs::create_directories(m_journals);
+        const std::shared_ptr<void> process_lock = LockJournals();
+        SaveJournalWriter journal(m_journals);
+        journal.AddSave(path);
+        for (const fs::directory_entry & entry : fs::directory_iterator(save))
+        {
+            const std::string name = Common::FS::PathToUTF8String(entry.path().filename());
+            if (entry.is_directory())
+            {
+                journal.EraseDirectory(Join(path, name));
+            }
+            else if (name != GetSaveDataSizeFileName())
+            {
+                journal.EraseFile(Join(path, name));
+            }
+        }
+        zip.Read(
+            [&](const std::string & relative, bool is_directory, uint64_t size) {
+                for (size_t end = relative.find('/'); end != std::string::npos; end = relative.find('/', end + 1))
+                {
+                    if (!IsSavePath(save, std::string_view(relative).substr(0, end), true))
+                    {
+                        throw std::runtime_error("Name not possible here: " + relative);
+                    }
+                }
+                if (!IsSavePath(save, relative, is_directory))
+                {
+                    throw std::runtime_error("Name not possible here: " + relative);
+                }
+                const std::string target = Join(path, relative);
+                if (is_directory)
+                {
+                    journal.MakeDirectory(target);
+                    return;
+                }
+                if (const size_t slash = relative.rfind('/'); slash != std::string::npos)
+                {
+                    journal.MakeDirectory(Join(path, relative.substr(0, slash)));
+                }
+                journal.WriteFile(target, 0, size);
+            },
+            [&](uint64_t offset, std::span<const uint8_t> data) { journal.WriteData(offset, data); });
+        journal.Finish();
+    }
+    catch (const std::exception & error)
+    {
+        LOG_ERROR(Service_FS, "Could not restore save {}: {}", path, error.what());
+        return false;
+    }
+    // From here on it is restored, now or at the next start.
+    Apply();
     return true;
 }
 
