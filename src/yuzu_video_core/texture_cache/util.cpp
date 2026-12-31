@@ -1468,8 +1468,6 @@ void ConvertImage(std::span<const uint8_t> input, const ImageInfo & info, std::s
         ASSERT(copy.buffer_image_height == Common::AlignUp(mip_size.height, tile_size.height));
 
         const std::span<const uint8_t> input_offset = input.subspan(copy.buffer_offset);
-        copy.buffer_row_length = mip_size.width;
-        copy.buffer_image_height = mip_size.height;
         copy.buffer_offset = output_offset;
 
         const AstcRecompression recompression_setting = videoSettings.astc_recompression;
@@ -1518,9 +1516,6 @@ void ConvertImage(std::span<const uint8_t> input, const ImageInfo & info, std::s
                 (aligned_plane_dim * copy.image_extent.depth * copy.image_subresource.num_layers) /
                 bpp_div;
             output_offset += static_cast<uint32_t>(copy.buffer_size);
-            // A copy of blocks takes whole ones
-            copy.buffer_row_length = Common::AlignUp(mip_size.width, 4);
-            copy.buffer_image_height = Common::AlignUp(mip_size.height, 4);
         }
         else if (IsPixelFormatExpanded(info.format))
         {
@@ -1537,6 +1532,12 @@ void ConvertImage(std::span<const uint8_t> input, const ImageInfo & info, std::s
                              copy.image_subresource.num_layers *
                              ConvertedBytesPerBlock(info.format);
         }
+
+        // The decoders above need those of the input. A copy of blocks takes whole ones.
+        const uint32_t output_alignment =
+            astc && recompression_setting != AstcRecompression::Uncompressed ? 4 : 1;
+        copy.buffer_row_length = Common::AlignUp(mip_size.width, output_alignment);
+        copy.buffer_image_height = Common::AlignUp(mip_size.height, output_alignment);
     }
 }
 

@@ -224,7 +224,10 @@ constexpr uint64_t MAX_ASTC_SCRATCH_SIZE = 256ULL << 20;
            info.type == ImageType::e2D && info.size.depth == 1 && info.num_samples == 1 &&
            videoSettings.accelerate_astc == AstcDecodeMode::Gpu &&
            videoSettings.astc_recompression != AstcRecompression::Uncompressed &&
-           AstcScratchSize(info) <= MAX_ASTC_SCRATCH_SIZE;
+           AstcScratchSize(info) <= MAX_ASTC_SCRATCH_SIZE &&
+           // The shaders see all the guest blocks and all the compressed ones as one buffer each
+           VideoCommon::CalculateGuestSizeInBytes(info) <= device.GetMaxStorageBufferRange() &&
+           VideoCommon::CalculateConvertedSizeBytes(info) <= device.GetMaxStorageBufferRange();
 }
 
 [[nodiscard]] vk::Image MakeImage(TextureCacheRuntime& runtime, const ImageInfo& info,
@@ -3402,8 +3405,8 @@ TextureCacheRuntime::AstcScratch* TextureCacheRuntime::AcquireAstcScratch(const 
         ReleaseAstcScratches();
         if (!astc_scratches.empty() && is_over_limit()) {
             // The textures recorded so far use the rest. The GPU decodes them all sooner than the
-            // CPU would compress the next one
-            scheduler.Finish();
+            // CPU would compress the next one. The draw being prepared keeps its staging buffers.
+            staging_pool.FinishMidDraw();
             ReleaseAstcScratches();
         }
     }
@@ -3447,7 +3450,22 @@ TextureCacheRuntime::AstcScratch* TextureCacheRuntime::AcquireAstcScratch(const 
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
             created.counted_bytes);
     }
-    if (!created.image || !created.blocks) {
+    bool is_created = created.image && created.blocks;
+    if (is_created) {
+        try {
+            for (uint32_t level = 0; level < levels; ++level) {
+                created.views.push_back(
+                    MakeStorageView(device.GetLogical(), level, *created.image, DECODE_FORMAT));
+            }
+        } catch (const vk::Exception& exception) {
+            if (exception.GetResult() != VK_ERROR_OUT_OF_HOST_MEMORY &&
+                exception.GetResult() != VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+                throw;
+            }
+            is_created = false;
+        }
+    }
+    if (!is_created) {
         static uint32_t logged{};
         if (logged++ < 32) {
             LOG_WARNING(Render_Vulkan,
@@ -3455,10 +3473,6 @@ TextureCacheRuntime::AstcScratch* TextureCacheRuntime::AcquireAstcScratch(const 
                         info.size.width, info.size.height, layers);
         }
         return nullptr;
-    }
-    for (uint32_t level = 0; level < levels; ++level) {
-        created.views.push_back(
-            MakeStorageView(device.GetLogical(), level, *created.image, DECODE_FORMAT));
     }
     AstcScratch& result = astc_scratches.emplace_back(std::move(created));
     CountAstcScratches();
