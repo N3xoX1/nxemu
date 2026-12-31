@@ -17,7 +17,6 @@
 #include "common/polyfill_ranges.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/logging/log.h"
-#include "yuzu_video_core/switch2.h"
 #include "yuzu_video_core/vulkan_common/nsight_aftermath_tracker.h"
 #include "yuzu_video_core/vulkan_common/vma.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
@@ -1416,10 +1415,11 @@ void Device::RemoveUnsuitableExtensions()
 
     // VK_EXT_mesh_shader: Switch 2 games draw some geometry with task and mesh programs. Only the
     // two stages are used; the multiview, shading rate and query features need other features.
+    // Not limited to Switch 2: the interface creates this device before a title is known.
     features.mesh_shader.multiviewMeshShader = VK_FALSE;
     features.mesh_shader.primitiveFragmentShadingRateMeshShader = VK_FALSE;
     features.mesh_shader.meshShaderQueries = VK_FALSE;
-    extensions.mesh_shader = Tegra::IsSwitch2Gpu() && features.mesh_shader.taskShader && features.mesh_shader.meshShader;
+    extensions.mesh_shader = features.mesh_shader.taskShader && features.mesh_shader.meshShader;
     RemoveExtensionFeatureIfUnsuitable(extensions.mesh_shader, features.mesh_shader, VK_EXT_MESH_SHADER_EXTENSION_NAME);
 
     // VK_EXT_provoking_vertex
@@ -1430,8 +1430,9 @@ void Device::RemoveUnsuitableExtensions()
     extensions.shader_atomic_int64 = features.shader_atomic_int64.shaderBufferInt64Atomics && features.shader_atomic_int64.shaderSharedInt64Atomics;
     RemoveExtensionFeatureIfUnsuitable(extensions.shader_atomic_int64, features.shader_atomic_int64, VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME);
 
-    // VK_EXT_shader_atomic_float: Switch 2 programs add floats in storage buffers
-    const bool float_atomic_add = Tegra::IsSwitch2Gpu() && features.shader_atomic_float.shaderBufferFloat32AtomicAdd;
+    // VK_EXT_shader_atomic_float: Switch 2 programs add floats in storage buffers. Not limited to
+    // Switch 2 either, for the same reason as the mesh programs above.
+    const bool float_atomic_add = features.shader_atomic_float.shaderBufferFloat32AtomicAdd;
     features.shader_atomic_float = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_FLOAT_FEATURES_EXT,
         .pNext = features.shader_atomic_float.pNext,

@@ -891,6 +891,9 @@ GraphicsPipeline::GraphicsPipeline(
         VideoCommon::ShaderProfile::Runtime::Span runtime_timer(runtime_event,VideoCommon::ShaderProfile::Runtime::Work::Native);
         bool success{};
         try {
+            if (is_mesh && !device.IsExtMeshShaderSupported()) {
+                throw std::runtime_error("task and mesh programs need VK_EXT_mesh_shader");
+            }
             DescriptorLayoutBuilder builder{MakeBuilder(
                 device, *build_stage_infos, static_cast<uint32_t>(NumAttachments(key.state)),
                 descriptor_set_index != 0)};
