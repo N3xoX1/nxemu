@@ -7,6 +7,7 @@
 #include "nxemu-video/video_settings.h"
 #include "common/bit_util.h"
 #include "yuzu_video_core/address_types.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include "common/scope_exit.h"
@@ -823,12 +824,54 @@ void Maxwell3D::CallMacroMethod(uint32_t method, const std::vector<uint32_t> & p
     }
 }
 
+namespace
+{
+// A macro of NVIDIA's driver that predicates rendering on two 64-bit reports 16 bytes apart. With
+// the parameters (invert, address high, address low) it loads the 6 words at the address through
+// the FIFO (0x154/0x155 address, 0x158 = 6) and writes render_enable.mode (0x556):
+//   invert ^ ((word0 ^ word4) | (word1 ^ word5) != 0)
+// That is what render_enable does itself in its IfNotEqual mode, or IfEqual when inverted.
+constexpr std::array<uint32_t, 27> REPORT_COMPARE_MACRO{
+    0x00940003, 0x18c00455, 0x31c10300, 0x8a600003, 0x18c01856, 0x318c0300, 0x00000007,
+    0x18c00400, 0x359c1f00, 0x00000003, 0x1d000000, 0x31c08300, 0x00000003, 0x18c00000,
+    0x3bcc0300, 0x00000003, 0xa003c000, 0x3810bf00, 0x00000003, 0x18c00000, 0x0010bb00,
+    0x0018155b, 0x18c00000, 0x72213c29, 0x00200003, 0x18c00000, 0x302c0300,
+};
+} // namespace
+
+// The report compare macro reads memory the GPU writes. Running it on the CPU waits for the GPU
+// each time, the console's macro unit reads it in command order. render_enable compares the same
+// words where the GPU (host conditional rendering) or a non-blocking check can evaluate them.
+bool Maxwell3D::ExecuteReportCompareMacro(std::span<const uint32_t> code, const std::vector<uint32_t> & parameters)
+{
+    if (parameters.size() != 3 || parameters[0] > 1 || code.size() < REPORT_COMPARE_MACRO.size() ||
+        !std::equal(REPORT_COMPARE_MACRO.begin(), REPORT_COMPARE_MACRO.end(), code.begin()))
+    {
+        return false;
+    }
+    constexpr uint32_t MME_MEM_ADDRESS_A = 0x154;
+    constexpr uint32_t MME_MEM_ADDRESS_B = 0x155;
+    // The macro's own register writes, except the FIFO read
+    CallMethod(MME_MEM_ADDRESS_A, parameters[1], true);
+    CallMethod(MME_MEM_ADDRESS_B, parameters[2], true);
+    CallMethod(MAXWELL3D_REG_INDEX(render_enable.address_high), parameters[1], true);
+    CallMethod(MAXWELL3D_REG_INDEX(render_enable.address_low), parameters[2], true);
+    const Regs::RenderEnable::Mode mode =
+        parameters[0] != 0 ? Regs::RenderEnable::Mode::IfEqual : Regs::RenderEnable::Mode::IfNotEqual;
+    CallMethod(MAXWELL3D_REG_INDEX(render_enable.mode), static_cast<uint32_t>(mode), true);
+    return true;
+}
+
 void Maxwell3D::ExecuteTuringMacro(uint32_t entry, const std::vector<uint32_t> & parameters)
 {
     constexpr uint32_t MME_DMA_READ = 0x157;
     constexpr uint32_t MME_DMA_READ_FIFOED = 0x158;
     TuringMacroEngine & macros = ampere->context.graphics_macros;
     const uint32_t start = macros.StartOf(entry);
+    if (ExecuteReportCompareMacro(macros.CodeFrom(start), parameters))
+    {
+        return;
+    }
     turing_parameters = parameters;
     const TuringMacroInterpreter::Result result = macros.Execute(
         ampere->data_ram, start, turing_parameters,

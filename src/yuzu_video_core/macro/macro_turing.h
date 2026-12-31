@@ -277,6 +277,12 @@ public:
         }
     }
 
+    /// Uploaded code from instruction `start`, three words an instruction
+    [[nodiscard]] std::span<const std::uint32_t> CodeFrom(std::uint32_t start) const {
+        const std::size_t offset = std::min<std::size_t>(std::size_t{start} * 3, code.size());
+        return std::span<const std::uint32_t>(code).subspan(offset);
+    }
+
     [[nodiscard]] std::uint32_t StartOf(std::uint32_t macro) const {
         return positions[macro % positions.size()];
     }

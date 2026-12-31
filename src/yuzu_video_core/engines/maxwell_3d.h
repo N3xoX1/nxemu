@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <span>
 #include <array>
 #include <bit>
 #include <bitset>
@@ -3699,6 +3700,7 @@ private:
 
     void ExecuteTuringMacro(uint32_t entry, const std::vector<uint32_t>& parameters);
     void ReadTuringMacroMemory(uint32_t method, uint32_t count);
+    bool ExecuteReportCompareMacro(std::span<const uint32_t> code, const std::vector<uint32_t> & parameters);
 
     /// Interpreter for the macro codes uploaded to the GPU.
     std::unique_ptr<MacroEngine> macro_engine;
