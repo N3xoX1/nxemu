@@ -25,6 +25,9 @@ std::filesystem::path TakeNewCrashDump(const std::filesystem::path& directory);
 /// are not prepared or it could not be written. Only the first call writes one: the others wait for
 /// it and return the same.
 const wchar_t* WriteCrashDump(_EXCEPTION_POINTERS* exception);
+
+/// Why Windows last refused to write one, 0 when it did not.
+unsigned long CrashDumpError();
 #endif
 
 } // namespace Common

@@ -5,6 +5,8 @@
 #include <utility>
 #include <vector>
 #include <cstdint>
+#include "yuzu_video_core/ir/ir_types.h"
+#include "yuzu_video_core/textures/texture.h"
 
 // NXShader stores Switch 1 guest state as the guest itself defines it, never
 // in an emulator's own layout: Maxwell 3D (class B197) register values for the
@@ -22,6 +24,23 @@ using Registers = std::vector<std::pair<uint32_t, uint32_t>>;
 std::optional<Registers> FromWords(std::span<const uint32_t> words);
 // The canonical guest words of a register set; nullopt for an invalid set.
 std::optional<std::vector<uint32_t>> ToWords(const Registers & registers);
+
+// What the registers of a recipe say about its draw.
+struct RecordedDraw
+{
+    VideoCommon::IR::TargetsBlock targets{};
+    VideoCommon::IR::RasterBlock raster{};
+    VideoCommon::IR::DepthStencilBlock depth_stencil{};
+    VideoCommon::IR::BlendBlock blend{};
+    VideoCommon::IR::VertexInputBlock vertex_input{};
+    VideoCommon::IR::VertexBuffersBlock vertex_buffers{};
+    VideoCommon::IR::Topology topology{};
+    VideoCommon::IR::DrawParameterSource parameter_source{};
+    Tegra::Texture::MsaaMode samples{}; // of the framebuffer
+    bool has_depth{};
+    bool captures_outputs{};
+};
+RecordedDraw LowerRecorded(const Registers & registers);
 
 // Texture type: TIC texture type (bits 0-3) | normalized coordinates (bit 4).
 uint32_t TextureTypeCode(uint32_t shader_texture_type);

@@ -60,7 +60,7 @@ struct Runtime {
             return nullptr;
         }
     }
-    void Bind3DEngine(Tegra::Engines::Maxwell3D*) {}
+    void BindGraphicsState(VideoCommon::IR::GraphicsState*) {}
     void Barriers(bool) {}
     template <typename SyncValuesType>
     void SyncValues(std::span<SyncValuesType>) {}

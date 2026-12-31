@@ -500,7 +500,7 @@ PixelFormat PixelFormatFromDepthFormat(Tegra::DepthFormat format);
 
 PixelFormat PixelFormatFromRenderTargetFormat(Tegra::RenderTargetFormat format);
 
-PixelFormat PixelFormatFromGPUPixelFormat(Service::android::PixelFormat format);
+PixelFormat PixelFormatFromGPUPixelFormat(VideoPixelFormat format);
 
 SurfaceType GetFormatType(PixelFormat pixel_format);
 

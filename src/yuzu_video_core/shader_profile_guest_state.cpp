@@ -5,7 +5,8 @@
 #include <memory>
 #include "common/bit_cast.h"
 #include "yuzu_shader_recompiler/shader_info.h"
-#include "yuzu_video_core/guest_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_registers.h"
+#include "yuzu_video_core/ir/maxwell_lowering.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
 
 namespace VideoCommon::ShaderProfile::GuestState
@@ -15,7 +16,7 @@ namespace
 using VideoCommon::FixedPipelineState;
 using VideoCommon::GuestPipelineState;
 using Maxwell = Tegra::Engines::Maxwell3D::Regs;
-using EngineHint = Tegra::Engines::Maxwell3D::EngineHint;
+using Source = VideoCommon::IR::DrawParameterSource;
 static_assert(sizeof(Maxwell) == RegisterCount * sizeof(uint32_t));
 
 struct ZeroedRegisters
@@ -47,7 +48,7 @@ void CoverFormattedTargets(Maxwell & regs)
 bool Write(const GuestPipelineState & state, Maxwell & regs, uint32_t & topology, uint32_t & hint)
 {
     const FixedPipelineState & s = state.complete;
-    using Fixed = FixedPipelineState;
+    namespace Fixed = VideoCommon::RegisterNumbers;
     regs.transform_feedback_enabled = s.xfb_enabled;
     regs.depth_mode = s.ndc_minus_one_to_one ? Maxwell::DepthMode::MinusOneToOne : Maxwell::DepthMode::ZeroToOne;
     regs.polygon_mode_front = Fixed::UnpackPolygonMode(s.polygon_mode);
@@ -56,7 +57,7 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, uint32_t & topology
     regs.tessellation.params.output_primitives.Assign(s.tessellation_clockwise ? Maxwell::Tessellation::OutputPrimitives::Triangles_CW
                                                                                : Maxwell::Tessellation::OutputPrimitives::Points);
     regs.patch_vertices = s.patch_control_points_minus_one + 1;
-    topology = static_cast<uint32_t>(s.topology.Value());
+    topology = s.topology.Value();
     const Tegra::Texture::MsaaMode msaa = s.msaa_mode.Value();
     if (s.tir_resolve_color)
     {
@@ -186,14 +187,13 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, uint32_t & topology
             control.varying_count = s.xfb_state.layouts[i].varying_count;
             control.stride = s.xfb_state.layouts[i].stride;
         }
-        regs.stream_out_layout = s.xfb_state.varyings;
+        std::memcpy(&regs.stream_out_layout, &s.xfb_state.varyings, sizeof(regs.stream_out_layout));
     }
     return true;
 }
 std::vector<uint32_t> Capture(const Maxwell & regs, uint32_t topology, uint32_t hint)
 {
-    return GuestPipelineState::Capture(regs, static_cast<Maxwell::PrimitiveTopology>(topology), static_cast<EngineHint>(hint))
-        .Words();
+    return VideoCommon::CaptureRegisters(regs, static_cast<VideoCommon::IR::Topology>(topology), static_cast<Source>(hint)).Words();
 }
 uint32_t TicCode(Tegra::Texture::TextureType tic, bool normalized = true)
 {
@@ -204,7 +204,7 @@ uint32_t TicCode(Tegra::Texture::TextureType tic, bool normalized = true)
 std::optional<Registers> FromWords(std::span<const uint32_t> words)
 {
     const std::optional<GuestPipelineState> state = GuestPipelineState::FromWords(words);
-    if (!state || state->complete.topology.Value() > Maxwell::PrimitiveTopology::Patches) return std::nullopt;
+    if (!state || state->complete.Topology() > VideoCommon::IR::Topology::Patches) return std::nullopt;
     const std::vector<uint32_t> canonical = state->Words();
     ZeroedRegisters zeroed;
     uint32_t topology{}, hint{};
@@ -231,7 +231,7 @@ std::optional<std::vector<uint32_t>> ToWords(const Registers & registers)
             Word(*zeroed.regs, key) = value;
         else if (key == TopologyKey && value <= static_cast<uint32_t>(Maxwell::PrimitiveTopology::Patches))
             topology = value;
-        else if (key == EngineHintKey && value <= static_cast<uint32_t>(EngineHint::OnHLEMacro))
+        else if (key == EngineHintKey && value <= static_cast<uint32_t>(Source::Host))
             hint = value;
         else
             return std::nullopt;
@@ -302,5 +302,32 @@ std::optional<uint32_t> PixelFormat(uint32_t code)
                                         component(13), component(16), (code >> 19) & 1);
     if (!format) return std::nullopt;
     return static_cast<uint32_t>(*format);
+}
+
+RecordedDraw LowerRecorded(const Registers & registers)
+{
+    ZeroedRegisters zeroed;
+    RecordedDraw draw;
+    for (const auto & [key, value] : registers)
+    {
+        if (key < RegisterCount)
+            Word(*zeroed.regs, key) = value;
+        else if (key == TopologyKey)
+            draw.topology = static_cast<VideoCommon::IR::Topology>(value);
+        else if (key == EngineHintKey)
+            draw.parameter_source = static_cast<Source>(value);
+    }
+    const Maxwell & regs = *zeroed.regs;
+    VideoCommon::IR::Lower(regs, draw.targets);
+    VideoCommon::IR::Lower(regs, draw.raster);
+    VideoCommon::IR::Lower(regs, draw.depth_stencil);
+    VideoCommon::IR::Lower(regs, draw.blend);
+    VideoCommon::IR::Lower(regs, draw.vertex_input);
+    VideoCommon::IR::Lower(regs, draw.vertex_buffers);
+    draw.samples = regs.tir_mode == Maxwell::TIRMode::RasterNTargetM ? static_cast<Tegra::Texture::MsaaMode>(regs.anti_alias_raster)
+                                                                     : regs.anti_alias_samples_mode;
+    draw.has_depth = regs.zeta_enable != 0;
+    draw.captures_outputs = regs.transform_feedback_enabled != 0;
+    return draw;
 }
 } // namespace VideoCommon::ShaderProfile::GuestState

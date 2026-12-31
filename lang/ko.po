@@ -4899,3 +4899,45 @@ msgstr ""
 "보고서는 이 컴퓨터에만 보관됩니다. 로그와 함께 보내면 문제 해결에 도움이 되지만 사용자 이름과 같은 개인 정보가 포함될 수 있습니다.\n"
 "\n"
 "폴더를 여시겠습니까?"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr "사본 복원"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
+msgstr "%1의 저장 데이터를 %2의 사본으로 바꿀까요?\n\n되돌릴 수 있도록 현재 저장 데이터를 먼저 복사합니다."
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
+msgstr "사본을 복원할 수 없습니다. 저장 데이터는 변경되지 않았습니다."
+
+msgid "Ctrl + Shift + G · GPU capture"
+msgstr "Ctrl + Shift + G · GPU 캡처"
+
+msgid "GPU · Restart NXEmu for a new capture"
+msgstr "GPU · 새로 캡처하려면 NXEmu를 다시 시작하세요"
+
+msgid "GPU · Resume the game before capturing"
+msgstr "GPU · 캡처하기 전에 게임을 재개하세요"
+
+msgid "GPU · Capture unavailable"
+msgstr "GPU · 캡처를 사용할 수 없음"
+
+msgid "GPU · Cannot start capture"
+msgstr "GPU · 캡처를 시작할 수 없음"
+
+msgid "GPU · Recording… Keep playing"
+msgstr "GPU · 기록 중… 계속 플레이하세요"
+
+msgid "GPU · Capture interrupted, check the log"
+msgstr "GPU · 캡처가 중단되었습니다. 로그를 확인하세요"
+
+msgid "GPU · Saved frames in NxEmu Captures GPU (%1)"
+msgstr "GPU · NxEmu Captures GPU에 프레임을 저장했습니다 (%1)"
+
+msgid "Cannot create the GPU capture directory in your home folder."
+msgstr "홈 폴더에 GPU 캡처 폴더를 만들 수 없습니다."

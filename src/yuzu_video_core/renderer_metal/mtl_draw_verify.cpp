@@ -8,20 +8,22 @@
 #include <cstring>
 
 #include "yuzu_shader_recompiler/runtime_info.h"
+#include "yuzu_video_core/guest_pipeline_registers.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
 #include "yuzu_video_core/renderer_metal/mtl_draw_verify.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
-#include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
+#include "yuzu_video_core/renderer_vulkan/ir_to_vk.h"
 #include "yuzu_video_core/surface.h"
 
 namespace Metal {
 namespace {
 
 using Maxwell = FromRegisters::Maxwell;
-namespace MaxwellToVK = Vulkan::MaxwellToVK;
+namespace IrToVK = Vulkan::IrToVK;
+namespace RegisterNumbers = VideoCommon::RegisterNumbers;
 
-// The Vulkan backend already reads these registers without the GPU IR, and most of its numbers
+// The numbers of a pipeline key come from the registers without the blocks, and most of Vulkan's
 // are the ones of Metal
 
 static_assert(int{VK_COMPARE_OP_NEVER} == int{MTL::CompareFunctionNever} &&
@@ -33,7 +35,7 @@ static_assert(int{VK_COMPARE_OP_NEVER} == int{MTL::CompareFunctionNever} &&
               int{VK_COMPARE_OP_GREATER_OR_EQUAL} == int{MTL::CompareFunctionGreaterEqual} &&
               int{VK_COMPARE_OP_ALWAYS} == int{MTL::CompareFunctionAlways});
 MTL::CompareFunction CompareOp(Maxwell::ComparisonOp op) {
-    return static_cast<MTL::CompareFunction>(MaxwellToVK::ComparisonOp(op));
+    return static_cast<MTL::CompareFunction>(IrToVK::CompareOp(static_cast<IR::CompareOp>(RegisterNumbers::PackComparisonOp(op))));
 }
 
 static_assert(int{VK_STENCIL_OP_KEEP} == int{MTL::StencilOperationKeep} &&
@@ -45,7 +47,7 @@ static_assert(int{VK_STENCIL_OP_KEEP} == int{MTL::StencilOperationKeep} &&
               int{VK_STENCIL_OP_INCREMENT_AND_WRAP} == int{MTL::StencilOperationIncrementWrap} &&
               int{VK_STENCIL_OP_DECREMENT_AND_WRAP} == int{MTL::StencilOperationDecrementWrap});
 MTL::StencilOperation StencilOp(Maxwell::StencilOp::Op op) {
-    return static_cast<MTL::StencilOperation>(MaxwellToVK::StencilOp(op));
+    return static_cast<MTL::StencilOperation>(IrToVK::StencilOp(static_cast<IR::StencilOp>(RegisterNumbers::PackStencilOp(op))));
 }
 
 static_assert(int{VK_BLEND_OP_ADD} == int{MTL::BlendOperationAdd} &&
@@ -54,11 +56,11 @@ static_assert(int{VK_BLEND_OP_ADD} == int{MTL::BlendOperationAdd} &&
               int{VK_BLEND_OP_MIN} == int{MTL::BlendOperationMin} &&
               int{VK_BLEND_OP_MAX} == int{MTL::BlendOperationMax});
 MTL::BlendOperation BlendOp(Maxwell::Blend::Equation equation) {
-    return static_cast<MTL::BlendOperation>(MaxwellToVK::BlendEquation(equation));
+    return static_cast<MTL::BlendOperation>(IrToVK::BlendOp(static_cast<IR::BlendOp>(RegisterNumbers::PackBlendEquation(equation))));
 }
 
 MTL::BlendFactor BlendFactor(Maxwell::Blend::Factor factor) {
-    switch (MaxwellToVK::BlendFactor(factor)) {
+    switch (IrToVK::BlendFactor(static_cast<IR::BlendFactor>(RegisterNumbers::PackBlendFactor(factor)))) {
     case VK_BLEND_FACTOR_ZERO:
         return MTL::BlendFactorZero;
     case VK_BLEND_FACTOR_ONE:

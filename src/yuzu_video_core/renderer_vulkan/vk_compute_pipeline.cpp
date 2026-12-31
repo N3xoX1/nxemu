@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_video_core/address_types.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/shader_profile_runtime.h"
 #include <algorithm>
 #include "yuzu_video_core/shader_profile_metrics.h"
@@ -422,6 +423,7 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
     if (!is_built.load(std::memory_order::relaxed)) {
         // Wait for the pipeline to be built
         scheduler.RecordNonExecuting([this](vk::CommandBuffer) {
+            const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
             if (build_queue) {
                 build_queue->RunNow(queued_build);
             }

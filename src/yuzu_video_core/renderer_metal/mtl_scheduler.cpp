@@ -24,6 +24,7 @@
 #include "module_common/log.h"
 #include "video_settings.h"
 #include "common/thread.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
 
@@ -329,6 +330,7 @@ void Scheduler::DispatchWorkLocked() {
 }
 
 void Scheduler::WaitWorker() {
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Recorder};
     DispatchWork();
 
     // The execution lock also waits out the chunk already in flight.

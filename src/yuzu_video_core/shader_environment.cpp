@@ -28,6 +28,7 @@
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_video_core/memory_manager.h"
+#include "yuzu_video_core/shader_code_scan.h"
 #include "yuzu_video_core/shader_environment.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
 #include "yuzu_video_core/textures/texture.h"
@@ -38,7 +39,6 @@ constexpr std::array<char, 8> MAGIC_NUMBER{'y', 'u', 'z', 'u', 'c', 'a', 'c', 'h
 
 constexpr size_t INST_SIZE = sizeof(uint64_t);
 
-using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
 static uint64_t MakeCbufKey(uint32_t index, uint32_t offset) {
     return (static_cast<uint64_t>(index) << 32) | offset;
@@ -311,6 +311,12 @@ void GenericEnvironment::SetCachedCode(std::shared_ptr<const std::vector<uint64_
     shared_code = std::move(code_);
 }
 
+std::shared_ptr<const std::vector<uint64_t>> GenericEnvironment::ShareAnalyzedCode() {
+    code.resize(CachedSizeWords());
+    shared_code = std::make_shared<const std::vector<uint64_t>>(std::move(code));
+    return shared_code;
+}
+
 std::shared_ptr<const std::vector<uint64_t>> GenericEnvironment::ShareCachedCode(size_t size_bytes) {
     // size_bytes includes the final instruction. Share exactly this range
     // until ShaderCache invalidates this ShaderInfo.
@@ -402,9 +408,6 @@ std::optional<uint64_t> GenericEnvironment::TryFindSize() {
     // Control flow analysis refuses a program past the same size.
     static constexpr size_t MAXIMUM_SIZE = Shader::MAX_PROGRAM_SIZE;
 
-    static constexpr uint64_t SELF_BRANCH_A = 0xE2400FFFFF87000FULL;
-    static constexpr uint64_t SELF_BRANCH_B = 0xE2400FFFFF07000FULL;
-
     GPUVAddr guest_addr{program_base + start_address};
     size_t offset{0};
     size_t size{BLOCK_SIZE};
@@ -412,11 +415,9 @@ std::optional<uint64_t> GenericEnvironment::TryFindSize() {
         code.resize(size / INST_SIZE);
         uint64_t* const data = code.data() + offset / INST_SIZE;
         gpu_memory->ReadBlock(guest_addr, data, BLOCK_SIZE);
-        for (size_t index = 0; index < BLOCK_SIZE; index += INST_SIZE) {
-            const uint64_t inst = data[index / INST_SIZE];
-            if (inst == SELF_BRANCH_A || inst == SELF_BRANCH_B) {
-                return offset + index;
-            }
+        const size_t index = FindShaderEnd({data, BLOCK_SIZE / INST_SIZE});
+        if (index != BLOCK_SIZE / INST_SIZE) {
+            return offset + index * INST_SIZE;
         }
         guest_addr += BLOCK_SIZE;
         size += BLOCK_SIZE;
@@ -443,16 +444,16 @@ std::optional<Tegra::Texture::TICEntry> GenericEnvironment::ReadTextureInfo(
     return entry;
 }
 
-GraphicsEnvironment::GraphicsEnvironment(Tegra::Engines::Maxwell3D& maxwell3d_,
+GraphicsEnvironment::GraphicsEnvironment(VideoCommon::IR::GraphicsState& graphics_,
                                          Tegra::MemoryManager& gpu_memory_,
-                                         Maxwell::ShaderType program, const IR::DrawBlocks& draw,
+                                         VideoCommon::IR::ProgramSlot program, const IR::DrawBlocks& draw,
                                          GPUVAddr program_base_,
                                          uint32_t start_address_,
                                          std::shared_ptr<const std::vector<uint64_t>> cached_code,
                                          size_t cached_size)
     : GenericEnvironment{gpu_memory_, program_base_, start_address_},
       tables{*draw.resource_tables}, viewport_transform{draw.viewports->whole_render_area == 0},
-      maxwell3d{&maxwell3d_} {
+      graphics{&graphics_} {
     if (cached_code && cached_code->size() * sizeof(uint64_t) >= sizeof(sph)) {
         // ShaderCache owns validated immutable bytecode. Re-reading its header
         // through ReadBlock could synchronize guest memory on every variant.
@@ -467,27 +468,27 @@ GraphicsEnvironment::GraphicsEnvironment(Tegra::Engines::Maxwell3D& maxwell3d_,
     initial_offset = sizeof(sph);
     gp_passthrough_mask = tables.passthrough_mask;
     switch (program) {
-    case Maxwell::ShaderType::VertexA:
+    case VideoCommon::IR::ProgramSlot::VertexA:
         stage = Shader::Stage::VertexA;
         stage_index = 0;
         break;
-    case Maxwell::ShaderType::VertexB:
+    case VideoCommon::IR::ProgramSlot::VertexB:
         stage = Shader::Stage::VertexB;
         stage_index = 0;
         break;
-    case Maxwell::ShaderType::TessellationInit:
+    case VideoCommon::IR::ProgramSlot::TessControl:
         stage = Shader::Stage::TessellationControl;
         stage_index = 1;
         break;
-    case Maxwell::ShaderType::Tessellation:
+    case VideoCommon::IR::ProgramSlot::TessEvaluation:
         stage = Shader::Stage::TessellationEval;
         stage_index = 2;
         break;
-    case Maxwell::ShaderType::Geometry:
+    case VideoCommon::IR::ProgramSlot::Geometry:
         stage = Shader::Stage::Geometry;
         stage_index = 3;
         break;
-    case Maxwell::ShaderType::Pixel:
+    case VideoCommon::IR::ProgramSlot::Fragment:
         stage = Shader::Stage::Fragment;
         stage_index = 4;
         break;
@@ -500,15 +501,15 @@ GraphicsEnvironment::GraphicsEnvironment(Tegra::Engines::Maxwell3D& maxwell3d_,
     texture_bound = tables.texture_buffer_index;
     is_proprietary_driver = texture_bound == 2;
     has_hle_engine_state =
-        maxwell3d->engine_state == Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro;
+        graphics->parameter_source == VideoCommon::IR::DrawParameterSource::Host;
 }
 
 uint32_t GraphicsEnvironment::ReadCbufSize(uint32_t cbuf_index) {
     const uint32_t size = snapshot
         ? (snapshot->constant_buffers[stage_index][cbuf_index].enabled
                ? snapshot->constant_buffers[stage_index][cbuf_index].size : 0)
-        : (maxwell3d->state.shader_stages[stage_index].const_buffers[cbuf_index].enabled
-               ? maxwell3d->state.shader_stages[stage_index].const_buffers[cbuf_index].size : 0);
+        : (graphics->constant_buffers[stage_index][cbuf_index].enabled
+               ? graphics->constant_buffers[stage_index][cbuf_index].size : 0);
     // Reserved offset outside the guest address space; keeps cache layout unchanged.
     if (recording_queries) cbuf_values.emplace(MakeCbufKey(cbuf_index, UINT32_MAX), size);
     return size;
@@ -554,13 +555,13 @@ void ReadBackedBlock(Tegra::MemoryManager& gpu_memory, GPUVAddr address, uint8_t
     }
 }
 
-Shader::ReplaceConstant ToReplaceConstant(Tegra::Engines::Maxwell3D::HLEReplacementAttributeType name) {
+Shader::ReplaceConstant ToReplaceConstant(VideoCommon::IR::DrawParameter name) {
     switch (name) {
-    case Tegra::Engines::Maxwell3D::HLEReplacementAttributeType::BaseVertex:
+    case VideoCommon::IR::DrawParameter::BaseVertex:
         return Shader::ReplaceConstant::BaseVertex;
-    case Tegra::Engines::Maxwell3D::HLEReplacementAttributeType::BaseInstance:
+    case VideoCommon::IR::DrawParameter::BaseInstance:
         return Shader::ReplaceConstant::BaseInstance;
-    case Tegra::Engines::Maxwell3D::HLEReplacementAttributeType::DrawID:
+    case VideoCommon::IR::DrawParameter::DrawIndex:
         return Shader::ReplaceConstant::DrawID;
     default:
         UNREACHABLE();
@@ -569,7 +570,7 @@ Shader::ReplaceConstant ToReplaceConstant(Tegra::Engines::Maxwell3D::HLEReplacem
 } // namespace
 
 std::shared_ptr<const GraphicsEnvironment::Snapshot> GraphicsEnvironment::CaptureSnapshot(
-    Tegra::Engines::Maxwell3D& maxwell3d, Tegra::MemoryManager& gpu_memory,
+    VideoCommon::IR::GraphicsState& graphics, Tegra::MemoryManager& gpu_memory,
     const IR::DrawBlocks& draw, uint32_t active_stage_mask, SnapshotCache& cache) {
     const IR::ResourceTablesBlock& tables = *draw.resource_tables;
     constexpr size_t MaxConstantBufferSnapshotBytes = 16 * 1024 * 1024;
@@ -580,15 +581,15 @@ std::shared_ptr<const GraphicsEnvironment::Snapshot> GraphicsEnvironment::Captur
         size_t size;
         size_t offset;
     };
-    boost::container::static_vector<Copy, Maxwell::MaxShaderStage * Maxwell::MaxConstBuffers> copies;
+    boost::container::static_vector<Copy, VideoCommon::IR::MaxShaderStages * VideoCommon::IR::MaxConstantBuffers> copies;
     size_t total_cbuf_size{};
-    for (size_t stage_index = 0; stage_index < maxwell3d.state.shader_stages.size(); ++stage_index) {
+    for (size_t stage_index = 0; stage_index < graphics.constant_buffers.size(); ++stage_index) {
         if ((active_stage_mask & (1U << stage_index)) == 0) {
             continue;
         }
-        const Tegra::Engines::Maxwell3D::State::ShaderStageInfo& stage = maxwell3d.state.shader_stages[stage_index];
-        for (size_t index = 0; index < stage.const_buffers.size(); ++index) {
-            const Tegra::Engines::ConstBufferInfo& cbuf = stage.const_buffers[index];
+        const VideoCommon::IR::StageConstantBuffers& stage = graphics.constant_buffers[stage_index];
+        for (size_t index = 0; index < stage.size(); ++index) {
+            const VideoCommon::IR::ConstantBuffer& cbuf = stage[index];
             Snapshot::ConstantBuffer& dest = layout.constant_buffers[stage_index][index];
             dest.enabled = cbuf.enabled;
             dest.size = cbuf.size;
@@ -597,7 +598,7 @@ std::shared_ptr<const GraphicsEnvironment::Snapshot> GraphicsEnvironment::Captur
             }
             const size_t size = static_cast<size_t>(cbuf.size) + sizeof(uint32_t) - 1;
             // Games commonly bind the same constants to multiple shader stages.
-            const boost::container::static_vector<Copy, Maxwell::MaxShaderStage * Maxwell::MaxConstBuffers>::iterator it = std::ranges::find_if(copies, [&](const Copy& copy) {
+            const boost::container::static_vector<Copy, VideoCommon::IR::MaxShaderStages * VideoCommon::IR::MaxConstantBuffers>::iterator it = std::ranges::find_if(copies, [&](const Copy& copy) {
                 return copy.address == cbuf.address && copy.size >= size;
             });
             if (it != copies.end()) {
@@ -622,8 +623,8 @@ std::shared_ptr<const GraphicsEnvironment::Snapshot> GraphicsEnvironment::Captur
     }
     const size_t texture_bytes = texture_count * sizeof(Tegra::Texture::TICEntry);
     const GPUVAddr texture_address = tables.images;
-    const bool is_hle = maxwell3d.engine_state == Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro;
-    const size_t replacement_bytes = is_hle ? maxwell3d.replace_table.size() * 64 : 0;
+    const bool is_hle = graphics.parameter_source == VideoCommon::IR::DrawParameterSource::Host;
+    const size_t replacement_bytes = is_hle ? graphics.draw_parameters.size() * 64 : 0;
     std::shared_ptr<Snapshot> result = cache.memory.TryMakeShared<Snapshot>(
         sizeof(Snapshot) + total_cbuf_size + replacement_bytes, std::move(layout));
     if (!result) {
@@ -673,22 +674,9 @@ std::shared_ptr<const GraphicsEnvironment::Snapshot> GraphicsEnvironment::Captur
     }
 
     if (is_hle) {
-        result->cbuf_replacements.reserve(maxwell3d.replace_table.size());
-        for (const auto& [key, value] : maxwell3d.replace_table) {
-            const auto converted = [&] {
-                using Type = Tegra::Engines::Maxwell3D::HLEReplacementAttributeType;
-                switch (value) {
-                case Type::BaseVertex:
-                    return Shader::ReplaceConstant::BaseVertex;
-                case Type::BaseInstance:
-                    return Shader::ReplaceConstant::BaseInstance;
-                case Type::DrawID:
-                    return Shader::ReplaceConstant::DrawID;
-                default:
-                    UNREACHABLE();
-                }
-            }();
-            result->cbuf_replacements.emplace(key, converted);
+        result->cbuf_replacements.reserve(graphics.draw_parameters.size());
+        for (const auto& [key, value] : graphics.draw_parameters) {
+            result->cbuf_replacements.emplace(key, ToReplaceConstant(value));
         }
     }
     return result;
@@ -699,7 +687,7 @@ void GraphicsEnvironment::SetSnapshot(std::shared_ptr<const Snapshot> snapshot_)
     frozen = snapshot != nullptr;
     if (frozen) {
         // Workers must never dereference live engine state or guest memory.
-        maxwell3d = nullptr;
+        graphics = nullptr;
         gpu_memory = nullptr;
     }
 }
@@ -740,11 +728,11 @@ uint32_t GraphicsEnvironment::ReadCbufValue(uint32_t cbuf_index, uint32_t cbuf_o
                         sizeof(value));
         }
     } else {
-        const auto& const_buffers = maxwell3d->state.shader_stages[stage_index].const_buffers;
+        const VideoCommon::IR::StageConstantBuffers& const_buffers = graphics->constant_buffers[stage_index];
         if (cbuf_index >= const_buffers.size()) {
             throw Shader::LogicError("Shader requested invalid constant buffer {}", cbuf_index);
         }
-        const Tegra::Engines::ConstBufferInfo& cbuf{const_buffers[cbuf_index]};
+        const VideoCommon::IR::ConstantBuffer& cbuf{const_buffers[cbuf_index]};
         ASSERT(cbuf.enabled);
         if (cbuf_offset < cbuf.size) {
             value = gpu_memory->Read<uint32_t>(cbuf.address + cbuf_offset);
@@ -777,8 +765,8 @@ std::optional<Shader::ReplaceConstant> GraphicsEnvironment::GetReplaceConstBuffe
         if (recording_queries) cbuf_replacements.emplace(key, it->second);
         return it->second;
     }
-    const Tegra::Engines::Maxwell3D::ReplaceTable::value_type* it = maxwell3d->replace_table.find(key);
-    if (it == maxwell3d->replace_table.end()) {
+    const VideoCommon::IR::DrawParameterTable::value_type* it = graphics->draw_parameters.find(key);
+    if (it == graphics->draw_parameters.end()) {
         return std::nullopt;
     }
     const Shader::ReplaceConstant converted_value = ToReplaceConstant(it->second);

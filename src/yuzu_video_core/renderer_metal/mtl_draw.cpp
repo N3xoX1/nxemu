@@ -21,8 +21,7 @@
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/engines/draw_manager.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/ir/depth_compare.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
@@ -37,8 +36,6 @@
 #include "yuzu_video_core/surface.h"
 
 namespace Metal {
-
-using Tegra::Engines::Maxwell3D;
 
 namespace {
 
@@ -311,14 +308,13 @@ uint32_t IndexOffset(const IndexBufferBinding& binding, const DrawParams& params
 } // Anonymous namespace
 
 void RasterizerMetal::TakeBlockChanges() {
-    IR::MaxwellFrontend& frontend = maxwell3d->IrFrontend();
-    if (frontend.HasChanges()) {
-        VideoCommon::Dirty::AddChanges(*maxwell3d, frontend.TakeChanges(), GROUP_FLAGS, 0);
+    if (graphics->HasChanges()) {
+        VideoCommon::Dirty::AddChanges(graphics->dirty, graphics->TakeChanges(), GROUP_FLAGS, 0);
     }
 }
 
 void RasterizerMetal::Draw(bool is_indexed, uint32_t instance_count) {
-    if (!maxwell3d) {
+    if (!graphics) {
         return;
     }
     TakeBlockChanges();
@@ -327,7 +323,7 @@ void RasterizerMetal::Draw(bool is_indexed, uint32_t instance_count) {
 
 /// Metal has no multi-draw, so the count becomes a loop over the stride.
 bool RasterizerMetal::DrawIndirect() {
-    if (!maxwell3d) {
+    if (!graphics) {
         return true;
     }
     TakeBlockChanges();
@@ -575,12 +571,12 @@ bool RasterizerMetal::SelectDrawPipeline(DrawContext& draw) {
 
 bool RasterizerMetal::EvaluatePredicateOnCpu() {
     return m_query_cache_runtime.EvaluateGpuPredicateOnCpu(
-        gpu_memory, maxwell3d,
+        gpu_memory, graphics,
         [this](DAddr addr, uint64_t size) { m_query_cache.FlushRegion(addr, size); });
 }
 
 RasterizerMetal::PredicateDecision RasterizerMetal::DecidePredicate(bool can_test_on_gpu) {
-    if (!m_query_cache_runtime.HasActiveGpuPredicate(maxwell3d)) {
+    if (!m_query_cache_runtime.HasActiveGpuPredicate(graphics)) {
         return PredicateDecision::Draw;
     }
     const bool is_known = m_query_cache_runtime.IsGpuPredicateCpuResolved() ||
@@ -627,7 +623,7 @@ uint64_t RasterizerMetal::BeginDrawBindings(const DrawContext& draw) {
     const uint64_t bind_tick = m_scheduler.CurrentTick();
     if (bind_tick != m_vertex_usage_tick) {
         m_vertex_usage_tick = bind_tick;
-        Tegra::Engines::Maxwell3D::DirtyState::Flags& flags = maxwell3d->dirty.flags;
+        VideoCommon::IR::DirtyState::Flags& flags = graphics->dirty.flags;
         flags[VideoCommon::Dirty::VertexBuffers] = true;
         for (uint32_t index = VideoCommon::Dirty::VertexBuffer0;
              index <= VideoCommon::Dirty::VertexBuffer31; ++index) {
@@ -682,7 +678,7 @@ bool RasterizerMetal::BindDrawResources(DrawContext& draw) {
     // alias synced for this draw can be stamped newer than a target.
     if (m_texture_cache.AliasSyncCount() != alias_syncs) {
         std::scoped_lock lock{m_texture_cache.mutex};
-        if (!maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets]) {
+        if (!graphics->dirty.flags[VideoCommon::Dirty::RenderTargets]) {
             m_texture_cache.UpdateRenderTargets(false);
         }
     }
@@ -694,7 +690,7 @@ bool RasterizerMetal::BindDrawResources(DrawContext& draw) {
 
 bool RasterizerMetal::ResolveDrawIndices(DrawContext& draw) {
     const IR::DrawArgs& draw_args = ir_draw->command.args;
-    const Maxwell3D::Regs::PrimitiveTopology topology = GuestTopology(draw_args.topology);
+    const VideoCommon::IR::Topology topology = draw_args.topology;
     // A submission with four render encoders on a 1024x1024 depth target ran 45
     // SECONDS at 100% GPU, which is not slow, that is a draw asking for work
     // that cannot finish. The counts come straight from guest registers and
@@ -808,8 +804,8 @@ void RasterizerMetal::ResolveDrawState(DrawContext& draw) {
     // not as whatever PrimitiveTopology() would fall back to.
     if (draw.geometry != nullptr) {
         draw.primitive = MTL::PrimitiveTypeTriangle;
-    } else if (draw.vtg == nullptr && NeedsIndexConversion(GuestTopology(topology))) {
-        draw.primitive = ConvertedPrimitive(GuestTopology(topology));
+    } else if (draw.vtg == nullptr && NeedsIndexConversion(topology)) {
+        draw.primitive = ConvertedPrimitive(topology);
     } else {
         draw.primitive = IrToMTL::PrimitiveTopology(draw.topology);
     }
@@ -840,7 +836,7 @@ bool RasterizerMetal::RecordDrawCaptures(DrawContext& draw) {
         const bool xfb_disabled = !Metal::Options::TransformFeedback();
         if (!xfb_disabled && draw.xfb_capture != nullptr && draw.guest_indirect == nullptr) {
             RecordXfbCapture(*draw.pipeline, *draw.xfb_capture,
-                             GuestTopology(ir_draw->command.args.topology), draw.params.is_indexed,
+                             ir_draw->command.args.topology, draw.params.is_indexed,
                              draw.params.num_vertices, draw.params.first_index,
                              draw.params.base_vertex, draw.instance_count, draw.stages,
                              draw.vertex_bindings, draw.enabled_vertex_slots);
@@ -1028,10 +1024,10 @@ bool RasterizerMetal::UpdateDrawViewports(DrawContext& draw) {
                             : IR::D24CompareOffset(*ir_draw->targets, *ir_draw->depth_stencil),
     };
 
-    Maxwell3D::DirtyState::Flags& dirty = maxwell3d->dirty.flags;
-    const bool guest_changed = dirty[Dirty::Viewports] || m_viewports_engine != maxwell3d;
+    VideoCommon::IR::DirtyState::Flags& dirty = graphics->dirty.flags;
+    const bool guest_changed = dirty[Dirty::Viewports] || m_viewports_engine != graphics;
     dirty[Dirty::Viewports] = false;
-    m_viewports_engine = maxwell3d;
+    m_viewports_engine = graphics;
     const bool only_vertex_writes =
         draw.discard_with_vertex_writes && target.width > 0 && target.height > 0;
     switch (m_viewports.Next(viewports, target, guest_changed, only_vertex_writes)) {
@@ -1357,16 +1353,16 @@ void RasterizerMetal::FinishDraw(const DrawContext& draw, uint64_t bind_tick) {
 }
 
 void RasterizerMetal::UpdatePipelineState() {
-    if (maxwell3d == nullptr) {
+    if (graphics == nullptr) {
         return;
     }
-    Tegra::Engines::Maxwell3D::DirtyState::Flags& dirty = maxwell3d->dirty.flags;
+    VideoCommon::IR::DirtyState::Flags& dirty = graphics->dirty.flags;
     const IR::DrawBlocks& draw = *ir_draw;
     constexpr size_t GEOMETRY_PROGRAM = 4;
     // Everything the state reads that Dirty::PipelineState does not cover. The topology and
     // some raster state depend on the geometry stage.
     const PipelineStateInputs inputs{
-        .engine = maxwell3d,
+        .engine = graphics,
         .framebuffer = m_current_framebuffer,
         .rt_dirty_generation = m_rt_dirty_generation,
         .topology = draw.command.args.topology,
@@ -1437,11 +1433,16 @@ PipelineAttachments RasterizerMetal::CurrentPipelineAttachments() {
 }
 
 void RasterizerMetal::VerifyDrawContext(const DrawContext& draw) {
-    const Maxwell3D::Regs& regs = maxwell3d->regs;
+    const Tegra::Engines::Maxwell3D::Regs* const guest = IR::RegistersOf(*graphics);
+    if (guest == nullptr) {
+        return;
+    }
+    const Tegra::Engines::Maxwell3D::Regs& regs = *guest;
     const bool has_geometry_stage = m_pipeline_state_inputs.has_geometry_stage;
     VerifyPipelineState(m_pipeline_cache.GraphicsState(),
                         FromRegisters::PipelineState(m_device.SupportsDepth24Stencil8(), regs,
-                                                     GuestTopology(ir_draw->command.args.topology),
+                                                     static_cast<Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology>(
+                                                         ir_draw->command.args.topology),
                                                      has_geometry_stage,
                                                      CurrentPipelineAttachments()));
     VerifyDrawState(regs,

@@ -204,7 +204,7 @@ if(NOT TARGET ooz)
     add_subdirectory(ooz)
 endif()
 
-# zlib + minizip (nxemu-loader firmware zip extraction)
+# zlib + minizip (nxemu-loader firmware zip extraction and save data copies)
 # The bundled zlib 1.3.1 CMake temporarily renames its source zconf.h during
 # out-of-source configuration. Restoring that file immediately makes quoted
 # includes select the unconfigured source header on macOS, so POSIX prototypes
@@ -231,6 +231,7 @@ set(MINIZIP_DIR "${CMAKE_SOURCE_DIR}/external/zlib/contrib/minizip")
 add_library(minizip STATIC
     ${MINIZIP_DIR}/ioapi.c
     ${MINIZIP_DIR}/unzip.c
+    ${MINIZIP_DIR}/zip.c
 )
 if(WIN32)
     target_sources(minizip PRIVATE ${MINIZIP_DIR}/iowin32.c)

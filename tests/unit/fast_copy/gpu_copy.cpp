@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Manual headless integration test. Uses the real Vulkan runtime and texture cache.
+#include "texture_readback.h"
 #include "fixture.h"
 #include "module_common/log.h"
 #include "yuzu_video_core/address_types.h"
@@ -25,6 +26,7 @@
 #include "yuzu_video_core/vulkan_common/vulkan_instance.h"
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <chrono>
@@ -44,29 +46,8 @@ void Require(bool ok, const char* message) {
         std::exit(1);
     }
 }
-Fermi::Surface Surface(GPUVAddr addr, uint32_t width, uint32_t height, Tegra::RenderTargetFormat format) {
-    Fermi::Surface surface{};
-    surface.format = format;
-    surface.width = width;
-    surface.height = height;
-    surface.depth = 1;
-    surface.addr_lower = static_cast<uint32_t>(addr);
-    surface.addr_upper = static_cast<uint32_t>(addr >> 32);
-    return surface;
-}
-Fermi::Config Config(uint32_t width, uint32_t height) {
-    return {.operation = Fermi::Operation::SrcCopy,
-            .filter = Fermi::Filter::Point,
-            .must_accelerate = true,
-            .dst_x0 = 0,
-            .dst_y0 = 0,
-            .dst_x1 = static_cast<int32_t>(width),
-            .dst_y1 = static_cast<int32_t>(height),
-            .src_x0 = 0,
-            .src_y0 = 0,
-            .src_x1 = static_cast<int32_t>(width),
-            .src_y1 = static_cast<int32_t>(height)};
-}
+using TextureReadbackTest::Config;
+using TextureReadbackTest::Surface;
 int main(int argc, char** argv) {
     if (argc < 2 || argc > 3) {
         std::fprintf(stderr, "Usage: %s /path/to/Vulkan/library\n", argv[0]);
@@ -77,7 +58,14 @@ int main(int argc, char** argv) {
     DynamicLibrary library;
     Require(library.Open(argv[1]), "Vulkan library opens");
     Vulkan::vk::InstanceDispatch dispatch;
-    auto instance = Vulkan::CreateInstance(library, dispatch, VK_API_VERSION_1_1);
+#if defined(__APPLE__)
+    constexpr Core::Frontend::WindowSystemType platform = Core::Frontend::WindowSystemType::Cocoa;
+#elif defined(_WIN32)
+    constexpr Core::Frontend::WindowSystemType platform = Core::Frontend::WindowSystemType::Windows;
+#else
+    constexpr Core::Frontend::WindowSystemType platform = Core::Frontend::WindowSystemType::Headless;
+#endif
+    Vulkan::vk::Instance instance = Vulkan::CreateInstance(library, dispatch, VK_API_VERSION_1_1, platform);
     const auto devices = instance.EnumeratePhysicalDevices();
     Require(!devices.empty(), "physical device available");
     Vulkan::Device device{*instance, Vulkan::vk::PhysicalDevice{devices[0], dispatch}, nullptr,
@@ -88,10 +76,77 @@ int main(int argc, char** argv) {
     channel.maxwell_3d = std::make_unique<Tegra::Engines::Maxwell3D>(memory.gpu);
     channel.kepler_compute = std::make_unique<Tegra::Engines::KeplerCompute>(memory.gpu);
     Vulkan::StateTracker state;
-    state.ChangeChannel(channel);
+    state.ChangeChannel(channel.Graphics());
     Vulkan::Scheduler scheduler{device, state};
+    // The producer can reuse a transfer snapshot immediately after recording.
+    std::atomic<unsigned> executed{};
+    for (size_t n : {1, 17, 8193, 5}) {
+        std::vector<uint64_t> source(n, n);
+        scheduler.Record([n, &executed, data = source](Vulkan::vk::CommandBuffer) {
+                Require(data.size() == n && data.front() == n && data.back() == n,
+                        "transfer snapshots outlive recording");
+                ++executed;
+            });
+        std::fill(source.begin(), source.end(), 0);
+    }
+    scheduler.WaitWorker();
+    Require(executed == 4, "every transfer ran once");
+    // Presentation callbacks run in the submitting chunk, after its recorded work
+    // and before the next chunk. Alternate with plain submissions to exercise reuse.
+    std::atomic<unsigned> sequence{};
+    std::array<unsigned, 32> expected{};
+    for (unsigned i = 0; i < 32; ++i) {
+        scheduler.Record([&, i](Vulkan::vk::CommandBuffer) {
+            Require(sequence.fetch_add(1) == 2 * i, "record before handoff");
+        });
+        expected[i] = 2 * i + 1;
+        scheduler.Flush(nullptr, nullptr, std::chrono::milliseconds{16},
+                        Vulkan::SubmitCallback{
+                            [](void* counter, void* value) {
+                                Require(static_cast<std::atomic<unsigned>*>(counter)->fetch_add(1) ==
+                                            *static_cast<unsigned*>(value),
+                                        "one ordered submission handoff");
+                            },
+                            &sequence, &expected[i]});
+        scheduler.Flush();
+    }
+    scheduler.WaitWorker();
+    Require(sequence == 64, "all submission handoffs drained");
     Vulkan::MemoryAllocator allocator{device};
     Vulkan::StagingBufferPool staging{device, allocator, scheduler};
+    {
+        const uint64_t tick = scheduler.Flush();
+        std::jthread waiter([&] { scheduler.Wait(tick); });
+        scheduler.Wait(tick);
+        waiter.join();
+        Require(scheduler.IsFree(tick), "concurrent submission waits");
+        scheduler.Wait(tick);
+
+        std::vector<Vulkan::StagingBufferRef> downloads;
+        for (size_t i = 0; i < 48; ++i) {
+            downloads.emplace_back(staging.Request(1024, Vulkan::MemoryUsage::Download, true));
+        }
+        // Interleave deferred and free entries to test compaction, then release
+        // the survivors in reverse order and check the exact idle boundary.
+        for (size_t i = 0; i < downloads.size(); i += 2) {
+            staging.FreeDeferred(downloads[i]);
+        }
+        scheduler.Finish();
+        for (int i = 0; i < 60; ++i) staging.TickFrame();
+        for (size_t i = downloads.size(); i > 0; i -= 2) {
+            staging.FreeDeferred(downloads[i - 1]);
+        }
+        scheduler.Finish();
+        for (int i = 0; i < 59; ++i) staging.TickFrame();
+        Vulkan::StagingBufferRef reused = staging.Request(1024, Vulkan::MemoryUsage::Download, true);
+        Require(reused.index == downloads[1].index, "oldest eligible download survives 59 frames");
+        staging.TickFrame();
+        Vulkan::StagingBufferRef fresh = staging.Request(1024, Vulkan::MemoryUsage::Download, true);
+        Require(fresh.index > downloads.back().index, "idle downloads expire after 60 frames");
+        staging.FreeDeferred(reused);
+        staging.FreeDeferred(fresh);
+        scheduler.Finish();
+    }
     Vulkan::DescriptorPool descriptors{device, scheduler};
     Vulkan::ComputePassDescriptorQueue descriptor_queue{device, scheduler};
     Vulkan::BlitImageHelper blitter{device, scheduler, state, descriptors};
@@ -106,6 +161,7 @@ int main(int argc, char** argv) {
     cache.CreateChannel(channel);
     cache.BindToChannel(0);
     using Tegra::RenderTargetFormat;
+    TextureReadbackTest::Verify(cache, scheduler, memory, Require);
     constexpr std::array formats{RenderTargetFormat::R8_UNORM, RenderTargetFormat::R16_UNORM,
                                  RenderTargetFormat::A8B8G8R8_UNORM,
                                  RenderTargetFormat::R16G16B16A16_FLOAT};
@@ -180,6 +236,13 @@ int main(int argc, char** argv) {
             cache.CommitAsyncFlushes();
             if (protect) {
                 const DAddr stored_at = destination.Address() + 0x40;
+#if defined(__APPLE__)
+                // Native Apple reads are synchronous and never arm read protection.
+                Require(!cache.AwaitsProtectedDownload(stored_at, 4),
+                        "synchronous native readback does not arm a page fault");
+                scheduler.Finish();
+                cache.PopAsyncFlushes();
+#else
                 Require(cache.AwaitsProtectedDownload(stored_at, 4),
                         "a committed image download protects its pages");
                 // The fence signalled early: a guest store waits, as the CPU write path does,
@@ -202,6 +265,7 @@ int main(int argc, char** argv) {
                         "a published image download releases its pages");
                 cache.WriteMemory(stored_at, sizeof(marker));
                 std::memcpy(expected.data() + 0x40, &marker, sizeof(marker));
+#endif
                 ++checks;
             } else {
                 scheduler.Finish();

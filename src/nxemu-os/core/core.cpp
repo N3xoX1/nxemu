@@ -179,7 +179,7 @@ struct System::Impl {
         return nvdec_active.load(std::memory_order_relaxed);
     }
 
-    void InitializeKernel(System & system, bool is_64_bit)
+    void InitializeKernel(System & system, bool is_64_bit, uint64_t title_id)
     {
         LOG_DEBUG(Core, "initialized OK");
 
@@ -202,7 +202,7 @@ struct System::Impl {
         exit_locked = false;
         exit_requested = false;
 
-        perf_stats = std::make_unique<PerfStats>();
+        perf_stats = std::make_unique<PerfStats>(title_id);
 
         // Reset counters and set time origin to current frame
         GetAndResetPerfStats();
@@ -374,9 +374,9 @@ const CpuManager & System::GetCpuManager() const
     return impl->cpu_manager;
 }
 
-void System::InitializeKernel(bool is_64_bit)
+void System::InitializeKernel(bool is_64_bit, uint64_t title_id)
 {
-    impl->InitializeKernel(*this, is_64_bit);
+    impl->InitializeKernel(*this, is_64_bit, title_id);
 }
 
 void System::Initialize() {

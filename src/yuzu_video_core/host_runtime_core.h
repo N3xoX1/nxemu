@@ -45,6 +45,9 @@ public:
     void Finish() {
         scheduler.Finish();
     }
+    void FinishMidDraw() {
+        staging_pool.FinishMidDraw();
+    }
 
     [[nodiscard]] StagingBufferRef UploadStagingBuffer(size_t size) {
         return staging_pool.Request(size, MemoryUsage::Upload);

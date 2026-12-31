@@ -30,6 +30,7 @@
 #include "yuzu_video_core/descriptor_lookup.h"
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
+#include "yuzu_video_core/renderer_metal/mtl_shader_source.h"
 
 namespace Metal {
 
@@ -73,7 +74,7 @@ struct BindingMap {
 };
 
 struct MslShader {
-    std::string source;
+    MslSource source;
     /// Entry point name SPIRV-Cross emitted. Not always "main", MSL reserves some
     /// identifiers and SPIRV-Cross renames on collision.
     std::string entry_point;

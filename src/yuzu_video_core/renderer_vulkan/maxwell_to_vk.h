@@ -4,7 +4,6 @@
 #pragma once
 
 #include "yuzu_shader_recompiler/stage.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/textures/texture.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
@@ -12,7 +11,6 @@
 
 namespace Vulkan::MaxwellToVK {
 
-using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 using PixelFormat = VideoCore::Surface::PixelFormat;
 
 namespace Sampler {
@@ -46,36 +44,7 @@ struct FormatInfo {
 
 VkShaderStageFlagBits ShaderStage(Shader::Stage stage);
 
-VkPrimitiveTopology PrimitiveTopology(const Device& device, Maxwell::PrimitiveTopology topology);
-
-VkFormat VertexFormat(const Device& device, Maxwell::VertexAttribute::Type type,
-                      Maxwell::VertexAttribute::Size size, bool bgra);
-
-VkFormat VertexFormat(const Device& device, Maxwell::VertexAttribute::Type type,
-                      Maxwell::VertexAttribute::Size size, uint32_t offset, uint32_t stride,
-                      uint32_t used_components, bool bgra);
-
-[[nodiscard]] uint32_t VertexFormatSize(VkFormat format) noexcept;
-
-VkCompareOp ComparisonOp(Maxwell::ComparisonOp comparison);
-
-VkIndexType IndexFormat(Maxwell::IndexFormat index_format);
-
-VkStencilOp StencilOp(Maxwell::StencilOp::Op stencil_op);
-
-VkBlendOp BlendEquation(Maxwell::Blend::Equation equation);
-
-VkBlendFactor BlendFactor(Maxwell::Blend::Factor factor);
-
-VkFrontFace FrontFace(Maxwell::FrontFace front_face);
-
-VkCullModeFlagBits CullFace(Maxwell::CullFace cull_face);
-
-VkPolygonMode PolygonMode(Maxwell::PolygonMode polygon_mode);
-
 VkComponentSwizzle SwizzleSource(Tegra::Texture::SwizzleSource swizzle);
-
-VkViewportCoordinateSwizzleNV ViewportSwizzle(Maxwell::ViewportSwizzle swizzle);
 
 VkSamplerReductionMode SamplerReduction(Tegra::Texture::SamplerReduction reduction);
 

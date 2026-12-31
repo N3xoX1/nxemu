@@ -19,7 +19,7 @@
 #include "common/alignment.h"
 #include <cstdint>
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/renderer_metal/metal_options.h"
 #include "yuzu_video_core/renderer_metal/mtl_draw_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_rasterizer.h"
@@ -369,14 +369,14 @@ bool RasterizerMetal::RecordVtgDispatch(
 
 bool RasterizerMetal::RecordXfbCapture(
     GraphicsPipeline& pipeline, const GeometryEmulation& xfb,
-    Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology, bool is_indexed, uint32_t count,
+    VideoCommon::IR::Topology topology, bool is_indexed, uint32_t count,
     uint32_t first_index, uint32_t base_vertex, uint32_t num_instances,
     const std::array<StageResources, NUM_PIPELINE_STAGES>& stages,
     std::span<const BufferBinding> vertex_bindings, uint32_t enabled_vertex_slots) {
     m_scheduler.RequestOutsideRenderPassOperationContext();
 
-    using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
-    using IndexFormat = Tegra::Engines::Maxwell3D::Regs::IndexFormat;
+    using Topology = VideoCommon::IR::Topology;
+    using IndexFormat = VideoCommon::IR::IndexFormat;
 
     const auto refuse = [&](const char* why) {
         static std::atomic<uint64_t> refused{0};
@@ -393,7 +393,7 @@ bool RasterizerMetal::RecordXfbCapture(
 
     const IndexBufferBinding& index_binding = m_buffer_cache_runtime.GetIndexBinding();
     Topology effective_topology = topology;
-    IndexFormat index_format = IndexFormat::UnsignedInt;
+    IndexFormat index_format = IndexFormat::U32;
     MTL::Buffer* index_source = nullptr;
     uint64_t index_source_offset = 0;
     bool source_indexed = false;
@@ -411,8 +411,8 @@ bool RasterizerMetal::RecordXfbCapture(
             return refuse("indexed draw with no index binding");
         }
         const uint32_t index_size = index_binding.type == MTL::IndexTypeUInt32 ? 4 : 2;
-        index_format = index_binding.type == MTL::IndexTypeUInt32 ? IndexFormat::UnsignedInt
-                                                                  : IndexFormat::UnsignedShort;
+        index_format = index_binding.type == MTL::IndexTypeUInt32 ? IndexFormat::U32
+                                                                  : IndexFormat::U16;
         source_indexed = true;
         index_source = index_binding.buffer;
         index_source_offset =

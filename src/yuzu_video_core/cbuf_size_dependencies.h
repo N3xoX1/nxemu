@@ -170,12 +170,12 @@ public:
     }
 
     /// Refreshes the sizes of a graphics key that the shaders of the current draw depend on
-    template <typename GraphicsKey, typename Engine, typename ResourceTables>
+    template <typename GraphicsKey, typename GraphicsState, typename ResourceTables>
     void RefreshKey(GraphicsKey& key, const CbufSizeDependencies& dependencies,
-                    const Engine& engine, const ResourceTables& tables) {
+                    const GraphicsState& graphics, const ResourceTables& tables) {
         Refresh(key.cbuf_sizes, key.unique_hashes, dependencies, [&](size_t stage, size_t bank) {
-            const Tegra::Engines::ConstBufferInfo& buffer =
-                engine.state.shader_stages[stage].const_buffers[bank];
+            const VideoCommon::IR::ConstantBuffer& buffer =
+                graphics.constant_buffers[stage][bank];
             return buffer.enabled ? static_cast<uint32_t>(buffer.size) : 0U;
         });
         key.texture_pool = {};

@@ -7,10 +7,7 @@
 #if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
 #include <arm_neon.h>
 #elif defined(_M_X64) || defined(__x86_64__)
-#include <immintrin.h>
-#if defined(_MSC_VER)
-#include <intrin.h>
-#endif
+#include "yuzu_common/simd_x64.h"
 #endif
 
 namespace Common {
@@ -78,13 +75,15 @@ inline bool EqualSse2(const unsigned char* lhs, const unsigned char* rhs, std::s
     return EqualPortable(lhs, rhs, size);
 }
 
-// Keep AVX2 instructions out of the baseline caller. GCC/Clang compile this
-// function for AVX2 only; MSVC explicit intrinsics need no global /arch setting.
-#if defined(_MSC_VER)
-__declspec(noinline)
+// Keep AVX2 / AVX-512 instructions out of the baseline caller. GCC/Clang compile these
+// functions for their target ISA only; MSVC explicit intrinsics need no global /arch setting.
+#if defined(_MSC_VER) && !defined(__clang__)
+#define NXEMU_MEMEQ_TARGET(isa) __declspec(noinline)
 #else
-__attribute__((target("avx2"), noinline))
+#define NXEMU_MEMEQ_TARGET(isa) __attribute__((target(isa), noinline))
 #endif
+
+NXEMU_MEMEQ_TARGET("avx2")
 inline bool EqualAvx2(const unsigned char* lhs, const unsigned char* rhs, std::size_t size) {
     while (size >= 128) {
         const auto a = _mm256_cmpeq_epi8(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(lhs)),
@@ -96,35 +95,45 @@ inline bool EqualAvx2(const unsigned char* lhs, const unsigned char* rhs, std::s
         const auto d = _mm256_cmpeq_epi8(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(lhs + 96)),
                                         _mm256_loadu_si256(reinterpret_cast<const __m256i*>(rhs + 96)));
         if (_mm256_movemask_epi8(_mm256_and_si256(_mm256_and_si256(a, b), _mm256_and_si256(c, d))) != -1) {
+            _mm256_zeroupper();
             return false;
         }
         lhs += 128;
         rhs += 128;
         size -= 128;
     }
+    _mm256_zeroupper();
     return EqualSse2(lhs, rhs, size);
 }
 
-// Feature selection is cached once, and includes the OS's YMM context support.
-inline bool HasAvx2() {
-#if defined(_MSC_VER)
-    int registers[4];
-    __cpuidex(registers, 0, 0);
-    if (registers[0] < 7) {
-        return false;
+NXEMU_MEMEQ_TARGET("avx512f,avx512bw")
+inline bool EqualAvx512(const unsigned char* lhs, const unsigned char* rhs, std::size_t size) {
+    while (size >= 256) {
+        const __mmask64 m0 = _mm512_cmpneq_epi8_mask(_mm512_loadu_si512(lhs), _mm512_loadu_si512(rhs));
+        const __mmask64 m1 = _mm512_cmpneq_epi8_mask(_mm512_loadu_si512(lhs + 64), _mm512_loadu_si512(rhs + 64));
+        const __mmask64 m2 = _mm512_cmpneq_epi8_mask(_mm512_loadu_si512(lhs + 128), _mm512_loadu_si512(rhs + 128));
+        const __mmask64 m3 = _mm512_cmpneq_epi8_mask(_mm512_loadu_si512(lhs + 192), _mm512_loadu_si512(rhs + 192));
+        if ((m0 | m1 | m2 | m3) != 0) {
+            _mm256_zeroupper();
+            return false;
+        }
+        lhs += 256;
+        rhs += 256;
+        size -= 256;
     }
-    __cpuidex(registers, 1, 0);
-    constexpr unsigned required = (1U << 26) | (1U << 27) | (1U << 28);
-    if ((static_cast<unsigned>(registers[2]) & required) != required || (_xgetbv(0) & 6) != 6) {
-        return false;
+    while (size >= 64) {
+        if (_mm512_cmpneq_epi8_mask(_mm512_loadu_si512(lhs), _mm512_loadu_si512(rhs)) != 0) {
+            _mm256_zeroupper();
+            return false;
+        }
+        lhs += 64;
+        rhs += 64;
+        size -= 64;
     }
-    __cpuidex(registers, 7, 0);
-    return (registers[1] & (1 << 5)) != 0;
-#else
-    __builtin_cpu_init();
-    return __builtin_cpu_supports("avx2");
-#endif
+    _mm256_zeroupper();
+    return EqualSse2(lhs, rhs, size);
 }
+#undef NXEMU_MEMEQ_TARGET
 #endif
 
 inline Comparer SelectComparer() {
@@ -132,7 +141,11 @@ inline Comparer SelectComparer() {
     // NEON is part of the AArch64 baseline.
     return EqualNeon;
 #elif defined(_M_X64) || defined(__x86_64__)
-    return HasAvx2() ? EqualAvx2 : EqualSse2;
+    const Common::X64Simd::Features features = Common::X64Simd::DetectFeatures();
+    if (features.avx512_no_downclock && features.avx512bw) {
+        return EqualAvx512;
+    }
+    return features.avx2 ? EqualAvx2 : EqualSse2;
 #else
     return EqualPortable;
 #endif

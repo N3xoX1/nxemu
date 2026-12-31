@@ -558,7 +558,7 @@ struct QueryCacheRuntimeImpl {
             .active = true,
             .cpu_resolved = false,
             .cpu_result = true,
-            .engine = maxwell3d,
+            .engine = graphics,
             .mode = mode,
             .condition_addr = condition_addr,
             .condition_cpu_addr = cpu_addr,
@@ -707,7 +707,7 @@ struct QueryCacheRuntimeImpl {
             .active = true,
             .cpu_resolved = false,
             .cpu_result = true,
-            .engine = maxwell3d,
+            .engine = graphics,
             .mode = predicate.mode,
             .condition_addr = predicate.address,
             .condition_cpu_addr = condition_cpu_addr,
@@ -741,7 +741,7 @@ struct QueryCacheRuntimeImpl {
 
     std::vector<HostResult> host_results; ///< Scratch of SyncValues
 
-    Tegra::Engines::Maxwell3D* maxwell3d{};
+    VideoCommon::IR::GraphicsState* graphics{};
     VideoCommon::IR::Predicate current_predicate{};
     GpuPredicate gpu_predicate{};
 };
@@ -755,8 +755,8 @@ QueryCacheRuntime::QueryCacheRuntime(VideoCore::RasterizerInterface* rasterizer,
 
 QueryCacheRuntime::~QueryCacheRuntime() = default;
 
-void QueryCacheRuntime::Bind3DEngine(Tegra::Engines::Maxwell3D* maxwell3d) {
-    impl->maxwell3d = maxwell3d;
+void QueryCacheRuntime::BindGraphicsState(VideoCommon::IR::GraphicsState* graphics) {
+    impl->graphics = graphics;
 }
 
 void QueryCacheRuntime::SetCurrentPredicate(const VideoCommon::IR::Predicate& predicate) noexcept {
@@ -804,7 +804,7 @@ void QueryCacheRuntime::ResumeHostConditionalRendering() {}
 bool QueryCacheRuntime::HostConditionalRenderingCompareValue(VideoCommon::LookupData object_1,
                                                              [[maybe_unused]] bool qc_dirty) {
     impl->gpu_predicate = {};
-    if (impl->maxwell3d == nullptr || object_1.address == 0) {
+    if (impl->graphics == nullptr || object_1.address == 0) {
         return false;
     }
     const VideoCommon::IR::Predicate predicate = impl->current_predicate;
@@ -827,7 +827,7 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::Looku
                                                               [[maybe_unused]] bool qc_dirty,
                                                               [[maybe_unused]] bool equal_check) {
     impl->gpu_predicate = {};
-    if (impl->maxwell3d == nullptr || object_1.address == 0) {
+    if (impl->graphics == nullptr || object_1.address == 0) {
         return false;
     }
     const VideoCommon::IR::Predicate predicate = impl->current_predicate;

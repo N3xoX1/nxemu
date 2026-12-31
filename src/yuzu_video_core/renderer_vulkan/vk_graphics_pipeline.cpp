@@ -17,10 +17,12 @@
 #include "common/alignment.h"
 #include "common/bit_field.h"
 #include "yuzu_video_core/address_types.h"
+#include "yuzu_video_core/frame_log.h"
 #include <array>
 #include <cstdint>
 #include "common/div_ceil.h"
 #include "yuzu_video_core/renderer_vulkan/graphics_dynamic_states.h"
+#include "yuzu_video_core/renderer_vulkan/ir_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/pipeline_statistics.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
@@ -59,7 +61,7 @@ using VideoCore::Surface::PixelFormat;
 using VideoCore::Surface::PixelFormatFromDepthFormat;
 using VideoCore::Surface::PixelFormatFromRenderTargetFormat;
 
-constexpr size_t NUM_STAGES = Maxwell::MaxShaderStage;
+constexpr size_t NUM_STAGES = VideoCommon::IR::MaxShaderStages;
 constexpr size_t INLINE_IMAGE_ELEMENTS = 64;
 
 constexpr std::array<VkPipelineStageFlagBits, NUM_STAGES> PIPELINE_STAGE_FLAGS{
@@ -140,10 +142,10 @@ DescriptorLayoutBuilder MakeBuilder(const Device& device, std::span<const Shader
 template <class StencilFace>
 VkStencilOpState GetStencilFaceState(const StencilFace& face) {
     return {
-        .failOp = MaxwellToVK::StencilOp(face.ActionStencilFail()),
-        .passOp = MaxwellToVK::StencilOp(face.ActionDepthPass()),
-        .depthFailOp = MaxwellToVK::StencilOp(face.ActionDepthFail()),
-        .compareOp = MaxwellToVK::ComparisonOp(face.TestFunc()),
+        .failOp = IrToVK::StencilOp(face.ActionStencilFail()),
+        .passOp = IrToVK::StencilOp(face.ActionDepthPass()),
+        .depthFailOp = IrToVK::StencilOp(face.ActionDepthFail()),
+        .compareOp = IrToVK::CompareOp(face.TestFunc()),
         .compareMask = 0,
         .writeMask = 0,
         .reference = 0,
@@ -164,19 +166,15 @@ bool SupportsPrimitiveRestart(VkPrimitiveTopology topology) {
 }
 
 VkViewportSwizzleNV UnpackViewportSwizzle(uint16_t swizzle) {
-    union Swizzle {
-        uint32_t raw;
-        BitField<0, 3, Maxwell::ViewportSwizzle> x;
-        BitField<4, 3, Maxwell::ViewportSwizzle> y;
-        BitField<8, 3, Maxwell::ViewportSwizzle> z;
-        BitField<12, 3, Maxwell::ViewportSwizzle> w;
+    const auto component = [swizzle](uint32_t index) {
+        return IrToVK::ViewportSwizzle(
+            static_cast<VideoCommon::IR::ViewportSwizzle>((swizzle >> (index * 4)) & 7));
     };
-    const Swizzle unpacked{swizzle};
     return VkViewportSwizzleNV{
-        .x = MaxwellToVK::ViewportSwizzle(unpacked.x),
-        .y = MaxwellToVK::ViewportSwizzle(unpacked.y),
-        .z = MaxwellToVK::ViewportSwizzle(unpacked.z),
-        .w = MaxwellToVK::ViewportSwizzle(unpacked.w),
+        .x = component(0),
+        .y = component(1),
+        .z = component(2),
+        .w = component(3),
     };
 }
 
@@ -205,7 +203,7 @@ RenderPassKey MakeRenderPassKey(const Device& device, const FixedPipelineState& 
 
 size_t NumAttachments(const FixedPipelineState& state) {
     size_t num{};
-    for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
+    for (size_t index = 0; index < VideoCommon::IR::TargetsBlock::MaxColors; ++index) {
         const Tegra::RenderTargetFormat format{static_cast<Tegra::RenderTargetFormat>(state.color_formats[index])};
         if (format != Tegra::RenderTargetFormat::NONE) {
             num = index + 1;
@@ -307,7 +305,7 @@ ConfigureFuncPtr ConfigureFunc(const std::array<vk::ShaderModule, NUM_STAGES>& m
 
 class StageHandleReader {
 public:
-    using ConstBuffers = std::array<Tegra::Engines::ConstBufferInfo, Maxwell::MaxConstBuffers>;
+    using ConstBuffers = std::array<VideoCommon::IR::ConstantBuffer, VideoCommon::IR::MaxConstantBuffers>;
 
     explicit StageHandleReader(Tegra::MemoryManager& gpu_memory_, const BufferCache& buffer_cache_,
                                size_t stage_, const ConstBuffers& cbufs_, bool via_header_index_)
@@ -370,7 +368,7 @@ public:
 
 private:
     using BoundBuffer =
-        DescriptorCbufReader<Maxwell::MaxConstBuffers>::BoundBuffer<Tegra::MemoryManager>;
+        DescriptorCbufReader<VideoCommon::IR::MaxConstantBuffers>::BoundBuffer<Tegra::MemoryManager>;
 
     std::optional<BoundBuffer> Bind(uint32_t bank, uint32_t count) {
         ASSERT(cbufs[bank].enabled);
@@ -390,7 +388,7 @@ private:
     const size_t stage;
     const ConstBuffers& cbufs;
     const bool via_header_index;
-    DescriptorCbufReader<Maxwell::MaxConstBuffers> cbuf_reader;
+    DescriptorCbufReader<VideoCommon::IR::MaxConstantBuffers> cbuf_reader;
 };
 
 bool WritesStorageBuffers(const CompactStageInfo& info) {
@@ -548,8 +546,8 @@ std::optional<std::pair<VkBuffer, VkDeviceSize>> GraphicsPipeline::VtgIndirectDr
 }
 
 bool GraphicsPipeline::UsesDynamicTopology(const GraphicsPipelineCacheKey& key) noexcept {
-    using Topology = Maxwell::PrimitiveTopology;
-    const Topology topology{key.state.topology.Value()};
+    using Topology = VideoCommon::IR::Topology;
+    const Topology topology{key.state.Topology()};
     // Primitive restart has to be dynamic too, since strips use it and lists may not
     return key.state.extended_dynamic_state != 0 && key.state.extended_dynamic_state_2 != 0 &&
            key.state.xfb_enabled == 0 && key.unique_hashes[2] == 0 && key.unique_hashes[3] == 0 &&
@@ -559,19 +557,19 @@ bool GraphicsPipeline::UsesDynamicTopology(const GraphicsPipelineCacheKey& key) 
 }
 
 GraphicsPipelineCacheKey GraphicsPipeline::TopologyTwin(GraphicsPipelineCacheKey key) noexcept {
-    using Topology = Maxwell::PrimitiveTopology;
-    switch (key.state.topology.Value()) {
+    using Topology = VideoCommon::IR::Topology;
+    switch (key.state.Topology()) {
     case Topology::Triangles:
-        key.state.topology.Assign(Topology::TriangleStrip);
+        key.state.SetTopology(Topology::TriangleStrip);
         break;
     case Topology::TriangleStrip:
-        key.state.topology.Assign(Topology::Triangles);
+        key.state.SetTopology(Topology::Triangles);
         break;
     case Topology::Lines:
-        key.state.topology.Assign(Topology::LineStrip);
+        key.state.SetTopology(Topology::LineStrip);
         break;
     case Topology::LineStrip:
-        key.state.topology.Assign(Topology::Lines);
+        key.state.SetTopology(Topology::Lines);
         break;
     default:
         break;
@@ -656,7 +654,7 @@ GraphicsPipeline::GraphicsPipeline(
         .handles = handle_cbuf_masks,
     });
     if (const Shader::Info* const frag = infos[NUM_STAGES - 1]) {
-        for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
+        for (size_t index = 0; index < VideoCommon::IR::TargetsBlock::MaxColors; ++index) {
             if (frag->stores_frag_color[index]) {
                 fragment_color_write_mask |= static_cast<uint8_t>(1U << index);
             }
@@ -768,8 +766,8 @@ GraphicsPipeline::GraphicsPipeline(
     // vertex formats within their binding stride without discarding data the shader reads.
     const Shader::Info& vertex_info{(*build_stage_infos)[0]};
     if (!vtg && key.state.dynamic_vertex_input == 0 &&
-        (device.GetMaxVertexInputAttributes() < Maxwell::NumVertexAttributes ||
-         device.GetMaxVertexInputBindings() < Maxwell::NumVertexArrays)) {
+        (device.GetMaxVertexInputAttributes() < VideoCommon::IR::VertexInputBlock::Count ||
+         device.GetMaxVertexInputBindings() < VideoCommon::IR::VertexBuffersBlock::Count)) {
         vertex_input_mapping = MakeVertexInputMapping(key.state, vertex_info.loads);
     }
     for (size_t index = 0; index < vertex_attribute_components.size(); ++index) {
@@ -988,7 +986,7 @@ GraphicsPipeline* GraphicsPipeline::ResolveNumericVariant(
 }
 
 void GraphicsPipeline::ForwardDrawState(GraphicsPipeline& target) const noexcept {
-    target.SetEngine(maxwell3d, gpu_memory);
+    target.SetEngine(graphics, gpu_memory);
     target.SetBlocks(*ir_draw);
     if (vtg) {
         target.SetVtgInstanceCount(vtg->instance_count);
@@ -1014,13 +1012,13 @@ GraphicsPipeline* GraphicsPipeline::ConfigureSelf(bool is_indexed, bool is_indir
                                                   bool reject_on_mismatch) {
     buffer_cache.runtime.SetQuadProvokingVertex(reads_flat_inputs &&
                                                 ir_draw->raster->provoking_vertex_last != 0);
-    if ((device.GetMaxVertexInputAttributes() < Maxwell::NumVertexAttributes ||
-         device.GetMaxVertexInputBindings() < Maxwell::NumVertexArrays) &&
+    if ((device.GetMaxVertexInputAttributes() < VideoCommon::IR::VertexInputBlock::Count ||
+         device.GetMaxVertexInputBindings() < VideoCommon::IR::VertexBuffersBlock::Count) &&
         buffer_cache.runtime.SetVertexBindingMap(vertex_input_mapping.bindings)) {
         // A new dense mapping changes host bindings even if the guest buffers stayed the same.
-        maxwell3d->dirty.flags[VideoCommon::Dirty::VertexBuffers] = true;
-        for (size_t index = 0; index < Maxwell::NumVertexArrays; ++index) {
-            maxwell3d->dirty.flags[VideoCommon::Dirty::VertexBuffer0 + index] = true;
+        graphics->dirty.flags[VideoCommon::Dirty::VertexBuffers] = true;
+        for (size_t index = 0; index < VideoCommon::IR::VertexBuffersBlock::Count; ++index) {
+            graphics->dirty.flags[VideoCommon::Dirty::VertexBuffer0 + index] = true;
         }
     }
     const auto record_deps = [&]() {
@@ -1078,11 +1076,7 @@ void GraphicsPipeline::BuildIfQueued() {
 // A pipeline can be shared by several keys, so the transition is keyed explicitly.
 void GraphicsPipeline::AddTransition(GraphicsPipeline* transition,
                                      const GraphicsPipelineCacheKey& transition_key) {
-    transition_sigs.push_back(ShaderSig(transition_key));
-    transition_has_cbuf_sizes.push_back(transition_key.HasNonZeroCbufSizes() ? 1U : 0U);
-    transition_keys.push_back(transition_key);
-    transitions.push_back(transition);
-    transition_recipe_prefixes.push_back(0);
+    transitions.Add(transition_key, transition->key, transition);
 }
 
 namespace {
@@ -1236,8 +1230,8 @@ GraphicsPipeline* GraphicsPipeline::ConfigureImpl(bool is_indexed, bool is_indir
         boost::container::small_vector<const uint8_t*, 8> range_ptrs;
         range_ptrs.reserve(large_cache->ranges.size());
         for (const DrawCache::HandleRange& range : large_cache->ranges) {
-            const Tegra::Engines::ConstBufferInfo& cbuf =
-                maxwell3d->state.shader_stages[range.stage].const_buffers[range.bank];
+            const VideoCommon::IR::ConstantBuffer& cbuf =
+                graphics->constant_buffers[range.stage][range.bank];
             if (!cbuf.enabled || range.offset > cbuf.size || range.size > cbuf.size - range.offset) {
                 cbuf_ranges_valid = false;
                 break;
@@ -1256,7 +1250,7 @@ GraphicsPipeline* GraphicsPipeline::ConfigureImpl(bool is_indexed, bool is_indir
         }
         if (cbuf_ranges_valid && texture_cache.RuntimeTablesTracked()) {
             // Update the render targets first, so the first draw of a pass can hit
-            if (maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets]) {
+            if (graphics->dirty.flags[VideoCommon::Dirty::RenderTargets]) {
                 texture_cache.UpdateRenderTargets(false);
                 updated_render_targets = true;
             }
@@ -1290,8 +1284,8 @@ GraphicsPipeline* GraphicsPipeline::ConfigureImpl(bool is_indexed, bool is_indir
                     if (const uint8_t* guest = range_ptrs[ri]) {
                         bytes_match = std::memcmp(guest, expected, range.size) == 0;
                     } else {
-                        const Tegra::Engines::ConstBufferInfo& cbuf =
-                            maxwell3d->state.shader_stages[range.stage].const_buffers[range.bank];
+                        const VideoCommon::IR::ConstantBuffer& cbuf =
+                            graphics->constant_buffers[range.stage][range.bank];
                         bytes_match = gpu_memory->MatchesBlockUnsafe(cbuf.address + range.offset,
                                                                      {expected, range.size});
                     }
@@ -1343,7 +1337,7 @@ GraphicsPipeline* GraphicsPipeline::ConfigureImpl(bool is_indexed, bool is_indir
             buffer_cache.UnbindGraphicsStorageBuffers(stage);
         }
         StageHandleReader handles{*gpu_memory, buffer_cache, stage,
-                                  maxwell3d->state.shader_stages[stage].const_buffers,
+                                  graphics->constant_buffers[stage],
                                   via_header_index};
         const auto add_image{[&](const auto& desc, bool blacklist) LAMBDA_FORCEINLINE {
             handles.ForEach(desc, [&](std::pair<uint32_t, uint32_t> handle) {
@@ -1443,7 +1437,7 @@ GraphicsPipeline* GraphicsPipeline::ConfigureImpl(bool is_indexed, bool is_indir
         if (cur_view_content != cached_view_content) {
             texture_cache.PrepareImageViewsForSample(
                 std::span(views.data(), views.size()),
-                maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets]);
+                graphics->dirty.flags[VideoCommon::Dirty::RenderTargets]);
             if (texture_cache.ViewBindingSignal() != cur_view_binding) {
                 reuse_descriptors = false;
             } else {
@@ -1637,7 +1631,12 @@ GraphicsPipeline* GraphicsPipeline::ConfigureImpl(bool is_indexed, bool is_indir
     }
     const uint64_t pre_rt_view_content = texture_cache.ViewContentSignal();
     if (!updated_render_targets) {
+        const uint64_t bound_tick = scheduler.CurrentTick();
         texture_cache.UpdateRenderTargets(false);
+        if (scheduler.CurrentTick() != bound_tick) [[unlikely]] {
+            // Making a new target waited for the GPU: the new command buffer has no geometry
+            buffer_cache.BindHostGeometryBuffers(is_indexed);
+        }
     }
     if (large_cache_hit) {
         rescaling = RescalingPushConstant(large_cache_hit->rescaling);
@@ -1679,8 +1678,8 @@ GraphicsPipeline* GraphicsPipeline::ConfigureImpl(bool is_indexed, bool is_indir
             }
             victim->cbuf_bytes.resize(large_cache->total_bytes);
             for (const DrawCache::HandleRange& range : large_cache->ranges) {
-                const Tegra::Engines::ConstBufferInfo& cbuf =
-                    maxwell3d->state.shader_stages[range.stage].const_buffers[range.bank];
+                const VideoCommon::IR::ConstantBuffer& cbuf =
+                    graphics->constant_buffers[range.stage][range.bank];
                 gpu_memory->ReadBlockUnsafe(cbuf.address + range.offset,
                                             victim->cbuf_bytes.data() + range.snapshot_offset,
                                             range.size);
@@ -1768,7 +1767,7 @@ void GraphicsPipeline::UpdatePointerWindows() {
     for (size_t stage = 0; stage < NUM_STAGES; ++stage) {
         tables[stage] = StageInfo(stage).pointer_table_descriptors;
     }
-    pointer_window_builder.Build(*gpu_memory, *maxwell3d, tables,
+    pointer_window_builder.Build(*gpu_memory, *graphics, tables,
                                  static_cast<uint32_t>(buffer_cache.runtime.GetStorageBufferAlignment()),
                                  pointer_windows);
 }
@@ -1815,7 +1814,7 @@ void GraphicsPipeline::BindTextureBuffers(size_t stage,
 }
 
 VideoCommon::Bindings::Stamp GraphicsPipeline::CurrentStamp() const {
-    return VideoCommon::Bindings::CurrentStamp(*maxwell3d, *gpu_memory, buffer_cache, texture_cache,
+    return VideoCommon::Bindings::CurrentStamp(*graphics, *gpu_memory, buffer_cache, texture_cache,
                                                scheduler.CurrentTick(), HasLinkedSamplers());
 }
 
@@ -1858,7 +1857,7 @@ void GraphicsPipeline::PublishBindings(
     watched_slots.SetUniformEntryOffsets(uniform_entries);
     pub.stamp = CurrentStamp();
     pub.stamp.view_content = resolved_view_content;
-    VideoCommon::Bindings::TakeWatchedUniforms(pub.uniforms, watched_slots, *maxwell3d,
+    VideoCommon::Bindings::TakeWatchedUniforms(pub.uniforms, watched_slots, *graphics,
                                                pub.stamp.mapping, buffer_cache);
     // Refresh all uniforms once per submission tick so MarkUsage/TouchBuffer/HoldInPlaceRead stay
     // current while filtering unrelated buffer_content writes per-buffer within the tick.
@@ -1893,7 +1892,7 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     }
     // A vertex size query may need a substitute view only while its image is bound.
     if (has_dimensions_queries &&
-        (maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets] ||
+        (graphics->dirty.flags[VideoCommon::Dirty::RenderTargets] ||
          published->bound_rt_generation != texture_cache.RenderTargetsGeneration())) {
         return false;
     }
@@ -1913,7 +1912,7 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     const VideoCommon::Bindings::Stamp now = CurrentStamp();
     const uint64_t pre_content_version = buffer_cache.ContentVersion();
     VideoCommon::Bindings::Changes changes = VideoCommon::Bindings::CompareWithBuffers(
-        pub.stamp, pub.uniforms, now, *maxwell3d, watched_slots, pub.streamed_uniform_mask,
+        pub.stamp, pub.uniforms, now, *graphics, watched_slots, pub.streamed_uniform_mask,
         buffer_cache);
     if (changes.replace_all) {
         return false;
@@ -1934,7 +1933,7 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     // of the set would be stale
     const bool still_bound = pub.bound_record_epoch != 0 &&
                              pub.bound_record_epoch == scheduler.RecordEpoch() &&
-                             !maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets] &&
+                             !graphics->dirty.flags[VideoCommon::Dirty::RenderTargets] &&
                              pub.bound_rt_generation == texture_cache.RenderTargetsGeneration();
     const bool unchanged = changes.None() && still_bound;
     if (unchanged && (binds_only_uniform_buffers || ReuseReadOnlyBuffers(now.tick))) {
@@ -1963,7 +1962,7 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
         }
         if (dynamic_topology) {
             // List and strip draws share the pipeline and its bindings
-            const VkPrimitiveTopology topology{MaxwellToVK::PrimitiveTopology(device, DrawTopology())};
+            const VkPrimitiveTopology topology{IrToVK::PrimitiveTopology(DrawTopology())};
             if (topology != bound_topology) {
                 bound_topology = topology;
                 scheduler.Record([topology](vk::CommandBuffer cmdbuf) {
@@ -1973,9 +1972,9 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
         }
         pub.stamp = now;
         pub.stamp.view_content = pre_rt_view_content;
-        maxwell3d->UniformSignals().ObserveWrites();
-        pub.uniforms.bind_epoch = maxwell3d->UniformSignals().BindEpoch();
-        pub.uniforms.write_seq = maxwell3d->UniformSignals().WriteSeq();
+        graphics->uniform_signals.ObserveWrites();
+        pub.uniforms.bind_epoch = graphics->uniform_signals.BindEpoch();
+        pub.uniforms.write_seq = graphics->uniform_signals.WriteSeq();
         return true;
     }
 
@@ -2036,14 +2035,14 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     RescalingPushConstant rescaling;
     RenderAreaPushConstant render_area;
     VkDescriptorUpdateTemplate single_uniform{};
-    const VideoCommon::Bindings::UniformSignals& usig = maxwell3d->UniformSignals();
+    const VideoCommon::Bindings::UniformSignals& usig = graphics->uniform_signals;
     const size_t slot_count = watched_slots.slots.size();
     const bool incremental = slot_count <= 64 && pub.uniforms.source == &usig &&
                              pub.uniforms.slots.size() == slot_count;
     if (still_bound && owns_buffer_state && !push_images && incremental &&
         std::has_single_bit(changes.updated_uniform_slots_mask) && !uniform_templates.empty() &&
         !had_view_content_change && pub.alias_sync_count == texture_cache.AliasSyncCount() &&
-        (!dynamic_topology || MaxwellToVK::PrimitiveTopology(device, DrawTopology()) == bound_topology)) {
+        (!dynamic_topology || IrToVK::PrimitiveTopology(DrawTopology()) == bound_topology)) {
         const VideoCommon::Bindings::WatchedSlot slot =
             watched_slots.slots[std::countr_zero(changes.updated_uniform_slots_mask)];
         single_uniform = *uniform_templates[slot.entry_index];
@@ -2101,10 +2100,15 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
     const uint64_t pre_rt_view_content = texture_cache.ViewContentSignal();
     // Unchanged targets were prepared by an earlier draw: only a dirty RT, new view,
     // dirty RT content, or an alias copy that may have caught up to an RT asks again.
-    if (maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets] || changes.view_binding ||
+    if (graphics->dirty.flags[VideoCommon::Dirty::RenderTargets] || changes.view_binding ||
         (had_view_content_change && !texture_cache.AreRenderTargetsClean()) ||
         pub.alias_sync_count != texture_cache.AliasSyncCount()) {
+        const uint64_t bound_tick = scheduler.CurrentTick();
         texture_cache.UpdateRenderTargets(false);
+        if (scheduler.CurrentTick() != bound_tick) [[unlikely]] {
+            // Making a new target waited for the GPU: the new command buffer has no geometry
+            return false;
+        }
     } else {
         texture_cache.MarkRenderTargetsModified();
     }
@@ -2156,8 +2160,8 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
                 const VideoCommon::Bindings::WatchedSlot w = watched_slots.slots[i];
                 VideoCommon::Bindings::WatchedSlotSnapshot& snap = pub.uniforms.slots[i];
                 snap.bind_version = src[w.stage][w.slot];
-                const Tegra::Engines::ConstBufferInfo& cb =
-                    maxwell3d->state.shader_stages[w.stage].const_buffers[w.slot];
+                const VideoCommon::IR::ConstantBuffer& cb =
+                    graphics->constant_buffers[w.stage][w.slot];
                 const std::pair<DAddr, DAddr> r =
                     buffer_cache.UniformBufferDeviceRange(w.stage, w.slot, cb.enabled, cb.size);
                 snap.range_begin = r.first;
@@ -2176,7 +2180,7 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
             usig.ObserveWrites();
             pub.uniforms.write_seq = usig.WriteSeq();
         } else {
-            VideoCommon::Bindings::TakeWatchedUniforms(pub.uniforms, watched_slots, *maxwell3d,
+            VideoCommon::Bindings::TakeWatchedUniforms(pub.uniforms, watched_slots, *graphics,
                                                        pub.stamp.mapping, buffer_cache);
         }
         if (buffer_cache.ContentSignal() != now.buffer_content &&
@@ -2209,12 +2213,12 @@ template <typename Func>
 bool GraphicsPipeline::ForEachStorageDescriptor(Func&& func) const {
     for (uint32_t mask = enabled_stage_mask; mask != 0; mask &= mask - 1) {
         const size_t stage = static_cast<size_t>(std::countr_zero(mask));
-        const Tegra::Engines::Maxwell3D::State::ShaderStageInfo& cbufs =
-            maxwell3d->state.shader_stages[stage];
+        const VideoCommon::IR::StageConstantBuffers& cbufs =
+            graphics->constant_buffers[stage];
         for (const Shader::StorageBufferDescriptor& desc :
              StageInfo(stage).storage_buffers_descriptors) {
             // The words BufferCache::StorageBufferBinding reads: the address, then the size
-            const GPUVAddr address = cbufs.const_buffers[desc.cbuf_index].address + desc.cbuf_offset;
+            const GPUVAddr address = cbufs[desc.cbuf_index].address + desc.cbuf_offset;
             if (!func(address, gpu_memory->Read<uint64_t>(address), gpu_memory->Read<uint32_t>(address + 8))) {
                 return false;
             }
@@ -2325,7 +2329,7 @@ bool GraphicsPipeline::ReadTextureHandles() {
         const size_t stage = static_cast<size_t>(std::countr_zero(mask));
         const CompactStageInfo& info{StageInfo(stage)};
         StageHandleReader handles{*gpu_memory, buffer_cache, stage,
-                                  maxwell3d->state.shader_stages[stage].const_buffers,
+                                  graphics->constant_buffers[stage],
                                   via_header_index};
         const auto read_images = [&](const auto& desc, bool blacklist) {
             handles.ForEach(desc, [&](std::pair<uint32_t, uint32_t> handle) {
@@ -2438,7 +2442,7 @@ GraphicsPipeline* GraphicsPipeline::ConfigureVtg(bool is_indexed, bool is_indire
             buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc);
             ++ssbo_index;
         }
-        const std::array<Tegra::Engines::ConstBufferInfo, Maxwell::MaxConstBuffers>& cbufs{maxwell3d->state.shader_stages[stage].const_buffers};
+        const std::array<VideoCommon::IR::ConstantBuffer, VideoCommon::IR::MaxConstantBuffers>& cbufs{graphics->constant_buffers[stage]};
         const auto read_handle{[&](const auto& desc, uint32_t index) {
             ASSERT(cbufs[desc.cbuf_index].enabled);
             const uint32_t index_offset{index * desc.stride};
@@ -2669,7 +2673,7 @@ GraphicsPipeline* GraphicsPipeline::ConfigureVtg(bool is_indexed, bool is_indire
         return VtgState::Buffer{buffer->Handle(), aligned, std::min(wanted, available)};
     }};
     static_vector<VtgState::Buffer, 3 + DrawInfo::NUM_ATTRIBUTES> vertex_buffers;
-    std::array<uint32_t, Maxwell::NumVertexArrays> misalignments{};
+    std::array<uint32_t, VideoCommon::IR::VertexBuffersBlock::Count> misalignments{};
     uint32_t index_misalignment{};
     const uint32_t index_bytes{is_indexed ? VideoCommon::IR::IndexBytes(args.index_format) : 0};
     vertex_buffers.push_back(info_buffer);
@@ -2706,6 +2710,7 @@ GraphicsPipeline* GraphicsPipeline::ConfigureVtg(bool is_indexed, bool is_indire
 
     if (runs && !build_complete.load(std::memory_order_acquire)) {
         scheduler.Record([this](vk::CommandBuffer) {
+            const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
             BuildIfQueued();
             std::unique_lock lock{build_mutex};
             build_condvar.wait(lock,
@@ -2977,7 +2982,7 @@ void GraphicsPipeline::ConfigureTransformFeedback(bool is_indexed) {
     }};
     static_vector<VtgState::Buffer, 3 + DrawInfo::NUM_ATTRIBUTES + DrawInfo::NUM_XFB_BUFFERS>
         buffers;
-    std::array<uint32_t, Maxwell::NumVertexArrays> misalignments{};
+    std::array<uint32_t, VideoCommon::IR::VertexBuffersBlock::Count> misalignments{};
     uint32_t index_misalignment{};
     const uint32_t index_bytes{is_indexed ? VideoCommon::IR::IndexBytes(args.index_format) : 0};
     buffers.push_back(info_buffer);
@@ -3021,6 +3026,7 @@ void GraphicsPipeline::ConfigureTransformFeedback(bool is_indexed) {
 
     if (!build_complete.load(std::memory_order_acquire)) {
         scheduler.Record([this](vk::CommandBuffer) {
+            const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
             BuildIfQueued();
             std::unique_lock lock{build_mutex};
             build_condvar.wait(lock,
@@ -3093,14 +3099,21 @@ VkDescriptorSet GraphicsPipeline::WorkerDescriptorSet(const void* data, uint64_t
     cache.Begin(tick);
     boost::container::small_vector<VkWriteDescriptorSet, 8> writes;
     boost::container::small_vector<VkCopyDescriptorSet, 8> copies;
-    boost::container::small_vector<const VkDescriptorUpdateTemplateEntry*, 8> uncached;
+    struct UncachedEntry {
+        const VkDescriptorUpdateTemplateEntry* entry;
+        uint64_t hash;
+    };
+    boost::container::small_vector<UncachedEntry, 8> uncached;
     const auto bytes_for = [data](const VkDescriptorUpdateTemplateEntry& entry) {
         return std::span{static_cast<const std::byte*>(data) + entry.offset,
                          entry.descriptorCount * sizeof(DescriptorUpdateEntry)};
     };
     static_assert(sizeof(DescriptorUpdateEntry) == sizeof(VkDescriptorImageInfo));
     for (const VkDescriptorUpdateTemplateEntry& entry : large_image_entries) {
-        const std::optional<DescriptorCopyCache<VkDescriptorSet>::Source> source = cache.Find(entry.descriptorType, bytes_for(entry));
+        const std::span<const std::byte> entry_bytes = bytes_for(entry);
+        const uint64_t entry_hash = DescriptorCopyCache<VkDescriptorSet>::Hash(entry_bytes);
+        const std::optional<DescriptorCopyCache<VkDescriptorSet>::Source> source =
+            cache.Find(entry.descriptorType, entry_bytes, entry_hash);
         if (source) {
             // Both sets belong to this tick and are immutable once populated.
             // Commit() still protects the destination against in-flight reuse.
@@ -3116,7 +3129,7 @@ VkDescriptorSet GraphicsPipeline::WorkerDescriptorSet(const void* data, uint64_t
                 .descriptorCount = entry.descriptorCount,
             });
         } else {
-            uncached.push_back(&entry);
+            uncached.push_back({&entry, entry_hash});
             writes.push_back({
                 .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                 .pNext = nullptr,
@@ -3142,9 +3155,12 @@ VkDescriptorSet GraphicsPipeline::WorkerDescriptorSet(const void* data, uint64_t
     }
     // Publish only after every write/copy has completed on the host. These
     // snapshots own their bytes; the descriptor upload block can be retired.
-    for (const VkDescriptorUpdateTemplateEntry* entry : uncached) {
-        if (!cache.Find(entry->descriptorType, bytes_for(*entry))) {
-            cache.Store(entry->descriptorType, bytes_for(*entry), {set, entry->dstBinding});
+    const bool check_dups = uncached.size() > 1;
+    for (const UncachedEntry& item : uncached) {
+        const std::span<const std::byte> entry_bytes = bytes_for(*item.entry);
+        if (!check_dups || !cache.Find(item.entry->descriptorType, entry_bytes, item.hash)) {
+            cache.Store(item.entry->descriptorType, entry_bytes, item.hash,
+                        {set, item.entry->dstBinding});
         }
     }
     return set;
@@ -3162,8 +3178,8 @@ VkExtent2D GraphicsPipeline::GuestRenderArea() const {
     return {ir_draw->targets->render_width, ir_draw->targets->render_height};
 }
 
-Maxwell::PrimitiveTopology GraphicsPipeline::DrawTopology() const {
-    return static_cast<Maxwell::PrimitiveTopology>(ir_draw->command.args.topology);
+VideoCommon::IR::Topology GraphicsPipeline::DrawTopology() const {
+    return ir_draw->command.args.topology;
 }
 
 std::optional<VkViewport> GraphicsPipeline::PlainViewport() const {
@@ -3253,9 +3269,11 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
         });
     }
 
-    if (!build_complete.load(std::memory_order_acquire)) {
+    const bool is_built = build_complete.load(std::memory_order_acquire);
+    if (!is_built) [[unlikely]] {
         // Completion includes failure, so a failed build cannot strand this worker.
         scheduler.Record([this](vk::CommandBuffer) {
+            const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
             BuildIfQueued();
             std::unique_lock lock{build_mutex};
             build_condvar.wait(lock, [this] { return build_complete.load(std::memory_order_acquire); });
@@ -3271,7 +3289,7 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
     }
     const bool update_rescaling{scheduler.UpdateRescaling(is_rescaling)};
     const bool bind_pipeline{scheduler.UpdateGraphicsPipeline(this)};
-    if (ScaleTrace::Active()) {
+    if (ScaleTrace::Active()) [[unlikely]] {
         std::ofstream& log = ScaleTrace::output;
         log << " SCALE_CONSTANTS down_factor=" << std::dec
             << (is_rescaling ? videoSettings.resolution_info.down_factor : 1.0f)
@@ -3323,7 +3341,6 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
         });
     }
     if (!uses_texture_table) {
-        const bool is_built = build_complete.load(std::memory_order_acquire);
         const bool update_factor{update_rescaling || bind_pipeline};
         const Shader::Backend::SPIRV::GraphicsPushConstants data =
             Shader::Backend::SPIRV::MakeGraphicsPushConstants(
@@ -3474,7 +3491,7 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
     }
     if (dynamic_topology) {
         // Binding a pipeline with a static topology leaves the dynamic one undefined
-        const VkPrimitiveTopology topology{MaxwellToVK::PrimitiveTopology(device, DrawTopology())};
+        const VkPrimitiveTopology topology{IrToVK::PrimitiveTopology(DrawTopology())};
         if (bind_pipeline || topology != bound_topology) {
             bound_topology = topology;
             scheduler.Record([topology](vk::CommandBuffer cmdbuf) {
@@ -3484,8 +3501,8 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
     }
     if (bind_pipeline && device.GetDriverID() == VK_DRIVER_ID_MOLTENVK &&
         key.state.extended_dynamic_state_3_blend != 0) {
-        std::array<VkBool32, Maxwell::NumRenderTargets> setup_enables{};
-        for (size_t index = 0; index < Maxwell::NumRenderTargets; ++index) {
+        std::array<VkBool32, VideoCommon::IR::TargetsBlock::MaxColors> setup_enables{};
+        for (size_t index = 0; index < VideoCommon::IR::TargetsBlock::MaxColors; ++index) {
             const bool enabled = ir_draw->blend->targets[index].enable != 0;
             const bool integer_format = VideoCore::Surface::IsPixelFormatInteger(
                 DecodeFormat(key.state.color_formats[index]));
@@ -3509,7 +3526,7 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
     static_vector<VkVertexInputBindingDivisorDescriptionEXT, 32> vertex_binding_divisors;
     static_vector<VkVertexInputAttributeDescription, 32> vertex_attributes;
     if (!key.state.dynamic_vertex_input) {
-        const size_t num_vertex_arrays = Maxwell::NumVertexArrays;
+        const size_t num_vertex_arrays = VideoCommon::IR::VertexBuffersBlock::Count;
         for (size_t index = 0; index < num_vertex_arrays; ++index) {
             const uint32_t host_binding = vertex_input_mapping.bindings[index];
             if (host_binding >= device.GetMaxVertexInputBindings()) {
@@ -3537,12 +3554,12 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
             }
             const VkFormat format =
                 key.state.vertex_stride_workaround != 0 && attribute.buffer < num_vertex_arrays
-                    ? MaxwellToVK::VertexFormat(device, attribute.Type(), attribute.Size(),
+                    ? IrToVK::VertexFormat(device, attribute.Type(), attribute.Size(),
                                                 attribute.offset,
                                                 key.state.vertex_strides[attribute.buffer],
                                                 vertex_attribute_components[index],
                                                 attribute.bgra != 0)
-                    : MaxwellToVK::VertexFormat(device, attribute.Type(), attribute.Size(),
+                    : IrToVK::VertexFormat(device, attribute.Type(), attribute.Size(),
                                                 attribute.bgra != 0);
             vertex_attributes.push_back({
                 .location = vertex_input_mapping.locations[index],
@@ -3573,7 +3590,7 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         vertex_input_ci.pNext = &input_divisor_ci;
     }
     const bool has_tess_stages = spv_modules[1] || spv_modules[2];
-    VkPrimitiveTopology input_assembly_topology = MaxwellToVK::PrimitiveTopology(device, key.state.topology);
+    VkPrimitiveTopology input_assembly_topology = IrToVK::PrimitiveTopology(key.state.Topology());
     if (input_assembly_topology == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST) {
         if (!has_tess_stages) {
             LOG_WARNING(Render_Vulkan, "Patch topology used without tessellation, using points");
@@ -3625,13 +3642,13 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         .flags = 0,
         .patchControlPoints = key.state.patch_control_points_minus_one.Value() + 1,
     };
-    std::array<VkViewportSwizzleNV, Maxwell::NumViewports> swizzles;
+    std::array<VkViewportSwizzleNV, VideoCommon::IR::ViewportsBlock::Count> swizzles;
     std::ranges::transform(key.state.viewport_swizzles, swizzles.begin(), UnpackViewportSwizzle);
     VkPipelineViewportSwizzleStateCreateInfoNV swizzle_ci{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_SWIZZLE_STATE_CREATE_INFO_NV,
         .pNext = nullptr,
         .flags = 0,
-        .viewportCount = Maxwell::NumViewports,
+        .viewportCount = VideoCommon::IR::ViewportsBlock::Count,
         .pViewportSwizzles = swizzles.data(),
     };
     VkPipelineViewportDepthClipControlCreateInfoEXT ndc_info{
@@ -3639,7 +3656,7 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         .pNext = nullptr,
         .negativeOneToOne = key.state.ndc_minus_one_to_one.Value() != 0 ? VK_TRUE : VK_FALSE,
     };
-    const uint32_t num_viewports = std::min<uint32_t>(device.GetMaxViewports(), Maxwell::NumViewports);
+    const uint32_t num_viewports = std::min<uint32_t>(device.GetMaxViewports(), VideoCommon::IR::ViewportsBlock::Count);
     VkPipelineViewportStateCreateInfo viewport_ci{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
         .pNext = nullptr,
@@ -3664,10 +3681,10 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         .rasterizerDiscardEnable =
             static_cast<VkBool32>(dynamic.rasterize_enable == 0 ? VK_TRUE : VK_FALSE),
         .polygonMode =
-            MaxwellToVK::PolygonMode(FixedPipelineState::UnpackPolygonMode(key.state.polygon_mode)),
+            IrToVK::PolygonMode(key.state.PolygonMode()),
         .cullMode = static_cast<VkCullModeFlags>(
-            dynamic.cull_enable ? MaxwellToVK::CullFace(dynamic.CullFace()) : VK_CULL_MODE_NONE),
-        .frontFace = MaxwellToVK::FrontFace(dynamic.FrontFace()),
+            dynamic.cull_enable ? IrToVK::CullFace(dynamic.CullFace()) : VK_CULL_MODE_NONE),
+        .frontFace = IrToVK::FrontFace(dynamic.FrontFace()),
         .depthBiasEnable = (dynamic.depth_bias_enable != 0 ? VK_TRUE : VK_FALSE),
         .depthBiasConstantFactor = 0.0f,
         .depthBiasClamp = 0.0f,
@@ -3755,7 +3772,7 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         .depthTestEnable = dynamic.depth_test_enable,
         .depthWriteEnable = dynamic.depth_write_enable,
         .depthCompareOp = dynamic.depth_test_enable
-                              ? MaxwellToVK::ComparisonOp(dynamic.DepthTestFunc())
+                              ? IrToVK::CompareOp(dynamic.DepthTestFunc())
                               : VK_COMPARE_OP_ALWAYS,
         .depthBoundsTestEnable = dynamic.depth_bounds_enable && device.IsDepthBoundsSupported(),
         .stencilTestEnable = dynamic.stencil_enable,
@@ -3767,7 +3784,7 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
     if (dynamic.depth_bounds_enable && !device.IsDepthBoundsSupported()) {
         LOG_WARNING(Render_Vulkan, "Depth bounds is enabled but not supported");
     }
-    static_vector<VkPipelineColorBlendAttachmentState, Maxwell::NumRenderTargets> cb_attachments;
+    static_vector<VkPipelineColorBlendAttachmentState, VideoCommon::IR::TargetsBlock::MaxColors> cb_attachments;
     const size_t num_attachments{NumAttachments(key.state)};
     for (size_t index = 0; index < num_attachments; ++index) {
         static constexpr std::array mask_table{
@@ -3787,12 +3804,12 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
             VideoCore::Surface::IsPixelFormatInteger(DecodeFormat(key.state.color_formats[index]));
         cb_attachments.push_back({
             .blendEnable = blend.enable != 0 && !disable_integer_blend,
-            .srcColorBlendFactor = MaxwellToVK::BlendFactor(blend.SourceRGBFactor()),
-            .dstColorBlendFactor = MaxwellToVK::BlendFactor(blend.DestRGBFactor()),
-            .colorBlendOp = MaxwellToVK::BlendEquation(blend.EquationRGB()),
-            .srcAlphaBlendFactor = MaxwellToVK::BlendFactor(blend.SourceAlphaFactor()),
-            .dstAlphaBlendFactor = MaxwellToVK::BlendFactor(blend.DestAlphaFactor()),
-            .alphaBlendOp = MaxwellToVK::BlendEquation(blend.EquationAlpha()),
+            .srcColorBlendFactor = IrToVK::BlendFactor(blend.SourceRGBFactor()),
+            .dstColorBlendFactor = IrToVK::BlendFactor(blend.DestRGBFactor()),
+            .colorBlendOp = IrToVK::BlendOp(blend.EquationRGB()),
+            .srcAlphaBlendFactor = IrToVK::BlendFactor(blend.SourceAlphaFactor()),
+            .dstAlphaBlendFactor = IrToVK::BlendFactor(blend.DestAlphaFactor()),
+            .alphaBlendOp = IrToVK::BlendOp(blend.EquationAlpha()),
             .colorWriteMask = write_mask,
         });
     }
@@ -3822,7 +3839,7 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         .requiredSubgroupSize = GuestWarpSize,
     };
     static_vector<VkPipelineShaderStageCreateInfo, 5> shader_stages;
-    for (size_t stage = 0; stage < Maxwell::MaxShaderStage; ++stage) {
+    for (size_t stage = 0; stage < VideoCommon::IR::MaxShaderStages; ++stage) {
         if (!spv_modules[stage]) {
             continue;
         }

@@ -18,8 +18,8 @@ namespace Metal {
 
 namespace {
 
-using Topology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
-using IndexFormat = Tegra::Engines::Maxwell3D::Regs::IndexFormat;
+using Topology = VideoCommon::IR::Topology;
+using IndexFormat = VideoCommon::IR::IndexFormat;
 
 constexpr uint32_t THREADGROUP_SIZE = 64;
 
@@ -328,11 +328,11 @@ kernel void conditional_draw_args(device const ulong* vis [[buffer(0)]],
 
 uint32_t IndexSize(IndexFormat format) {
     switch (format) {
-    case IndexFormat::UnsignedByte:
+    case IndexFormat::U8:
         return 1;
-    case IndexFormat::UnsignedShort:
+    case IndexFormat::U16:
         return 2;
-    case IndexFormat::UnsignedInt:
+    case IndexFormat::U32:
         return 4;
     }
     return 0;

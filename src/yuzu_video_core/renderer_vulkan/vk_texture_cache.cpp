@@ -203,7 +203,8 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
 }
 
 [[nodiscard]] vk::Image MakeImage(const Device& device, const MemoryAllocator& allocator,
-                                  const ImageInfo& info, std::span<const VkFormat> view_formats) {
+                                  StagingBufferPool& staging_pool, const ImageInfo& info,
+                                  std::span<const VkFormat> view_formats) {
     if (info.type == ImageType::Buffer) {
         return vk::Image{};
     }
@@ -223,6 +224,17 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
             image_ci.pNext = &image_format_list;
         }
     }
+    if (vk::Image image = allocator.TryCreateImage(image_ci)) {
+        return image;
+    }
+    // As for the guest buffers: the staging pool holds most of the memory that can be freed now
+    static uint32_t logged{};
+    if (logged++ < 32) {
+        LOG_WARNING(Render_Vulkan,
+                    "No memory for a {}x{} image; freeing staging buffers and retrying",
+                    image_ci.extent.width, image_ci.extent.height);
+    }
+    staging_pool.ReleaseMemory();
     return allocator.CreateImage(image_ci);
 }
 
@@ -1911,7 +1923,8 @@ void TextureCacheRuntime::TickFrame() {
 Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu_addr_,
              DAddr cpu_addr_)
     : VideoCommon::ImageBase(info_, gpu_addr_, cpu_addr_), scheduler{&runtime_.scheduler},
-      runtime{&runtime_}, original_image(MakeImage(runtime_.device, runtime_.memory_allocator, info,
+      runtime{&runtime_}, original_image(MakeImage(runtime_.device, runtime_.memory_allocator,
+                                                   runtime_.staging_pool, info,
                                                    runtime->ViewFormats(info.format))),
       aspect_mask(ImageAspectMask(info.format)) {
     if (IsPixelFormatASTC(info.format) && !runtime->device.IsOptimalAstcSupported()) {
@@ -2303,7 +2316,7 @@ bool Image::ScaleUp(bool ignore) {
     flags |= ImageFlagBits::Rescaled;
     has_scaled = true;
     if (!scaled_image) {
-        scaled_image = MakeImage(runtime->device, runtime->memory_allocator,
+        scaled_image = MakeImage(runtime->device, runtime->memory_allocator, runtime->staging_pool,
                                  VideoCommon::ScaledImageInfo(info, resolution),
                                  runtime->ViewFormats(info.format));
         // The scale helper renders into the new image through a render pass that loads it
@@ -2823,18 +2836,18 @@ vk::ImageView ImageView::MakeView(VkFormat vk_format, VkImageAspectFlags aspect_
     });
 }
 
-Sampler::Sampler(TextureCacheRuntime& runtime, const Tegra::Texture::TSCEntry& tsc_)
-    : device{&runtime.device}, tsc{tsc_},
-      has_integer_variant{tsc.mag_filter == TextureFilter::Linear ||
-                          tsc.min_filter == TextureFilter::Linear ||
-                          tsc.mipmap_filter == TextureMipmapFilter::Linear ||
-                          tsc.wrap_u == WrapMode::Border || tsc.wrap_v == WrapMode::Border ||
-                          tsc.wrap_p == WrapMode::Border} {
+Sampler::Sampler(TextureCacheRuntime& runtime, const VideoCommon::SamplerInfo& info_)
+    : device{&runtime.device}, info{info_},
+      has_integer_variant{info.mag_filter == TextureFilter::Linear ||
+                          info.min_filter == TextureFilter::Linear ||
+                          info.mipmap_filter == TextureMipmapFilter::Linear ||
+                          info.wrap_u == WrapMode::Border || info.wrap_v == WrapMode::Border ||
+                          info.wrap_p == WrapMode::Border} {
     // Some games have samplers with garbage. Sanitize them here.
-    const float max_anisotropy = std::clamp(tsc.MaxAnisotropy(), 1.0f, 16.0f);
+    const float max_anisotropy = std::clamp(info.max_anisotropy, 1.0f, 16.0f);
     sampler = Create(max_anisotropy, false);
 
-    const float max_anisotropy_default = static_cast<float>(1U << tsc.max_anisotropy);
+    const float max_anisotropy_default = static_cast<float>(info.guest_anisotropy);
     if (max_anisotropy > max_anisotropy_default) {
         sampler_default_anisotropy = Create(max_anisotropy_default, false);
     }
@@ -2849,7 +2862,7 @@ VkSampler Sampler::IntegerHandle() {
 
 vk::Sampler Sampler::Create(float max_anisotropy, bool integer) const {
     const bool arbitrary_borders = device->IsExtCustomBorderColorSupported();
-    const std::array<float, 4> color = tsc.BorderColor();
+    const std::array<float, 4> color = info.border_color;
 
     const VkSamplerCustomBorderColorCreateInfoEXT border_ci{
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT,
@@ -2864,15 +2877,15 @@ vk::Sampler Sampler::Create(float max_anisotropy, bool integer) const {
     const VkSamplerReductionModeCreateInfoEXT reduction_ci{
         .sType = VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO_EXT,
         .pNext = pnext,
-        .reductionMode = MaxwellToVK::SamplerReduction(tsc.reduction_filter),
+        .reductionMode = MaxwellToVK::SamplerReduction(info.reduction_filter),
     };
     if (device->IsExtSamplerFilterMinmaxSupported()) {
         pnext = &reduction_ci;
     } else if (reduction_ci.reductionMode != VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE_EXT) {
         LOG_WARNING(Render_Vulkan, "VK_EXT_sampler_filter_minmax is required");
     }
-    const TextureFilter mag_filter = integer ? TextureFilter::Nearest : tsc.mag_filter.Value();
-    const TextureFilter min_filter = integer ? TextureFilter::Nearest : tsc.min_filter.Value();
+    const TextureFilter mag_filter = integer ? TextureFilter::Nearest : info.mag_filter;
+    const TextureFilter min_filter = integer ? TextureFilter::Nearest : info.min_filter;
     // The guest stores the border of an integer texture as integers: a custom color keeps its bits
     VkBorderColor border_color;
     if (integer) {
@@ -2890,17 +2903,17 @@ vk::Sampler Sampler::Create(float max_anisotropy, bool integer) const {
         .magFilter = MaxwellToVK::Sampler::Filter(mag_filter),
         .minFilter = MaxwellToVK::Sampler::Filter(min_filter),
         .mipmapMode = integer ? VK_SAMPLER_MIPMAP_MODE_NEAREST
-                              : MaxwellToVK::Sampler::MipmapMode(tsc.mipmap_filter),
-        .addressModeU = MaxwellToVK::Sampler::WrapMode(*device, tsc.wrap_u, mag_filter),
-        .addressModeV = MaxwellToVK::Sampler::WrapMode(*device, tsc.wrap_v, mag_filter),
-        .addressModeW = MaxwellToVK::Sampler::WrapMode(*device, tsc.wrap_p, mag_filter),
-        .mipLodBias = tsc.LodBias(),
+                              : MaxwellToVK::Sampler::MipmapMode(info.mipmap_filter),
+        .addressModeU = MaxwellToVK::Sampler::WrapMode(*device, info.wrap_u, mag_filter),
+        .addressModeV = MaxwellToVK::Sampler::WrapMode(*device, info.wrap_v, mag_filter),
+        .addressModeW = MaxwellToVK::Sampler::WrapMode(*device, info.wrap_p, mag_filter),
+        .mipLodBias = info.lod_bias,
         .anisotropyEnable = static_cast<VkBool32>(max_anisotropy > 1.0f ? VK_TRUE : VK_FALSE),
         .maxAnisotropy = max_anisotropy,
-        .compareEnable = tsc.depth_compare_enabled,
-        .compareOp = MaxwellToVK::Sampler::DepthCompareFunction(tsc.depth_compare_func),
-        .minLod = tsc.mipmap_filter == TextureMipmapFilter::None ? 0.0f : tsc.MinLod(),
-        .maxLod = tsc.mipmap_filter == TextureMipmapFilter::None ? 0.25f : tsc.MaxLod(),
+        .compareEnable = info.depth_compare_enabled ? VK_TRUE : VK_FALSE,
+        .compareOp = MaxwellToVK::Sampler::DepthCompareFunction(info.depth_compare_func),
+        .minLod = info.min_lod,
+        .maxLod = info.max_lod,
         .borderColor = border_color,
         .unnormalizedCoordinates = VK_FALSE,
     });

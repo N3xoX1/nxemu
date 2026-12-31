@@ -11,7 +11,7 @@
 #include <boost/container/small_vector.hpp>
 
 #include <cstdint>
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
 #include "yuzu_video_core/texture_cache/types.h"
@@ -145,7 +145,7 @@ public:
     ~QuadIndexedPass();
 
     std::pair<VkBuffer, VkDeviceSize> Assemble(
-        Tegra::Engines::Maxwell3D::Regs::IndexFormat index_format, uint32_t num_vertices,
+        VideoCommon::IR::IndexFormat index_format, uint32_t num_vertices,
         uint32_t first_index, VkBuffer src_buffer, uint32_t src_offset, uint32_t src_size,
         bool is_strip, bool provoking_last);
 

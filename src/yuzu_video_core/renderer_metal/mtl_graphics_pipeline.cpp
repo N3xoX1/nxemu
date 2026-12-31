@@ -19,6 +19,7 @@
 #include "yuzu_video_core/bindings/bindless_slots.h"
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/renderer_metal/ir_to_mtl.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/shader_notify.h"
 #include "yuzu_video_core/renderer_metal/mtl_graphics_pipeline.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
@@ -233,6 +234,8 @@ void GraphicsPipeline::WaitBuilt() const {
     if (is_built.load(std::memory_order::acquire)) {
         return;
     }
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Shaders};
+    const VideoCommon::FrameLog::RecorderShaderWait shader_wait;
     std::unique_lock lock{build_mutex};
     build_condvar.wait(lock, [this] { return is_built.load(std::memory_order::acquire); });
 }
@@ -315,8 +318,8 @@ Owned<MTL::VertexDescriptor> GraphicsPipeline::BuildVertexDescriptor() const {
 
 bool GraphicsPipeline::BuildGeometryPipelines() {
     Owned<MTL::Library> capture_library = BuildLibrary(device, geometry->capture);
-    std::string{}.swap(geometry->capture.source);
-    std::string{}.swap(geometry->geometry.source);
+    geometry->capture.source = {};
+    geometry->geometry.source = {};
     if (!capture_library) {
         LOG_ERROR(Render_Metal, "Failed to build the vertex capture kernel library");
         return false;
@@ -332,14 +335,14 @@ bool GraphicsPipeline::BuildGeometryPipelines() {
 
 bool GraphicsPipeline::BuildVtgPipelines() {
     Owned<MTL::Library> vertex_library = BuildLibrary(device, vtg->vertex_kernel);
-    std::string{}.swap(vtg->vertex_kernel.source);
+    vtg->vertex_kernel.source = {};
     if (!vertex_library) {
-        std::string{}.swap(vtg->geometry_kernel.source);
+        vtg->geometry_kernel.source = {};
         LOG_ERROR(Render_Metal, "Failed to build the VTG vertex compute library");
         return false;
     }
     Owned<MTL::Library> geometry_library = BuildLibrary(device, vtg->geometry_kernel);
-    std::string{}.swap(vtg->geometry_kernel.source);
+    vtg->geometry_kernel.source = {};
     if (!geometry_library) {
         LOG_ERROR(Render_Metal, "Failed to build the VTG geometry compute library");
         return false;

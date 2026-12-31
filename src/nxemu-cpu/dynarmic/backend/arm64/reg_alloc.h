@@ -15,7 +15,6 @@
 #include <mcl/stdint.hpp>
 #include <mcl/type_traits/is_instance_of_template.hpp>
 #include <oaknut/oaknut.hpp>
-#include <tsl/robin_set.h>
 
 #include "dynarmic/backend/arm64/stack_layout.h"
 #include "dynarmic/ir/cond.h"
@@ -35,6 +34,21 @@ struct HostLoc final {
         Spill,
     } kind;
     int index;
+
+    // Dense numbering for the reverse map and per-instruction use mask.
+    static constexpr int FprBase = 32;
+    static constexpr int FlagsSlot = FprBase + 32;
+    static constexpr int SpillBase = FlagsSlot + 1;
+    int Slot() const {
+        constexpr std::array bases{0, FprBase, FlagsSlot, SpillBase};
+        return bases[static_cast<size_t>(kind)] + index;
+    }
+    static HostLoc FromSlot(int slot) {
+        if (slot < FprBase) return {Kind::Gpr, slot};
+        if (slot < FlagsSlot) return {Kind::Fpr, slot - FprBase};
+        if (slot == FlagsSlot) return {Kind::Flags, 0};
+        return {Kind::Spill, slot - SpillBase};
+    }
 };
 
 enum RWType {
@@ -319,7 +333,7 @@ private:
     void LoadCopyInto(const IR::Value& value, oaknut::XReg reg);
     void LoadCopyInto(const IR::Value& value, oaknut::QReg reg);
 
-    std::optional<HostLoc> ValueLocation(const IR::Inst* value) const;
+    std::optional<HostLoc> ValueLocation(const IR::Inst* value);
     HostLocInfo& ValueInfo(HostLoc host_loc);
     HostLocInfo& ValueInfo(const IR::Inst* value);
 
@@ -335,7 +349,12 @@ private:
 
     mutable std::mt19937 rand_gen;
 
-    tsl::robin_set<const IR::Inst*> defined_insts;
+    // A definition can expire immediately, and operands can move during
+    // emission. Update each affected location once, including destinations.
+    std::array<u64, (HostLoc::SpillBase + SpillCount + 63) / 64> touched{};
+    void Touch(int slot);
+    void Bind(const IR::Inst* value, HostLoc location);
+    void Move(HostLocInfo& source, HostLoc destination);
 };
 
 template<typename T>

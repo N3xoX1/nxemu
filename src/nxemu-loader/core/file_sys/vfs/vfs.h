@@ -111,6 +111,11 @@ public:
     // into file. Returns number of bytes successfully written.
     virtual std::size_t Write(const uint8_t* data, std::size_t length, std::size_t offset = 0) = 0;
 
+    // Hands every write made so far to the host. Returns whether they all succeeded.
+    virtual bool Flush() {
+        return true;
+    }
+
     // Reads exactly one byte at the offset provided, returning std::nullopt on error.
     virtual std::optional<uint8_t> ReadByte(std::size_t offset = 0) const;
     // Reads size bytes starting at offset in file into a vector.

@@ -22,7 +22,7 @@
 #include "common/polyfill_thread.h"
 #include "common/unique_function.h"
 #include "yuzu_shader_recompiler/environment.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/ir/ir_types.h"
 #include "yuzu_video_core/snapshot_memory_budget.h"
@@ -69,6 +69,9 @@ public:
     void SetCachedSize(size_t size_bytes);
 
     void SetCachedCode(std::shared_ptr<const std::vector<uint64_t>> code_, size_t size_bytes);
+
+    /// The code whose hash Analyze returned. The CPU may have written other code since.
+    std::shared_ptr<const std::vector<uint64_t>> ShareAnalyzedCode();
 
     std::shared_ptr<const std::vector<uint64_t>> ShareCachedCode(size_t size_bytes);
 
@@ -151,8 +154,8 @@ public:
             bool enabled{};
         };
 
-        std::array<std::array<ConstantBuffer, Tegra::Engines::Maxwell3D::Regs::MaxConstBuffers>,
-                   Tegra::Engines::Maxwell3D::Regs::MaxShaderStage>
+        std::array<std::array<ConstantBuffer, VideoCommon::IR::MaxConstantBuffers>,
+                   VideoCommon::IR::MaxShaderStages>
             constant_buffers{};
         std::vector<uint8_t> constant_buffer_data;
         // Shared between snapshots while the guest descriptor table is unchanged.
@@ -165,9 +168,9 @@ public:
     };
 
     explicit GraphicsEnvironment() = default;
-    explicit GraphicsEnvironment(Tegra::Engines::Maxwell3D& maxwell3d_,
+    explicit GraphicsEnvironment(VideoCommon::IR::GraphicsState& graphics_,
                                  Tegra::MemoryManager& gpu_memory_,
-                                 Tegra::Engines::Maxwell3D::Regs::ShaderType program,
+                                 VideoCommon::IR::ProgramSlot program,
                                  const IR::DrawBlocks& draw, GPUVAddr program_base_, uint32_t start_address_,
                                  std::shared_ptr<const std::vector<uint64_t>> cached_code = {},
                                  size_t cached_size = 0);
@@ -184,7 +187,7 @@ public:
 
     // Returns null when the bounded snapshot budget cannot accommodate the capture.
     [[nodiscard]] static std::shared_ptr<const Snapshot> CaptureSnapshot(
-        Tegra::Engines::Maxwell3D& maxwell3d, Tegra::MemoryManager& gpu_memory,
+        VideoCommon::IR::GraphicsState& graphics, Tegra::MemoryManager& gpu_memory,
         const IR::DrawBlocks& draw, uint32_t active_stage_mask, SnapshotCache& cache);
 
     void SetSnapshot(std::shared_ptr<const Snapshot> snapshot_);
@@ -216,7 +219,7 @@ private:
 
     IR::ResourceTablesBlock tables{};
     uint32_t viewport_transform{};
-    Tegra::Engines::Maxwell3D* maxwell3d{};
+    VideoCommon::IR::GraphicsState* graphics{};
     std::shared_ptr<const Snapshot> snapshot;
     size_t stage_index{};
 };

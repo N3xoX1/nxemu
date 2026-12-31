@@ -31,6 +31,7 @@ namespace NXVideoSetting
     constexpr const char * SystemStrictComputeOrdering = "nxvideo:SystemStrictComputeOrdering";
     constexpr const char * SystemSkipUntrackedStoreReadback = "nxvideo:SystemSkipUntrackedStoreReadback";
     constexpr const char * SystemIgnoreD24DepthBias = "nxvideo:SystemIgnoreD24DepthBias";
+    constexpr const char * SystemCopyBackCpuReadTextures = "nxvideo:SystemCopyBackCpuReadTextures";
     constexpr const char * SystemUseAsynchronousShaderBuilding = "nxvideo:SystemUseAsynchronousShaderBuilding";
     constexpr const char * SystemFastGPUTime = "nxvideo:SystemFastGPUTime";
     constexpr const char * SystemUseVulkanPipelineCache = "nxvideo:SystemUseVulkanPipelineCache";
@@ -55,6 +56,7 @@ namespace NXVideoSetting
     constexpr const char * GameStrictComputeOrdering = "nxvideo:GameStrictComputeOrdering";
     constexpr const char * GameSkipUntrackedStoreReadback = "nxvideo:GameSkipUntrackedStoreReadback";
     constexpr const char * GameIgnoreD24DepthBias = "nxvideo:GameIgnoreD24DepthBias";
+    constexpr const char * GameCopyBackCpuReadTextures = "nxvideo:GameCopyBackCpuReadTextures";
     constexpr const char * GameVSyncMode = "nxvideo:GameVSyncMode";
     constexpr const char * GameNvdecEmulation = "nxvideo:GameNvdecEmulation";
     constexpr const char * GameAspectRatio = "nxvideo:GameAspectRatio";

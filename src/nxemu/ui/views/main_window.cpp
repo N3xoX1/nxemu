@@ -10,9 +10,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <optional>
 #include <common/path.h>
+#include <common/stb.h>
 #include <common/std_string.h>
 #include <nxemu-core/notification.h>
 #include <nxemu-core/settings/accuracy_settings.h>
@@ -503,6 +505,13 @@ void MainWindow::RequestQuit()
 
 void MainWindow::HandleEvent(const SDL_Event & event)
 {
+    if (!m_launchOptions.gpuCapture.empty() && event.type == SDL_EVENT_KEY_DOWN &&
+        event.key.key == SDLK_G && (event.key.mod & SDL_KMOD_CTRL) && (event.key.mod & SDL_KMOD_SHIFT) &&
+        !DialogOpen() && m_session.IsRunning() && GameArea())
+    {
+        if (!event.key.repeat) TriggerGpuCapture();
+        return;
+    }
     const Hotkeys::GamepadShortcut chord = Hotkeys::TrackGamepad(event);
     if (m_advancedDialog->HandleGamepad(event, chord))
     {
@@ -603,11 +612,103 @@ void MainWindow::HandleEvent(const SDL_Event & event)
     m_window.HandleEvent(event);
 }
 
+void MainWindow::CaptureNotice(const std::string & text, uint64_t duration)
+{
+    if (Rml::Element* notice = m_document->GetElementById("gpu-capture"))
+    {
+        notice->SetInnerRML(Rml::StringUtilities::EncodeRml(text));
+        notice->SetClass("shown", !text.empty());
+    }
+    m_captureNoticeUntil = duration ? SDL_GetTicks() + duration : 0;
+}
+
+void MainWindow::TriggerGpuCapture()
+{
+    if (m_captureState == CaptureState::Recording) return;
+    if (m_captureState == CaptureState::Finished)
+    {
+        CaptureNotice(Tr("GPU · Restart NXEmu for a new capture"), 5000);
+        return;
+    }
+    if (m_session.IsPaused() || m_session.IsLaunching() || !m_session.IsValid())
+    {
+        CaptureNotice(Tr("GPU · Resume the game before capturing"), 4000);
+        return;
+    }
+    const std::filesystem::path& path = m_launchOptions.gpuCapture;
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(path, ec))
+    {
+        CaptureNotice(Tr("GPU · Capture unavailable"), 6000);
+        return;
+    }
+    // Keep the last guest picture before the hot-start flush changes GPU timing.
+    // This is the applet layer, without the desktop overlay or post-processing.
+    uint32_t width{}, height{};
+    std::vector<uint8_t> pixels = ReadGamePicture(m_session.Modules().Video(), width, height);
+    std::filesystem::path trigger = path;
+    trigger += ".start";
+    if (!std::ofstream(trigger).is_open())
+    {
+        CaptureNotice(Tr("GPU · Cannot start capture"), 6000);
+        return;
+    }
+    m_captureState = CaptureState::Recording;
+    CaptureNotice(Tr("GPU · Recording… Keep playing"));
+    if (!pixels.empty())
+    {
+        for (size_t i = 3; i < pixels.size(); i += 4) pixels[i] = 255;
+        std::ofstream png(path.parent_path() / "preview.png", std::ios::binary);
+        const auto write = [](void * ctx, void * data, int bytes) {
+            static_cast<std::ofstream *>(ctx)->write(static_cast<const char *>(data), bytes);
+        };
+        if (!stbi_write_png_to_func(write, &png, width, height, 4, pixels.data(), width * 4) || !png.flush())
+            LOG_WARNING(Frontend, "GPU capture: failed to save preview");
+    }
+}
+
+void MainWindow::UpdateGpuCapture()
+{
+    const uint64_t now = SDL_GetTicks();
+    if (m_captureNoticeUntil && now >= m_captureNoticeUntil) CaptureNotice({});
+    if (m_captureState == CaptureState::Idle && m_gameShown && m_session.IsRunning())
+    {
+        m_captureState = CaptureState::Ready;
+        CaptureNotice(Tr("Ctrl + Shift + G · GPU capture"), 8000);
+    }
+    if (m_captureState != CaptureState::Recording || now < m_capturePollAt) return;
+    m_capturePollAt = now + 200;
+    std::filesystem::path done = m_launchOptions.gpuCapture;
+    std::filesystem::path failed = done;
+    done += ".done";
+    failed += ".error";
+    std::error_code ec;
+    uint64_t frames{};
+    if (std::ifstream(done) >> frames && frames > 0)
+    {
+        m_captureState = CaptureState::Finished;
+        CaptureNotice(Tr("GPU · Saved frames in NxEmu Captures GPU (%1)", {std::to_string(frames)}), 9000);
+    }
+    else if (std::filesystem::exists(failed, ec))
+    {
+        m_captureState = CaptureState::Finished;
+        CaptureNotice(Tr("GPU · Capture interrupted, check the log"), 9000);
+    }
+    else if (!m_session.IsRunning() && !m_session.ReleasePending())
+    {
+        // The recorder writes the frames it has when a stopped game releases its modules.
+        // It had none, and is ready for the next game.
+        m_captureState = CaptureState::Idle;
+        CaptureNotice({});
+    }
+}
+
 void MainWindow::Update()
 {
     m_shaderProfileDialog->Update();
     if(!m_shaderProfileDialog->Busy())RunPendingWork();
     m_session.Update(!m_firmwareDialog->Installing() && !m_shaderProfileDialog->Busy());
+    if (!m_launchOptions.gpuCapture.empty()) UpdateGpuCapture();
     if (!m_session.IsValid() && !m_session.IsLaunching())
     {
         m_quit = true;
@@ -1203,6 +1304,31 @@ void MainWindow::Run(Action action)
         }
         break;
     }
+    case Action::ExportMenuGameSaves:
+    {
+        const std::vector<GameEntry>::iterator game = std::find_if(m_games.begin(), m_games.end(), [this](const GameEntry & entry) { return entry.path == m_menuGame; });
+        if (m_session.IsRunning() || game == m_games.end() || game->programId == 0)
+        {
+            break;
+        }
+        // Translators: the name of the file a game's save data is exported to.
+        std::string name = Tr("%1 save data.zip", {game->title});
+        for (char & c : name)
+        {
+            if (std::strchr("<>:\"/\\|?*", c) != nullptr || static_cast<unsigned char>(c) < 0x20)
+            {
+                c = '_';
+            }
+        }
+        const std::string filter = FileFilter({{Tr("Save data"), "*.zip"}});
+        Path chosen;
+        if (FileSave(m_window.NativeHandle(), "", filter.c_str(), name.c_str(), chosen) &&
+            !m_session.Modules().Systemloader().ExportSaveData(SaveDirectory(game->programId).c_str(), static_cast<const char *>(chosen)))
+        {
+            g_notify->DisplayError(Tr("Could not write the zip file").c_str(), Tr("Export save data").c_str());
+        }
+        break;
+    }
     case Action::StartMenuGame: OpenGame(m_menuGame); break;
     case Action::OpenMenuGameDirectory:
         OpenDirectory(Common::FS::PathToUTF8String(std::filesystem::path{Common::FS::ToU8String(m_menuGame)}.parent_path()));
@@ -1380,6 +1506,12 @@ void MainWindow::Run(Action action)
                 m_session.FlushSettings();
                 UpdateStatusWidgets();
             }
+            break;
+        }
+        const int backup = static_cast<int>(action) - static_cast<int>(Action::SaveBackupFirst);
+        if (backup >= 0 && static_cast<int>(action) < static_cast<int>(Action::AntiAliasingFirst))
+        {
+            RestoreSaves(static_cast<size_t>(backup));
             break;
         }
         const int aa = static_cast<int>(action) - static_cast<int>(Action::AntiAliasingFirst);
@@ -2471,6 +2603,31 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
     const uint64_t id = m_games[index].programId;
     std::error_code error;
     const bool cacheExists = id != 0 && std::filesystem::is_directory(GameCache::Directory(Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir), id), error);
+    const std::string saveDirectory = SaveDirectory(id);
+    const bool canChangeSaves = !m_session.IsRunning() && m_pendingGame.empty();
+    std::vector<MenuItem> saves = {
+        MenuItem::Action(static_cast<int>(Action::OpenMenuGameSaves), Tr("Open saves"), {}, id != 0),
+        MenuItem::Action(static_cast<int>(Action::ExportMenuGameSaves), Tr("Export..."), {},
+                         !saveDirectory.empty() && canChangeSaves && std::filesystem::is_directory(std::filesystem::path{Common::FS::ToU8String(saveDirectory)}, error)),
+    };
+    m_menuSaveBackups.assign(static_cast<size_t>(Action::AntiAliasingFirst) - static_cast<size_t>(Action::SaveBackupFirst), {});
+    m_menuSaveBackups.resize(id == 0 || !m_session.IsValid()
+                                 ? 0
+                                 : m_session.Modules().Systemloader().GetSaveBackups(id, ActiveUser(), m_menuSaveBackups.data(),
+                                                                                     static_cast<uint32_t>(m_menuSaveBackups.size())));
+    if (!m_menuSaveBackups.empty())
+    {
+        saves.push_back(MenuItem::Separator());
+        saves.push_back(MenuItem::Heading(Tr("Restore a copy")));
+        // Few games have both. The copies of the save data that all users share are marked then.
+        const bool mark = std::any_of(m_menuSaveBackups.begin(), m_menuSaveBackups.end(), [](const SaveBackupInfo & info) { return !info.shared; });
+        for (size_t backup = 0; backup < m_menuSaveBackups.size(); backup++)
+        {
+            const SaveBackupInfo & info = m_menuSaveBackups[backup];
+            saves.push_back(MenuItem::Action(static_cast<int>(Action::SaveBackupFirst) + static_cast<int>(backup), info.time,
+                                             mark && info.shared ? Tr("Console") : std::string(), canChangeSaves));
+        }
+    }
     const std::vector<MenuItem> items = {
         MenuItem::Action(static_cast<int>(Action::StartMenuGame), Tr("Start Game"),{},!m_shaderProfileDialog->Busy()),
         MenuItem::Action(static_cast<int>(Action::ConfigureMenuGame), Tr("Configure"), {}, m_settingsContext.CanConfigure(id)),
@@ -2485,7 +2642,7 @@ void MainWindow::ShowGameMenu(Rml::Element * origin)
             MenuItem::Action(static_cast<int>(Action::ExportMenuGameRecipes),Tr("Export..."),{},id != 0 && !m_session.IsRunning()),
         }),
         MenuItem::Separator(),
-        MenuItem::Action(static_cast<int>(Action::OpenMenuGameSaves), Tr("Open saves"), {}, id != 0),
+        MenuItem::Submenu(Tr("Saves"), std::move(saves)),
         MenuItem::Action(static_cast<int>(Action::OpenMenuGameDirectory), Tr("Open Containing Folder")),
         MenuItem::Action(static_cast<int>(Action::CopyMenuGamePath), Tr("Copy File Path")),
     };
@@ -2849,17 +3006,44 @@ void MainWindow::RenderDetails()
                                 m_settingsContext.CanConfigure(m_details.programId));
 }
 
+std::string MainWindow::SaveDirectory(uint64_t programId) const
+{
+    return GameDetailsReader::SaveDirectory(programId, ActiveUser());
+}
+
+const uint8_t * MainWindow::ActiveUser() const
+{
+    return m_profiles.empty() ? nullptr : m_profiles[UserProfiles::Active(m_profiles.size())].info.uuid;
+}
+
+void MainWindow::RestoreSaves(size_t backup)
+{
+    const std::vector<GameEntry>::iterator game = std::find_if(m_games.begin(), m_games.end(), [this](const GameEntry & entry) { return entry.path == m_menuGame; });
+    if (backup >= m_menuSaveBackups.size() || game == m_games.end() || m_session.IsRunning() || !m_pendingGame.empty())
+    {
+        return;
+    }
+    const SaveBackupInfo info = m_menuSaveBackups[backup];
+    const std::string title = Tr("Restore a copy");
+    const std::string message = Tr("Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back.", {game->title, info.time});
+    if (g_notify->Query(message.c_str(), title.c_str()) != NotificationResponse::Yes)
+    {
+        return;
+    }
+    if (!m_session.Modules().Systemloader().RestoreSaveBackup(info))
+    {
+        g_notify->DisplayError(Tr("The copy could not be restored. The save data was not changed.").c_str(), title.c_str());
+    }
+}
+
 void MainWindow::OpenGameFolder(Action action, uint64_t programId)
 {
     std::string directory;
     switch (action)
     {
     case Action::OpenSelectedSaveDirectory:
-    {
-        const uint8_t * user = m_profiles.empty() ? nullptr : m_profiles[UserProfiles::Active(m_profiles.size())].info.uuid;
-        directory = GameDetailsReader::SaveDirectory(programId, user);
+        directory = SaveDirectory(programId);
         break;
-    }
     case Action::OpenSelectedCacheDirectory:
         directory = GameDetailsReader::CacheDirectory(programId);
         break;

@@ -18,7 +18,7 @@ kinds = h.index('enum StreamKind')
 (output / 'stream.inc').write_text(h[h.rfind('\n', 0, kinds) + 1:h.index('struct FrontUniform', kinds)]
                                    .rstrip() + '\n')
 s = (root / 'src/yuzu_video_core/engines/maxwell_3d.cpp').read_text()
-names = ['IsMethodExecutable', 'ProcessShadowRam', 'PushMethod', 'PushMethodRun',
+names = ['IsMethodExecutable', 'ProcessShadowRam', 'PushMethod', 'PushMethodRun', 'PublishRegularly',
          'ConsumeSinkImpl', 'CallMethod', 'FrontCallMethod', 'FrontDraw', 'FrontClear',
          'FrontDrawTexture', 'FrontFeedback', 'FrontQuery', 'FrontRenderCondition', 'FrontUpload',
          'FrontSync', 'FrontConstBufferData', 'FrontBindUniform', 'FrontInlineUpload', 'RunWords',

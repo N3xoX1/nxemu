@@ -253,6 +253,7 @@ struct DeviceDispatch : InstanceDispatch {
     PFN_vkCmdSetStencilReference vkCmdSetStencilReference{};
     PFN_vkCmdSetStencilTestEnableEXT vkCmdSetStencilTestEnableEXT{};
     PFN_vkCmdSetStencilWriteMask vkCmdSetStencilWriteMask{};
+    PFN_vkCmdDrawMultiEXT vkCmdDrawMultiEXT{};
     PFN_vkCmdDrawMultiIndexedEXT vkCmdDrawMultiIndexedEXT{};
     PFN_vkCmdSetVertexInputEXT vkCmdSetVertexInputEXT{};
     PFN_vkCmdSetViewport vkCmdSetViewport{};
@@ -330,6 +331,7 @@ struct DeviceDispatch : InstanceDispatch {
     PFN_vkUnmapMemory vkUnmapMemory{};
     PFN_vkUpdateDescriptorSetWithTemplate vkUpdateDescriptorSetWithTemplate{};
     PFN_vkUpdateDescriptorSets vkUpdateDescriptorSets{};
+    PFN_vkWaitForPresentKHR vkWaitForPresentKHR{};
     PFN_vkWaitForFences vkWaitForFences{};
     PFN_vkWaitSemaphores vkWaitSemaphores{};
 };
@@ -1045,6 +1047,11 @@ public:
                                           image_index);
     }
 
+    VkResult WaitForPresentKHR(VkSwapchainKHR swapchain, uint64_t present_id,
+                               uint64_t timeout) const noexcept {
+        return dld->vkWaitForPresentKHR(handle, swapchain, present_id, timeout);
+    }
+
     VkResult WaitIdle() const noexcept {
         return dld->vkDeviceWaitIdle(handle);
     }
@@ -1188,6 +1195,12 @@ public:
                      uint32_t first_instance) const noexcept {
         dld->vkCmdDrawIndexed(handle, index_count, instance_count, first_index, vertex_offset,
                               first_instance);
+    }
+
+    void DrawMulti(const VkMultiDrawInfoEXT* draws, uint32_t count, uint32_t instances,
+                   uint32_t first_instance) const noexcept {
+        dld->vkCmdDrawMultiEXT(handle, count, draws, instances, first_instance,
+                               sizeof(VkMultiDrawInfoEXT));
     }
 
     void DrawMultiIndexed(const VkMultiDrawIndexedInfoEXT* draws, uint32_t count, uint32_t instances,

@@ -51,6 +51,27 @@ struct MemoryBudget {
         return levels;
     }
 
+    /// Evicting what the GPU wrote needs a copy, and only the last level is worth stopping the GPU
+    /// thread for it: below, the copy waits for its turn in the queue. One that does not fit in the
+    /// queue has no such turn, so it stops the thread one level earlier.
+    [[nodiscard]] constexpr bool MayWaitForReadback(uint64_t usage,
+                                                    bool fits_in_queue) const noexcept {
+        return usage >= (fits_in_queue ? emergency : critical);
+    }
+
+    /// Cap for a card with its own memory. A large card gives the caches half of what it has free
+    /// for us: a fixed cap made them evict, then upload again, with most of the card empty.
+    [[nodiscard]] static constexpr uint64_t DiscreteDeviceLimit(uint64_t device_memory,
+                                                                uint64_t resolution_scale,
+                                                                bool aggressive) noexcept {
+        const uint64_t available = device_memory - std::min<uint64_t>(device_memory / 8, 1_GiB);
+        if (aggressive) {
+            return available;
+        }
+        const uint64_t cap = 6_GiB + 1_GiB * resolution_scale;
+        return std::min(available, std::max(cap, available / 2));
+    }
+
     /// Single working-set cap for devices whose memory budget comes from a recommended working set
     /// (Metal). Keeping one rule ensures buffer cache, texture cache and background pipeline
     /// warmup share the same limit and unified memory is not counted twice.

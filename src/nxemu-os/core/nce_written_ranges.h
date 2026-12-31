@@ -1,18 +1,20 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
 #include <arm_neon.h>
 #endif
-#include <cstdint>
 
 namespace Core {
 
 namespace nce_detail {
+
 inline bool EqualBlock64(const uint8_t * a, const uint8_t * b) noexcept {
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
     const uint8x16_t d0 = veorq_u8(vld1q_u8(a + 0), vld1q_u8(b + 0));
     const uint8x16_t d1 = veorq_u8(vld1q_u8(a + 16), vld1q_u8(b + 16));
     const uint8x16_t d2 = veorq_u8(vld1q_u8(a + 32), vld1q_u8(b + 32));
@@ -23,6 +25,33 @@ inline bool EqualBlock64(const uint8_t * a, const uint8_t * b) noexcept {
     return std::memcmp(a, b, 64) == 0;
 #endif
 }
+
+// Bit i (0..15) is 1 iff 4-byte word i differs between a and b. Zero means all 64 bytes match.
+inline uint32_t DiffMask64Words(const uint8_t * a, const uint8_t * b) noexcept {
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    const auto eq = [&](size_t off) {
+        return vceqq_u32(vreinterpretq_u32_u8(vld1q_u8(a + off)),
+                         vreinterpretq_u32_u8(vld1q_u8(b + off)));
+    };
+    const uint16x8_t lo = vcombine_u16(vmovn_u32(eq(0)), vmovn_u32(eq(16)));
+    const uint16x8_t hi = vcombine_u16(vmovn_u32(eq(32)), vmovn_u32(eq(48)));
+    const uint16_t w_lo[8] = {1, 2, 4, 8, 16, 32, 64, 128};
+    const uint16_t w_hi[8] = {256, 512, 1024, 2048, 4096, 8192, 16384, 32768};
+    const uint16x8_t bits =
+        vorrq_u16(vandq_u16(lo, vld1q_u16(w_lo)), vandq_u16(hi, vld1q_u16(w_hi)));
+    return static_cast<uint32_t>(vaddvq_u16(bits)) ^ 0xFFFFu;
+#else
+    uint32_t mask = 0;
+    for (uint32_t w = 0; w < 16; ++w) {
+        uint32_t wa, wb;
+        std::memcpy(&wa, a + w * 4, 4);
+        std::memcpy(&wb, b + w * 4, 4);
+        mask |= static_cast<uint32_t>(wa != wb) << w;
+    }
+    return mask;
+#endif
+}
+
 } // namespace nce_detail
 
 // Calls func(offset, size) for each contiguous run of changed 4-byte words.
@@ -43,9 +72,42 @@ void ForEachNceWrittenRange(const uint8_t * current, const uint8_t * snapshot, u
     for (uint64_t block = 0; block < page_size;) {
         const uint64_t block_size = std::min(granularity, page_size - block);
         const uint64_t end = block + block_size;
-        const bool same = block_size == 64 ? nce_detail::EqualBlock64(current + block, snapshot + block)
-                                           : (std::memcmp(current + block, snapshot + block, block_size) == 0);
-        if (same) {
+        if (block_size == 64) {
+            // Most blocks of a page are unchanged, so they get the shorter check.
+            if (nce_detail::EqualBlock64(current + block, snapshot + block)) {
+                finish(block);
+                block = end;
+                continue;
+            }
+            const uint32_t diff = nce_detail::DiffMask64Words(current + block, snapshot + block);
+            if (diff == 0xFFFFu) {
+                if (begin == page_size) {
+                    begin = block;
+                }
+            } else {
+                uint32_t w = 0;
+                while (w < 16) {
+                    const uint32_t shifted = diff >> w;
+                    if (shifted == 0) {
+                        finish(block + w * word);
+                        break;
+                    }
+                    if ((shifted & 1u) == 0) {
+                        finish(block + w * word);
+                        w += static_cast<uint32_t>(std::countr_zero(shifted));
+                    } else {
+                        if (begin == page_size) {
+                            begin = block + w * word;
+                        }
+                        const uint32_t run = static_cast<uint32_t>(std::countr_one(shifted));
+                        w += run;
+                        if (w < 16) {
+                            finish(block + w * word);
+                        }
+                    }
+                }
+            }
+        } else if (std::memcmp(current + block, snapshot + block, block_size) == 0) {
             finish(block);
         } else {
             for (uint64_t offset = block; offset < end;) {
@@ -123,7 +185,7 @@ inline void MergeNceReadbackWords(uint8_t * page_ref, uint8_t * page_dst, uint64
     }
 
     const uint64_t aligned_end = chunk_end & ~uint64_t{3};
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
     for (; pos + 16 <= aligned_end; pos += 16)
     {
         const uint32x4_t d = vreinterpretq_u32_u8(vld1q_u8(page_dst + pos));
@@ -221,7 +283,7 @@ inline void MergeNceReadbackWordsMulti(uint8_t * const * page_refs, size_t ref_c
     }
 
     const uint64_t aligned_end = chunk_end & ~uint64_t{3};
-#if defined(__aarch64__)
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
     for (; pos + 16 <= aligned_end; pos += 16)
     {
         const uint32x4_t d = vreinterpretq_u32_u8(vld1q_u8(page_dst + pos));

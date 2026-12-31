@@ -90,6 +90,18 @@ public:
         }
     }
 
+    // During a held frame, pending background shader builds are on the display's critical path:
+    // promote them ahead of speculative work and raise worker scheduling priority until presentation resumes.
+    void SetWaitingForScene(bool waiting) noexcept {
+        workers.SetPriority(waiting ? Common::ThreadPriority::High : Common::ThreadPriority::Normal);
+        if (waiting) {
+            std::scoped_lock lock{requests_mutex};
+            if (!background_requests.empty()) {
+                critical_requests.splice(critical_requests.end(), background_requests);
+            }
+        }
+    }
+
     // Runs a request that no worker has started yet on the calling thread. A
     // thread that would otherwise block on this build (the command worker for a
     // critical draw or a compute dispatch) then does not wait behind unrelated

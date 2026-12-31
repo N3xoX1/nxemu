@@ -59,6 +59,7 @@ VK_DEFINE_HANDLE(VmaAllocator)
     FEATURE(KHR, PortabilitySubset, PORTABILITY_SUBSET, portability_subset)                        \
     FEATURE(EXT, PrimitiveTopologyListRestart, PRIMITIVE_TOPOLOGY_LIST_RESTART,                    \
             primitive_topology_list_restart)                                                       \
+    FEATURE(EXT, MemoryPriority, MEMORY_PRIORITY, memory_priority)                                 \
     FEATURE(EXT, MultiDraw, MULTI_DRAW, multi_draw)                                               \
     FEATURE(EXT, ProvokingVertex, PROVOKING_VERTEX, provoking_vertex)                              \
     FEATURE(EXT, Robustness2, ROBUSTNESS_2, robustness2)                                           \
@@ -66,6 +67,8 @@ VK_DEFINE_HANDLE(VmaAllocator)
     FEATURE(EXT, VertexInputDynamicState, VERTEX_INPUT_DYNAMIC_STATE, vertex_input_dynamic_state)  \
     FEATURE(KHR, PipelineExecutableProperties, PIPELINE_EXECUTABLE_PROPERTIES,                     \
             pipeline_executable_properties)                                                        \
+    FEATURE(KHR, PresentId, PRESENT_ID, present_id)                                                \
+    FEATURE(KHR, PresentWait, PRESENT_WAIT, present_wait)                                          \
     FEATURE(KHR, WorkgroupMemoryExplicitLayout, WORKGROUP_MEMORY_EXPLICIT_LAYOUT,                  \
             workgroup_memory_explicit_layout)
 
@@ -589,6 +592,11 @@ public:
         return extensions.push_descriptor;
     }
 
+    /// Returns true if the device can tell when a presented image is shown.
+    bool CanWaitForPresents() const {
+        return features.present_id.presentId && features.present_wait.presentWait;
+    }
+
     /// Returns true if vertex attributes may access bytes beyond their binding stride.
     bool SupportsVertexAttributeAccessBeyondStride() const {
         return !extensions.portability_subset ||
@@ -867,6 +875,17 @@ public:
 
     uint64_t GetDeviceLocalMemory() const {
         return device_access_memory;
+    }
+
+    bool ReadsBuffersInPlace() const {
+#ifdef __ANDROID__
+        // Every submission then makes all GPU writes visible to the host. What that costs on the
+        // GPU of a phone was never measured.
+        return false;
+#else
+        // MoltenVK would move the buffers to another Metal storage mode
+        return is_integrated && GetDriverID() != VK_DRIVER_ID_MOLTENVK;
+#endif
     }
 
     bool IsIntegrated() const {

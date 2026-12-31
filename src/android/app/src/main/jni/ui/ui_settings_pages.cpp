@@ -863,6 +863,22 @@ void UiActivity::RenderGameSaveData()
     {
         AppendEmptyHint(Tr("Play the game once before importing save data, so NXEmu knows which user it belongs to."));
     }
+    if (!running && !m_properties.saveBackups.empty())
+    {
+        AppendHeader(Tr("Restore a copy"));
+        for (const SaveBackupInfo & backup : m_properties.saveBackups)
+        {
+            AppendLink(backup.time, SizeText(backup.size), [this, backup] {
+                Confirm(Tr("Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back.", {m_propertiesGame.title, backup.time}), [this, backup] {
+                    if (!EmulationSession::GetInstance().RestoreSaveBackup(backup))
+                    {
+                        m_host.Request("alert", {Tr("The copy could not be restored. The save data was not changed.")});
+                    }
+                    ReloadGameProperties();
+                });
+            });
+        }
+    }
     CommitBody();
 }
 
@@ -972,6 +988,10 @@ void UiActivity::RenderGraphicsSettings()
         AppendBoolSetting(Tr("Fast shader math"), NXVideoSetting::SystemFastShaderMath, Tr("Faster Vulkan shader math; can cause glitches"));
         AppendBoolSetting(Tr("Skip occlusion waits"), NXVideoSetting::SystemSkipConditionalRenderWait, Tr("Draws instead of waiting for the GPU; can draw hidden objects"));
         AppendBoolSetting(Tr("Untracked shader writes"), NXVideoSetting::SystemSkipUntrackedStoreReadback, Tr("Skips reading back buffers a shader only might write."));
+        if (coreSettings.debugSettingsEnabled)
+        {
+            AppendBoolSetting(Tr("Copy back textures the game reads"), NXVideoSetting::SystemCopyBackCpuReadTextures, Tr("Fixes games whose CPU reads textures the GPU drew, such as missing grass."));
+        }
         AppendBoolSetting(Tr("Skip feedback loop barriers"), NXVideoSetting::SystemBarrierFeedbackLoops, Tr("Can gain FPS on mobile GPUs, but can break transparency"), false, true, true);
         AppendBoolSetting(Tr("Disk shader cache"), NXVideoSetting::SystemUseDiskPipelineCache, Tr("Games load faster after the first run"));
         if (!editingGame)

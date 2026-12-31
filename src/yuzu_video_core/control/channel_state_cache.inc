@@ -5,7 +5,6 @@
 
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
-#include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/memory_manager.h"
 
 namespace VideoCommon {
@@ -54,8 +53,7 @@ void ChannelSetupCaches<P>::BindToChannel(int32_t id) {
     ASSERT(it != channel_map.end() && id >= 0);
     current_channel_id = it->second;
     channel_state = &channel_storage[current_channel_id];
-    maxwell3d = &channel_state->maxwell3d;
-    kepler_compute = &channel_state->kepler_compute;
+    graphics = &channel_state->graphics;
     gpu_memory = &channel_state->gpu_memory;
     program_id = channel_state->program_id;
     current_address_space = gpu_memory->GetID();
@@ -74,8 +72,7 @@ void ChannelSetupCaches<P>::EraseChannel(int32_t id) {
     if (this_id == current_channel_id) {
         current_channel_id = UNSET_CHANNEL;
         channel_state = nullptr;
-        maxwell3d = nullptr;
-        kepler_compute = nullptr;
+        graphics = nullptr;
         gpu_memory = nullptr;
         program_id = 0;
     } else if (current_channel_id != UNSET_CHANNEL) {

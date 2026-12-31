@@ -133,13 +133,17 @@ static CPUCaps Detect()
         //  - Is the AVX bit set in CPUID?
         //  - Is the XSAVE bit set in CPUID?
         //  - XGETBV result has the XCR bit set.
+        bool os_avx512 = false;
         if (Common::Bit<28>(cpu_id[2]) && Common::Bit<27>(cpu_id[2]))
         {
-            if ((xgetbv(_XCR_XFEATURE_ENABLED_MASK) & 0x6) == 0x6)
+            const uint64_t xcr0 = xgetbv(_XCR_XFEATURE_ENABLED_MASK);
+            if ((xcr0 & 0x6) == 0x6)
             {
                 caps.avx = true;
                 if (Common::Bit<12>(cpu_id[2]))
                     caps.fma = true;
+                // AVX-512 additionally requires OS state saving for opmask, ZMM_Hi256, and Hi16_ZMM.
+                os_avx512 = (xcr0 & 0xE6) == 0xE6;
             }
         }
 
@@ -150,13 +154,16 @@ static CPUCaps Detect()
             if (caps.avx)
             {
                 caps.avx2 = Common::Bit<5>(cpu_id[1]);
-                caps.avx512f = Common::Bit<16>(cpu_id[1]);
-                caps.avx512dq = Common::Bit<17>(cpu_id[1]);
-                caps.avx512cd = Common::Bit<28>(cpu_id[1]);
-                caps.avx512bw = Common::Bit<30>(cpu_id[1]);
-                caps.avx512vl = Common::Bit<31>(cpu_id[1]);
-                caps.avx512vbmi = Common::Bit<1>(cpu_id[2]);
-                caps.avx512bitalg = Common::Bit<12>(cpu_id[2]);
+                if (os_avx512)
+                {
+                    caps.avx512f = Common::Bit<16>(cpu_id[1]);
+                    caps.avx512dq = Common::Bit<17>(cpu_id[1]);
+                    caps.avx512cd = Common::Bit<28>(cpu_id[1]);
+                    caps.avx512bw = Common::Bit<30>(cpu_id[1]);
+                    caps.avx512vl = Common::Bit<31>(cpu_id[1]);
+                    caps.avx512vbmi = Common::Bit<1>(cpu_id[2]);
+                    caps.avx512bitalg = Common::Bit<12>(cpu_id[2]);
+                }
             }
 
             caps.bmi1 = Common::Bit<3>(cpu_id[1]);

@@ -25,11 +25,77 @@ extern "C" {
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/textures/decoders.h"
 
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+#include <arm_neon.h>
+#elif defined(__x86_64__) || defined(_M_X64)
+#include "yuzu_common/simd_x64.h"
+#endif
+
 namespace Tegra {
 
 namespace Host1x {
 
 namespace {
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+#if defined(_MSC_VER) && !defined(__clang__)
+#define NXEMU_VIC_TARGET(isa) __declspec(noinline)
+#else
+#define NXEMU_VIC_TARGET(isa) __attribute__((target(isa), noinline))
+#endif
+
+inline std::size_t InterleaveChromaSse2(uint8_t* dst, const uint8_t* cb, const uint8_t* cr,
+                                        std::size_t count) noexcept {
+    std::size_t x = 0;
+    for (; x + 16 <= count; x += 16) {
+        const __m128i u = _mm_loadu_si128(reinterpret_cast<const __m128i*>(cb + x));
+        const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(cr + x));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + x * 2), _mm_unpacklo_epi8(u, v));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + x * 2 + 16), _mm_unpackhi_epi8(u, v));
+    }
+    return x;
+}
+
+NXEMU_VIC_TARGET("avx2")
+inline std::size_t InterleaveChromaAvx2(uint8_t* dst, const uint8_t* cb, const uint8_t* cr,
+                                        std::size_t count) noexcept {
+    std::size_t x = 0;
+    for (; x + 32 <= count; x += 32) {
+        const __m256i u = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(cb + x));
+        const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(cr + x));
+        const __m256i lo = _mm256_unpacklo_epi8(u, v);
+        const __m256i hi = _mm256_unpackhi_epi8(u, v);
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + x * 2),
+                            _mm256_permute2x128_si256(lo, hi, 0x20));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + x * 2 + 32),
+                            _mm256_permute2x128_si256(lo, hi, 0x31));
+    }
+    _mm256_zeroupper();
+    return x + InterleaveChromaSse2(dst + x * 2, cb + x, cr + x, count - x);
+}
+#undef NXEMU_VIC_TARGET
+#endif
+
+inline void InterleaveChromaRow(uint8_t* dst, const uint8_t* cb, const uint8_t* cr,
+                                std::size_t count) noexcept {
+    std::size_t x = 0;
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    for (; x + 16 <= count; x += 16) {
+        const uint8x16x2_t pair{{vld1q_u8(cb + x), vld1q_u8(cr + x)}};
+        vst2q_u8(dst + x * 2, pair);
+    }
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+    using InterleaveFunction =
+        std::size_t (*)(uint8_t*, const uint8_t*, const uint8_t*, std::size_t) noexcept;
+    static const InterleaveFunction fn =
+        Common::X64Simd::DetectFeatures().avx2 ? InterleaveChromaAvx2 : InterleaveChromaSse2;
+    x = fn(dst, cb, cr, count);
+#endif
+    for (; x < count; ++x) {
+        dst[x * 2] = cb[x];
+        dst[x * 2 + 1] = cr[x];
+    }
+}
+
 enum class VideoPixelFormat : u64_le {
     RGBA8 = 0x1f,
     BGRA8 = 0x20,
@@ -222,10 +288,8 @@ void Vic::WriteYUVFrame(std::unique_ptr<FFmpeg::Frame> frame, const VicConfig& c
         for (std::size_t y = 0; y < half_height; ++y) {
             const std::size_t src = y * half_stride;
             const std::size_t dst = y * aligned_width;
-            for (std::size_t x = 0; x < half_width; ++x) {
-                chroma_buffer_data[dst + x * 2] = chroma_b_src[src + x];
-                chroma_buffer_data[dst + x * 2 + 1] = chroma_r_src[src + x];
-            }
+            InterleaveChromaRow(chroma_buffer_data + dst, chroma_b_src + src, chroma_r_src + src,
+                                half_width);
         }
         break;
     }

@@ -99,14 +99,20 @@ CodePtr AddressSpace::GetOrEmitWhileRunning(IR::LocationDescriptor descriptor, S
 }
 
 void AddressSpace::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescriptor>& descriptors) {
-    UnprotectCodeMemory();
-
+    bool writing = false;
     for (const auto& descriptor : descriptors) {
         const auto iter = block_entries.find(descriptor);
         if (iter == block_entries.end()) {
             continue;
         }
 
+        // Range records may also cover blocks that were invalidated previously.
+        // Leave executable pages alone until we actually have a live block.
+        if (!writing) {
+            UnprotectCodeMemory();
+            writing = true;
+        }
+        InvalidateDispatchEntry(descriptor);
         // Unlink before removal because InvalidateBasicBlocks can be called within a fastmem callback,
         // and the currently executing block may have references to itself which need to be unlinked.
         RelinkForDescriptor(descriptor, nullptr);
@@ -114,11 +120,14 @@ void AddressSpace::InvalidateBasicBlocks(const tsl::robin_set<IR::LocationDescri
         block_entries.erase(iter);
     }
 
-    ProtectCodeMemory();
+    if (writing) {
+        ProtectCodeMemory();
+    }
 }
 
 void AddressSpace::ClearCache() {
     cache_generation++;
+    ClearBlockRanges();
     block_entries = {};
     reverse_block_entries.clear();
     block_infos = {};

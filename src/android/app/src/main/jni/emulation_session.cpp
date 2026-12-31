@@ -97,9 +97,19 @@ namespace
 
     void FindSaveDirectories(const std::string & title_id, std::string & existing, std::string & import)
     {
-        const std::filesystem::path users = Common::FS::GetYuzuPath(Common::FS::YuzuPath::NANDDir) / "user/save/0000000000000000";
+        const std::filesystem::path all = Common::FS::GetYuzuPath(Common::FS::YuzuPath::NANDDir) / "user/save";
+        const std::filesystem::path users = all / "0000000000000000";
         std::map<std::filesystem::path, size_t> saves;
         std::error_code error;
+        // The game uses this layout, of newer versions, if it is there.
+        for (std::filesystem::directory_iterator user(all / "account", error), end; !error && existing.empty() && user != end; user.increment(error))
+        {
+            std::error_code entryError;
+            if (std::filesystem::is_directory(user->path() / title_id / "0", entryError))
+            {
+                existing = Common::FS::PathToUTF8String(user->path() / title_id / "0");
+            }
+        }
         for (std::filesystem::directory_iterator user(users, error), end; !error && user != end; user.increment(error))
         {
             std::error_code entryError;
@@ -117,6 +127,10 @@ namespace
                 count++;
             }
             saves[user->path()] = count;
+        }
+        if (existing.empty() && std::filesystem::is_directory(all / "device" / title_id / "0", error))
+        {
+            existing = Common::FS::PathToUTF8String(all / "device" / title_id / "0");
         }
         if (!existing.empty())
         {
@@ -245,7 +259,7 @@ void EmulationSession::UnloadModules()
         m_applets->Detach();
     }
     {
-        std::lock_guard lock(m_modules_mutex);
+        std::scoped_lock lock(m_export_mutex, m_modules_mutex);
         m_system_modules.reset();
     }
     if (m_applets != nullptr)
@@ -708,6 +722,13 @@ EmulationSession::GameProperties EmulationSession::QueryGameProperties(const std
         properties.saveSize = DirectorySize(std::filesystem::path{Common::FS::ToU8String(properties.saveDirectory)});
     }
 
+    if (properties.programId != 0)
+    {
+        properties.saveBackups.resize(32);
+        properties.saveBackups.resize(loader.GetSaveBackups(properties.programId, nullptr, properties.saveBackups.data(),
+                                                            static_cast<uint32_t>(properties.saveBackups.size())));
+    }
+
     char cache_id[17];
     snprintf(cache_id, sizeof(cache_id), "%016llx", static_cast<unsigned long long>(properties.programId));
     const std::filesystem::path shaders = Common::FS::GetYuzuPath(Common::FS::YuzuPath::ShaderDir) / cache_id;
@@ -836,6 +857,26 @@ std::string EmulationSession::GetGameCardFirmwareUpdate(const std::string & path
     char version[64]{};
     const uint32_t length = m_system_modules->Modules().Systemloader().GetGameCardFirmwareUpdate(path.c_str(), version, sizeof(version));
     return std::string(version, length);
+}
+
+bool EmulationSession::RestoreSaveBackup(const SaveBackupInfo & backup)
+{
+    std::lock_guard lock(m_mutex);
+    return m_system_modules && m_system_modules->IsValid() &&
+           m_system_modules->Modules().Systemloader().RestoreSaveBackup(backup);
+}
+
+bool EmulationSession::ExportSaveData(const std::string & save_directory, const std::string & zip_path)
+{
+    std::unique_lock lock(m_mutex);
+    if (!m_system_modules || !m_system_modules->IsValid())
+    {
+        return false;
+    }
+    std::lock_guard export_lock(m_export_mutex);
+    ISystemloader & loader = m_system_modules->Modules().Systemloader();
+    lock.unlock();
+    return loader.ExportSaveData(save_directory.c_str(), zip_path.c_str());
 }
 
 FirmwareInstallStatus EmulationSession::InstallFirmware(const std::string & path, IFirmwareInstallObserver & observer)

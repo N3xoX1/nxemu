@@ -15,7 +15,7 @@
 #include "module_common/log.h"
 #include "video_settings.h"
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/ir/depth_compare.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/renderer_vulkan/ir_to_vk.h"
@@ -283,7 +283,7 @@ void RasterizerVulkan::UpdateViewportsState(const IR::DrawBlocks& blocks) {
     const float scale = texture_cache.IsRescaling() ? videoSettings.resolution_info.up_factor : 1.0f;
     const ViewportList list = BlockViewports(device, *blocks.viewports, scale, depth_offset);
     if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
-        VerifyViewports(device, maxwell3d->regs, list, scale, depth_offset);
+        VerifyViewports(device, *graphics, list, scale, depth_offset);
     }
     scheduler.Record([this, list](vk::CommandBuffer cmdbuf) {
         const uint32_t num_viewports = std::min<uint32_t>(device.GetMaxViewports(), IR::ViewportsBlock::Count);
@@ -300,7 +300,7 @@ void RasterizerVulkan::UpdateScissorsState(const IR::ViewportsBlock& block) {
     const uint32_t down_shift = scaled ? videoSettings.resolution_info.down_shift : 0U;
     const ScissorList list = BlockScissors(block, up_scale, down_shift);
     if (IR::GetMode() == IR::Mode::Verify) [[unlikely]] {
-        VerifyScissors(maxwell3d->regs, list, up_scale, down_shift);
+        VerifyScissors(*graphics, list, up_scale, down_shift);
     }
     scheduler.Record([this, list](vk::CommandBuffer cmdbuf) {
         const uint32_t num_scissors = std::min<uint32_t>(device.GetMaxViewports(), IR::ViewportsBlock::Count);
@@ -327,6 +327,10 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
         return;
     }
     UpdateViewportsState(blocks);
+    if (!state_tracker.NeedsDynamicUpdate(dynamic_mask, track_depth_bias_topology,
+                                          blocks.command.args.topology)) [[likely]] {
+        return;
+    }
     UpdateScissorsState(*blocks.viewports);
     if (state_tracker.TouchDepthBias()) {
         float units = raster.depth_bias_constant;
@@ -440,8 +444,7 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
         }
         if (device.IsExtExtendedDynamicState2Supported()) {
             const IR::Topology topology = blocks.command.args.topology;
-            const bool topology_changed = state_tracker.ChangePrimitiveTopology(
-                static_cast<Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology>(topology));
+            const bool topology_changed = state_tracker.ChangePrimitiveTopology(topology);
             if (state_tracker.TouchDepthBiasEnable() || topology_changed) {
                 const bool enable = IR::DepthBiasApplies(raster, topology);
                 if (state_tracker.CheckDepthBiasEnable(enable)) {
@@ -460,7 +463,7 @@ void RasterizerVulkan::UpdateDynamicStates(const IR::DrawBlocks& blocks) {
             UpdateBlending(blocks);
         }
     }
-    if (has_dynamic_vertex_input && maxwell3d->dirty.flags[Dirty::VertexInput]) {
+    if (has_dynamic_vertex_input && graphics->dirty.flags[Dirty::VertexInput]) {
         RefreshVertexInput(*blocks.vertex_input, *blocks.vertex_buffers);
     }
 }
@@ -469,8 +472,7 @@ void RasterizerVulkan::UpdateDepthBiasEnable(const IR::RasterBlock& raster,
                                              IR::Topology topology) {
     // The bias has an enable for points, one for lines and one for polygons, so a draw that only
     // changes the topology can need another one
-    const bool topology_changed = state_tracker.ChangePrimitiveTopology(
-        static_cast<Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology>(topology));
+    const bool topology_changed = state_tracker.ChangePrimitiveTopology(topology);
     if (state_tracker.TouchDepthBiasEnable() || topology_changed) {
         const bool enable = IR::DepthBiasApplies(raster, topology);
         if (state_tracker.CheckDepthBiasEnable(enable)) {
@@ -605,11 +607,8 @@ void RasterizerVulkan::RefreshVertexInput(const IR::VertexInputBlock& input,
                                                (static_cast<uint32_t>(attribute.numeric) << 6) |
                                                static_cast<uint32_t>(attribute.layout)];
         if (format == VK_FORMAT_UNDEFINED) [[unlikely]] {
-            // Both enums have the numbers of the registers (checked in maxwell_lowering.cpp)
-            using GuestAttribute = Tegra::Engines::Maxwell3D::Regs::VertexAttribute;
-            format = MaxwellToVK::VertexFormat(
-                device, static_cast<GuestAttribute::Type>(attribute.numeric),
-                static_cast<GuestAttribute::Size>(attribute.layout), attribute.bgra != 0);
+            format = IrToVK::VertexFormat(device, attribute.numeric, attribute.layout,
+                                          attribute.bgra != 0);
         }
         attributes.push_back({
             .sType = VK_STRUCTURE_TYPE_VERTEX_INPUT_ATTRIBUTE_DESCRIPTION_2_EXT,
@@ -633,7 +632,7 @@ void RasterizerVulkan::RefreshVertexInput(const IR::VertexInputBlock& input,
             .divisor = is_instanced ? input.divisors[binding] : 1,
         });
     }
-    maxwell3d->dirty.flags[Dirty::VertexInput] = false;
+    graphics->dirty.flags[Dirty::VertexInput] = false;
     const auto record = [&]<size_t MaxBindings, size_t MaxAttributes>() {
         boost::container::static_vector<VkVertexInputBindingDescription2EXT, MaxBindings>
             compact_bindings(bindings.begin(), bindings.end());

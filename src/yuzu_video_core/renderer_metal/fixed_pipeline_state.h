@@ -41,6 +41,16 @@ struct PackedEnum {
 
 #pragma pack(push, 1)
 struct FixedPipelineState {
+    /// Pipeline caches on disk hold the numbers of the Maxwell registers: 0x200 is Never, and a
+    /// number under it counts from 1
+    void SetAlphaTestFunc(VideoCommon::IR::CompareOp op) noexcept {
+        alpha_test_func = 0x200 + static_cast<uint32_t>(op);
+    }
+    [[nodiscard]] VideoCommon::IR::CompareOp AlphaTestFunc() const noexcept {
+        return static_cast<VideoCommon::IR::CompareOp>(
+            alpha_test_func - (alpha_test_func >= 0x200 ? 0x200U : 1U));
+    }
+
     struct VertexAttribute {
         uint32_t buffer_index{};
         uint32_t offset{};
@@ -79,7 +89,7 @@ struct FixedPipelineState {
 
     uint32_t num_color_attachments{};
     uint32_t sample_count{1};
-    uint32_t alpha_test_func{};
+    uint32_t alpha_test_func{}; ///< SetAlphaTestFunc: the files of players hold this number
     uint32_t alpha_test_ref{};
     uint8_t dual_source_blend{};
     bool guest_depth_d24{};

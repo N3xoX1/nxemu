@@ -15,7 +15,6 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/nvdata.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include "yuzu_video_core/range_mutex.h"
@@ -32,6 +31,10 @@ class Manager;
 }
 
 namespace Core {
+
+struct Asid {
+    uint64_t id;
+};
 
 constexpr size_t DEVICE_PAGEBITS = 12ULL;
 constexpr size_t DEVICE_PAGESIZE = 1ULL << DEVICE_PAGEBITS;
@@ -64,6 +67,16 @@ public:
     // Kept for the Host1x interface. Map derives continuity from the physical pages
     // it installs, including heap mappings that do not request pretracking.
     void TrackContinuity(DAddr, uint64_t, size_t, Asid) {}
+
+    [[nodiscard]] uint64_t GuestAddress(DAddr address) const {
+        if (address >= device_as_size) {
+            return 0;
+        }
+        const std::atomic_ref<uint64_t> backing{
+            const_cast<uint64_t&>(cpu_backing_address[address >> DEVICE_PAGEBITS])};
+        const uint64_t page = backing.load(std::memory_order_relaxed) & guest_mask;
+        return page == 0 ? 0 : page + (address & DEVICE_PAGEMASK);
+    }
 
     // Write / Read
     template <typename T>
@@ -506,7 +519,13 @@ private:
     }
 
     void InsertCPUBacking(size_t page_index, uint64_t address, Asid asid) {
-        cpu_backing_address[page_index] = address | (asid.id << asid_start_bit);
+        SetCPUBacking(page_index, address | (asid.id << asid_start_bit));
+    }
+
+    // GuestAddress reads it without mapping_guard
+    void SetCPUBacking(size_t page_index, uint64_t content) {
+        std::atomic_ref<uint64_t>{cpu_backing_address[page_index]}.store(content,
+                                                                         std::memory_order_relaxed);
     }
 
     Common::VirtualBuffer<uint64_t> cpu_backing_address;

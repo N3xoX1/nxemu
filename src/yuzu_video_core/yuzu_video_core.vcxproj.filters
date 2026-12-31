@@ -1,6 +1,42 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <ClInclude Include="view_cache.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="texel_view_key.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="shader_code_scan.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="shader_cache_index.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\pipeline_transitions.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\graphics_pipeline_key.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\compute_pipeline_table.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="frame_hold.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="engines\register_changes.h">
+      <Filter>Header Files\engines</Filter>
+    </ClInclude>
+    <ClInclude Include="engines\execution_mask.h">
+      <Filter>Header Files\engines</Filter>
+    </ClInclude>
+    <ClInclude Include="buffer_writes.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="buffer_cache\copy_ranges.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
     <ClInclude Include="shader_profile_export.h"><Filter>Header Files</Filter></ClInclude>
     <ClCompile Include="shader_profile_export.cpp"><Filter>Source Files</Filter></ClCompile>
     <ClInclude Include="shader_profile_discovery.h"><Filter>Header Files</Filter></ClInclude>
@@ -246,6 +282,18 @@
     <ClInclude Include="ir\ir_types.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
+    <ClInclude Include="ir\block_sender.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\graphics_state.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\ir_stats.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
+    <ClInclude Include="ir\maxwell_checks.h">
+      <Filter>Header Files\ir</Filter>
+    </ClInclude>
     <ClInclude Include="ir\maxwell_frontend.h">
       <Filter>Header Files\ir</Filter>
     </ClInclude>
@@ -320,9 +368,6 @@
     </ClInclude>
     <ClInclude Include="control\scheduler.h">
       <Filter>Header Files\control</Filter>
-    </ClInclude>
-    <ClInclude Include="engines\const_buffer_info.h">
-      <Filter>Header Files\engines</Filter>
     </ClInclude>
     <ClInclude Include="engines\draw_manager.h">
       <Filter>Header Files\engines</Filter>
@@ -408,6 +453,9 @@
     <ClInclude Include="macro\macro_interpreter.h">
       <Filter>Header Files\macro</Filter>
     </ClInclude>
+    <ClInclude Include="macro\macro_jit_state.h">
+      <Filter>Header Files\macro</Filter>
+    </ClInclude>
     <ClInclude Include="macro\macro_jit_x64.h">
       <Filter>Header Files\macro</Filter>
     </ClInclude>
@@ -450,16 +498,10 @@
     <ClInclude Include="capture.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="incomplete_frame_hold.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="shader_resources.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="gpu_ticks.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="written_buffers.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="completed_keys.h">
@@ -496,6 +538,15 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="fence_profile.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="display_pace.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="frame_journal.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="frame_log.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="rare_readbacks.h">
@@ -588,6 +639,9 @@
     <ClInclude Include="renderer_vulkan\blit_image.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="guest_pipeline_registers.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="guest_pipeline_state.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -676,6 +730,9 @@
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_present_manager.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\vk_present_timer.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_query_cache.h">
@@ -777,7 +834,16 @@
     <ClInclude Include="texture_cache\formatter.h">
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
+    <ClInclude Include="texture_cache\cpu_read_textures.h">
+      <Filter>Header Files\texture_cache</Filter>
+    </ClInclude>
     <ClInclude Include="texture_cache\image_base.h">
+      <Filter>Header Files\texture_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="texture_cache\sampler_info.h">
+      <Filter>Header Files\texture_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="texture_cache\readback_schedule.h">
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
     <ClInclude Include="texture_cache\image_info.h">
@@ -826,6 +892,9 @@
       <Filter>Header Files\textures</Filter>
     </ClInclude>
     <ClInclude Include="textures\decoders.h">
+      <Filter>Header Files\textures</Filter>
+    </ClInclude>
+    <ClInclude Include="textures\swizzle_x64.h">
       <Filter>Header Files\textures</Filter>
     </ClInclude>
     <ClInclude Include="textures\texture.h">
@@ -1007,6 +1076,12 @@
     <ClCompile Include="host1x\control.cpp">
       <Filter>Source Files\host1x</Filter>
     </ClCompile>
+    <ClCompile Include="ir\graphics_state.cpp">
+      <Filter>Source Files\ir</Filter>
+    </ClCompile>
+    <ClCompile Include="ir\maxwell_checks.cpp">
+      <Filter>Source Files\ir</Filter>
+    </ClCompile>
     <ClCompile Include="ir\maxwell_frontend.cpp">
       <Filter>Source Files\ir</Filter>
     </ClCompile>
@@ -1118,6 +1193,9 @@
     <ClCompile Include="lock_order.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="frame_log.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="renderer_base.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -1142,8 +1220,14 @@
     <ClCompile Include="renderer_vulkan\blit_image.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
+    <ClCompile Include="guest_pipeline_registers.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="guest_pipeline_state.cpp">
       <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="renderer_vulkan\ir_to_vk.cpp">
+      <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\maxwell_to_vk.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
@@ -1194,6 +1278,9 @@
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_present_manager.cpp">
+      <Filter>Source Files\renderer_vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="renderer_vulkan\vk_present_timer.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_query_cache.cpp">
@@ -1271,7 +1358,13 @@
     <ClCompile Include="texture_cache\formatter.cpp">
       <Filter>Source Files\texture_cache</Filter>
     </ClCompile>
+    <ClCompile Include="texture_cache\cpu_read_textures.cpp">
+      <Filter>Source Files\texture_cache</Filter>
+    </ClCompile>
     <ClCompile Include="texture_cache\image_base.cpp">
+      <Filter>Source Files\texture_cache</Filter>
+    </ClCompile>
+    <ClCompile Include="texture_cache\sampler_info.cpp">
       <Filter>Source Files\texture_cache</Filter>
     </ClCompile>
     <ClCompile Include="texture_cache\image_info.cpp">

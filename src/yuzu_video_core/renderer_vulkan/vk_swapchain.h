@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <mutex>
 #include <vector>
 
 #include <cstdint>
@@ -28,8 +30,15 @@ public:
     /// Acquires an image without blocking the present worker indefinitely.
     AcquireResult AcquireNextImage(uint64_t timeout_ns);
 
-    /// Presents the rendered image to the swapchain.
-    bool Present(VkSemaphore render_semaphore);
+    /// Presents the rendered image to the swapchain. WaitForPresent can wait for an image with an
+    /// id, which must be above the ids before it.
+    bool Present(VkSemaphore render_semaphore, uint64_t present_id = 0);
+
+    /// Returns true when the images wait for the refresh of a display that tells when it shows them.
+    bool CanTimePresents() const;
+
+    /// Any thread: waits until the image with this id is shown. Returns false if that is unknown.
+    bool WaitForPresent(uint64_t present_id);
 
     /// Returns true when the swapchain needs to be recreated.
     bool NeedsRecreation() const {
@@ -123,6 +132,13 @@ private:
     const Device& device;
 
     vk::SwapchainKHR swapchain;
+    /// Held by WaitForPresent, which allows the other uses of the swapchain but not to destroy it
+    std::mutex wait_mutex;
+    /// Set while a thread wants wait_mutex to destroy the swapchain
+    std::atomic<bool> destroying{};
+    /// Ids below this one were given to an older swapchain, under wait_mutex
+    uint64_t first_present_id{};
+    uint64_t last_present_id{};
 
     std::size_t image_count{};
     std::vector<VkImage> images;
