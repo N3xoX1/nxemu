@@ -4,9 +4,9 @@
 #pragma once
 
 #include "common/math_util.h"
+#include "core/hle/service/nvdrv/nvdata.h"
+#include "core/hle/service/nvnflinger/ui/fence.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/fence.h"
-#include "yuzu_common/nvdata.h"
 
 namespace Service::Nvnflinger {
 

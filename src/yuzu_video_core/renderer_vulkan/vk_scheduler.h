@@ -22,6 +22,7 @@
 #include <cstdint>
 #include "common/polyfill_thread.h"
 #include "common/stack_thread.h"
+#include "yuzu_video_core/buffer_writes.h"
 #include "yuzu_video_core/command_stream.h"
 #include "yuzu_video_core/ir/compute_batch_tracker.h"
 #include "yuzu_video_core/lock_order.h"
@@ -29,7 +30,6 @@
 #include "yuzu_video_core/renderer_vulkan/vk_pass_counters.h"
 #include "yuzu_video_core/upload_order_tracker.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
-#include "yuzu_video_core/written_buffers.h"
 
 namespace VideoCommon {
 template <typename Trait>
@@ -47,6 +47,19 @@ class StateTracker;
 
 struct QueryCacheParams;
 
+struct SubmitCallback {
+    void (*fn)(void*, void*) = nullptr;
+    void* arg0 = nullptr;
+    void* arg1 = nullptr;
+
+    explicit operator bool() const noexcept {
+        return fn != nullptr;
+    }
+    void operator()() const {
+        fn(arg0, arg1);
+    }
+};
+
 /// The scheduler abstracts command buffer and fence management with an interface that's able to do
 /// OpenGL-like operations on Vulkan command buffers.
 class Scheduler {
@@ -56,7 +69,8 @@ public:
 
     /// Sends the current execution context to the GPU.
     uint64_t Flush(VkSemaphore signal_semaphore = nullptr, VkSemaphore wait_semaphore = nullptr,
-              std::optional<std::chrono::nanoseconds> frame_budget = std::nullopt);
+                  std::optional<std::chrono::nanoseconds> frame_budget = std::nullopt,
+                  SubmitCallback after_submit = {});
 
     /// Submits the recorded work and returns the tick that covers it. With nothing recorded since
     /// the last submission, that one covers all prior work: no empty command buffer is submitted.
@@ -235,6 +249,11 @@ public:
         return record_epoch != context_epoch || pass_begin_pending;
     }
 
+    /// Stages the barrier at the end of the open pass waits for, on top of its attachments.
+    void WaitAtPassEnd(VkPipelineStageFlags stages) noexcept {
+        pass_end_stages |= stages;
+    }
+
     /// Marks that the latest recorded command already established an execution barrier
     /// from all earlier pipeline stages to ALL_COMMANDS_BIT.
     void MarkExecutionIdle() noexcept {
@@ -396,7 +415,8 @@ private:
     public:
         void ExecuteAll(vk::CommandBuffer cmdbuf, vk::CommandBuffer upload_cmdbuf);
 
-        void MarkSubmit() {
+        void MarkSubmit(SubmitCallback callback) noexcept {
+            after_submit = callback;
             submit = true;
         }
 
@@ -415,6 +435,7 @@ private:
         std::optional<std::chrono::nanoseconds> frame_budget;
 
     private:
+        SubmitCallback after_submit{};
         bool submit = false;
         bool uses_upload = false;
     };
@@ -450,7 +471,8 @@ private:
     void OpenWorkerUploadBuffer();
 
     uint64_t SubmitExecution(VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
-                        std::optional<std::chrono::nanoseconds> frame_budget = std::nullopt);
+                        std::optional<std::chrono::nanoseconds> frame_budget = std::nullopt,
+                        SubmitCallback after_submit = {});
 
     void AllocateNewContext();
 
@@ -502,10 +524,11 @@ private:
 
     std::unique_ptr<PendingComputeTracker> pending_compute;
 
-    VideoCommon::WrittenBuffers<VkBuffer> written_buffers;
+    VideoCommon::BufferWrites<VkBuffer> written_buffers;
 
     uint32_t num_renderpass_images = 0;
     bool transform_feedback_counters_written = false;
+    VkPipelineStageFlags pass_end_stages = 0;
     uint64_t render_pass_end_tick = 0;
     uint64_t record_epoch = 0;
     uint64_t context_epoch = 0;

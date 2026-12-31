@@ -12,26 +12,31 @@
 #include <cstdint>
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
+#include "yuzu_common/simd_x64.h"
 #include "yuzu_video_core/macro/xbyak_abi.h"
 #include "yuzu_video_core/macro/xbyak_util.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/macro/macro_interpreter.h"
 #include "yuzu_video_core/macro/macro_jit_x64.h"
 
+#include "yuzu_video_core/macro/macro_jit_state.h"
+
 namespace Tegra {
 namespace {
+using Macro::JITState;
+using Macro::ProgramType;
 constexpr Xbyak::Reg64 STATE = Xbyak::util::rbx;
 constexpr Xbyak::Reg32 RESULT = Xbyak::util::r10d;
-constexpr Xbyak::Reg64 MAX_PARAMETER = Xbyak::util::r11;
-constexpr Xbyak::Reg64 PARAMETERS = Xbyak::util::r12;
+constexpr Xbyak::Reg64 PARAMETER_COUNT = Xbyak::util::r11;
+constexpr Xbyak::Reg64 PARAMETER_INDEX = Xbyak::util::r12;
 constexpr Xbyak::Reg32 METHOD_ADDRESS = Xbyak::util::r14d;
 constexpr Xbyak::Reg64 BRANCH_HOLDER = Xbyak::util::r15;
 
 constexpr std::bitset<32> PERSISTENT_REGISTERS = Common::X64::BuildRegSet({
     STATE,
     RESULT,
-    MAX_PARAMETER,
-    PARAMETERS,
+    PARAMETER_COUNT,
+    PARAMETER_INDEX,
     METHOD_ADDRESS,
     BRANCH_HOLDER,
 });
@@ -75,23 +80,15 @@ private:
 
     Macro::Opcode GetOpCode() const;
 
-    struct JITState {
-        Engines::Maxwell3D* maxwell3d{};
-        std::array<uint32_t, Macro::NUM_MACRO_REGISTERS> registers{};
-        uint32_t carry_flag{};
-    };
-    static_assert(offsetof(JITState, maxwell3d) == 0, "Maxwell3D is not at 0x0");
-    using ProgramType = void (*)(JITState*, const uint32_t*, const uint32_t*);
-
     struct OptimizerState {
         bool can_skip_carry{};
         bool has_delayed_pc{};
         bool zero_reg_skip{};
         bool skip_dummy_addimmediate{};
         bool optimize_for_method_move{};
-        bool enable_asserts{};
     };
     OptimizerState optimizer{};
+    const Common::X64Simd::Features host_features{Common::X64Simd::DetectFeatures()};
 
     std::optional<Macro::Opcode> next_opcode{};
     ProgramType program{nullptr};
@@ -109,10 +106,7 @@ private:
 
 void MacroJITx64Impl::Execute(const std::vector<uint32_t>& parameters, uint32_t method) {
     ASSERT_OR_EXECUTE(program != nullptr, { return; });
-    JITState state{};
-    state.maxwell3d = &maxwell3d;
-    state.registers = {};
-    program(&state, parameters.data(), parameters.data() + parameters.size());
+    Macro::RunProgram(program, maxwell3d, parameters);
 }
 
 void MacroJITx64Impl::Compile_ALU(Macro::Opcode opcode) {
@@ -172,8 +166,12 @@ void MacroJITx64Impl::Compile_ALU(Macro::Opcode opcode) {
         and_(src_a, src_b);
         break;
     case Macro::ALUOperation::AndNot:
-        not_(src_b);
-        and_(src_a, src_b);
+        if (host_features.bmi1) {
+            andn(src_a, src_b, src_a);
+        } else {
+            not_(src_b);
+            and_(src_a, src_b);
+        }
         break;
     case Macro::ALUOperation::Nand:
         and_(src_a, src_b);
@@ -234,14 +232,24 @@ void MacroJITx64Impl::Compile_AddImmediate(Macro::Opcode opcode) {
 
 void MacroJITx64Impl::Compile_ExtractInsert(Macro::Opcode opcode) {
     Xbyak::Reg32 dst = Compile_GetRegister(opcode.src_a, RESULT);
-    Xbyak::Reg32 src = Compile_GetRegister(opcode.src_b, eax);
-
-    const uint32_t mask = ~(opcode.GetBitfieldMask() << opcode.bf_dst_bit);
-    and_(dst, mask);
-    shr(src, opcode.bf_src_bit);
-    and_(src, opcode.GetBitfieldMask());
-    shl(src, opcode.bf_dst_bit);
-    or_(dst, src);
+    const uint32_t bf_mask = opcode.GetBitfieldMask();
+    if (bf_mask != 0) {
+        Xbyak::Reg32 src = Compile_GetRegister(opcode.src_b, eax);
+        const uint32_t mask = ~(bf_mask << opcode.bf_dst_bit);
+        if (mask != 0xFFFFFFFFU) {
+            and_(dst, mask);
+        }
+        if (opcode.bf_src_bit == 0) {
+            and_(src, bf_mask);
+        } else {
+            shr(src, opcode.bf_src_bit);
+            and_(src, bf_mask);
+        }
+        if (opcode.bf_dst_bit != 0) {
+            shl(src, opcode.bf_dst_bit);
+        }
+        or_(dst, src);
+    }
 
     Compile_ProcessResult(opcode.result_operation, opcode.dst);
 }
@@ -250,9 +258,15 @@ void MacroJITx64Impl::Compile_ExtractShiftLeftImmediate(Macro::Opcode opcode) {
     const Xbyak::Reg32 dst = Compile_GetRegister(opcode.src_a, ecx);
     const Xbyak::Reg32 src = Compile_GetRegister(opcode.src_b, RESULT);
 
-    shr(src, dst.cvt8());
+    if (host_features.bmi2) {
+        shrx(src, src, dst);
+    } else {
+        shr(src, dst.cvt8());
+    }
     and_(src, opcode.GetBitfieldMask());
-    shl(src, opcode.bf_dst_bit);
+    if (opcode.bf_dst_bit != 0) {
+        shl(src, opcode.bf_dst_bit);
+    }
 
     Compile_ProcessResult(opcode.result_operation, opcode.dst);
 }
@@ -261,9 +275,17 @@ void MacroJITx64Impl::Compile_ExtractShiftLeftRegister(Macro::Opcode opcode) {
     const Xbyak::Reg32 dst = Compile_GetRegister(opcode.src_a, ecx);
     const Xbyak::Reg32 src = Compile_GetRegister(opcode.src_b, RESULT);
 
-    shr(src, opcode.bf_src_bit);
-    and_(src, opcode.GetBitfieldMask());
-    shl(src, dst.cvt8());
+    if (opcode.bf_src_bit == 0) {
+        and_(src, opcode.GetBitfieldMask());
+    } else {
+        shr(src, opcode.bf_src_bit);
+        and_(src, opcode.GetBitfieldMask());
+    }
+    if (host_features.bmi2) {
+        shlx(src, src, dst);
+    } else {
+        shl(src, dst.cvt8());
+    }
 
     Compile_ProcessResult(opcode.result_operation, opcode.dst);
 }
@@ -286,50 +308,39 @@ void MacroJITx64Impl::Compile_Read(Macro::Opcode opcode) {
         }
     }
 
-    // Equivalent to Engines::Maxwell3D::GetFrontRegisterValue:
-    if (optimizer.enable_asserts) {
-        Xbyak::Label pass_range_check;
-        cmp(RESULT, static_cast<uint32_t>(Engines::Maxwell3D::Regs::NUM_REGS));
-        jb(pass_range_check);
-        int3();
-        L(pass_range_check);
-    }
+    Xbyak::Label done;
+    xor_(eax, eax);
+    cmp(RESULT, static_cast<uint32_t>(Engines::Maxwell3D::Regs::NUM_REGS));
+    cmovae(RESULT, eax);
+    jae(done);
     mov(rax, qword[STATE]);
     mov(RESULT,
         dword[rax + offsetof(Engines::Maxwell3D, front_regs) +
               offsetof(Engines::Maxwell3D::Regs, reg_array) + RESULT.cvt64() * sizeof(uint32_t)]);
+    L(done);
 
     Compile_ProcessResult(opcode.result_operation, opcode.dst);
 }
 
-void Send(Engines::Maxwell3D* maxwell3d, Macro::MethodAddress method_address, uint32_t value) {
-    maxwell3d->CallMethod(method_address.address, value, true);
-}
-
 void MacroJITx64Impl::Compile_Send(Xbyak::Reg32 value) {
     Common::X64::ABI_PushRegistersAndAdjustStack(*this, PersistentCallerSavedRegs(), 0);
-    mov(Common::X64::ABI_PARAM1, qword[STATE]);
+    mov(Common::X64::ABI_PARAM1, STATE);
     mov(Common::X64::ABI_PARAM2, METHOD_ADDRESS);
     mov(Common::X64::ABI_PARAM3, value);
-    Common::X64::CallFarFunction(*this, &Send);
+    Common::X64::CallFarFunction(*this, &JITState::Send);
     Common::X64::ABI_PopRegistersAndAdjustStack(*this, PersistentCallerSavedRegs(), 0);
 
     Xbyak::Label dont_process{};
-    // Get increment
-    test(METHOD_ADDRESS, 0x3f000);
-    // If zero, method address doesn't update
+    // Extract increment bits [17:12]; if zero, method address doesn't update.
+    mov(eax, METHOD_ADDRESS);
+    and_(eax, 0x3f000);
     je(dont_process);
 
-    mov(ecx, METHOD_ADDRESS);
-    and_(METHOD_ADDRESS, 0xfff);
+    mov(ecx, eax);
     shr(ecx, 12);
-    and_(ecx, 0x3f);
-    lea(eax, ptr[rcx + METHOD_ADDRESS.cvt64()]);
-    and_(eax, 0xfff);
-    sal(ecx, 12);
-    or_(eax, ecx);
-
-    mov(METHOD_ADDRESS, eax);
+    add(METHOD_ADDRESS, ecx);
+    and_(METHOD_ADDRESS, 0xfff);
+    or_(METHOD_ADDRESS, eax);
 
     L(dont_process);
 }
@@ -342,7 +353,7 @@ void MacroJITx64Impl::Compile_Branch(Macro::Opcode opcode) {
 
     Xbyak::Label end;
     Xbyak::Reg32 value = Compile_GetRegister(opcode.src_a, eax);
-    cmp(value, 0); // test(value, value);
+    test(value, value);
     if (optimizer.has_delayed_pc) {
         switch (opcode.branch_condition) {
         case Macro::BranchCondition::Zero:
@@ -411,13 +422,11 @@ void MacroJITx64Impl::Compile() {
     Common::X64::ABI_PushRegistersAndAdjustStack(*this, Common::X64::ABI_ALL_CALLEE_SAVED, 8);
     // JIT state
     mov(STATE, Common::X64::ABI_PARAM1);
-    mov(PARAMETERS, Common::X64::ABI_PARAM2);
-    mov(MAX_PARAMETER, Common::X64::ABI_PARAM3);
+    mov(PARAMETER_INDEX, 1);
+    mov(PARAMETER_COUNT, Common::X64::ABI_PARAM2);
     xor_(RESULT, RESULT);
     xor_(METHOD_ADDRESS, METHOD_ADDRESS);
     xor_(BRANCH_HOLDER, BRANCH_HOLDER);
-
-    mov(dword[STATE + offsetof(JITState, registers) + 4], Compile_FetchParameter());
 
     // Track get register for zero registers and mark it as no-op
     optimizer.zero_reg_skip = true;
@@ -430,8 +439,6 @@ void MacroJITx64Impl::Compile() {
     // one if our register isn't "dirty"
     optimizer.optimize_for_method_move = true;
 
-    // Enable run-time assertions in JITted code
-    optimizer.enable_asserts = false;
 
     // Check to see if we can skip emitting certain instructions
     Optimizer_ScanFlags();
@@ -520,24 +527,15 @@ bool MacroJITx64Impl::Compile_NextInstruction() {
     return true;
 }
 
-static void WarnInvalidParameter(uintptr_t parameter, uintptr_t max_parameter) {
-    LOG_CRITICAL(HW_GPU,
-                 "Macro JIT: invalid parameter access 0x{:x} (0x{:x} is the last parameter)",
-                 parameter, max_parameter - sizeof(uint32_t));
-}
-
 Xbyak::Reg32 MacroJITx64Impl::Compile_FetchParameter() {
-    Xbyak::Label parameter_ok{};
-    cmp(PARAMETERS, MAX_PARAMETER);
-    jb(parameter_ok, T_NEAR);
-    Common::X64::ABI_PushRegistersAndAdjustStack(*this, PersistentCallerSavedRegs(), 0);
-    mov(Common::X64::ABI_PARAM1, PARAMETERS);
-    mov(Common::X64::ABI_PARAM2, MAX_PARAMETER);
-    Common::X64::CallFarFunction(*this, &WarnInvalidParameter);
-    Common::X64::ABI_PopRegistersAndAdjustStack(*this, PersistentCallerSavedRegs(), 0);
-    L(parameter_ok);
-    mov(eax, dword[PARAMETERS]);
-    add(PARAMETERS, sizeof(uint32_t));
+    Xbyak::Label done;
+    xor_(eax, eax);
+    cmp(PARAMETER_INDEX, PARAMETER_COUNT);
+    jae(done);
+    mov(rax, qword[STATE + offsetof(JITState, parameters)]);
+    mov(eax, dword[rax + PARAMETER_INDEX * sizeof(uint32_t)]);
+    inc(PARAMETER_INDEX);
+    L(done);
     return eax;
 }
 

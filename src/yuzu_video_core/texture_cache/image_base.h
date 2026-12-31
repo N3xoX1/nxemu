@@ -19,6 +19,7 @@
 #include "yuzu_video_core/texture_cache/image_view_info.h"
 #include "yuzu_video_core/texture_cache/readback_schedule.h"
 #include "yuzu_video_core/texture_cache/types.h"
+#include "yuzu_video_core/view_cache.h"
 
 namespace VideoCommon {
 
@@ -163,6 +164,8 @@ struct ImageBase {
     uint64_t modification_tick = 0;
     /// Host command buffer tick of the last GPU write
     uint64_t host_write_tick = 0;
+    /// Host command buffer tick of the last command filling the image, uploads and copies included
+    uint64_t host_content_tick = 0;
     /// Host command buffer tick of the last attachment clear
     uint64_t host_clear_tick = 0;
     /// Modification tick of the contents last written back to guest memory
@@ -184,7 +187,7 @@ struct ImageBase {
 
     std::array<uint32_t, MAX_MIP_LEVELS> mip_level_offsets{};
 
-    std::vector<ImageViewInfo> image_view_infos;
+    ViewCache<ImageViewInfo> image_view_infos;
     std::vector<ImageViewId> image_view_ids;
 
     boost::container::small_vector<uint32_t, 16> slice_offsets;

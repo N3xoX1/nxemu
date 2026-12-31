@@ -27,7 +27,8 @@
 #include "yuzu_shader_recompiler/vtg_as_compute.h"
 #include "yuzu_video_core/descriptor_lookup.h"
 #include "yuzu_video_core/ir/graphics_state.h"
-#include "yuzu_video_core/guest_pipeline_state.h"
+#include "yuzu_video_core/renderer_vulkan/graphics_pipeline_key.h"
+#include "yuzu_video_core/renderer_vulkan/pipeline_transitions.h"
 #include "yuzu_video_core/numeric_type_variants.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/pointer_windows.h"
@@ -52,58 +53,6 @@ using VideoCommon::PixelFormatNumericType;
 using VideoCommon::CompactStageInfo;
 using VideoCommon::DescriptorCbufReader;
 using VideoCommon::DrawDescriptorCache;
-
-struct GraphicsPipelineCacheKey {
-    std::array<uint64_t, 6> unique_hashes;
-    std::array<std::array<uint32_t, 18>, 5> cbuf_sizes;
-    /// Texture and sampler table sizes, zero unless a shader indexes them with runtime handles
-    std::array<uint32_t, 2> texture_pool;
-    FixedPipelineState state;
-
-    size_t Hash() const noexcept;
-
-    bool operator==(const GraphicsPipelineCacheKey& rhs) const noexcept;
-
-    bool operator!=(const GraphicsPipelineCacheKey& rhs) const noexcept {
-        return !operator==(rhs);
-    }
-
-    [[nodiscard]] bool EqualsWithoutCbufSizes(const GraphicsPipelineCacheKey& rhs) const noexcept {
-        return unique_hashes == rhs.unique_hashes && texture_pool == rhs.texture_pool &&
-               std::memcmp(&state, &rhs.state, state.Size()) == 0;
-    }
-
-    [[nodiscard]] bool HasNonZeroCbufSizes() const noexcept {
-        for (const std::array<uint32_t, 18>& stage : cbuf_sizes) {
-            for (const uint32_t s : stage) {
-                if (s != 0) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    size_t Size() const noexcept {
-        return sizeof(unique_hashes) + sizeof(cbuf_sizes) + sizeof(texture_pool) + state.Size();
-    }
-};
-static_assert(std::has_unique_object_representations_v<GraphicsPipelineCacheKey>);
-static_assert(std::is_trivially_copyable_v<GraphicsPipelineCacheKey>);
-static_assert(std::is_trivially_constructible_v<GraphicsPipelineCacheKey>);
-
-} // namespace Vulkan
-
-namespace std {
-template <>
-struct hash<Vulkan::GraphicsPipelineCacheKey> {
-    size_t operator()(const Vulkan::GraphicsPipelineCacheKey& k) const noexcept {
-        return k.Hash();
-    }
-};
-} // namespace std
-
-namespace Vulkan {
 
 class BindlessHeap;
 class Device;
@@ -244,15 +193,7 @@ public:
             recipe_prefix = &shared_recipe_prefix;
             return this;
         }
-        const size_t count = transition_sigs.size();
-        for (size_t i = 0; i < count; ++i) {
-            if (transition_sigs[i] == sig &&
-                keys_match(transition_keys[i], transition_has_cbuf_sizes[i] != 0)) {
-                recipe_prefix = &transition_recipe_prefixes[i];
-                return transitions[i];
-            }
-        }
-        return nullptr;
+        return transitions.Find(current_key, recipe_prefix);
     }
 
     /// Helps build a queued pipeline if the shared compiler limit has a free slot
@@ -272,6 +213,10 @@ public:
 
     [[nodiscard]] bool CanGroupDraws() const noexcept {
         return !reads_draw_id && !writes_storage && !captures_outputs && !xfb && !vtg;
+    }
+
+    [[nodiscard]] bool UsesTextureTable() const noexcept {
+        return uses_texture_table;
     }
 
     /// True when the shaders write to buffers or images, on top of the render targets.
@@ -617,15 +562,11 @@ private:
     vk::DescriptorUpdateTemplate descriptor_update_template;
     vk::Pipeline pipeline;
     DescriptorAllocator descriptor_allocator;
-    std::vector<uint64_t> transition_sigs;
-    std::vector<uint8_t> transition_has_cbuf_sizes;
-    std::vector<GraphicsPipeline*> transitions;
-    std::vector<uint64_t> transition_recipe_prefixes;
+    PipelineTransitions<GraphicsPipelineCacheKey, GraphicsPipeline> transitions;
 
     // --- Cold fields (key storage, build-time state, rare paths) ---
     const GraphicsPipelineCacheKey key;
     GraphicsPipelineCacheKey shared_key;
-    std::vector<GraphicsPipelineCacheKey> transition_keys;
     vk::PipelineCache& pipeline_cache;
     VideoCommon::UniformBufferSizes uniform_buffer_sizes{};
     uint32_t num_textures{};

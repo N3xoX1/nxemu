@@ -318,8 +318,8 @@ Owned<MTL::VertexDescriptor> GraphicsPipeline::BuildVertexDescriptor() const {
 
 bool GraphicsPipeline::BuildGeometryPipelines() {
     Owned<MTL::Library> capture_library = BuildLibrary(device, geometry->capture);
-    std::string{}.swap(geometry->capture.source);
-    std::string{}.swap(geometry->geometry.source);
+    geometry->capture.source = {};
+    geometry->geometry.source = {};
     if (!capture_library) {
         LOG_ERROR(Render_Metal, "Failed to build the vertex capture kernel library");
         return false;
@@ -335,14 +335,14 @@ bool GraphicsPipeline::BuildGeometryPipelines() {
 
 bool GraphicsPipeline::BuildVtgPipelines() {
     Owned<MTL::Library> vertex_library = BuildLibrary(device, vtg->vertex_kernel);
-    std::string{}.swap(vtg->vertex_kernel.source);
+    vtg->vertex_kernel.source = {};
     if (!vertex_library) {
-        std::string{}.swap(vtg->geometry_kernel.source);
+        vtg->geometry_kernel.source = {};
         LOG_ERROR(Render_Metal, "Failed to build the VTG vertex compute library");
         return false;
     }
     Owned<MTL::Library> geometry_library = BuildLibrary(device, vtg->geometry_kernel);
-    std::string{}.swap(vtg->geometry_kernel.source);
+    vtg->geometry_kernel.source = {};
     if (!geometry_library) {
         LOG_ERROR(Render_Metal, "Failed to build the VTG geometry compute library");
         return false;

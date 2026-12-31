@@ -172,7 +172,7 @@ MTL::Library* BlitScreen::HostLibrary(std::span<const uint32_t> spirv, const cha
 }
 
 MTL::RenderPipelineState* BlitScreen::GetPipeline(MTL::PixelFormat target_format, Filter filter,
-                                                  Tegra::BlendMode blending) {
+                                                  VideoBlendMode blending) {
     const uint64_t key = (static_cast<uint64_t>(target_format) << 32) |
                     (static_cast<uint64_t>(blending) << 16) | static_cast<uint64_t>(filter);
     if (const std::unordered_map<uint64_t, Owned<MTL::RenderPipelineState>>::iterator it = pipelines.find(key); it != pipelines.end()) {
@@ -199,7 +199,7 @@ MTL::RenderPipelineState* BlitScreen::GetPipeline(MTL::PixelFormat target_format
     // Overlay layers (applet UI) carry a guest-chosen blend mode and have to be
     // combined with the game frame underneath. These factors mirror the Vulkan
     // present pipelines, see CreateWrappedPremultipliedBlendingPipeline.
-    if (blending != Tegra::BlendMode::Opaque) {
+    if (blending != VideoBlendMode::Opaque) {
         attachment->setBlendingState(MTL4::BlendStateEnabled);
         attachment->setRgbBlendOperation(MTL::BlendOperationAdd);
         attachment->setAlphaBlendOperation(MTL::BlendOperationAdd);
@@ -207,7 +207,7 @@ MTL::RenderPipelineState* BlitScreen::GetPipeline(MTL::PixelFormat target_format
         // take the source as-is, coverage layers still need scaling by it. Both
         // leave the destination alpha at the source's, which is what an opaque
         // drawable expects.
-        attachment->setSourceRGBBlendFactor(blending == Tegra::BlendMode::Premultiplied
+        attachment->setSourceRGBBlendFactor(blending == VideoBlendMode::Premultiplied
                                                 ? MTL::BlendFactorOne
                                                 : MTL::BlendFactorSourceAlpha);
         attachment->setDestinationRGBBlendFactor(MTL::BlendFactorOneMinusSourceAlpha);
@@ -804,9 +804,9 @@ MTL::Texture* BlitScreen::FxaaAntiAlias(MTL::Texture* source) {
 
 void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, uint32_t target_width,
                       uint32_t target_height, float crop_left, float crop_top, float crop_right,
-                      float crop_bottom, Tegra::BlendMode blending, bool is_base_layer,
+                      float crop_bottom, VideoBlendMode blending, bool is_base_layer,
                       const Common::Rectangle<uint32_t>& screen, bool apply_post_processing,
-                      Service::android::BufferTransformFlags transform_flags) {
+                      VideoTransformFlags transform_flags) {
     if (source == nullptr || target == nullptr) {
         return;
     }
@@ -943,7 +943,7 @@ void BlitScreen::Draw(MTL::Texture* source, MTL::Texture* target, uint32_t targe
         // which shows in the bars and ghosts on a blending base layer. Opaque
         // and full-screen stays DontCare, every pixel is overwritten and
         // skipping the clear skips a tile initialisation.
-        const bool blends = blending != Tegra::BlendMode::Opaque;
+        const bool blends = blending != VideoBlendMode::Opaque;
         pass.color[0].load_action =
             (letterboxed || blends) ? LoadAction::Clear : LoadAction::DontCare;
         pass.color[0].clear_color = {

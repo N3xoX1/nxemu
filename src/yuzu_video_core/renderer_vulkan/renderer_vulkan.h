@@ -11,7 +11,7 @@
 
 #include "common/dynamic_library.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
-#include "yuzu_video_core/incomplete_frame_hold.h"
+#include "yuzu_video_core/frame_hold.h"
 #include "yuzu_video_core/renderer_base.h"
 #include "yuzu_video_core/renderer_vulkan/vk_blit_screen.h"
 #include "yuzu_video_core/renderer_vulkan/vk_clock_waker.h"
@@ -101,7 +101,7 @@ private:
     Tegra::MaxwellDeviceMemoryManager& device_memory;
     Tegra::GPU& gpu;
     watermark_vk wm;
-    VideoCommon::IncompleteFrameHold incomplete_frames;
+    VideoCore::FrameHold frame_hold;
 
     Display& display;
     const Device& device;

@@ -17,9 +17,84 @@
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/textures/decoders.h"
 #include "yuzu_video_core/textures/unswizzle_workers.h"
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+#include <arm_neon.h>
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+#include "yuzu_video_core/textures/swizzle_x64.h"
+#endif
 
 namespace Tegra::Texture {
 namespace {
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+template <bool TO_TILED>
+inline void CopyNeonGob(uint8_t* output, const uint8_t* input, size_t tiled, size_t linear,
+                        size_t pitch, uint32_t count, uint32_t x_shift) {
+    for (uint32_t gob = 0; gob < count; ++gob) {
+        for (uint32_t row = 0; row < 8; row += 2) {
+            const size_t t0 = tiled + row * 32;
+            const size_t t1 = t0 + 256;
+            const size_t l0 = linear + row * pitch;
+            const size_t l1 = l0 + pitch;
+#if defined(__aarch64__) && !defined(_MSC_VER)
+            if constexpr (TO_TILED) {
+                const uint8x16x4_t a = vld1q_u8_x4(input + l0);
+                const uint8x16x4_t b = vld1q_u8_x4(input + l1);
+                const uint8x16x4_t out0{{a.val[0], b.val[0], a.val[1], b.val[1]}};
+                const uint8x16x4_t out1{{a.val[2], b.val[2], a.val[3], b.val[3]}};
+                vst1q_u8_x4(output + t0, out0);
+                vst1q_u8_x4(output + t1, out1);
+            } else {
+                const uint8x16x4_t in0 = vld1q_u8_x4(input + t0);
+                const uint8x16x4_t in1 = vld1q_u8_x4(input + t1);
+                const uint8x16x4_t out_l0{{in0.val[0], in0.val[2], in1.val[0], in1.val[2]}};
+                const uint8x16x4_t out_l1{{in0.val[1], in0.val[3], in1.val[1], in1.val[3]}};
+                vst1q_u8_x4(output + l0, out_l0);
+                vst1q_u8_x4(output + l1, out_l1);
+            }
+#else
+            if constexpr (TO_TILED) {
+                const uint8x16_t a0 = vld1q_u8(input + l0 + 0);
+                const uint8x16_t a1 = vld1q_u8(input + l0 + 16);
+                const uint8x16_t a2 = vld1q_u8(input + l0 + 32);
+                const uint8x16_t a3 = vld1q_u8(input + l0 + 48);
+                const uint8x16_t b0 = vld1q_u8(input + l1 + 0);
+                const uint8x16_t b1 = vld1q_u8(input + l1 + 16);
+                const uint8x16_t b2 = vld1q_u8(input + l1 + 32);
+                const uint8x16_t b3 = vld1q_u8(input + l1 + 48);
+                vst1q_u8(output + t0 + 0, a0);
+                vst1q_u8(output + t0 + 16, b0);
+                vst1q_u8(output + t0 + 32, a1);
+                vst1q_u8(output + t0 + 48, b1);
+                vst1q_u8(output + t1 + 0, a2);
+                vst1q_u8(output + t1 + 16, b2);
+                vst1q_u8(output + t1 + 32, a3);
+                vst1q_u8(output + t1 + 48, b3);
+            } else {
+                const uint8x16_t a0 = vld1q_u8(input + t0 + 0);
+                const uint8x16_t b0 = vld1q_u8(input + t0 + 16);
+                const uint8x16_t a1 = vld1q_u8(input + t0 + 32);
+                const uint8x16_t b1 = vld1q_u8(input + t0 + 48);
+                const uint8x16_t a2 = vld1q_u8(input + t1 + 0);
+                const uint8x16_t b2 = vld1q_u8(input + t1 + 16);
+                const uint8x16_t a3 = vld1q_u8(input + t1 + 32);
+                const uint8x16_t b3 = vld1q_u8(input + t1 + 48);
+                vst1q_u8(output + l0 + 0, a0);
+                vst1q_u8(output + l0 + 16, a1);
+                vst1q_u8(output + l0 + 32, a2);
+                vst1q_u8(output + l0 + 48, a3);
+                vst1q_u8(output + l1 + 0, b0);
+                vst1q_u8(output + l1 + 16, b1);
+                vst1q_u8(output + l1 + 32, b2);
+                vst1q_u8(output + l1 + 48, b3);
+            }
+#endif
+        }
+        tiled += size_t{1} << x_shift;
+        linear += 64;
+    }
+}
+#endif
+
 // Waking the helpers costs tens of microseconds
 constexpr uint64_t MIN_PARALLEL_UNSWIZZLE_SIZE = 512 * 1024;
 constexpr uint32_t UNSWIZZLE_PART_SIZE = 128 * 1024;
@@ -121,9 +196,33 @@ void ForEachGob(uint32_t begin, uint32_t end, Whole&& whole, Part&& part) {
     }
 }
 
-/// Copies the bytes [x_begin, x_end) of the rows [y_begin, y_end) of a slice.
+/// Copies `count` whole GOBs of one row of GOBs, from the given offsets on.
+using GobKernel = void (*)(uint8_t* output, const uint8_t* input, size_t tiled, size_t linear,
+                           size_t pitch, uint32_t count, uint32_t x_shift);
+
+/// The kernel for the SIMD registers of the host, or null where CopyGobRow already uses them.
+template <bool TO_LINEAR>
+GobKernel SelectGobKernel() {
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+    return CopyNeonGob<TO_LINEAR>;
+#elif (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+    static const X64::Kernel kernel = X64::SelectKernel();
+    switch (kernel) {
+    case X64::Kernel::Avx512:
+        return X64::CopyAvx512<TO_LINEAR>;
+    case X64::Kernel::Avx2:
+        return X64::CopyAvx2<TO_LINEAR>;
+    default:
+        return nullptr;
+    }
+#else
+    return nullptr;
+#endif
+}
+
+/// Copies the bytes [x_begin, x_end) of the rows [y_begin, y_end) of a slice, line by line.
 template <bool TO_LINEAR, typename Tiled, typename Linear>
-void CopySlice(Tiled* tiled, Linear* linear, uint32_t pitch, uint32_t x_begin, uint32_t x_end,
+void CopySliceLines(Tiled* tiled, Linear* linear, uint32_t pitch, uint32_t x_begin, uint32_t x_end,
                uint32_t y_begin, uint32_t y_end, uint32_t block_height, uint32_t block_size, uint32_t x_shift) {
     if (x_begin >= x_end) {
         return;
@@ -190,6 +289,57 @@ void CopySlice(Tiled* tiled, Linear* linear, uint32_t pitch, uint32_t x_begin, u
             ++y;
         }
     }
+}
+
+/// Copies the bytes [x_begin, x_end) of the rows [y_begin, y_end) of a slice.
+template <bool TO_LINEAR, typename Tiled, typename Linear>
+void CopySlice(Tiled* tiled, Linear* linear, uint32_t pitch, uint32_t x_begin, uint32_t x_end,
+               uint32_t y_begin, uint32_t y_end, uint32_t block_height, uint32_t block_size, uint32_t x_shift) {
+    if constexpr (!TO_LINEAR) {
+        if (pitch < x_end - x_begin) {
+            // The rows overlap in linear memory: each one has to be written after the one before.
+            for (uint32_t y = y_begin; y < y_end; ++y) {
+                CopySliceLines<TO_LINEAR>(tiled, linear + size_t{y - y_begin} * pitch, pitch, x_begin,
+                                          x_end, y, y + 1, block_height, block_size, x_shift);
+            }
+            return;
+        }
+    }
+    const auto copy_lines = [&](uint32_t x0, uint32_t x1, uint32_t y0, uint32_t y1) {
+        if (x0 < x1 && y0 < y1) {
+            CopySliceLines<TO_LINEAR>(tiled, linear + size_t{y0 - y_begin} * pitch + (x0 - x_begin),
+                                      pitch, x0, x1, y0, y1, block_height, block_size, x_shift);
+        }
+    };
+    // The whole GOBs go to the kernel, the lines and columns around them are copied by line.
+    const uint32_t gob_begin = Common::DivCeilLog2(x_begin, GOB_SIZE_X_SHIFT);
+    const uint32_t gob_end = x_end >> GOB_SIZE_X_SHIFT;
+    const uint32_t row_begin = Common::DivCeilLog2(y_begin, GOB_SIZE_Y_SHIFT);
+    const uint32_t row_end = y_end >> GOB_SIZE_Y_SHIFT;
+    const GobKernel kernel = SelectGobKernel<TO_LINEAR>();
+    if (kernel == nullptr || gob_begin >= gob_end || row_begin >= row_end) {
+        copy_lines(x_begin, x_end, y_begin, y_end);
+        return;
+    }
+    const uint32_t block_height_mask = (1U << block_height) - 1;
+    const uint32_t x_inner = gob_begin << GOB_SIZE_X_SHIFT;
+    const uint32_t x_outer = gob_end << GOB_SIZE_X_SHIFT;
+    copy_lines(x_begin, x_end, y_begin, row_begin << GOB_SIZE_Y_SHIFT);
+    for (uint32_t row = row_begin; row < row_end; ++row) {
+        const uint32_t y = row << GOB_SIZE_Y_SHIFT;
+        const size_t tiled_offset = size_t{row >> block_height} * block_size +
+                                    ((row & block_height_mask) << GOB_SIZE_SHIFT) +
+                                    (size_t{gob_begin} << x_shift);
+        const size_t linear_offset = size_t{y - y_begin} * pitch + (x_inner - x_begin);
+        copy_lines(x_begin, x_inner, y, y + GOB_SIZE_Y);
+        if constexpr (TO_LINEAR) {
+            kernel(tiled, linear, tiled_offset, linear_offset, pitch, gob_end - gob_begin, x_shift);
+        } else {
+            kernel(linear, tiled, tiled_offset, linear_offset, pitch, gob_end - gob_begin, x_shift);
+        }
+        copy_lines(x_outer, x_end, y, y + GOB_SIZE_Y);
+    }
+    copy_lines(x_begin, x_end, row_end << GOB_SIZE_Y_SHIFT, y_end);
 }
 
 /// `pitch` is the size in bytes of a row of the image, without padding.
@@ -372,15 +522,37 @@ void SwizzleTexture(std::span<uint8_t> output, std::span<const uint8_t> input, u
     SwizzleImpl<true>(output, input, pitch, height, depth, block_height, block_depth, stride);
 }
 
-void SwizzleSubrect(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel, uint32_t width,
-                    uint32_t height, uint32_t depth, uint32_t origin_x, uint32_t origin_y, uint32_t extent_x, uint32_t extent_y,
-                    uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear, uint32_t origin_z) {
+template <bool TO_LINEAR>
+void DispatchSubrect(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel,
+                     uint32_t width, uint32_t height, uint32_t depth, uint32_t origin_x, uint32_t origin_y,
+                     uint32_t extent_x, uint32_t extent_y, uint32_t block_height, uint32_t block_depth,
+                     uint32_t pitch_linear, uint32_t origin_z) {
+    if (origin_y >= height || origin_z >= depth || extent_x == 0 || extent_y == 0) {
+        return;
+    }
+    const uint32_t stride = Common::AlignUpLog2(width * bytes_per_pixel, GOB_SIZE_X_SHIFT);
+    const uint32_t row_pixels = stride / bytes_per_pixel;
+    if (origin_x >= row_pixels) {
+        return;
+    }
+    extent_x = std::min(extent_x, row_pixels - origin_x);
+    const uint32_t origin_bytes = origin_x * bytes_per_pixel;
+    const uint32_t extent_bytes = extent_x * bytes_per_pixel;
+    const uint32_t new_bpp_shift =
+        std::min(4U, static_cast<uint32_t>(std::countr_zero(origin_bytes | extent_bytes | stride)));
+    const uint32_t promoted_bpp = 1U << new_bpp_shift;
+    if (promoted_bpp > bytes_per_pixel) {
+        width = stride >> new_bpp_shift;
+        origin_x = origin_bytes >> new_bpp_shift;
+        extent_x = extent_bytes >> new_bpp_shift;
+        bytes_per_pixel = promoted_bpp;
+    }
     switch (bytes_per_pixel) {
 #define BPP_CASE(x)                                                                                \
     case x:                                                                                        \
-        return SwizzleSubrectImpl<true, x>(output, input, width, height, depth, origin_x,          \
-                                           origin_y, extent_x, extent_y, block_height,             \
-                                           block_depth, pitch_linear, origin_z);
+        return SwizzleSubrectImpl<TO_LINEAR, x>(output, input, width, height, depth, origin_x,     \
+                                                origin_y, extent_x, extent_y, block_height,        \
+                                                block_depth, pitch_linear, origin_z);
         BPP_CASE(1)
         BPP_CASE(2)
         BPP_CASE(3)
@@ -396,29 +568,19 @@ void SwizzleSubrect(std::span<uint8_t> output, std::span<const uint8_t> input, u
     }
 }
 
+void SwizzleSubrect(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel, uint32_t width,
+                    uint32_t height, uint32_t depth, uint32_t origin_x, uint32_t origin_y, uint32_t extent_x, uint32_t extent_y,
+                    uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear, uint32_t origin_z) {
+    DispatchSubrect<true>(output, input, bytes_per_pixel, width, height, depth, origin_x, origin_y,
+                          extent_x, extent_y, block_height, block_depth, pitch_linear, origin_z);
+}
+
 void UnswizzleSubrect(std::span<uint8_t> output, std::span<const uint8_t> input, uint32_t bytes_per_pixel,
                       uint32_t width, uint32_t height, uint32_t depth, uint32_t origin_x, uint32_t origin_y, uint32_t extent_x,
                       uint32_t extent_y, uint32_t block_height, uint32_t block_depth, uint32_t pitch_linear,
                       uint32_t origin_z) {
-    switch (bytes_per_pixel) {
-#define BPP_CASE(x)                                                                                \
-    case x:                                                                                        \
-        return SwizzleSubrectImpl<false, x>(output, input, width, height, depth, origin_x,         \
-                                            origin_y, extent_x, extent_y, block_height,            \
-                                            block_depth, pitch_linear, origin_z);
-        BPP_CASE(1)
-        BPP_CASE(2)
-        BPP_CASE(3)
-        BPP_CASE(4)
-        BPP_CASE(6)
-        BPP_CASE(8)
-        BPP_CASE(12)
-        BPP_CASE(16)
-#undef BPP_CASE
-    default:
-        ASSERT_MSG(false, "Invalid bytes_per_pixel={}", bytes_per_pixel);
-        break;
-    }
+    DispatchSubrect<false>(output, input, bytes_per_pixel, width, height, depth, origin_x, origin_y,
+                           extent_x, extent_y, block_height, block_depth, pitch_linear, origin_z);
 }
 
 std::size_t CalculateSize(bool tiled, uint32_t bytes_per_pixel, uint32_t width, uint32_t height, uint32_t depth,

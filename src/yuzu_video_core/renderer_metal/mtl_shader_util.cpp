@@ -426,7 +426,7 @@ MslShader TranslateSpirvToMsl(const Device& device, std::span<const uint32_t> sp
             ForcePositionInvariance(compiler);
         }
 
-        result.source = compiler.compile();
+        std::string source = compiler.compile();
 
         result.entry_point = compiler.get_cleansed_entry_point_name(
             compiler.get_entry_points_and_stages().front().name, ToExecutionModel(stage));
@@ -439,15 +439,15 @@ MslShader TranslateSpirvToMsl(const Device& device, std::span<const uint32_t> sp
         // or discarded geometry is still strictly rejected.
         if (apply_d24_depth_equal) {
             const std::string sig_needle = " " + result.entry_point + "(";
-            const size_t fn_pos = result.source.find(sig_needle);
+            const size_t fn_pos = source.find(sig_needle);
             if (fn_pos != std::string::npos) {
                 const size_t open_paren = fn_pos + sig_needle.size() - 1;
                 size_t close_paren = std::string::npos;
                 int paren_depth = 0;
-                for (size_t i = open_paren; i < result.source.size(); ++i) {
-                    if (result.source[i] == '(') {
+                for (size_t i = open_paren; i < source.size(); ++i) {
+                    if (source[i] == '(') {
                         ++paren_depth;
-                    } else if (result.source[i] == ')') {
+                    } else if (source[i] == ')') {
                         if (--paren_depth == 0) {
                             close_paren = i;
                             break;
@@ -455,7 +455,7 @@ MslShader TranslateSpirvToMsl(const Device& device, std::span<const uint32_t> sp
                     }
                 }
                 if (close_paren != std::string::npos) {
-                    const std::string_view params(result.source.data() + open_paren + 1,
+                    const std::string_view params(source.data() + open_paren + 1,
                                                   close_paren - open_paren - 1);
                     std::string extra_params;
                     if (!params.empty()) {
@@ -465,7 +465,7 @@ MslShader TranslateSpirvToMsl(const Device& device, std::span<const uint32_t> sp
                         extra_params += "float4 gl_FragCoord [[position]], ";
                     }
                     extra_params += "depth2d<float> spv_d24_depth_tex [[texture(0)]]";
-                    result.source.insert(close_paren, extra_params);
+                    source.insert(close_paren, extra_params);
 
                     // 16 D24 ULPs (~9.54e-7): covers the ~1-2 ULP interpolation delta
                     // plus foreground Reverse-Z amplification in custom PDO gl_FragDepth
@@ -476,14 +476,15 @@ MslShader TranslateSpirvToMsl(const Device& device, std::span<const uint32_t> sp
                         "spv_d24_depth_tex.read(uint2(gl_FragCoord.xy), 0)) > "
                         "(16.0f / 16777215.0f)) { discard_fragment(); }\n    return out;";
                     size_t pos = close_paren + extra_params.size();
-                    while ((pos = result.source.find(ret_needle, pos)) != std::string::npos) {
-                        result.source.replace(pos, ret_needle.size(), check_snippet);
+                    while ((pos = source.find(ret_needle, pos)) != std::string::npos) {
+                        source.replace(pos, ret_needle.size(), check_snippet);
                         pos += check_snippet.size();
                     }
                 }
             }
         }
 
+        result.source = MslSource{std::move(source)};
         if (options.argument_buffers) {
             const ArgumentBufferSlotCounts counts = CountArgumentBufferSlots(compiler);
             result.argument_buffer_slots = counts.set0;
@@ -496,7 +497,7 @@ MslShader TranslateSpirvToMsl(const Device& device, std::span<const uint32_t> sp
         throw Exception(std::string{"SPIR-V to MSL translation failed: "} + error.what());
     }
 
-    if (result.source.empty()) {
+    if (result.source.Text().empty()) {
         throw Exception("SPIRV-Cross produced no output");
     }
 
@@ -940,9 +941,9 @@ MslShader TranslateVertexToCaptureKernel(const Device& device, std::span<const u
 
         compiler.set_msl_options(options);
 
-        result.source = compiler.compile();
+        std::string source = compiler.compile();
 
-        if (!InjectManualVertexFetch(result.source, state)) {
+        if (!InjectManualVertexFetch(source, state)) {
             static std::atomic<uint32_t> reported{0};
             if (reported.fetch_add(1, std::memory_order_relaxed) < 8) {
                 LOG_WARNING(Shader_MSL,
@@ -952,10 +953,11 @@ MslShader TranslateVertexToCaptureKernel(const Device& device, std::span<const u
             // Empty source is how every caller spells "no capture kernel".
             return {};
         }
-        if (!ProvideCaptureDrawParameters(result.source)) {
+        if (!ProvideCaptureDrawParameters(source)) {
             return {};
         }
 
+        result.source = MslSource{std::move(source)};
         // Vertex, not GLCompute, even though the MSL we get is a kernel:
         // capture_output_to_buffer only changes what SPIRV-Cross emits.
         result.entry_point = compiler.get_cleansed_entry_point_name(
@@ -971,7 +973,7 @@ MslShader TranslateVertexToCaptureKernel(const Device& device, std::span<const u
         throw Exception(std::string{"Capture kernel translation failed: "} + error.what());
     }
 
-    if (result.source.empty()) {
+    if (result.source.Text().empty()) {
         throw Exception("SPIRV-Cross produced no capture kernel");
     }
     (void)info;
@@ -1078,8 +1080,8 @@ void ClearLibraryCache(uint64_t device_registry_id) {
 Owned<MTL::Library> BuildLibrary(const Device& device, const MslShader& shader) {
     const LibraryKey key{device.GetDevice() ? device.GetDevice()->registryID() : 0,
                          device.GetMslVersion(),
-                         Common::CityHash64(shader.source.data(), shader.source.size()),
-                         shader.source.size()};
+                         shader.source.Hash(),
+                         shader.source.Text().size()};
     std::shared_ptr<PendingLibrary> wait_target;
     std::shared_ptr<PendingLibrary> own_pending;
     {
@@ -1127,7 +1129,7 @@ Owned<MTL::Library> BuildLibrary(const Device& device, const MslShader& shader) 
     if (const char* dir = std::getenv("NXEMU_METAL_DUMP_DIR"); dir != nullptr && *dir != '\0') {
         std::ofstream dump(std::filesystem::path{dir} / fmt::format("{:016x}.metal", key.hash),
                            std::ios::binary);
-        dump.write(shader.source.data(), static_cast<std::streamsize>(shader.source.size()));
+        dump.write(shader.source.Text().data(), static_cast<std::streamsize>(shader.source.Text().size()));
     }
 
     ScopedAutoreleasePool pool;
@@ -1146,7 +1148,7 @@ Owned<MTL::Library> BuildLibrary(const Device& device, const MslShader& shader) 
 
     NS::Error* error = nullptr;
     Owned<MTL::Library> library;
-    NS::String* const source_ns = ToNSString(shader.source);
+    NS::String* const source_ns = ToNSString(shader.source.Text());
     // The system keeps what it compiled too, until the app is updated.
     std::optional<VideoCore::NativeBuildTimer> timer{std::in_place};
     if (MTL4::Compiler* const compiler = device.GetMTL4UtilityCompiler()) {
@@ -1355,7 +1357,7 @@ Owned<MTL::Library> BuildHostLibrary(const Device& device, std::span<const uint3
                     compiler.get_constant(constant.id).m.c[0].r[0].u32 = *specialization;
                 }
             }
-            return MslShader{.source = compiler.compile(), .entry_point = "main0"};
+            return MslShader{.source = MslSource{compiler.compile()}, .entry_point = "main0"};
         });
 
         ScopedAutoreleasePool pool;
@@ -1363,7 +1365,7 @@ Owned<MTL::Library> BuildHostLibrary(const Device& device, std::span<const uint3
         MTL::CompileOptions* options = MTL::CompileOptions::alloc()->init();
         options->setLanguageVersion(MTL::LanguageVersion3_1);
         Owned<MTL::Library> library =
-            Adopt(device.GetDevice()->newLibrary(ToNSString(shader.source), options, &error));
+            Adopt(device.GetDevice()->newLibrary(ToNSString(shader.source.Text()), options, &error));
         options->release();
         if (!library) {
             LOG_ERROR(Render_Metal, "Failed to compile the host shader '{}': {}", name,

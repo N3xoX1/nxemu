@@ -255,6 +255,7 @@ struct DeviceDispatch : InstanceDispatch {
     PFN_vkCmdSetStencilReference vkCmdSetStencilReference{};
     PFN_vkCmdSetStencilTestEnableEXT vkCmdSetStencilTestEnableEXT{};
     PFN_vkCmdSetStencilWriteMask vkCmdSetStencilWriteMask{};
+    PFN_vkCmdDrawMultiEXT vkCmdDrawMultiEXT{};
     PFN_vkCmdDrawMultiIndexedEXT vkCmdDrawMultiIndexedEXT{};
     PFN_vkCmdSetVertexInputEXT vkCmdSetVertexInputEXT{};
     PFN_vkCmdSetViewport vkCmdSetViewport{};
@@ -1211,6 +1212,12 @@ public:
                      uint32_t first_instance) const noexcept {
         dld->vkCmdDrawIndexed(handle, index_count, instance_count, first_index, vertex_offset,
                               first_instance);
+    }
+
+    void DrawMulti(const VkMultiDrawInfoEXT* draws, uint32_t count, uint32_t instances,
+                   uint32_t first_instance) const noexcept {
+        dld->vkCmdDrawMultiEXT(handle, count, draws, instances, first_instance,
+                               sizeof(VkMultiDrawInfoEXT));
     }
 
     void DrawMultiIndexed(const VkMultiDrawIndexedInfoEXT* draws, uint32_t count, uint32_t instances,

@@ -18,6 +18,7 @@
 #include <boost/container/small_vector.hpp>
 #include <queue>
 
+#include "common/thread_worker.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include "yuzu_video_core/texture_cache/hash.h"
@@ -29,7 +30,6 @@
 #include "yuzu_video_core/recursive_mutex.h"
 #include "common/scratch_buffer.h"
 #include "yuzu_video_core/slot_vector.h"
-#include "yuzu_common/thread_worker.h"
 #include "yuzu_video_core/bindings/draw_bindings.h"
 #include "yuzu_video_core/compatible_formats.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
@@ -428,6 +428,10 @@ public:
     /// Handle feedback loops during draws.
     void CheckFeedbackLoop(std::span<const ImageViewInOut> views);
 
+    /// Leaves a guest barrier to the next draws. False when the open pass has to end now:
+    /// CheckFeedbackLoop does not know what it wrote.
+    [[nodiscard]] bool DeferReadBarrier();
+
     /// Marks the render targets a draw writes, for the feedback loop checks of later draws.
     void MarkRenderTargetsWritten(uint32_t color_mask, bool depth);
 
@@ -488,6 +492,17 @@ public:
 
     [[nodiscard]] bool IsImageGpuModified(ImageId id) const noexcept {
         return id && True(slot_images[id].flags & ImageFlagBits::GpuModified);
+    }
+
+    /// True when a command recorded since the last submission fills the image. Commands moved ahead
+    /// of that submission would read what it held before.
+    [[nodiscard]] bool IsImageWrittenInSubmission(ImageId id) const noexcept {
+        return slot_images[id].host_content_tick == runtime.CurrentTick();
+    }
+    [[nodiscard]] bool AreViewsWrittenInSubmission(std::span<const ImageViewInOut> views) const {
+        return std::ranges::any_of(views, [this](const ImageViewInOut& view) {
+            return IsImageWrittenInSubmission(slot_image_views[view.id].image_id);
+        });
     }
 
     /// True when marking the image as written while it was not can lose guest data. Another image
@@ -882,6 +897,9 @@ private:
     void InsertSparseMaps(ImageId image_id, const Image& image, Tegra::MemoryManager& memory);
     void RemoveSparseMaps(ImageId image_id);
 
+    /// The device memory that the sparse maps of an image cover
+    [[nodiscard]] std::vector<std::pair<DAddr, uint64_t>> SparseMapRanges(ImageId image_id) const;
+
     /// Forces the next use of an image to find the memory it has now
     void MarkImageRemapped(ImageId image_id, Image& image,
                            boost::container::small_vector<ImageViewId, 16>& remapped_views);
@@ -999,6 +1017,9 @@ private:
                                   const SubresourceRange* write = nullptr, uint32_t width = 0);
     void MarkModification(ImageBase& image, ImageId image_id, const SubresourceRange* write = nullptr,
                           uint32_t width = 0);
+    /// Note that the submission being recorded fills the image. Call it after the commands:
+    /// recording them can submit what came before, to get memory for them.
+    void MarkHostContents(ImageBase& image);
     /// Queue a preemptive readback once per batch for CPU-observed images.
     void QueuePreemptiveDownload(ImageBase& image, ImageId image_id);
     void QueueDownload(ImageBase& image, ImageId image_id);
@@ -1248,7 +1269,7 @@ private:
         using ObjectType = ImageId;
         using TickType = uint64_t;
     };
-    Common::LeastRecentlyUsedCache<LRUItemParams> lru_cache;
+    Common::LeastRecentlyUsedCache<LRUItemParams, 2> lru_cache;
 
     static constexpr size_t TICKS_TO_DESTROY = 8;
     TimelineDestructionQueue<Image, TICKS_TO_DESTROY> sentenced_images;

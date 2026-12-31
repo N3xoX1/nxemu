@@ -132,13 +132,3 @@ enum class PixelFormat : uint32_t {
 };
 
 } // namespace Service::android
-
-namespace Tegra {
-
-enum class BlendMode {
-    Opaque,
-    Premultiplied,
-    Coverage,
-};
-
-} // namespace Tegra

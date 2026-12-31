@@ -12,6 +12,7 @@
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/dirty_span_tracker.h"
 #include "yuzu_video_core/texture_cache/image_info.h"
+#include "yuzu_video_core/texture_cache/tracked_page_changes.h"
 #include "yuzu_video_core/texture_cache/util.h"
 #include "yuzu_video_core/textures/decoders.h"
 
@@ -637,10 +638,46 @@ void TestGuestReadbacks() {
           "a run of writes was not joined");
 }
 
+/// Applying the changes gives the count of the new ranges, and a page in both is never at zero
+void TestTrackedPageChanges() {
+    constexpr uint64_t pages = 64;
+    std::mt19937 random{11};
+    for (int round = 0; round < 2000; ++round) {
+        std::array<std::vector<std::pair<DAddr, uint64_t>>, 2> ranges;
+        std::array<std::array<int32_t, pages>, 2> counts{};
+        for (size_t side = 0; side < 2; ++side) {
+            for (uint32_t i = random() % 8; i > 0; --i) {
+                const uint64_t begin = random() % (pages * Page - 1);
+                const uint64_t size = 1 + random() % std::min<uint64_t>(pages * Page - begin, 12 * Page);
+                ranges[side].emplace_back(begin, size);
+                for (uint64_t page = begin / Page; page * Page < begin + size; ++page) {
+                    ++counts[side][page];
+                }
+            }
+        }
+        std::array<int32_t, pages> count = counts[0];
+        for (const VideoCommon::TrackedPageChange& change :
+             VideoCommon::TrackedPageChanges(ranges[0], ranges[1], Page)) {
+            Check(change.size != 0 && change.address % Page == 0 && change.size % Page == 0 &&
+                      (change.delta == 1 || change.delta == -1),
+                  "a change is not made of whole pages");
+            for (uint64_t page = change.address / Page;
+                 page < (change.address + change.size) / Page; ++page) {
+                count[page] += change.delta;
+                Check(count[page] != 0 || counts[0][page] == 0 || counts[1][page] == 0,
+                      "a kept page lost its protection");
+                Check(counts[0][page] != counts[1][page], "a page that did not change was touched");
+            }
+        }
+        Check(count == counts[1], "the changes do not lead to the new ranges");
+    }
+}
+
 } // namespace
 
 int main() {
     try {
+        TestTrackedPageChanges();
         TestDirtySpanTracker();
         TestGuestReadbacks();
         TestPartialUploadsMatchWholeUploads();

@@ -6,7 +6,7 @@
 #include <memory>
 
 #include <cstdint>
-#include "yuzu_common/nvdata.h"
+#include "core/hle/service/nvdrv/nvdata.h"
 #include <nxemu-module-spec/video.h>
 
 namespace Tegra::Host1x {
