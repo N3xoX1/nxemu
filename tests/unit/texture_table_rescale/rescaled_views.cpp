@@ -935,6 +935,7 @@ void SparsePages() {
     uint32_t moved_starts = 0;
     DAddr last_start = 0;
     for (uint32_t round = 0; round < 60; ++round) {
+        const std::array<uint32_t, pages> old_slots = slot_of;
         for (uint32_t change = round == 0 ? 0 : 1 + random(12); change > 0; --change) {
             const uint32_t page = random(3) == 0 ? random(8) : random(pages);
             const uint32_t slot = random(4) == 0 ? shared_slot : random(slots);
@@ -942,7 +943,9 @@ void SparsePages() {
                         : is_free(slot)                             ? slot
                                                                     : slot_of[page]);
         }
-        if (const auto shared = std::ranges::find(slot_of, shared_slot); shared != slot_of.end()) {
+        if (const std::array<uint32_t, pages>::iterator shared =
+                std::ranges::find(slot_of, shared_slot);
+             shared != slot_of.end()) {
             if (random(3) == 0) {
                 place(static_cast<uint32_t>(shared - slot_of.begin()), unmapped);
             }
@@ -956,7 +959,17 @@ void SparsePages() {
             f.cache->WriteMemory(written, 512, true);
             std::memset(f.memory.physical.bytes.data() + written, static_cast<int>(round), 512);
         }
+        f.memory.physical.unprotected.clear();
         f.cache->UpdateSparseImages();
+        const auto holds = [&](const std::array<uint32_t, pages>& all, uint64_t written) {
+            const uint32_t slot = static_cast<uint32_t>((written - SHARED_ADDRESS) / page_size);
+            return std::ranges::find(all, slot) != all.end();
+        };
+        Check(std::ranges::none_of(f.memory.physical.unprotected,
+                                   [&](uint64_t page) {
+                                       return holds(old_slots, page) && holds(slot_of, page);
+                                   }),
+              "the CPU cannot write unseen to a page that the texture keeps");
         const VideoCommon::ImageId small_id = f.LookUpTexture(1).image_id;
         const TestBackend::ImageView& view = f.LookUpTexture(0);
         const TestBackend::Image& image = (*view.images)[view.image_id];
@@ -966,12 +979,22 @@ void SparsePages() {
         }
         Check(view.image_id == first_image, "the texture keeps its image");
 
+        for (uint32_t slot = 0; slot < slots; ++slot) {
+            for (uint64_t offset = 0; offset < page_size; offset += 4096) {
+                const uint64_t page = SHARED_ADDRESS + slot * page_size + offset;
+                Check(f.memory.physical.write_protected[page / 4096] ==
+                          (slot == shared_slot || !is_free(slot)),
+                      "CPU writes are seen in the pages of the textures, and only there");
+            }
+        }
+
         f.memory.gpu.ReadBlock(address, guest.data(), guest.size());
         Tegra::Texture::UnswizzleTexture(expected, guest, 4, width, height, 1, BLOCK_HEIGHT, 0);
         Check(std::memcmp(image.texels.data(), expected.data(), expected.size()) == 0,
               "the image holds its memory, and zeros elsewhere");
 
-        const auto start = std::ranges::find_if(slot_of, [](uint32_t s) { return s != unmapped; });
+        const std::array<uint32_t, pages>::iterator start =
+            std::ranges::find_if(slot_of, [](uint32_t s) { return s != unmapped; });
         const DAddr start_address = SHARED_ADDRESS + *start * page_size;
         Check(image.cpu_addr == start_address &&
                   image.cpu_addr_end == start_address + image.guest_size_bytes,

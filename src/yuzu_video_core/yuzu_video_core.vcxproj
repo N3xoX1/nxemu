@@ -349,6 +349,7 @@
     <ClInclude Include="texture_cache\samples_helper.h" />
     <ClInclude Include="texture_cache\texture_cache.h" />
     <ClInclude Include="texture_cache\texture_cache_base.h" />
+    <ClInclude Include="texture_cache\tracked_page_changes.h" />
     <ClInclude Include="texture_cache\types.h" />
     <ClInclude Include="texture_cache\reinterpret_copies.h" />
     <ClInclude Include="texture_cache\util.h" />

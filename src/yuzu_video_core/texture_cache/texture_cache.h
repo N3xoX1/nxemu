@@ -35,6 +35,7 @@
 #include "yuzu_video_core/texture_cache/observed_readback_plan.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
 #include "yuzu_video_core/texture_cache/texture_cache_base.h"
+#include "yuzu_video_core/texture_cache/tracked_page_changes.h"
 #include "yuzu_video_core/texture_cache/util.h"
 #include "yuzu_video_core/textures/swizzle_range.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
@@ -3154,7 +3155,8 @@ void TextureCache<P>::ForEachMappedRange(Tegra::MemoryManager & memory, GPUVAddr
 {
     if (!memory.IsContinuousRange(gpu_addr, size))
     {
-        const auto ranges = memory.GetSubmappedDeviceRange(gpu_addr, size);
+        const boost::container::small_vector<std::pair<DAddr, std::size_t>, 32> ranges =
+            memory.GetSubmappedDeviceRange(gpu_addr, size);
         for (const auto & [addr, range_size] : ranges)
         {
             func(addr, range_size);
@@ -3310,17 +3312,29 @@ void TextureCache<P>::UpdateSparseImages()
             MarkImageRemapped(image_id, image, remapped_views);
             continue;
         }
-        const bool is_tracked = True(image.flags & ImageFlagBits::Tracked);
-        if (is_tracked)
+        // Protected reads are counted apart, and dropped with the rest of the tracking
+        if (True(image.flags & ImageFlagBits::NativeReadTracked)) [[unlikely]]
         {
             UntrackImage(image, image_id);
-        }
-        RemoveSparseMaps(image_id);
-        InsertSparseMaps(image_id, image, *memory);
-        if (is_tracked)
-        {
+            RemoveSparseMaps(image_id);
+            InsertSparseMaps(image_id, image, *memory);
             TrackImage(image, image_id);
-            image.dirty_spans = dirty_spans;
+        }
+        else
+        {
+            const std::vector<std::pair<DAddr, uint64_t>> old_ranges = SparseMapRanges(image_id);
+            RemoveSparseMaps(image_id);
+            InsertSparseMaps(image_id, image, *memory);
+            if (True(image.flags & ImageFlagBits::Tracked))
+            {
+                // The CPU can write to the image meanwhile: the pages it keeps stay protected
+                for (const TrackedPageChange & change :
+                     TrackedPageChanges(old_ranges, SparseMapRanges(image_id), Core::DEVICE_PAGESIZE))
+                {
+                    device_memory.UpdatePagesCachedCount(change.address, change.size, change.delta);
+                }
+                image.dirty_spans = dirty_spans;
+            }
         }
         ++image_structure_epoch;
         MarkImageCpuModified(image_id, image, true);
@@ -4553,7 +4567,8 @@ bool TextureCache<P>::UploadSparseImage(Image& image, const DirtySpanTracker& di
         image.uploaded_spans.reset();
         return false;
     }
-    const auto segments = gpu_memory->GetSubmappedRange(image.gpu_addr, image.guest_size_bytes);
+    const boost::container::small_vector<std::pair<GPUVAddr, std::size_t>, 32> segments =
+        gpu_memory->GetSubmappedRange(image.gpu_addr, image.guest_size_bytes);
     DirtySpanTracker changed = dirty_spans;
     for (const auto& [gpu_addr, size] : segments) {
         if (changed.IsFull()) {
@@ -6248,6 +6263,21 @@ void TextureCache<P>::InsertSparseMaps(ImageId image_id, const Image & image,
         sparse_maps.push_back(map_id);
     }
     sparse_views.emplace(image_id, std::move(sparse_maps));
+}
+
+template <class P>
+std::vector<std::pair<DAddr, uint64_t>> TextureCache<P>::SparseMapRanges(ImageId image_id) const
+{
+    const SparseViews::const_iterator it = sparse_views.find(image_id);
+    ASSERT(it != sparse_views.end());
+    std::vector<std::pair<DAddr, uint64_t>> ranges;
+    ranges.reserve(it->second.size());
+    for (const ImageMapId map_id : it->second)
+    {
+        const ImageMapView & map = slot_map_views[map_id];
+        ranges.emplace_back(map.cpu_addr, map.size);
+    }
+    return ranges;
 }
 
 template <class P>

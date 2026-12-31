@@ -891,6 +891,9 @@ private:
     void InsertSparseMaps(ImageId image_id, const Image& image, Tegra::MemoryManager& memory);
     void RemoveSparseMaps(ImageId image_id);
 
+    /// The device memory that the sparse maps of an image cover
+    [[nodiscard]] std::vector<std::pair<DAddr, uint64_t>> SparseMapRanges(ImageId image_id) const;
+
     /// Forces the next use of an image to find the memory it has now
     void MarkImageRemapped(ImageId image_id, Image& image,
                            boost::container::small_vector<ImageViewId, 16>& remapped_views);
