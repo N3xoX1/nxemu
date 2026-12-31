@@ -30,6 +30,12 @@ constexpr std::array<uint64_t, 7> SCENE_OUTPUT_KEYS{
     0x83deec1743ddee73ULL, 0x58bdd5733e364169ULL, 0xda6df3e54c716df2ULL,
 };
 
+// Keys of the scene network that only the scene output pass reads
+constexpr std::array<uint64_t, 1> SCENE_NETWORK_KEYS{
+    0x966bfec3ab678da5ULL,
+};
+constexpr uint32_t MAX_NETWORK_SKIPS = 4;
+
 // Offsets in constant buffer 0 of the handles of the scene output pass. It samples the scene from before the tonemap.
 constexpr uint32_t SCENE_INPUT_HANDLE = 0xC0;
 constexpr uint32_t SCENE_OUTPUT_HANDLE = 0xD0;
@@ -171,7 +177,23 @@ bool OotNetwork::ReplaceDispatch(const VideoCommon::IR::ComputeCommand& command,
     const GPUVAddr address = command.program_base + command.program_start;
     const Program& program = FindProgram(gpu_memory, address);
     if (program.is_scene_output) {
-        return ReplaceSceneOutput(command, gpu_memory);
+        m_scene_replaced = ReplaceSceneOutput(command, gpu_memory);
+        m_network_skips = 0;
+        return m_scene_replaced;
+    }
+    if (program.is_scene_network) {
+        // Its result is only read by the output pass, which a copy of the tonemapped scene replaces.
+        // It dispatches twice a frame: more skips without an output pass run it again.
+        if (m_scene_replaced && ++m_network_skips > MAX_NETWORK_SKIPS) {
+            m_scene_replaced = false;
+        }
+        if (m_scene_replaced) {
+            if (!std::exchange(m_logged_network_skip, true)) {
+                LOG_INFO(Render_Vulkan, "Scene network skipped while its output pass is replaced");
+            }
+            return true;
+        }
+        return false;
     }
     return ReplaceMovieDispatch(command, gpu_memory, program);
 }
@@ -222,6 +244,7 @@ const OotNetwork::Program& OotNetwork::FindProgram(Tegra::MemoryManager& gpu_mem
     }
     const uint64_t key = Shader::Ampere::NativeProgramKey(code);
     program.is_scene_output = std::ranges::find(SCENE_OUTPUT_KEYS, key) != SCENE_OUTPUT_KEYS.end();
+    program.is_scene_network = std::ranges::find(SCENE_NETWORK_KEYS, key) != SCENE_NETWORK_KEYS.end();
     program.decodes_srgb = has_srgb_threshold && has_srgb_exponent;
     program.first = code.front();
     program.last = code.back();

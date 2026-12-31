@@ -51,6 +51,7 @@ private:
         std::vector<uint32_t> reads;
         std::vector<uint32_t> stores;
         bool is_scene_output{};
+        bool is_scene_network{};
         bool decodes_srgb{};
     };
 
@@ -73,6 +74,11 @@ private:
     uint32_t m_scene_input_width{};
     uint32_t m_scene_input_height{};
     GPUVAddr m_scene_output{};
+    /// The output pass, the only reader of the scene network, was replaced last time
+    bool m_scene_replaced{};
+    /// Network dispatches skipped since the last output pass
+    uint32_t m_network_skips{};
+    bool m_logged_network_skip{};
     bool m_logged_scene_copy{};
     bool m_logged_scene_failure{};
 };
