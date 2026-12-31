@@ -110,7 +110,7 @@ std::string InspectAliases(const std::vector<uint32_t>& words) {
     std::map<uint32_t, uint32_t> bindings;
     std::set<uint32_t> aliased, storage;
     for (size_t i = 5; i < words.size(); i += words[i] >> 16) {
-        const auto op = static_cast<spv::Op>(words[i] & 0xffff);
+        const spv::Op op = static_cast<spv::Op>(words[i] & 0xffff);
         const uint32_t* const w = words.data() + i;
         if (op == spv::Op::OpDecorate && static_cast<spv::Decoration>(w[2]) == spv::Decoration::Binding) {
             bindings[w[1]] = w[3];
