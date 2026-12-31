@@ -23,6 +23,9 @@
 #if !defined(__APPLE__)
 #include <sys/syscall.h>
 #endif
+#if defined(__ANDROID__)
+#include "nce/host_pointer_auth.h"
+#endif
 #include <unistd.h>
 
 namespace Core
@@ -293,6 +296,11 @@ void ArmNce::Initialize()
     if (m_thread_id == -1)
     {
         m_thread_id = gettid();
+#if defined(__ANDROID__)
+        // Bionic gives each thread its own IA key, so a guest return address signed on one core would fail to authenticate on another.
+        // Frames above this one are nxemu code, built without return address signing, and bionic's thread start, which never returns.
+        DisableHostPointerAuthKeys();
+#endif
     }
 
     // Configure signal stack.
