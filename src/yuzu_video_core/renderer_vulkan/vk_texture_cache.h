@@ -209,6 +209,7 @@ public:
         uint32_t levels;
         uint32_t layers;
         uint64_t blocks_size;
+        uint64_t size;                    ///< Bytes of the texels and the blocks
         vk::Image image;                  ///< The decoded texture, RGBA8
         std::vector<vk::ImageView> views; ///< One storage view for each level
         vk::Buffer blocks;                ///< The BC blocks of every level
@@ -220,6 +221,9 @@ public:
 
     /// Finds or creates the temporary memory for this image. Null if there is no memory for it
     AstcScratch* AcquireAstcScratch(const Image& image);
+
+    /// Frees the temporary memory that the GPU has finished with
+    void ReleaseAstcScratches();
 
     /// Tells the allocator the size of all temporary memory, which the garbage collectors leave out
     void CountAstcScratches();

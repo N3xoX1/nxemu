@@ -379,21 +379,29 @@ static constexpr VmaAllocationCreateInfo TEMPORARY_ALLOCATION{
     .priority = 0.f,
 };
 
-vk::Image MemoryAllocator::CreateTemporaryImage(const VkImageCreateInfo& ci,
-                                                uint64_t& counted_bytes) const {
+static bool IsOutOfMemory(VkResult result) {
+    return result == VK_ERROR_OUT_OF_DEVICE_MEMORY || result == VK_ERROR_OUT_OF_HOST_MEMORY;
+}
+
+vk::Image MemoryAllocator::TryCreateTemporaryImage(const VkImageCreateInfo& ci,
+                                                   uint64_t& counted_bytes) const {
     const VmaAllocator image_allocator = device.GetImageAllocator();
     VkImage handle{};
     VmaAllocation allocation{};
     VmaAllocationInfo alloc_info{};
-    vk::Check(vmaCreateImage(image_allocator, &ci, &TEMPORARY_ALLOCATION, &handle, &allocation,
-                             &alloc_info));
+    const VkResult result = vmaCreateImage(image_allocator, &ci, &TEMPORARY_ALLOCATION, &handle,
+                                           &allocation, &alloc_info);
+    if (IsOutOfMemory(result)) {
+        return {};
+    }
+    vk::Check(result);
     counted_bytes += CountedBytes(alloc_info.memoryType, alloc_info.size);
     return vk::Image(handle, *device.GetLogical(), image_allocator, allocation,
                      device.GetDispatchLoader());
 }
 
-vk::Buffer MemoryAllocator::CreateTemporaryBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
-                                                  uint64_t& counted_bytes) const {
+vk::Buffer MemoryAllocator::TryCreateTemporaryBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
+                                                     uint64_t& counted_bytes) const {
     const VkBufferCreateInfo ci{
         .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .pNext = nullptr,
@@ -407,8 +415,12 @@ vk::Buffer MemoryAllocator::CreateTemporaryBuffer(VkDeviceSize size, VkBufferUsa
     VkBuffer handle{};
     VmaAllocation allocation{};
     VmaAllocationInfo alloc_info{};
-    vk::Check(vmaCreateBuffer(allocator, &ci, &TEMPORARY_ALLOCATION, &handle, &allocation,
-                              &alloc_info));
+    const VkResult result = vmaCreateBuffer(allocator, &ci, &TEMPORARY_ALLOCATION, &handle,
+                                            &allocation, &alloc_info);
+    if (IsOutOfMemory(result)) {
+        return {};
+    }
+    vk::Check(result);
     counted_bytes += CountedBytes(alloc_info.memoryType, alloc_info.size);
     return vk::Buffer(handle, *device.GetLogical(), allocator, allocation, std::span<uint8_t>{},
                       false, device.GetDispatchLoader());

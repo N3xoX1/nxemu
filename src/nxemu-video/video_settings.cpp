@@ -409,7 +409,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::GameBarrierFeedbackLoops, "video", "barrier_feedback_loops", &videoSettings.barrier_feedback_loops, NXVideoSetting::SystemBarrierFeedbackLoops},
     {NXVideoSetting::GameFastShaderMath, "video", "fast_shader_math", &videoSettings.fast_shader_math, NXVideoSetting::SystemFastShaderMath},
     {NXVideoSetting::GameSkipConditionalRenderWait, "video", "skip_conditional_render_wait", &videoSettings.skip_conditional_render_wait, NXVideoSetting::SystemSkipConditionalRenderWait},
-    {NXVideoSetting::GameASTCRecompressionMethod, "video", "astc_recompression_method", &videoSettings.astc_recompression, NXVideoSetting::SystemASTCRecompressionMethod},
+    {NXVideoSetting::GameASTCRecompressionMethod, "video", "astc_recompression_method", &videoSettings.game_astc_recompression, NXVideoSetting::SystemASTCRecompressionMethod},
     {NXVideoSetting::GameVRAMUsageMode, "video", "vram_usage_mode", &videoSettings.vram_usage_mode, NXVideoSetting::SystemVRAMUsageMode},
 };
 } // namespace

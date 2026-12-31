@@ -202,7 +202,9 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
     return image_ci;
 }
 
-/// The largest RGBA8 image that TranscodeAstcToBcn decodes into. The CPU takes larger textures
+/// The largest RGBA8 image that TranscodeAstcToBcn decodes into. The CPU takes larger textures.
+/// Also the limit of all the temporary memory together, unless a single texture needs more with its
+/// blocks
 constexpr uint64_t MAX_ASTC_SCRATCH_SIZE = 256ULL << 20;
 
 /// Bytes of an RGBA8 image with every level and layer of the texture
@@ -225,9 +227,9 @@ constexpr uint64_t MAX_ASTC_SCRATCH_SIZE = 256ULL << 20;
            AstcScratchSize(info) <= MAX_ASTC_SCRATCH_SIZE;
 }
 
-[[nodiscard]] vk::Image MakeImage(const Device& device, const MemoryAllocator& allocator,
-                                  StagingBufferPool& staging_pool, const ImageInfo& info,
+[[nodiscard]] vk::Image MakeImage(TextureCacheRuntime& runtime, const ImageInfo& info,
                                   std::span<const VkFormat> view_formats) {
+    const Device& device = runtime.device;
     if (info.type == ImageType::Buffer) {
         return vk::Image{};
     }
@@ -247,7 +249,7 @@ constexpr uint64_t MAX_ASTC_SCRATCH_SIZE = 256ULL << 20;
             image_ci.pNext = &image_format_list;
         }
     }
-    if (vk::Image image = allocator.TryCreateImage(image_ci)) {
+    if (vk::Image image = runtime.memory_allocator.TryCreateImage(image_ci)) {
         return image;
     }
     // As for the guest buffers: the staging pool holds most of the memory that can be freed now
@@ -257,8 +259,9 @@ constexpr uint64_t MAX_ASTC_SCRATCH_SIZE = 256ULL << 20;
                     "No memory for a {}x{} image; freeing staging buffers and retrying",
                     image_ci.extent.width, image_ci.extent.height);
     }
-    staging_pool.ReleaseMemory();
-    return allocator.CreateImage(image_ci);
+    runtime.staging_pool.ReleaseMemory();
+    runtime.ReleaseAstcScratches();
+    return runtime.memory_allocator.CreateImage(image_ci);
 }
 
 [[nodiscard]] vk::ImageView MakeStorageView(const vk::Device& device, uint32_t level, VkImage image,
@@ -1961,9 +1964,7 @@ void TextureCacheRuntime::TickFrame() {
 Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu_addr_,
              DAddr cpu_addr_)
     : VideoCommon::ImageBase(info_, gpu_addr_, cpu_addr_), scheduler{&runtime_.scheduler},
-      runtime{&runtime_}, original_image(MakeImage(runtime_.device, runtime_.memory_allocator,
-                                                   runtime_.staging_pool, info,
-                                                   runtime->ViewFormats(info.format))),
+      runtime{&runtime_}, original_image(MakeImage(runtime_, info, runtime->ViewFormats(info.format))),
       aspect_mask(ImageAspectMask(info.format)) {
     if (IsPixelFormatASTC(info.format) && !runtime->device.IsOptimalAstcSupported()) {
         switch (videoSettings.accelerate_astc) {
@@ -2354,8 +2355,7 @@ bool Image::ScaleUp(bool ignore) {
     flags |= ImageFlagBits::Rescaled;
     has_scaled = true;
     if (!scaled_image) {
-        scaled_image = MakeImage(runtime->device, runtime->memory_allocator, runtime->staging_pool,
-                                 VideoCommon::ScaledImageInfo(info, resolution),
+        scaled_image = MakeImage(*runtime, VideoCommon::ScaledImageInfo(info, resolution),
                                  runtime->ViewFormats(info.format));
         // The scale helper renders into the new image through a render pass that loads it
         RecordInitialLayout(*scheduler, *scaled_image, ImageAspectMask(info.format));
@@ -3356,8 +3356,7 @@ bool TextureCacheRuntime::CanAccelerateImageUpload(const Image& image) {
     if (!WillUseGpuBcnTranscode(device, image.info)) {
         return true;
     }
-    // Without the pass the setting was changed after the start
-    return bc_encoder_pass && AcquireAstcScratch(image) != nullptr;
+    return AcquireAstcScratch(image) != nullptr;
 }
 
 void TextureCacheRuntime::CountAstcScratches() {
@@ -3368,78 +3367,102 @@ void TextureCacheRuntime::CountAstcScratches() {
     memory_allocator.SetTemporaryMemory(bytes);
 }
 
+void TextureCacheRuntime::ReleaseAstcScratches() {
+    const size_t freed = std::erase_if(astc_scratches, [this](const AstcScratch& scratch) {
+        return scheduler.IsFree(scratch.tick);
+    });
+    if (freed != 0) {
+        CountAstcScratches();
+    }
+}
+
 TextureCacheRuntime::AstcScratch* TextureCacheRuntime::AcquireAstcScratch(const Image& image) {
     static constexpr VkFormat DECODE_FORMAT = VK_FORMAT_R8G8B8A8_UNORM;
     const ImageInfo& info = image.info;
     const uint32_t levels = static_cast<uint32_t>(info.resources.levels);
     const uint32_t layers = static_cast<uint32_t>(info.resources.layers);
-    const auto it = std::ranges::find_if(astc_scratches, [&](const AstcScratch& scratch) {
-        return scratch.width == info.size.width && scratch.height == info.size.height &&
-               scratch.levels == levels && scratch.layers == layers &&
-               scratch.blocks_size == image.converted_size_bytes;
-    });
+    const std::vector<AstcScratch>::iterator it =
+        std::ranges::find_if(astc_scratches, [&](const AstcScratch& scratch) {
+            return scratch.width == info.size.width && scratch.height == info.size.height &&
+                   scratch.levels == levels && scratch.layers == layers &&
+                   scratch.blocks_size == image.converted_size_bytes;
+        });
     if (it != astc_scratches.end()) {
         return &*it;
     }
-    uint64_t kept_size = AstcScratchSize(info);
-    for (const AstcScratch& scratch : astc_scratches) {
-        kept_size += scratch.counted_bytes;
-    }
-    if (kept_size > MAX_ASTC_SCRATCH_SIZE) {
-        std::erase_if(astc_scratches, [this](const AstcScratch& scratch) {
-            return scheduler.IsFree(scratch.tick);
-        });
-    }
-    AstcScratch* result = nullptr;
-    try {
-        AstcScratch created{
-            .width = info.size.width,
-            .height = info.size.height,
-            .levels = levels,
-            .layers = layers,
-            .blocks_size = image.converted_size_bytes,
-            .image = {},
-            .views = {},
-            .blocks = {},
-            .counted_bytes = 0,
-            .is_initialized = false,
-            .tick = 0,
-            .unused_frames = 0,
-        };
-        created.image = memory_allocator.CreateTemporaryImage(
-            VkImageCreateInfo{
-                .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-                .pNext = nullptr,
-                .flags = 0,
-                .imageType = VK_IMAGE_TYPE_2D,
-                .format = DECODE_FORMAT,
-                .extent = {info.size.width, info.size.height, 1},
-                .mipLevels = levels,
-                .arrayLayers = layers,
-                .samples = VK_SAMPLE_COUNT_1_BIT,
-                .tiling = VK_IMAGE_TILING_OPTIMAL,
-                .usage = VK_IMAGE_USAGE_STORAGE_BIT,
-                .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
-                .queueFamilyIndexCount = 0,
-                .pQueueFamilyIndices = nullptr,
-                .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-            },
-            created.counted_bytes);
-        for (uint32_t level = 0; level < levels; ++level) {
-            created.views.push_back(
-                MakeStorageView(device.GetLogical(), level, *created.image, DECODE_FORMAT));
+    const uint64_t size = AstcScratchSize(info) + image.converted_size_bytes;
+    const auto is_over_limit = [this, size] {
+        uint64_t total = size;
+        for (const AstcScratch& scratch : astc_scratches) {
+            total += scratch.size;
         }
-        created.blocks = memory_allocator.CreateTemporaryBuffer(
+        return total > MAX_ASTC_SCRATCH_SIZE;
+    };
+    if (is_over_limit()) {
+        ReleaseAstcScratches();
+        if (!astc_scratches.empty() && is_over_limit()) {
+            // The textures recorded so far use the rest. The GPU decodes them all sooner than the
+            // CPU would compress the next one
+            scheduler.Finish();
+            ReleaseAstcScratches();
+        }
+    }
+    AstcScratch created{
+        .width = info.size.width,
+        .height = info.size.height,
+        .levels = levels,
+        .layers = layers,
+        .blocks_size = image.converted_size_bytes,
+        .size = size,
+        .image = {},
+        .views = {},
+        .blocks = {},
+        .counted_bytes = 0,
+        .is_initialized = false,
+        .tick = 0,
+        .unused_frames = 0,
+    };
+    created.image = memory_allocator.TryCreateTemporaryImage(
+        VkImageCreateInfo{
+            .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            .pNext = nullptr,
+            .flags = 0,
+            .imageType = VK_IMAGE_TYPE_2D,
+            .format = DECODE_FORMAT,
+            .extent = {info.size.width, info.size.height, 1},
+            .mipLevels = levels,
+            .arrayLayers = layers,
+            .samples = VK_SAMPLE_COUNT_1_BIT,
+            .tiling = VK_IMAGE_TILING_OPTIMAL,
+            .usage = VK_IMAGE_USAGE_STORAGE_BIT,
+            .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+            .queueFamilyIndexCount = 0,
+            .pQueueFamilyIndices = nullptr,
+            .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        },
+        created.counted_bytes);
+    if (created.image) {
+        created.blocks = memory_allocator.TryCreateTemporaryBuffer(
             created.blocks_size,
             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
             created.counted_bytes);
-        result = &astc_scratches.emplace_back(std::move(created));
-    } catch (const vk::Exception& exception) {
-        LOG_WARNING(Render_Vulkan, "The CPU compresses a {}x{}x{} ASTC texture, the GPU cannot: {}",
-                    info.size.width, info.size.height, layers, exception.what());
     }
+    if (!created.image || !created.blocks) {
+        static uint32_t logged{};
+        if (logged++ < 32) {
+            LOG_WARNING(Render_Vulkan,
+                        "No memory on the GPU to compress a {}x{}x{} ASTC texture: the CPU does it",
+                        info.size.width, info.size.height, layers);
+        }
+        return nullptr;
+    }
+    for (uint32_t level = 0; level < levels; ++level) {
+        created.views.push_back(
+            MakeStorageView(device.GetLogical(), level, *created.image, DECODE_FORMAT));
+    }
+    AstcScratch& result = astc_scratches.emplace_back(std::move(created));
     CountAstcScratches();
-    return result;
+    return &result;
 }
 
 void TextureCacheRuntime::TranscodeAstcToBcn(
@@ -3507,7 +3530,7 @@ void TextureCacheRuntime::TranscodeAstcToBcn(
     }
     ASSERT(total == scratch->blocks_size);
     for (uint32_t level = 0; level < scratch->levels; ++level) {
-        const auto& copy = copies[level];
+        const VideoCommon::BufferImageCopy& copy = copies[level];
         bc_encoder_pass->Encode(*scratch->views[level], copy.image_extent.width,
                                 copy.image_extent.height, scratch->layers, bc3, *scratch->blocks,
                                 total, copy.buffer_offset);

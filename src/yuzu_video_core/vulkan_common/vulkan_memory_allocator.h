@@ -114,12 +114,13 @@ public:
     vk::Buffer TryCreateBuffer(const VkBufferCreateInfo& ci, MemoryUsage usage) const;
 
     /// Creates an image for short use in device memory of its own, so that the memory in use that
-    /// the driver reports rises and falls by exactly its size. Adds that size to counted_bytes
-    vk::Image CreateTemporaryImage(const VkImageCreateInfo& ci, uint64_t& counted_bytes) const;
+    /// the driver reports rises and falls by exactly its size. Adds that size to counted_bytes.
+    /// Null when there is no memory for it
+    vk::Image TryCreateTemporaryImage(const VkImageCreateInfo& ci, uint64_t& counted_bytes) const;
 
     /// The same for a buffer
-    vk::Buffer CreateTemporaryBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
-                                     uint64_t& counted_bytes) const;
+    vk::Buffer TryCreateTemporaryBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
+                                        uint64_t& counted_bytes) const;
 
     /// Sets the counted bytes of all temporary images and buffers that exist now
     void SetTemporaryMemory(uint64_t bytes) {

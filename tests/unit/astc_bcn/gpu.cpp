@@ -99,6 +99,8 @@ struct Texture {
     VideoCommon::ImageInfo info;
     std::vector<uint8_t> guest;                ///< Block linear ASTC, as the game stores it
     std::vector<std::vector<uint8_t>> levels;  ///< Its texels, RGBA8, every layer of each level
+    std::vector<uint8_t> linear;               ///< The same ASTC blocks in rows, for the CPU
+    std::vector<VideoCommon::BufferImageCopy> copies; ///< Of the levels in `linear`
 };
 
 Texture MakeTexture(PixelFormat format, uint32_t width, uint32_t height, int32_t levels,
@@ -122,6 +124,15 @@ Texture MakeTexture(PixelFormat format, uint32_t width, uint32_t height, int32_t
         const uint32_t h = std::max(height >> swizzle.level, 1U);
         const uint32_t tiles_x = Common::DivCeil(w, bw), tiles_y = Common::DivCeil(h, bh);
         std::vector<uint8_t>& texels = result.levels.emplace_back(size_t{w} * h * layers * 4);
+        result.copies.push_back({
+            .buffer_offset = result.linear.size(),
+            .buffer_size = size_t{tiles_x} * tiles_y * 16 * layers,
+            .buffer_row_length = tiles_x * bw,
+            .buffer_image_height = tiles_y * bh,
+            .image_subresource{swizzle.level, 0, layers},
+            .image_offset{},
+            .image_extent{w, h, 1},
+        });
         for (int32_t layer = 0; layer < layers; ++layer) {
             std::vector<uint8_t> linear(size_t{tiles_x} * tiles_y * 16);
             for (uint32_t i = 0; i < tiles_x * tiles_y; ++i) {
@@ -129,6 +140,7 @@ Texture MakeTexture(PixelFormat format, uint32_t width, uint32_t height, int32_t
                     MakeBlock(content, i % tiles_x, i / tiles_x, salt + layer, rng);
                 std::memcpy(linear.data() + i * 16, block.data(), 16);
             }
+            result.linear.insert(result.linear.end(), linear.begin(), linear.end());
             Tegra::Texture::ASTC::Decompress(
                 linear, w, h, 1, bw, bh, std::span{texels}.subspan(size_t{w} * h * 4 * layer),
                 VideoCore::Surface::IsPixelFormatSRGB(format));
@@ -207,6 +219,17 @@ struct Harness {
         runtime.AccelerateImageUpload(image, map, VideoCommon::FullUploadSwizzles(image.info));
     }
 
+    /// What the texture cache does when the GPU has no memory to compress the texture. Returns the
+    /// blocks
+    std::vector<uint8_t> UploadFromCpu(Vulkan::Image& image, const Texture& texture) {
+        const Vulkan::StagingBufferRef map =
+            staging.Request(image.converted_size_bytes, Vulkan::MemoryUsage::Upload);
+        std::vector<VideoCommon::BufferImageCopy> copies = texture.copies;
+        VideoCommon::ConvertImage(texture.linear, texture.info, map.mapped_span, copies);
+        image.UploadMemory(map, copies);
+        return {map.mapped_span.begin(), map.mapped_span.begin() + image.converted_size_bytes};
+    }
+
     std::vector<uint8_t> Download(Vulkan::Image& image, size_t block_bytes) {
         boost::container::small_vector<VideoCommon::BufferImageCopy, 16> copies;
         size_t total = 0;
@@ -233,6 +256,36 @@ struct Harness {
     }
 };
 
+/// Textures of many sizes in one submission, as on a loading screen
+void RunManySizes(Harness& harness, const Texture& texture) {
+    constexpr uint64_t LIMIT = 256ULL << 20;
+    std::vector<Vulkan::Image> images;
+    uint64_t largest = 0;
+    uint64_t requested = 0;
+    for (uint32_t i = 0; i < 24; ++i) {
+        VideoCommon::ImageInfo info = texture.info;
+        info.size = {2048 - 32 * i, 2048, 1};
+        info.resources.levels = 1;
+        Vulkan::Image& image = images.emplace_back(harness.runtime, info, 0, 0);
+        Check(harness.runtime.CanAccelerateImageUpload(image), "the GPU takes each size");
+        const Vulkan::StagingBufferRef map =
+            harness.staging.Request(image.guest_size_bytes, Vulkan::MemoryUsage::Upload);
+        std::memset(map.mapped_span.data(), 0, image.guest_size_bytes);
+        harness.runtime.AccelerateImageUpload(image, map, VideoCommon::FullUploadSwizzles(info));
+        uint64_t total = 0;
+        for (const Vulkan::TextureCacheRuntime::AstcScratch& scratch :
+             harness.runtime.astc_scratches) {
+            total += scratch.size;
+        }
+        requested += harness.runtime.astc_scratches.back().size;
+        largest = std::max(largest, total);
+    }
+    Check(requested > LIMIT && largest <= LIMIT, "the temporary memory stays under its limit");
+    harness.scheduler.Finish();
+    harness.runtime.ReleaseAstcScratches();
+    Check(harness.runtime.astc_scratches.empty(), "idle temporary memory is given back");
+}
+
 void RunTexture(Harness& harness, AstcRecompression mode, const Texture& texture,
                 const std::string& name, bool print) {
     Vulkan::Image image{harness.runtime, texture.info, 0, 0};
@@ -242,6 +295,10 @@ void RunTexture(Harness& harness, AstcRecompression mode, const Texture& texture
     harness.Upload(image, texture);
     const size_t block_bytes = mode == AstcRecompression::Bc1 ? 8 : 16;
     const std::vector<uint8_t> blocks = harness.Download(image, block_bytes);
+    Vulkan::Image cpu_image{harness.runtime, texture.info, 0, 0};
+    const std::vector<uint8_t> uploaded = harness.UploadFromCpu(cpu_image, texture);
+    Check(harness.Download(cpu_image, block_bytes) == uploaded,
+          name + ": the image holds the blocks of the CPU");
     size_t offset = 0;
     for (size_t level = 0; level < texture.levels.size(); ++level) {
         const uint32_t w = std::max(texture.info.size.width >> level, 1U);
@@ -249,7 +306,7 @@ void RunTexture(Harness& harness, AstcRecompression mode, const Texture& texture
         const size_t layer_blocks =
             size_t{Common::DivCeil(w, 4U)} * Common::DivCeil(h, 4U) * block_bytes;
         for (int32_t layer = 0; layer < texture.info.resources.layers; ++layer) {
-            const auto expected =
+            const std::span<const uint8_t> expected =
                 std::span{texture.levels[level]}.subspan(size_t{w} * h * 4 * layer, size_t{w} * h * 4);
             std::vector<uint8_t> cpu_blocks(layer_blocks);
             (mode == AstcRecompression::Bc1   ? Tegra::Texture::BCN::CompressBC1
@@ -310,7 +367,7 @@ void Bench(Harness& harness, AstcRecompression mode) {
                                                                               blocks);
         cpu.push_back(ms(Clock::now() - cpu_start));
     }
-    for (auto* times : {&record, &total, &cpu}) {
+    for (std::vector<double>* times : {&record, &total, &cpu}) {
         std::sort(times->begin(), times->end());
     }
     std::printf("%s 2048x2048 6x6: GPU thread %.2f ms (done after %.2f ms), before on the CPU %.2f ms\n",
@@ -335,13 +392,14 @@ int main(int argc, char** argv) {
     }
     Vulkan::vk::InstanceDispatch dispatch;
 #ifdef __APPLE__
-    constexpr auto platform = Core::Frontend::WindowSystemType::Cocoa;
+    constexpr Core::Frontend::WindowSystemType platform = Core::Frontend::WindowSystemType::Cocoa;
 #elif defined(_WIN32)
-    constexpr auto platform = Core::Frontend::WindowSystemType::Windows;
+    constexpr Core::Frontend::WindowSystemType platform = Core::Frontend::WindowSystemType::Windows;
 #else
-    constexpr auto platform = Core::Frontend::WindowSystemType::Wayland;
+    constexpr Core::Frontend::WindowSystemType platform = Core::Frontend::WindowSystemType::Wayland;
 #endif
-    auto instance = Vulkan::CreateInstance(library, dispatch, VK_API_VERSION_1_1, platform, !bench);
+    Vulkan::vk::Instance instance =
+        Vulkan::CreateInstance(library, dispatch, VK_API_VERSION_1_1, platform, !bench);
     VkDebugUtilsMessengerEXT messenger{};
     if (!bench) {
         const VkDebugUtilsMessengerCreateInfoEXT messenger_ci{
@@ -356,7 +414,7 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
-    const auto devices = instance.EnumeratePhysicalDevices();
+    const std::vector<VkPhysicalDevice> devices = instance.EnumeratePhysicalDevices();
     if (device_index >= devices.size()) {
         std::fprintf(stderr, "FAIL: no physical device %zu\n", device_index);
         return 1;
@@ -408,6 +466,14 @@ int main(int argc, char** argv) {
                     run("8x8 sRGB 128x128 x6", PixelFormat::ASTC_2D_8X8_SRGB, 128, 128, 5, 6);
                     run("12x12 500x300 x3", PixelFormat::ASTC_2D_12X12_UNORM, 500, 300, 1, 3);
                 }
+            }
+            RunManySizes(harness, MakeTexture(PixelFormat::ASTC_2D_4X4_UNORM, 64, 64, 1, 1,
+                                              Content::Opaque, 1));
+            {
+                Vulkan::Image image{
+                    runtime, MakeTexture(PixelFormat::ASTC_2D_4X4_UNORM, 64, 64, 1, 1, Content::Opaque, 1).info,
+                    0, 0};
+                Check(runtime.CanAccelerateImageUpload(image), "there is memory again");
             }
             Check(!runtime.astc_scratches.empty(), "the temporary images are kept");
             Check(allocator.GetLastingMemoryUsage() < device.GetDeviceMemoryUsage(),

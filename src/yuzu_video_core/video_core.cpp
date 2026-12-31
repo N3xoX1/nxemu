@@ -83,6 +83,7 @@ const char * ActiveRendererName()
 std::unique_ptr<Tegra::GPU> CreateGPU(ISystemModules & modules, Core::Frontend::EmuWindow& emu_window, Tegra::Host1x::Host1x & host1x, Vulkan::Display * display, std::shared_ptr<VideoCommon::CpuReadTextures> cpu_read_textures)
 {
     Settings::UpdateRescalingInfo();
+    videoSettings.astc_recompression = videoSettings.game_astc_recompression;
 
     const NvdecEmulation nvdec_value = videoSettings.nvdec_emulation;
     const bool use_nvdec = nvdec_value != NvdecEmulation::Off;
