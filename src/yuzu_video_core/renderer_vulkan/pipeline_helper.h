@@ -303,7 +303,14 @@ public:
         is_compute |= (stage & VK_SHADER_STAGE_COMPUTE_BIT) != 0;
 
         Add(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, stage, info.constant_buffer_descriptors);
-        Add(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage, info.storage_buffers_descriptors);
+        if (info.storage_buffer_array) {
+            const uint32_t count{Shader::NumDescriptors(info.storage_buffers_descriptors)};
+            Add(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage, count);
+            // The bindings after the array keep their numbers
+            binding += count - 1;
+        } else {
+            Add(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, stage, info.storage_buffers_descriptors);
+        }
         const uint32_t texel_buffer_views{device->GetTexelBufferViews()};
         Add(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, stage, info.texture_buffer_descriptors,
             texel_buffer_views);

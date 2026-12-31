@@ -42,7 +42,7 @@ Id StoragePointer(EmitContext& ctx, const StorageTypeDefinition& type_def,
     if (!binding.IsImmediate()) {
         throw NotImplementedException("Dynamic storage buffer indexing");
     }
-    const Id ssbo{ctx.ssbos[binding.U32()].*member_ptr};
+    const Id ssbo{ctx.StorageBuffer(binding.U32(), type_def, member_ptr)};
     const Id index{StorageIndex(ctx, offset, element_size)};
     return ctx.OpAccessChain(type_def.element, ssbo, ctx.u32_zero_value, index);
 }
@@ -102,7 +102,8 @@ Id StorageAtomicU64(EmitContext& ctx, const IR::Value& binding, const IR::Value&
 // operations do not provide an indivisible 64-bit snapshot.
 Id StorageAddReduction64(EmitContext& ctx, const IR::Value& binding, const IR::Value& offset,
                          Id words) {
-    const Id ssbo{ctx.ssbos[binding.U32()].U32};
+    const Id ssbo{ctx.StorageBuffer(binding.U32(), ctx.storage_types.U32,
+                                    &StorageDefinitions::U32)};
     const Id index{StorageIndex(ctx, offset, sizeof(uint32_t))};
     const Id low_pointer{ctx.OpAccessChain(ctx.storage_types.U32.element, ssbo,
                                           ctx.u32_zero_value, index)};

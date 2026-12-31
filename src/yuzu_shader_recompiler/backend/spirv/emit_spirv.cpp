@@ -624,6 +624,13 @@ void SetupCapabilities(const Profile& profile, const Info& info, EmitContext& ct
         ctx.AddCapability(spv::Capability::ShaderNonUniform);
         ctx.AddCapability(spv::Capability::UniformTexelBufferArrayNonUniformIndexing);
     }
+    if (info.storage_buffer_array) {
+        if (profile.supported_spirv < 0x00010500) {
+            ctx.AddExtension("SPV_EXT_descriptor_indexing");
+        }
+        ctx.AddCapability(spv::Capability::ShaderNonUniform);
+        ctx.AddCapability(spv::Capability::StorageBufferArrayNonUniformIndexing);
+    }
     if (info.uses_sampled_1d) {
         ctx.AddCapability(spv::Capability::Sampled1D);
     }
@@ -761,6 +768,13 @@ void PatchPhiNodes(IR::Program& program, EmitContext& ctx) {
 std::vector<uint32_t> EmitSPIRV(const Profile& profile, const RuntimeInfo& runtime_info,
                            IR::Program& program, Bindings& bindings) {
     program.info.write_tracking_slots = WriteTrackingSlots(profile, program);
+    // The functions of the compare-exchange loops take a buffer, and an element of an array would
+    // need variable pointers there
+    program.info.storage_buffer_array =
+        profile.index_storage_buffer_array && profile.support_int64 &&
+        program.stage == Stage::Compute &&
+        program.info.uses_global_memory && program.info.storage_buffers_descriptors.size() > 1 &&
+        !UsesStorageCasLoops(program.info);
     EmitContext ctx{profile, runtime_info, program, bindings};
     ctx.emulate_fp16_denormals = PlanFp16Denorms(profile, program.info).emulate_conversions;
     const Id main{DefineMain(ctx, program)};

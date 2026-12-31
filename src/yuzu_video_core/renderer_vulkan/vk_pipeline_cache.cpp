@@ -876,6 +876,9 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         // Prince of Persia: The Lost Crown corrupts the heap in nvgpucomp64.dll (driver 621.24)
         .has_broken_chained_undef = driver_id == VK_DRIVER_ID_NVIDIA_PROPRIETARY,
         .avoid_global_memory_helper_inlining = driver_id == VK_DRIVER_ID_MOLTENVK,
+        // Only measured on this driver
+        .index_storage_buffer_array = driver_id == VK_DRIVER_ID_NVIDIA_PROPRIETARY &&
+                                      device.IsStorageBufferArrayNonUniformIndexingSupported(),
         .ignore_nan_fp_comparisons = false,
         .has_broken_spirv_subgroup_mask_vector_extract_dynamic =
             driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY,
@@ -903,6 +906,7 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
     // when the global memory helpers are not inlined
     vtg_profile = profile;
     vtg_profile.avoid_global_memory_helper_inlining = false;
+    vtg_profile.index_storage_buffer_array = false;
     // Their pipelines bind the buffers of a draw, without the bitmap of written pages
     vtg_profile.track_storage_writes = false;
     // Emulated vertex/geometry compute shaders still write positions; keep NoContraction exact

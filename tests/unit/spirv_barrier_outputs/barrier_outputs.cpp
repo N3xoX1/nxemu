@@ -5,6 +5,8 @@
 //   Vulkan memory model: compute programs. A tessellation control BAR orders its outputs with
 //   the Invocation memory scope and no semantics, as glslang emits barrier(); MEMBAR.CTA in a
 //   graphics stage orders at the Device scope.
+// - Global memory helpers can index one descriptor array of the storage buffers, with one access
+//   whatever the number of buffers.
 // - A program that stores attributes by index keeps the attributes it also stores directly as
 //   outputs, even when the header's output map leaves them out, and the indexed store function
 //   only switches over the outputs the map lists.
@@ -107,12 +109,13 @@ void Validate(const std::vector<uint32_t>& words, const std::string& name) {
         file.write(reinterpret_cast<const char*>(words.data()),
                    static_cast<std::streamsize>(words.size() * sizeof(uint32_t)));
     }
-    const std::string command{std::string{"\""} + validator + "\" --target-env vulkan1.1 " + path};
+    // The renderer needs uniformBufferStandardLayout for its views of constant buffers
+    const std::string command{std::string{"\""} + validator +
+                              "\" --target-env vulkan1.1 --uniform-buffer-standard-layout " + path};
     Check(std::system(command.c_str()) == 0, name + " passes spirv-val");
 }
 
-Module Emit(IR::Program& program, const std::string& name) {
-    Shader::Profile profile{};
+Module Emit(IR::Program& program, const std::string& name, Shader::Profile profile = {}) {
     profile.supported_spirv = 0x00010300;
     profile.max_user_clip_distances = 8;
     Shader::RuntimeInfo runtime{};
@@ -176,6 +179,98 @@ const char* StageName(Shader::Stage stage) {
     default:
         return "vertex";
     }
+}
+
+// Four storage buffers after a constant buffer, the third one written. The program copies a value
+// between two addresses and adds to a third one.
+void StorageBufferArray() {
+    const auto emit{[](bool index_array, bool cas_loop, const char* name, uint32_t stride = 16) {
+        HeaderEnvironment env{Shader::Stage::Compute};
+        Program source{Shader::Stage::Compute};
+        IR::IREmitter ir{*source.block};
+        const auto address{[&](uint32_t offset) {
+            return IR::U64{ir.PackUint2x32(ir.CompositeConstruct(
+                ir.GetCbuf(ir.Imm32(0), ir.Imm32(offset)), ir.GetCbuf(ir.Imm32(0), ir.Imm32(offset + 4))))};
+        }};
+        ir.WriteGlobal64(address(0x100), ir.LoadGlobal64(address(0x108)));
+        (void)ir.GlobalAtomicIAdd(address(0x110), IR::U32U64{ir.Imm32(3)});
+        source.Finish();
+        Shader::Optimization::CollectShaderInfoPass(env, source.program);
+        Shader::Info& info{source.program.info};
+        info.uses_global_increment = cas_loop;
+        info.used_storage_buffer_types |= IR::Type::U32 | IR::Type::U32x2 | IR::Type::U32x4;
+        info.used_constant_buffer_types |= IR::Type::U32 | IR::Type::U32x2;
+        for (uint32_t i = 0; i < 4; ++i) {
+            info.storage_buffers_descriptors.push_back(
+                {.cbuf_index = 0, .cbuf_offset = 0x200 + i * stride, .count = 1, .is_written = i == 2});
+        }
+        Shader::Profile profile{};
+        profile.support_int64 = true;
+        profile.support_descriptor_aliasing = true;
+        profile.min_ssbo_alignment = 16;
+        profile.index_storage_buffer_array = index_array;
+        Module module{Emit(source.program, name, profile)};
+        Check(info.storage_buffer_array == (index_array && !cas_loop),
+              std::string{name} + ": the layout knows whether the buffers are an array");
+        return module;
+    }};
+    struct Counts {
+        int buffers{}, first_binding{}, stores{}, atomics{}, non_uniform{};
+        bool capability{}, arrays_of_four{true};
+    };
+    const auto count{[](const Module& module) {
+        Counts result;
+        std::map<uint32_t, uint32_t> pointers, lengths, bindings;
+        std::vector<std::pair<uint32_t, uint32_t>> buffers;
+        ForEach(module, [&](spv::Op op, const uint32_t* w) {
+            switch (op) {
+            case spv::Op::OpCapability:
+                result.capability |=
+                    w[1] == static_cast<uint32_t>(spv::Capability::StorageBufferArrayNonUniformIndexing);
+                break;
+            case spv::Op::OpTypePointer: pointers[w[1]] = w[3]; break;
+            case spv::Op::OpTypeArray: lengths[w[1]] = module.constants.at(w[3]); break;
+            case spv::Op::OpVariable:
+                if (w[3] == static_cast<uint32_t>(spv::StorageClass::StorageBuffer)) {
+                    buffers.emplace_back(w[1], w[2]);
+                }
+                break;
+            case spv::Op::OpDecorate:
+                if (w[2] == static_cast<uint32_t>(spv::Decoration::Binding)) {
+                    bindings[w[1]] = w[3];
+                }
+                result.non_uniform += w[2] == static_cast<uint32_t>(spv::Decoration::NonUniform);
+                break;
+            case spv::Op::OpStore: ++result.stores; break;
+            case spv::Op::OpAtomicIAdd: ++result.atomics; break;
+            default: break;
+            }
+        });
+        result.buffers = static_cast<int>(buffers.size());
+        for (const auto& [type, id] : buffers) {
+            const auto length{lengths.find(pointers.at(type))};
+            result.arrays_of_four &= length != lengths.end() && length->second == 4;
+            result.first_binding += bindings.at(id) == 1;
+        }
+        return result;
+    }};
+    const Counts separate{count(emit(false, false, "buffers_separate"))};
+    Check(!separate.capability && separate.non_uniform == 0 && separate.buffers % 4 == 0 &&
+              !separate.arrays_of_four,
+          "other drivers keep one descriptor per buffer");
+    const Counts array{count(emit(true, false, "buffers_array"))};
+    Check(array.buffers * 4 == separate.buffers && array.arrays_of_four &&
+              array.first_binding == array.buffers,
+          "every view of the buffers is an array of all of them, at the first binding");
+    Check(array.capability && array.non_uniform != 0, "the index of the array is not uniform");
+    Check(array.stores == separate.stores && array.atomics == 1,
+          "a helper accesses the array once");
+    const Counts scattered{count(emit(true, false, "buffers_scattered", 32))};
+    Check(scattered.buffers == array.buffers && scattered.stores == array.stores,
+          "buffers that are not in a table are an array too");
+    const Counts loop{count(emit(true, true, "buffers_cas_loop"))};
+    Check(!loop.capability && loop.buffers == separate.buffers,
+          "compare-exchange loops keep separate buffers");
 }
 
 void Barriers() {
@@ -287,6 +382,7 @@ int main(int argc, char** argv) {
             }
         }
     }};
+    run("buffers", StorageBufferArray);
     run("barriers", Barriers);
     run("indexed", IndexedStores);
     if (failures != 0) {

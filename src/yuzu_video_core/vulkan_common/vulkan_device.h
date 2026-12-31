@@ -429,6 +429,10 @@ public:
         return features.descriptor_indexing.shaderStorageImageArrayNonUniformIndexing != VK_FALSE;
     }
 
+    bool IsStorageBufferArrayNonUniformIndexingSupported() const {
+        return features.descriptor_indexing.shaderStorageBufferArrayNonUniformIndexing != VK_FALSE;
+    }
+
     /// Returns true if the device supports float64 natively.
     bool IsFloat64Supported() const {
         return features.features.shaderFloat64;
