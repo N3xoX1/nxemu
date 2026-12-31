@@ -293,8 +293,20 @@ void Visitor::Translate() {
         return F2IP();
     case 0x822:
         return FSWZADD();
-    case 0x230:
+    case 0x230: case 0x430: case 0x630: case 0x830: case 0xa30: case 0xc30:
         return HADD2();
+    case 0x232: case 0x432: case 0x632: case 0x832: case 0xa32: case 0xc32:
+        return HMUL2();
+    case 0x231: case 0x431: case 0x631: case 0x831: case 0xa31: case 0xc31:
+        return HFMA2();
+    case 0x240: case 0x440: case 0x640: case 0x840: case 0xa40: case 0xc40:
+        return HMNMX2();
+    case 0x234: case 0x434: case 0x634: case 0x834: case 0xa34: case 0xc34:
+        return HSETP2();
+    case 0x23c:
+        return HMMA();
+    case 0x23a:
+        return MOVM();
 
     case 0x210: case 0x410: case 0x610: case 0x810: case 0xa10: case 0xc10: case 0xe10: // IADD3
     case 0x290: case 0x890:                                                             // UIADD3
@@ -375,6 +387,8 @@ void Visitor::Translate() {
         return STL();
     case 0x984:
         return LDS();
+    case 0x83b:
+        return LDSM();
     case 0x388: case 0x988:
         return STS();
     case 0x3a8: case 0x9a8: case 0x3a9:

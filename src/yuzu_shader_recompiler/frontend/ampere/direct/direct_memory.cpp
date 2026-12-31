@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2026 nxemu Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <array>
+
 #include "yuzu_common/logging/log.h"
 #include "yuzu_shader_recompiler/frontend/ampere/direct/visitor.h"
 
@@ -333,6 +335,41 @@ void Visitor::LDS() {
     }
     for (int i = 0; i < size.bits / 32; ++i) {
         X(Next(dst, i), IR::U32{ir.CompositeExtract(value, static_cast<size_t>(i))});
+    }
+}
+
+void Visitor::LDSM() {
+    // LDSM.16.M88.{1,2,4} / LDSM.16.MT88.{1,2,4} Rd, [Ra + imm]: loads 8x8 matrices of 16-bit values
+    // from shared memory for the whole warp (PTX ldmatrix). Bits 72-73 give the number of matrices
+    // (1, 2 or 4) and bit 78 transposes them. Lanes 8 j .. 8 j + 7 give the addresses of the eight
+    // 16-byte rows of matrix j, which goes to Rd + j: lane 4 r + q gets word q of row r, or with
+    // the transpose, the values of column r in rows 2 q (low half) and 2 q + 1 (high half).
+    Require(Bits(72, 2) < 3 && (insn.words[2] & ~0x4300u) == 0, "LDSM mode");
+    const uint32_t count = 1u << Bits(72, 2);
+    const bool transpose = Bit(78);
+    const IR::U32 address = WindowOffset(*this, 64, false);
+    const IR::U32 lane = ir.LaneId();
+    const IR::U32 r = ir.ShiftRightLogical(lane, ir.Imm32(2));
+    const IR::U32 q = ir.BitwiseAnd(lane, ir.Imm32(3u));
+    const auto row_address = [&](const IR::U32& source_lane) {
+        return ir.ShuffleIndex(address, source_lane, ir.Imm32(31), ir.Imm32(0));
+    };
+    std::array<IR::U32, 4> values;
+    for (uint32_t j = 0; j < count; ++j) {
+        if (!transpose) {
+            const IR::U32 row = row_address(ir.IAdd(r, ir.Imm32(8 * j)));
+            values[j] = IR::U32{ir.LoadShared(32, false, ir.IAdd(row, ir.ShiftLeftLogical(q, ir.Imm32(2))))};
+            continue;
+        }
+        const IR::U32 first_row = ir.IAdd(ir.ShiftLeftLogical(q, ir.Imm32(1)), ir.Imm32(8 * j));
+        const IR::U32 column = ir.ShiftLeftLogical(r, ir.Imm32(1));
+        const IR::U32 low{ir.LoadShared(16, false, ir.IAdd(row_address(first_row), column))};
+        const IR::U32 high{ir.LoadShared(16, false, ir.IAdd(row_address(ir.IAdd(first_row, ir.Imm32(1))), column))};
+        values[j] = ir.BitwiseOr(low, ir.ShiftLeftLogical(high, ir.Imm32(16)));
+    }
+    const IR::Reg dst = Dst();
+    for (uint32_t j = 0; j < count; ++j) {
+        X(Next(dst, static_cast<int>(j)), values[j]);
     }
 }
 

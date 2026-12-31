@@ -1530,7 +1530,9 @@ void ConstantPropagation(Environment& env, IR::Block& block, IR::Inst& inst) {
     case IR::Opcode::PackHalf2x16:
         return FoldInverseFunc(inst, IR::Opcode::UnpackHalf2x16);
     case IR::Opcode::UnpackHalf2x16:
-        return FoldInverseFunc(inst, IR::Opcode::PackHalf2x16);
+        // Not folded with PackHalf2x16: packing rounds floats to halves, so unpacking does not
+        // give back the floats (HMMA rounds its K = 16 sum to halves after the first 8 products)
+        return;
     case IR::Opcode::PackFloat2x16:
         return FoldInverseFunc(inst, IR::Opcode::UnpackFloat2x16);
     case IR::Opcode::UnpackFloat2x16:

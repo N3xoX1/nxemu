@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 nxemu Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <array>
 #include <bit>
 #include <numbers>
 #include <optional>
@@ -12,6 +13,24 @@ namespace {
 
 using Maxwell::BooleanOp;
 using Maxwell::FPCompareOp;
+
+/// Rounds a float to the nearest half (ties to even), kept as a float: a multiple of the half
+/// quantum of its exponent (2^-24 for half denormals), infinity past the half range. This is
+/// arithmetic because drivers may fold unpackHalf2x16(packHalf2x16(x)) to x.
+IR::F32 RoundToHalf(IR::IREmitter& ir, const IR::F32& value) {
+    const IR::U32 exponent = ir.BitFieldExtract(ir.BitCast<IR::U32>(value), ir.Imm32(23), ir.Imm32(8));
+    const IR::U32 quantum_exponent = ir.UMax(exponent, ir.Imm32(127 - 14)); // half quantum: 2^(e - 10)
+    const IR::F32 inverse = ir.BitCast<IR::F32>(
+        IR::U32{ir.ShiftLeftLogical(ir.ISub(ir.Imm32(2 * 127 + 10), quantum_exponent), ir.Imm32(23))});
+    const IR::F32 quantum = ir.BitCast<IR::F32>(
+        IR::U32{ir.ShiftLeftLogical(ir.ISub(quantum_exponent, ir.Imm32(10)), ir.Imm32(23))});
+    const IR::FpControl exact{.no_contraction = true, .rounding = IR::FpRounding::RN,
+                              .fmz_mode = IR::FmzMode::DontCare};
+    const IR::F32 rounded{ir.FPMul(ir.FPRoundEven(ir.FPMul(value, inverse, exact)), quantum, exact)};
+    const IR::F32 infinity{ir.BitCast<IR::F32>(IR::U32{
+        ir.BitwiseOr(ir.BitwiseAnd(ir.BitCast<IR::U32>(value), ir.Imm32(0x80000000u)), ir.Imm32(0x7f800000u))})};
+    return IR::F32{ir.Select(ir.FPGreaterThanEqual(ir.FPAbs(rounded), ir.Imm32(65536.0f)), infinity, rounded)};
+}
 
 /// Forms whose second source is operand B; the others (2, 3, 7) hold it in operand C
 bool SecondInB(uint32_t form) {
@@ -306,17 +325,283 @@ void Visitor::F2FP() {
     X(Dst(), ir.PackHalf2x16(pair));
 }
 
+namespace {
+
+/// A half denormal (below 2^-14) becomes a zero of the same sign, as the half .FTZ does
+IR::F32 FlushHalfDenormal(IR::IREmitter& ir, const IR::F32& value) {
+    const IR::U32 sign{ir.BitwiseAnd(ir.BitCast<IR::U32>(value), ir.Imm32(0x80000000u))};
+    return IR::F32{ir.Select(ir.FPLessThan(ir.FPAbs(value), ir.Imm32(0x1p-14f)), ir.BitCast<IR::F32>(sign), value)};
+}
+
+/// Rounds a result to half; with .FTZ a result whose exact value is below 2^-14 gives zero, even
+/// when it would round up to 2^-14 (RTX bench: 2^-14 * 0x3bff gives 0)
+IR::F32 RoundResultToHalf(IR::IREmitter& ir, const IR::F32& value, bool ftz) {
+    const IR::F32 rounded = RoundToHalf(ir, value);
+    if (!ftz) {
+        return rounded;
+    }
+    const IR::U32 sign{ir.BitwiseAnd(ir.BitCast<IR::U32>(value), ir.Imm32(0x80000000u))};
+    return IR::F32{ir.Select(ir.FPLessThan(ir.FPAbs(value), ir.Imm32(0x1p-14f)), ir.BitCast<IR::F32>(sign), rounded)};
+}
+
+IR::U32 PackHalves(IR::IREmitter& ir, const IR::F32& low, const IR::F32& high) {
+    return ir.PackHalf2x16(ir.CompositeConstruct(low, high));
+}
+
+constexpr IR::FpControl exact_control{.no_contraction = true, .rounding = IR::FpRounding::RN,
+                                      .fmz_mode = IR::FmzMode::None};
+
+} // Anonymous namespace
+
+Visitor::HalfPair Visitor::Halves(const Operand& operand, uint32_t swizzle) {
+    const IR::U32 word = Value(operand);
+    HalfPair pair;
+    if (swizzle == 1) {
+        pair = {ir.BitCast<IR::F32>(word), ir.BitCast<IR::F32>(word)};
+    } else {
+        const IR::Value unpacked = ir.UnpackHalf2x16(word);
+        const IR::F32 low{ir.CompositeExtract(unpacked, 0)};
+        const IR::F32 high{ir.CompositeExtract(unpacked, 1)};
+        pair = swizzle == 2 ? HalfPair{low, low} : swizzle == 3 ? HalfPair{high, high} : HalfPair{low, high};
+    }
+    for (IR::F32& value : pair) {
+        value = ir.FPAbsNeg(value, operand.abs, operand.neg);
+    }
+    return pair;
+}
+
+Visitor::HalfPair Visitor::HalfA() {
+    return Halves(OperandA(), Bits(74, 2));
+}
+
+Visitor::HalfPair Visitor::HalfAt32() {
+    const Operand operand = SecondInB(Form()) ? OperandB() : OperandC();
+    return Halves(operand, operand.kind == Operand::Kind::Imm ? 0 : Bits(60, 2));
+}
+
+Visitor::HalfPair Visitor::HalfAt64() {
+    Operand operand;
+    operand.kind = Operand::Kind::Reg;
+    operand.reg = VReg(64);
+    operand.abs = Bit(83);
+    operand.neg = Bit(84);
+    return Halves(operand, Bits(81, 2));
+}
+
+void Visitor::HalfAddMultiply(bool multiply) {
+    // HADD2 / HMUL2 Rd, Ra, Sb: a sum or product per half lane, rounded to half (ties to even).
+    // Bits: 76 HMUL2 .FMZ, 77 .SAT, 78-79 the result (0 a half pair, 1 .F32), 80 .FTZ. The float
+    // sum or product of two halves rounded to half is the half result: the product is exact in
+    // float, and for the sum float has 24 >= 2 * 11 + 2 significant bits, so rounding twice gives
+    // the same value.
+    Require(Bits(81, 11) == 0 && !Bit(76) && !Bit(79), "HADD2/HMUL2 mode");
+    const bool ftz = Bit(80);
+    if (Bit(78)) {
+        // HADD2.F32 Rd, -RZ, Rb.H0_H0: a half of B converted to float (-0 + x is x for every x)
+        Require(!multiply && VReg(24) == IR::Reg::RZ && Bit(72) && !Bit(73) && !Bit(77) && !ftz,
+                "HADD2 float result");
+        const uint32_t swizzle = Bits(60, 2);
+        Require(swizzle == 2 || swizzle == 3, "HADD2 float result swizzle");
+        F(Dst(), HalfAt32()[0]);
+        return;
+    }
+    const HalfPair a = HalfA();
+    const HalfPair b = HalfAt32();
+    HalfPair result;
+    for (size_t lane = 0; lane < 2; ++lane) {
+        IR::F32 x = ftz ? FlushHalfDenormal(ir, a[lane]) : a[lane];
+        IR::F32 y = ftz ? FlushHalfDenormal(ir, b[lane]) : b[lane];
+        IR::F32 value = RoundResultToHalf(ir, multiply ? ir.FPMul(x, y, exact_control) : ir.FPAdd(x, y, exact_control), ftz);
+        if (Bit(77)) {
+            value = ir.FPSaturate(value);
+        }
+        result[lane] = value;
+    }
+    X(Dst(), PackHalves(ir, result[0], result[1]));
+}
+
 void Visitor::HADD2() {
-    // HADD2.F32 Rd, -RZ, Rb.H0_H0: a half of B (selected by bits 60-61) converted to float
-    Require(Bit(78), "HADD2 packed result");
-    Require(Bits(24, 8) == 0xff, "HADD2 with a first operand");
-    Require(!Bit(77), "HADD2 saturation");
-    const IR::Value halves = ir.UnpackHalf2x16(B());
-    const uint32_t swizzle = Bits(60, 2);
-    Require(swizzle == 2 || swizzle == 3, "HADD2 swizzle");
-    IR::F32 value{ir.CompositeExtract(halves, swizzle == 2 ? 0 : 1)};
-    value = ir.FPAbsNeg(value, Bit(62), Bit(63));
-    F(Dst(), value);
+    HalfAddMultiply(false);
+}
+
+void Visitor::HMUL2() {
+    HalfAddMultiply(true);
+}
+
+void Visitor::HFMA2() {
+    // HFMA2 Rd, Ra, Sb, Sc: a * b + c per half lane with one rounding to half. B is at bits 32-63
+    // and C the register at 64, or the other way around in forms 2 and 3. Bits: 76 .FMZ, 77 .SAT,
+    // 78 a float result, 79 .RELU, 80 .FTZ, 86 the B swizzle H0_NH1. The product of two halves is
+    // exact in float; the sum is rounded to odd (an inexact float sum gets an odd last bit), which
+    // then rounds to half as the exact sum would, since float has 24 >= 11 + 2 bits.
+    Require((insn.words[2] & 0x0fe0d000u) == 0, "HFMA2 mode"); // 76, 78-79, 85-91
+    const bool ftz = Bit(80);
+    const bool b_at_32 = SecondInB(Form());
+    const HalfPair a = HalfA();
+    const HalfPair b = b_at_32 ? HalfAt32() : HalfAt64();
+    const HalfPair c = b_at_32 ? HalfAt64() : HalfAt32();
+    Require(Bits(74, 2) != 1 && Bits(b_at_32 ? 60 : 81, 2) != 1, "HFMA2 float factor");
+    const auto sub = [&](const IR::F32& lhs, const IR::F32& rhs) {
+        return IR::F32{ir.FPAdd(lhs, ir.FPNeg(rhs), exact_control)};
+    };
+    HalfPair result;
+    for (size_t lane = 0; lane < 2; ++lane) {
+        const IR::F32 x = ftz ? FlushHalfDenormal(ir, a[lane]) : a[lane];
+        const IR::F32 y = ftz ? FlushHalfDenormal(ir, b[lane]) : b[lane];
+        const IR::F32 z = ftz ? FlushHalfDenormal(ir, c[lane]) : c[lane];
+        const IR::F32 product = ir.FPMul(x, y, exact_control);
+        const IR::F32 sum = ir.FPAdd(product, z, exact_control);
+        // The rounding error of the sum (Knuth's two-sum), zero when it is exact or not finite
+        const IR::F32 z_part = sub(sum, product);
+        const IR::F32 error = ir.FPAdd(sub(product, sub(sum, z_part)), sub(z, z_part), exact_control);
+        const IR::U32 sum_bits = ir.BitCast<IR::U32>(sum);
+        const IR::U1 inexact = ir.LogicalAnd(ir.FPNotEqual(error, ir.Imm32(0.0f), {}, true),
+                                             ir.IEqual(ir.BitwiseAnd(sum_bits, ir.Imm32(1)), ir.Imm32(0)));
+        // Away from zero when the error has the sign of the sum, else toward zero
+        const IR::U1 away = ir.IEqual(ir.BitwiseAnd(ir.BitwiseXor(sum_bits, ir.BitCast<IR::U32>(error)),
+                                                    ir.Imm32(0x80000000u)),
+                                      ir.Imm32(0));
+        const IR::U32 odd_bits{ir.Select(away, ir.IAdd(sum_bits, ir.Imm32(1)), ir.ISub(sum_bits, ir.Imm32(1)))};
+        const IR::F32 odd_sum = ir.BitCast<IR::F32>(IR::U32{ir.Select(inexact, odd_bits, sum_bits)});
+        IR::F32 value = RoundResultToHalf(ir, odd_sum, ftz);
+        if (Bit(77)) {
+            value = ir.FPSaturate(value);
+        }
+        result[lane] = value;
+    }
+    X(Dst(), PackHalves(ir, result[0], result[1]));
+}
+
+void Visitor::HMNMX2() {
+    // HMNMX2 Rd, Ra, Sb, Pp: the minimum per half lane where the predicate (87-89, negated by 90)
+    // holds, else the maximum
+    Require(Bits(76, 11) == 0, "HMNMX2 mode");
+    const HalfPair a = HalfA();
+    const HalfPair b = HalfAt32();
+    const PredOperand min_pred = PredAt(87, 90);
+    HalfPair result;
+    for (size_t lane = 0; lane < 2; ++lane) {
+        if (min_pred.index == 7) {
+            result[lane] = min_pred.negated ? ir.FPMax(a[lane], b[lane]) : ir.FPMin(a[lane], b[lane]);
+        } else {
+            result[lane] = IR::F32{ir.Select(Pred(min_pred), ir.FPMin(a[lane], b[lane]), ir.FPMax(a[lane], b[lane]))};
+        }
+    }
+    X(Dst(), PackHalves(ir, result[0], result[1]));
+}
+
+void Visitor::HSETP2() {
+    // HSETP2 Pp, Pq, Ra, Sb, Pc: compares the low lanes into P and the high lanes into Q, each
+    // combined with the predicate C. Bits: 64-68 none, 69-70 the combining operation, 71 .H_AND,
+    // 76-79 the comparison, 80 .FTZ, 81-83 P, 84-86 Q, 87-90 C.
+    Require(Bits(64, 5) == 0 && Bits(69, 2) != 3 && !Bit(71), "HSETP2 mode");
+    const bool ftz = Bit(80);
+    const HalfPair a = HalfA();
+    const HalfPair b = HalfAt32();
+    const auto compare = static_cast<FPCompareOp>(Bits(76, 4));
+    const auto bop = static_cast<BooleanOp>(Bits(69, 2));
+    const IR::U1 pred = Pred(PredAt(87, 90));
+    const IR::FpControl control{.no_contraction = false, .rounding = IR::FpRounding::DontCare,
+                                .fmz_mode = IR::FmzMode::None};
+    for (size_t lane = 0; lane < 2; ++lane) {
+        const IR::F32 x = ftz ? FlushHalfDenormal(ir, a[lane]) : a[lane];
+        const IR::F32 y = ftz ? FlushHalfDenormal(ir, b[lane]) : b[lane];
+        const IR::U1 cmp = Maxwell::FloatingPointCompare(ir, x, y, compare, control);
+        SetPred(lane == 0 ? 81 : 84, Maxwell::PredicateCombine(ir, cmp, pred, bop));
+    }
+}
+
+void Visitor::HMMA() {
+    // HMMA.1688.F16 / HMMA.16816.F16 Rd, Ra, Rb, Rc: D = A * B + C for the whole warp, with A 16xK,
+    // B Kx8 and C, D 16x8 half matrices (PTX mma.sync m16n8k8 / m16n8k16 .f16). Bit 75 selects
+    // K = 16; bit 76, a float accumulator, is not done. Lane 4 g + t holds, as half pairs:
+    //   A: rows g (Ra, Ra+2) and g + 8 (Ra+1, Ra+3), columns 2 t, 2 t + 1 (and + 8 in Ra+2, Ra+3)
+    //   B: column g, rows 2 t, 2 t + 1 (Rb) and 2 t + 8, 2 t + 9 (Rb+1)
+    //   C, D: rows g (Rc) and g + 8 (Rc+1), columns 2 t, 2 t + 1
+    // On the tensor cores, K = 16 is two K = 8 steps whose result is rounded to half in between.
+    // A step adds its 8 exact products to the accumulator, aligned to the largest exponent and
+    // truncated below 24 bits (RTX bench, 12,288 outputs), then rounds to half. Here a step sums in
+    // float instead (the products of halves are exact in float), which differs in rare near ties.
+    Require(Ampere::Guard(insn).IsAlways(), "HMMA under a predicate");
+    Require(insn.words[1] >> 8 == 0 && (insn.words[2] & ~0x8ffu) == 0 && (insn.words[3] & 0x1ffu) == 0,
+            "HMMA mode");
+    const bool k16 = Bit(75);
+    const IR::Reg a = VReg(24);
+    const IR::Reg b = VReg(32);
+    const IR::Reg c = VReg(64);
+    Require(a != IR::Reg::RZ && b != IR::Reg::RZ, "HMMA zero register operand");
+    const IR::U32 lane = ir.LaneId();
+    const IR::U32 group_lane = ir.BitwiseAnd(lane, ir.Imm32(~3u)); // 4 g
+    const IR::U32 t = ir.BitwiseAnd(lane, ir.Imm32(3u));
+    const auto shuffle = [&](IR::Reg reg, const IR::U32& source) {
+        return ir.ShuffleIndex(X(reg), source, ir.Imm32(31), ir.Imm32(0));
+    };
+    const auto unpack = [&](const IR::U32& word) {
+        const IR::Value pair = ir.UnpackHalf2x16(word);
+        return std::array<IR::F32, 2>{IR::F32{ir.CompositeExtract(pair, 0)},
+                                      IR::F32{ir.CompositeExtract(pair, 1)}};
+    };
+    // The rows of A this lane needs (g and g + 8) come from lanes 4 g .. 4 g + 3, and its columns
+    // of B (2 t and 2 t + 1) from lanes 8 t .. 8 t + 7.
+    std::array<std::array<IR::F32, 16>, 2> a_rows;
+    std::array<std::array<IR::F32, 16>, 2> b_columns;
+    const uint32_t a_regs = k16 ? 4 : 2;
+    const uint32_t b_regs = k16 ? 2 : 1;
+    for (uint32_t j = 0; j < 4; ++j) {
+        const IR::U32 a_source = ir.IAdd(group_lane, ir.Imm32(j));
+        for (uint32_t q = 0; q < a_regs; ++q) {
+            const auto [low, high] = unpack(shuffle(Next(a, static_cast<int>(q)), a_source));
+            const uint32_t k = 2 * j + (q >= 2 ? 8 : 0);
+            a_rows[q & 1][k] = low;
+            a_rows[q & 1][k + 1] = high;
+        }
+        for (uint32_t column = 0; column < 2; ++column) {
+            const IR::U32 b_source = ir.IAdd(ir.ShiftLeftLogical(t, ir.Imm32(3)), ir.Imm32(4 * column + j));
+            for (uint32_t q = 0; q < b_regs; ++q) {
+                const auto [low, high] = unpack(shuffle(Next(b, static_cast<int>(q)), b_source));
+                b_columns[column][2 * j + 8 * q] = low;
+                b_columns[column][2 * j + 8 * q + 1] = high;
+            }
+        }
+    }
+    const IR::FpControl control{.no_contraction = false, .rounding = IR::FpRounding::RN,
+                                .fmz_mode = IR::FmzMode::DontCare};
+    std::array<IR::U32, 2> result;
+    for (uint32_t row = 0; row < 2; ++row) {
+        const IR::U32 c_word = c == IR::Reg::RZ ? ir.Imm32(0) : X(Next(c, static_cast<int>(row)));
+        std::array<IR::F32, 2> sums = unpack(c_word);
+        for (uint32_t step = 0; step < (k16 ? 2u : 1u); ++step) {
+            for (uint32_t column = 0; column < 2; ++column) {
+                if (step != 0) {
+                    sums[column] = RoundToHalf(ir, sums[column]); // rounded to half between the steps
+                }
+                for (uint32_t k = 8 * step; k < 8 * step + 8; ++k) {
+                    sums[column] = IR::F32{ir.FPFma(a_rows[row][k], b_columns[column][k], sums[column], control)};
+                }
+            }
+        }
+        result[row] = ir.PackHalf2x16(ir.CompositeConstruct(sums[0], sums[1]));
+    }
+    const IR::Reg d = Dst();
+    X(d, result[0]);
+    X(Next(d), result[1]);
+}
+
+void Visitor::MOVM() {
+    // MOVM.16.MT88 Rd, Ra: transposes an 8x8 matrix of 16-bit values held by the warp (PTX
+    // movmatrix.m8n8.trans.b16). Lane 4 r + q holds row r, columns 2 q (low half) and 2 q + 1, so
+    // its result is column r in rows 2 q and 2 q + 1: half r % 2 of lanes 8 q + r / 2 and + 4.
+    Require(Ampere::Guard(insn).IsAlways(), "MOVM under a predicate");
+    Require(insn.words[1] == 0 && insn.words[2] == 0, "MOVM mode");
+    const IR::U32 source = X(VReg(24));
+    const IR::U32 lane = ir.LaneId();
+    const IR::U32 low_lane = ir.IAdd(ir.ShiftLeftLogical(ir.BitwiseAnd(lane, ir.Imm32(3)), ir.Imm32(3)),
+                                     ir.ShiftRightLogical(lane, ir.Imm32(3)));
+    const IR::U32 high_lane = ir.IAdd(low_lane, ir.Imm32(4));
+    const IR::U32 shift = ir.BitwiseAnd(ir.ShiftLeftLogical(lane, ir.Imm32(2)), ir.Imm32(16)); // 16 (r % 2)
+    const IR::U32 low = ir.BitFieldExtract(ir.ShuffleIndex(source, low_lane, ir.Imm32(31), ir.Imm32(0)), shift, ir.Imm32(16));
+    const IR::U32 high = ir.BitFieldExtract(ir.ShuffleIndex(source, high_lane, ir.Imm32(31), ir.Imm32(0)), shift, ir.Imm32(16));
+    X(Dst(), ir.BitFieldInsert(low, high, ir.Imm32(16), ir.Imm32(16)));
 }
 
 void Visitor::FSWZADD() {

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 #include "yuzu_shader_recompiler/environment.h"
@@ -129,6 +130,19 @@ public:
     /// Constant buffer word at a byte offset of the bank (or the bank from a uniform register)
     [[nodiscard]] IR::U32 CbufValue(const Operand& operand, uint32_t extra_offset = 0);
 
+    // Packed half operands: a pair of floats, one per lane, after the swizzle (0 H1_H0, 1 F32,
+    // 2 H0_H0, 3 H1_H1) and the absolute and negate modifiers
+    using HalfPair = std::array<IR::F32, 2>;
+    [[nodiscard]] HalfPair Halves(const Operand& operand, uint32_t swizzle);
+    /// The half source at bit 24: swizzle 74-75, absolute 73, negate 72
+    [[nodiscard]] HalfPair HalfA();
+    /// The half source in bits 32-63 (register, immediate pair, constant buffer or uniform
+    /// register as the form gives): swizzle 60-61, absolute 62, negate 63
+    [[nodiscard]] HalfPair HalfAt32();
+    /// The half register at bit 64: swizzle 81-82, absolute 83, negate 84
+    [[nodiscard]] HalfPair HalfAt64();
+    void HalfAddMultiply(bool multiply);
+
     // Float controls
     [[nodiscard]] IR::FpRounding Rounding(uint32_t bit) const;
     [[nodiscard]] IR::FpControl FpControl(uint32_t rounding_bit, bool ftz) const {
@@ -159,6 +173,12 @@ public:
     void F2IP();
     void FSWZADD();
     void HADD2();
+    void HMUL2();
+    void HFMA2();
+    void HMNMX2();
+    void HSETP2();
+    void HMMA();
+    void MOVM();
     void IADD3();
     void IMAD();
     void IMAD_WIDE();
@@ -192,6 +212,7 @@ public:
     void LDL();
     void STL();
     void LDS();
+    void LDSM();
     void STS();
     void ATOMG();
     void RED();

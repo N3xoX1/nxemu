@@ -6,7 +6,8 @@ Each op reads %i0..%i3 and writes %o0..%o3. Their types are one letter per value
   f float32   u 32-bit integer   s small shift-like integer   h two packed float16
   d float64   q 64-bit integer   n float32 of moderate size   c float32 near integer range
 Scratch registers: %t0..%t19 (b32), %d0..%d19 (b64), %h0..%h9 (b16), %p0..%p9 (pred).
-%k0..%k3 are constants passed as kernel parameters, %row is the row number, %lane the thread in its warp.
+  H four packed float16 (64 bits), mostly of moderate size, for matrix products
+%k0..%k3 are constants passed as kernel parameters, %row is the row number, %lane the thread in its group.
 """
 
 OPS = []
@@ -353,6 +354,36 @@ def warp():
        g)
 
 
+def matrix():
+    """Warp-wide matrix instructions. Each of the 32 threads of a warp holds its fragment of the matrices."""
+    g = 'matrix'
+    unpack = 'mov.b64 {%t0,%t1},%i0; mov.b64 {%t2,%t3},%i1; mov.b64 {%t4,%t5},%i2; mov.b64 {%t6,%t7},%i3;'
+    op('mma.m16n8k16.f16', 'HHHH', 'H', unpack +
+       'mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%t8,%t9},{%t0,%t1,%t2,%t3},{%t4,%t5},{%t6,%t7};'
+       'mov.b64 %o0,{%t8,%t9};', g)
+    op('mma.m16n8k16.f16.zero', 'HHH', 'H', unpack.replace('mov.b64 {%t6,%t7},%i3;', 'mov.b32 %t6,0; mov.b32 %t7,0;') +
+       'mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%t8,%t9},{%t0,%t1,%t2,%t3},{%t4,%t5},{%t6,%t7};'
+       'mov.b64 %o0,{%t8,%t9};', g)
+    op('mma.m16n8k8.f16', 'HHH', 'H', unpack.replace(' mov.b64 {%t6,%t7},%i3;', '') +
+       'mma.sync.aligned.m16n8k8.row.col.f16.f16.f16.f16 {%t8,%t9},{%t0,%t1},{%t4},{%t2,%t3};'
+       'mov.b64 %o0,{%t8,%t9};', g)
+    op('mma.m16n8k16.f32', 'HHHH', 'uuuu', unpack +
+       'mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%o0,%o1,%o2,%o3},{%t0,%t1,%t2,%t3},{%t4,%t5},'
+       '{%t6,%t7,%t3,%t1};', g)
+    op('movmatrix.trans', 'u', 'u', 'movmatrix.sync.aligned.m8n8.trans.b16 %o0,%i0;', g)
+    # ldmatrix: each thread stores a 16-byte row of eight b16 values in shared memory, then reads the matrices
+    # whose row addresses other threads give (a permutation within the warp).
+    shared = dict(shared='.shared .align 16 .b8 room[2048];')
+    store = ('mov.u32 %t9,room; shl.b32 %t0,%lane,4; add.u32 %t0,%t0,%t9; st.shared.v2.b64 [%t0],{%i0,%i1}; bar.sync 0;'
+             'and.b32 %t1,%lane,96; mad.lo.u32 %t2,%lane,13,7; and.b32 %t2,%t2,31; or.b32 %t1,%t1,%t2;'
+             'shl.b32 %t1,%t1,4; add.u32 %t1,%t1,%t9;')
+    for count, outputs in ((1, 'u'), (2, 'uu'), (4, 'uuuu')):
+        registers = ','.join(f'%o{i}' for i in range(count))
+        for trans in ('', '.trans'):
+            op(f'ldmatrix.x{count}{trans}', 'qq', outputs,
+               store + f'ldmatrix.sync.aligned.m8n8.x{count}{trans}.shared.b16 {{{registers}}},[%t1];', g, **shared)
+
+
 integer()
 logic()
 compares()
@@ -363,4 +394,5 @@ float16()
 memory()
 control()
 warp()
+matrix()
 assert len({entry['name'] for entry in OPS}) == len(OPS)

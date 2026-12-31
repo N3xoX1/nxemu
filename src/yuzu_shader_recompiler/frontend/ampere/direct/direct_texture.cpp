@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 nxemu Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <array>
 #include <bit>
 #include <optional>
 #include <vector>
@@ -365,12 +366,128 @@ void Visitor::TXD() {
     Unsupported("TXD");
 }
 
+// Surface instructions (SULD.P 0xb97, SUST.P 0xb9b), with the descriptor in a constant buffer
+// word as for textures (offset / 4 at 40-53, bank at 54-58):
+//   24-31 the coordinates, 16-23 SULD's first destination, 32-39 SUST's first data register,
+//   59-60 none, 61-63 dimension (0 1D, 1 BUFFER, 2 ARRAY_1D, 3 2D, 4 ARRAY_2D, 5 3D), 72-75
+//   component mask, 77-80 memory order (0 constant, 4 weak, 5/7/10 strong CTA/GPU/system), 81-83
+//   SULD's fault predicate (PT), 84 .IGN (out of bounds accesses are ignored)
+
+namespace {
+
+struct SurfaceDimension {
+    Shader::TextureType type;
+    uint32_t coordinates; // without the array index, which comes after them
+    bool array;
+};
+
+std::optional<SurfaceDimension> SurfaceDimensionOf(uint32_t value) {
+    switch (value) {
+    case 0:
+        return SurfaceDimension{Shader::TextureType::Color1D, 1, false};
+    case 1:
+        return SurfaceDimension{Shader::TextureType::Buffer, 1, false};
+    case 2:
+        return SurfaceDimension{Shader::TextureType::ColorArray1D, 1, true};
+    case 3:
+        return SurfaceDimension{Shader::TextureType::Color2D, 2, false};
+    case 4:
+        return SurfaceDimension{Shader::TextureType::ColorArray2D, 2, true};
+    case 5:
+        return SurfaceDimension{Shader::TextureType::Color3D, 3, false};
+    default:
+        return std::nullopt;
+    }
+}
+
+/// The integer coordinates, the array layer (its low 16 bits) last
+IR::Value SurfaceCoordinates(Visitor& v, const SurfaceDimension& dim) {
+    const IR::Reg reg = v.VReg(24);
+    std::vector<IR::Value> parts;
+    for (uint32_t i = 0; i < dim.coordinates; ++i) {
+        parts.push_back(v.X(Visitor::Next(reg, static_cast<int>(i))));
+    }
+    if (dim.array) {
+        const IR::U32 layer = v.X(Visitor::Next(reg, static_cast<int>(dim.coordinates)));
+        parts.push_back(v.ir.BitFieldExtract(layer, v.ir.Imm32(0), v.ir.Imm32(16)));
+    }
+    switch (parts.size()) {
+    case 1:
+        return parts[0];
+    case 2:
+        return v.ir.CompositeConstruct(parts[0], parts[1]);
+    default:
+        return v.ir.CompositeConstruct(parts[0], parts[1], parts[2]);
+    }
+}
+
+/// Whether the memory order (77-80) is strong, which fences the access on both sides
+bool StrongSurfaceOrder(Visitor& v) {
+    const uint32_t order = v.Bits(77, 4);
+    v.Require(order == 0 || order == 4 || order == 5 || order == 7 || order == 10, "surface memory order");
+    return order == 5 || order == 7 || order == 10;
+}
+
+} // Anonymous namespace
+
 void Visitor::SULD() {
-    Unsupported("SULD");
+    // SULD.P.<dimension>.IGN Rd, [Ra], bank, offset: a formatted load of the components in the
+    // mask, to consecutive registers
+    Require(Opcode() == 0xb97, "SULD form");
+    Require((insn.words[2] & ~0x1ef00u) == 0x001e0000 && Bits(59, 2) == 0, "SULD mode");
+    const auto dim = SurfaceDimensionOf(Bits(61, 3));
+    Require(dim.has_value(), "SULD dimension");
+    const uint32_t mask = Bits(72, 4);
+    Require(mask != 0, "SULD mask");
+    const bool strong = StrongSurfaceOrder(*this);
+    IR::Reg dest = Dst();
+    Require(dest != IR::Reg::RZ, "SULD to RZ");
+    IR::TextureInstInfo info{};
+    info.type.Assign(dim->type);
+    info.image_format.Assign(ImageFormat::Typeless);
+    const IR::Value coords = SurfaceCoordinates(*this, *dim);
+    if (strong) {
+        ir.DeviceMemoryBarrier();
+    }
+    const IR::Value result = ir.ImageRead(*FixedHandle(*this), coords, info);
+    if (strong) {
+        ir.DeviceMemoryBarrier();
+    }
+    for (uint32_t component = 0; component < 4; ++component) {
+        if (((mask >> component) & 1) != 0) {
+            X(dest, IR::U32{ir.CompositeExtract(result, component)});
+            dest = Next(dest);
+        }
+    }
 }
 
 void Visitor::SUST() {
-    Unsupported("SUST");
+    // SUST.P.<dimension>.IGN [Ra], Rb, bank, offset: a formatted store of the components in the
+    // mask (R, RG or RGBA) from consecutive registers. The components the mask leaves out are
+    // given as zero, which a format without them drops (what the card writes there is not checked).
+    const uint32_t mode = insn.words[2] & ~0x1ef00u;
+    Require(mode == 0x00100000 && Bits(59, 2) == 0, "SUST mode");
+    const auto dim = SurfaceDimensionOf(Bits(61, 3));
+    Require(dim.has_value(), "SUST dimension");
+    const uint32_t mask = Bits(72, 4);
+    Require(mask == 1 || mask == 3 || mask == 15, "SUST mask");
+    const bool strong = StrongSurfaceOrder(*this);
+    const IR::Reg data = VReg(32);
+    std::array<IR::U32, 4> colors{ir.Imm32(0), ir.Imm32(0), ir.Imm32(0), ir.Imm32(0)};
+    for (int i = 0; i < std::popcount(mask); ++i) {
+        colors[static_cast<size_t>(i)] = data == IR::Reg::RZ ? ir.Imm32(0) : X(Next(data, i));
+    }
+    IR::TextureInstInfo info{};
+    info.type.Assign(dim->type);
+    info.image_format.Assign(ImageFormat::Typeless);
+    const IR::Value coords = SurfaceCoordinates(*this, *dim);
+    if (strong) {
+        ir.DeviceMemoryBarrier();
+    }
+    ir.ImageWrite(*FixedHandle(*this), coords, ir.CompositeConstruct(colors[0], colors[1], colors[2], colors[3]), info);
+    if (strong) {
+        ir.DeviceMemoryBarrier();
+    }
 }
 
 } // namespace Shader::Ampere

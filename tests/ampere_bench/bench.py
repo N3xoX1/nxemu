@@ -34,7 +34,7 @@ PARAMS = 0x160  # where sm_86 kernels find their parameters in c0
 STACK = 0x28  # where they find the top of their stack
 LOCAL_SIZE = 0x400
 CONSTANTS = (0x0badf00d, 0x00010003, 0x3fa00000, 0xc0490fdb)
-WIDE = 'dq'
+WIDE = 'dqH'
 UNWRITTEN = 0xCD
 
 
@@ -91,6 +91,17 @@ def moderate(rng):
     return rng.choice((-1, 1)) * math.ldexp(rng.random() + 0.5, rng.randint(-12, 12))
 
 
+def matrix_half(rng):
+    """A float16 for matrix products: mostly of moderate size, so sums of 16 products stay finite, with some
+    denormals, zeros and specials."""
+    pick = rng.random()
+    if pick < 0.02:
+        return rng.choice(FLOAT16)
+    if pick < 0.07:
+        return rng.getrandbits(1) << 15 | rng.getrandbits(10)  # zero or denormal
+    return rng.getrandbits(1) << 15 | rng.randint(9, 19) << 10 | rng.getrandbits(10)
+
+
 def sample(kind, rng):
     if kind == 'f':
         pick = rng.random()
@@ -112,6 +123,8 @@ def sample(kind, rng):
         return bits(float(round(value * 2) / 2) if pick < 0.7 else value, 'd')
     if kind == 'h':
         return sum((rng.choice(FLOAT16) if rng.random() < 0.4 else rng.getrandbits(16)) << shift for shift in (0, 16))
+    if kind == 'H':
+        return sum(matrix_half(rng) << shift for shift in (0, 16, 32, 48))
     if kind == 's':
         pick = rng.random()
         return rng.randint(0, 33) if pick < 0.7 else rng.randint(30, 70) if pick < 0.9 else rng.choice(INTEGER)
@@ -326,6 +339,8 @@ def compare(entry, directory):
             parts.append((slot * 8 + 2, '<H', 'u'))
         elif kind == 'h':
             parts += [(slot * 8, '<H', 'half'), (slot * 8 + 2, '<H', 'half')]
+        elif kind == 'H':
+            parts += [(slot * 8 + 2 * i, '<H', 'half') for i in range(4)]
         else:
             parts.append((slot * 8, '<Q' if kind in WIDE or kind == 'm' else '<I', kind))
     wrong, nan_only, examples = 0, 0, []
