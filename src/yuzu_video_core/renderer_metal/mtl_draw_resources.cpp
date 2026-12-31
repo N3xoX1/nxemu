@@ -21,7 +21,7 @@
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/renderer_metal/mtl_draw_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_rasterizer.h"
@@ -32,8 +32,6 @@
 #include "yuzu_video_core/textures/texture.h"
 
 namespace Metal {
-
-using Tegra::Engines::Maxwell3D;
 
 namespace {
 
@@ -188,7 +186,6 @@ void RasterizerMetal::ConfigureGraphicsResources(
     GraphicsPipeline& pipeline, bool is_indexed,
     std::array<StageResources, NUM_PIPELINE_STAGES>& out, bool descriptors_synced,
     VtgStageBindings* vtg_bindings, GraphicsPipeline** out_pipeline) {
-    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 
     const bool via_header_index = ir_draw->resource_tables->linked_samplers != 0;
 
@@ -226,13 +223,13 @@ void RasterizerMetal::ConfigureGraphicsResources(
     VideoCommon::Bindings::Changes published_changes{};
     bool reused_published_textures = false;
     if (can_use_published) {
-        published_now = VideoCommon::Bindings::CurrentStamp(*maxwell3d, *gpu_memory, m_buffer_cache,
+        published_now = VideoCommon::Bindings::CurrentStamp(*graphics, *gpu_memory, m_buffer_cache,
                                                             m_texture_cache, current_tick,
                                                             via_header_index);
         if (const GraphicsPipeline::PublishedHandles* const pub = pipeline.GetPublishedHandles();
             pub != nullptr && pub->valid) {
             published_changes = VideoCommon::Bindings::CompareWithBuffers(
-                pub->stamp, pub->uniforms, published_now, *maxwell3d, pipeline.WatchedSlots(),
+                pub->stamp, pub->uniforms, published_now, *graphics, pipeline.WatchedSlots(),
                 ~uint64_t{0}, m_buffer_cache);
             reused_published_textures =
                 !published_changes.replace_all && !published_changes.textures;
@@ -249,7 +246,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
         }
     });
     if (uses_pointer_windows) {
-        m_pointer_window_builder.Build(*gpu_memory, *maxwell3d, pointer_tables,
+        m_pointer_window_builder.Build(*gpu_memory, *graphics, pointer_tables,
                                        m_buffer_cache_runtime.GetStorageBufferAlignment(),
                                        m_pointer_windows);
     }
@@ -315,9 +312,9 @@ void RasterizerMetal::ConfigureGraphicsResources(
             VideoCommon::Bindings::BindStageStorageBuffers(
                 m_buffer_cache, stage, info.storage_buffers_descriptors, m_pointer_windows);
 
-            const std::array<Tegra::Engines::ConstBufferInfo,
-                             Tegra::Engines::Maxwell3D::Regs::MaxConstBuffers>& cbufs =
-                maxwell3d->state.shader_stages[stage].const_buffers;
+            const std::array<VideoCommon::IR::ConstantBuffer,
+                             VideoCommon::IR::MaxConstantBuffers>& cbufs =
+                graphics->constant_buffers[stage];
             VideoCommon::DescriptorCbufReader<18> cbuf_reader;
             using Bound = decltype(cbuf_reader.Bind(*gpu_memory, 0, 0, 0, 0));
             const auto bind = [&](uint32_t bank, uint32_t count) {
@@ -555,7 +552,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
     // guest using a different one needs the buffer rewritten.
     m_buffer_cache_runtime.SetPrimitiveRestart(ir_draw->raster->primitive_restart != 0,
                                                ir_draw->raster->restart_index,
-                                               GuestTopology(ir_draw->command.args.topology));
+                                               ir_draw->command.args.topology);
     if (reused_published_textures && owns_buffer_state) {
         // The indirect arguments are resolved only while DrawIndirect has set them
         m_buffer_cache.UpdateGeometryBuffers(is_indexed, /*is_indirect=*/true);
@@ -597,7 +594,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
         pub.stamp.view_content = post_view_content;
         pub.stamp.buffer_binding = m_buffer_cache.BindingSignal();
         pub.stamp.buffer_content = m_buffer_cache.ContentSignal();
-        VideoCommon::Bindings::TakeWatchedUniforms(pub.uniforms, pipeline.WatchedSlots(), *maxwell3d,
+        VideoCommon::Bindings::TakeWatchedUniforms(pub.uniforms, pipeline.WatchedSlots(), *graphics,
                                                    pub.stamp.mapping, m_buffer_cache);
         if (pub.stamp.buffer_content != published_now.buffer_content &&
             VideoCommon::Bindings::ExpireWrittenEphemeralUniforms(

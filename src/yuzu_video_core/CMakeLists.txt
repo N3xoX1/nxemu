@@ -109,7 +109,9 @@ add_library(video_core STATIC
     shader_profile_codec.h
     renderer_vulkan/guest_pipeline_recipe_probe.h
     guest_pipeline_recorder.h
+    guest_pipeline_registers.cpp
     guest_pipeline_state.cpp
+    guest_pipeline_registers.h
     guest_pipeline_state.h
     numeric_type_variants.h
     android/performance_hint.cpp
@@ -130,6 +132,12 @@ add_library(video_core STATIC
     ir/compute_command.h
     ir/control_command.h
     ir/ir_types.h
+    ir/block_sender.h
+    ir/graphics_state.cpp
+    ir/graphics_state.h
+    ir/ir_stats.h
+    ir/maxwell_checks.cpp
+    ir/maxwell_checks.h
     ir/maxwell_frontend.cpp
     ir/maxwell_frontend.h
     ir/maxwell_lowering.cpp
@@ -141,6 +149,7 @@ add_library(video_core STATIC
     lifetime/resource_lifetime.h
     bindings/draw_bindings.h
     buffer_cache/buffer_cache_base.h
+    buffer_cache/copy_ranges.h
     buffer_cache/buffer_cache.cpp
     buffer_cache/buffer_cache.h
     buffer_cache/index_expansion.h
@@ -152,8 +161,10 @@ add_library(video_core STATIC
     buffer_cache/usage_tracker.h
     buffer_cache/view_index.h
     buffer_cache/word_manager.h
+    buffer_writes.h
     cache_types.h
     flush_region_cache_filter.h
+    frame_hold.h
     capture.h
     cbuf_size_dependencies.h
     cdma_pusher.cpp
@@ -175,6 +186,7 @@ add_library(video_core STATIC
     control/scheduler.h
     dirty_flags.cpp
     dirty_flags.h
+    display_pace.h
     dma_pusher.cpp
     dma_pusher.h
     engines/sw_blitter/blitter.cpp
@@ -182,12 +194,12 @@ add_library(video_core STATIC
     engines/sw_blitter/converter.cpp
     engines/sw_blitter/converter.h
     engines/algorithm.h
-    engines/const_buffer_info.h
     engines/draw_manager.cpp
     engines/draw_manager.h
     engines/engine_interface.h
     engines/engine_upload.cpp
     engines/engine_upload.h
+    engines/execution_mask.h
     engines/fast_copy.h
     engines/fermi_2d.cpp
     engines/fermi_2d.h
@@ -201,6 +213,7 @@ add_library(video_core STATIC
     engines/maxwell_dma.h
     engines/puller.cpp
     engines/puller.h
+    engines/register_changes.h
     engines/word_stream.h
     framebuffer_config.cpp
     framebuffer_config.h
@@ -246,17 +259,20 @@ add_library(video_core STATIC
     macro/macro_hle.h
     macro/macro_interpreter.cpp
     macro/macro_interpreter.h
+    macro/macro_jit_state.h
     coalesced_memory_copy.h
     differential_memory_copy.h
     fence_manager.h
     fence_profile.h
+    frame_journal.h
+    frame_log.cpp
+    frame_log.h
     gpu.cpp
     gpu.h
     gpu_ticks.h
     gpu_thread.cpp
     gpu_thread.h
     guest_memory.h
-    incomplete_frame_hold.h
     invalidation_accumulator.h
     lock_order.cpp
     lock_order.h
@@ -324,17 +340,21 @@ add_library(video_core STATIC
     renderer_vulkan/present/window_adapt_pass.h
     renderer_vulkan/blit_image.cpp
     renderer_vulkan/blit_image.h
+    renderer_vulkan/compute_pipeline_table.h
     descriptor_lookup.h
     renderer_vulkan/descriptor_limits.h
     renderer_vulkan/descriptor_copy_cache.h
     renderer_vulkan/descriptor_payload.h
     renderer_vulkan/draw_params.h
+    renderer_vulkan/graphics_pipeline_key.h
     renderer_vulkan/ir_to_vk.h
+    renderer_vulkan/ir_to_vk.cpp
     renderer_vulkan/maxwell_to_vk.cpp
     renderer_vulkan/maxwell_to_vk.h
     renderer_vulkan/pipeline_helper.h
     renderer_vulkan/pipeline_statistics.cpp
     renderer_vulkan/pipeline_statistics.h
+    renderer_vulkan/pipeline_transitions.h
     renderer_vulkan/renderer_vulkan.h
     renderer_vulkan/renderer_vulkan.cpp
     renderer_vulkan/vk_blit_screen.cpp
@@ -369,6 +389,8 @@ add_library(video_core STATIC
     renderer_vulkan/vk_pipeline_cache.h
     renderer_vulkan/vk_present_manager.cpp
     renderer_vulkan/vk_present_manager.h
+    renderer_vulkan/vk_present_timer.cpp
+    renderer_vulkan/vk_present_timer.h
     renderer_vulkan/vk_query_cache.cpp
     renderer_vulkan/vk_query_cache.h
     renderer_vulkan/vk_query_copy.h
@@ -402,6 +424,8 @@ add_library(video_core STATIC
     renderer_vulkan/vk_update_descriptor.h
     shader_cache.cpp
     shader_cache.h
+    shader_cache_index.h
+    shader_code_scan.h
     shader_memory_writes.h
     shader_environment.cpp
     shader_environment.h
@@ -419,6 +443,7 @@ add_library(video_core STATIC
     smaa_search_tex.h
     surface.cpp
     surface.h
+    texel_view_key.h
     texture_cache/accelerated_swizzle.cpp
     texture_cache/accelerated_swizzle.h
     texture_cache/decode_bc.cpp
@@ -435,7 +460,9 @@ add_library(video_core STATIC
     texture_cache/cpu_read_textures.h
     texture_cache/image_base.cpp
     texture_cache/image_base.h
+    texture_cache/sampler_info.cpp
     texture_cache/image_info.cpp
+    texture_cache/sampler_info.h
     texture_cache/image_info.h
     texture_cache/mip_levels.h
     texture_cache/image_view_base.cpp
@@ -459,6 +486,7 @@ add_library(video_core STATIC
     textures/bcn.h
     textures/decoders.cpp
     textures/decoders.h
+    textures/swizzle_x64.h
     textures/unswizzle_workers.h
     textures/texture.cpp
     textures/texture.h
@@ -469,7 +497,7 @@ add_library(video_core STATIC
     upload_order_tracker.h
     video_core.cpp
     video_core.h
-    written_buffers.h
+    view_cache.h
     watermark.cpp
     watermark.h
     vtg_draw.h
@@ -732,6 +760,7 @@ if (APPLE)
         renderer_metal/mtl_scheduler.cpp
         renderer_metal/mtl_scheduler.h
         renderer_metal/mtl_shader_bindings.h
+        renderer_metal/mtl_shader_source.h
         renderer_metal/mtl_shader_util.cpp
         renderer_metal/mtl_shader_util.h
         renderer_metal/mtl_staging_buffer_pool.cpp
@@ -743,6 +772,7 @@ if (APPLE)
         renderer_metal/mtl_transform_feedback.h
         renderer_metal/renderer_metal.cpp
         renderer_metal/renderer_metal.h
+        renderer_metal/texel_view_cache.h
     )
     target_compile_definitions(video_core PUBLIC HAS_METAL)
     target_link_libraries(video_core PUBLIC Apple::MetalCpp)
@@ -774,8 +804,9 @@ else()
         -Wno-implicit-int-conversion
     )
 
-    # xbyak
+    # xbyak / oaknut
     set_source_files_properties(macro/macro_jit_x64.cpp PROPERTIES COMPILE_OPTIONS "-Wno-conversion;-Wno-shadow")
+    set_source_files_properties(macro/macro_jit_arm64.cpp PROPERTIES COMPILE_OPTIONS "-Wno-conversion;-Wno-shadow")
 
     # VMA
     set_source_files_properties(vulkan_common/vma.cpp PROPERTIES COMPILE_OPTIONS "-Wno-conversion;-Wno-unused-variable;-Wno-unused-parameter;-Wno-missing-field-initializers")
@@ -789,6 +820,18 @@ if (ARCHITECTURE_x86_64)
         macro/xbyak_util.h
     )
     target_link_libraries(video_core PUBLIC xbyak::xbyak)
+elseif (ARCHITECTURE_arm64)
+    target_sources(video_core PRIVATE
+        macro/macro_jit_arm64.cpp
+        macro/macro_jit_arm64.h
+    )
+    if (TARGET merry::oaknut)
+        target_link_libraries(video_core PRIVATE merry::oaknut)
+    elseif (TARGET oaknut)
+        target_link_libraries(video_core PRIVATE oaknut)
+    else()
+        target_include_directories(video_core PRIVATE ${CMAKE_SOURCE_DIR}/external/oaknut/include)
+    endif()
 endif()
 
 if (YUZU_USE_PRECOMPILED_HEADERS)

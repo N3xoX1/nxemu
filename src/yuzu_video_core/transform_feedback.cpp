@@ -80,24 +80,13 @@ std::pair<std::array<Shader::TransformFeedbackVarying, 256>, uint32_t> MakeTrans
     std::array<Shader::TransformFeedbackVarying, 256> xfb{};
     uint32_t count{0};
     for (size_t buffer = 0; buffer < state.layouts.size(); ++buffer) {
-        const std::array<Tegra::Engines::Maxwell3D::Regs::StreamOutLayout, 32>& locations = state.varyings[buffer];
+        const TransformFeedbackState::Varyings& locations = state.varyings[buffer];
         const TransformFeedbackState::Layout& layout = state.layouts[buffer];
         const uint32_t varying_count = layout.varying_count;
         uint32_t highest = 0;
         for (uint32_t offset = 0; offset < varying_count; ++offset) {
             const auto get_attribute = [&locations](uint32_t index) -> uint32_t {
-                switch (index % 4) {
-                case 0:
-                    return locations[index / 4].attribute0.Value();
-                case 1:
-                    return locations[index / 4].attribute1.Value();
-                case 2:
-                    return locations[index / 4].attribute2.Value();
-                case 3:
-                    return locations[index / 4].attribute3.Value();
-                }
-                UNREACHABLE();
-                return 0;
+                return locations[index];
             };
 
             UNIMPLEMENTED_IF_MSG(layout.stream != 0, "Stream is not zero: {}", layout.stream);

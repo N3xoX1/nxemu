@@ -64,6 +64,17 @@ void QueueTests() {
     Check(observed == 123, "dependent read overtook queued memory write");
     Check(execution_thread == manager.thread.get_id(), "renderer work ran on decode thread");
 
+    // Decode hands small blocks over while the GPU thread has one block left at most
+    queue.WaitIdle();
+    Check(queue.IsRunningOut(), "decode kept its work while the GPU thread slept");
+    std::atomic<bool> hold{true};
+    queue.Push([&] { hold.wait(true); }, BackQueue::Writes::Nothing);
+    Check(queue.IsRunningOut(), "decode kept its work while the GPU thread ran its last block");
+    queue.Push([] {}, BackQueue::Writes::Nothing);
+    Check(!queue.IsRunningOut(), "decode cut its blocks while the GPU thread had work");
+    hold.store(false);
+    hold.notify_one();
+
     std::atomic<bool> release{};
     queue.Push([&] { release.wait(false); }, BackQueue::Writes::Nothing);
     queue.AddWrites({{0x1000, 0x1100}});

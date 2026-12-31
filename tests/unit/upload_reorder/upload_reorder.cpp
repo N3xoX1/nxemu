@@ -95,6 +95,7 @@ struct BufferCacheRuntime {
     Scheduler& scheduler;
     std::uint64_t usage_tick_floor{};
     void NotifyRecorded(std::uint64_t start_tick) noexcept;
+    std::uint64_t DirectDownloadTick(const Buffer& buffer) const noexcept;
     bool CanReorderUpload(const Buffer& buffer, std::span<const VideoCommon::BufferCopy> copies);
 };
 
@@ -316,7 +317,10 @@ void Test(const char* kind, F&& copy) {
               "an upload to the copied bytes must not pass the copy");
         Check(f.CanReorder(ADDRESS + 0x10000, 256), kind, out_of_memory,
               "an upload to other bytes can still go first");
+        const std::uint64_t copied_tick = f.scheduler.tick;
         f.scheduler.Finish();
+        Check(f.runtime.DirectDownloadTick(f.buffer) == copied_tick, kind, out_of_memory,
+              "reading the buffer waits for the copy, and for nothing recorded after it");
         Check(f.CanReorder(ADDRESS, 256), kind, out_of_memory,
               "an upload can go first once the GPU has finished the copy");
     }
@@ -324,6 +328,20 @@ void Test(const char* kind, F&& copy) {
 } // namespace
 
 int main() {
+    {
+        // A draw marks its buffers, then runs out of memory twice before it is recorded
+        Fixture f;
+        Check(f.runtime.DirectDownloadTick(f.buffer) == 0, "draw", false,
+              "a buffer that was never used has no tick to wait for");
+        const std::uint64_t start_tick = f.scheduler.CurrentTick();
+        f.buffer.MarkUsage(ADDRESS, 256);
+        f.scheduler.Finish();
+        f.scheduler.Finish();
+        f.scheduler.Record([](vk::CommandBuffer) {});
+        f.runtime.NotifyRecorded(start_tick);
+        Check(f.runtime.DirectDownloadTick(f.buffer) == f.scheduler.recorded, "draw", true,
+              "reading the buffer waits for the draw, not for its mark");
+    }
     const VideoCommon::IR::ImageCopy image_copy{16};
     const VideoCommon::IR::BufferOperand buffer_operand{ADDRESS, 64, 4};
     const VideoCommon::IR::ImageOperand image_operand{4, {{0}}};

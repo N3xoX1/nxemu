@@ -11,7 +11,7 @@
 #include "yuzu_video_core/buffer_cache/memory_tracker_base.h"
 #include "yuzu_video_core/buffer_cache/usage_tracker.h"
 #include "yuzu_video_core/buffer_cache/view_index.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
 #include "yuzu_video_core/renderer_vulkan/vk_master_semaphore.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
@@ -73,6 +73,11 @@ public:
         return last_usage_tick;
     }
 
+    /// The buffer's memory when the host can read it, null otherwise
+    [[nodiscard]] const uint8_t* Mapped() const noexcept {
+        return buffer.IsHostVisible() && buffer.IsHostCoherent() ? buffer.Mapped().data() : nullptr;
+    }
+
     void ResetUsageTracking() noexcept {
         tracker.Reset();
     }
@@ -121,10 +126,18 @@ class QuadIndexBuffer;
 class BufferCacheRuntime : public VideoCommon::HostRuntimeCore<HostRuntimeTraits> {
     friend Buffer;
 
-    using PrimitiveTopology = Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology;
-    using IndexFormat = Tegra::Engines::Maxwell3D::Regs::IndexFormat;
+    using PrimitiveTopology = VideoCommon::IR::Topology;
+    using IndexFormat = VideoCommon::IR::IndexFormat;
 
 public:
+    /// Whether the host can read this much of the buffer without a copy, once its last use is over
+    [[nodiscard]] bool CanDirectDownload(const Buffer& buffer, uint64_t size) const noexcept;
+
+    /// The tick to wait for before the host reads the buffer, 0 when it is not known
+    [[nodiscard]] uint64_t DirectDownloadTick(const Buffer& buffer) const noexcept;
+
+    void WaitForTick(uint64_t tick);
+
     explicit BufferCacheRuntime(const Device& device_, MemoryAllocator& memory_manager_,
                                 Scheduler& scheduler_, StagingBufferPool& staging_pool_,
                                 GuestDescriptorQueue& guest_descriptor_queue,
@@ -274,7 +287,7 @@ public:
     void BindVertexBuffers(VideoCommon::HostBindings<Buffer>& bindings);
 
     void NotifyVertexBufferStride(uint32_t index, uint32_t stride,
-                                  Tegra::Engines::Maxwell3D::DirtyState::Flags& dirty) noexcept;
+                                  VideoCommon::IR::DirtyState::Flags& dirty) noexcept;
 
     [[nodiscard]] bool NeedsVertexInputStrideTracking() const noexcept {
         return track_vertex_input_strides;

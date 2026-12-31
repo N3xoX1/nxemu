@@ -19,7 +19,6 @@ namespace VideoCommon::ShaderProfile
 {
 namespace
 {
-using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 // Facts of every NVN game: where texture handles are bound, and the default viewport transform.
 constexpr uint32_t TextureBank = 2, ViewportTransform = 1, Start = 0x100010;
 // Compute programs have no header and start on 0x100 bytes.
@@ -82,10 +81,10 @@ Facts Study(const std::string& key, const HarvestedProgram& program, const Shade
 std::vector<uint32_t> GuestWords(const Facts& vertex, const Facts* fragment) {
     VideoCommon::GuestPipelineState guest;
     VideoCommon::FixedPipelineState& state = guest.complete;
-    state.topology.Assign(Maxwell::PrimitiveTopology::Triangles);
+    state.SetTopology(VideoCommon::IR::Topology::Triangles);
     state.ndc_minus_one_to_one.Assign(1);
-    state.polygon_mode.Assign(VideoCommon::FixedPipelineState::PackPolygonMode(Maxwell::PolygonMode::Fill));
-    state.alpha_test_func.Assign(VideoCommon::FixedPipelineState::PackComparisonOp(Maxwell::ComparisonOp::Always_GL));
+    state.polygon_mode.Assign(static_cast<uint32_t>(VideoCommon::IR::PolygonMode::Fill));
+    state.alpha_test_func.Assign(static_cast<uint32_t>(VideoCommon::IR::CompareOp::Always));
     state.depth_enabled.Assign(1);
     state.depth_format.Assign(static_cast<uint32_t>(Tegra::DepthFormat::Z32_FLOAT));
     state.provoking_vertex_last.Assign(1);
@@ -105,7 +104,7 @@ std::vector<uint32_t> GuestWords(const Facts& vertex, const Facts* fragment) {
             state.attachments[i].mask_a.Assign(1);
         }
     }
-    using Attribute = Maxwell::VertexAttribute;
+    using Numeric = VideoCommon::IR::VertexNumeric;
     uint32_t offset = 0;
     for (uint32_t i = 0; i < 32; ++i) {
         if (((vertex.read_inputs >> i) & 1) == 0) continue;
@@ -113,10 +112,10 @@ std::vector<uint32_t> GuestWords(const Facts& vertex, const Facts* fragment) {
         attribute.enabled.Assign(1);
         attribute.buffer.Assign(0);
         attribute.offset.Assign(offset);
-        attribute.type.Assign(static_cast<uint32_t>(vertex.inputs[i] == StaticProgram::InputType::Signed     ? Attribute::Type::SInt
-                                               : vertex.inputs[i] == StaticProgram::InputType::Unsigned ? Attribute::Type::UInt
-                                                                                                        : Attribute::Type::Float));
-        attribute.size.Assign(static_cast<uint32_t>(Attribute::Size::Size_R32_G32_B32_A32));
+        attribute.type.Assign(static_cast<uint32_t>(vertex.inputs[i] == StaticProgram::InputType::Signed     ? Numeric::SInt
+                                               : vertex.inputs[i] == StaticProgram::InputType::Unsigned ? Numeric::UInt
+                                                                                                        : Numeric::Float));
+        attribute.size.Assign(static_cast<uint32_t>(VideoCommon::IR::VertexLayout::R32G32B32A32));
         offset += 16;
     }
     guest.enabled_vertex_streams = 1;

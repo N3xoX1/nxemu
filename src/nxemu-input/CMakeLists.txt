@@ -26,6 +26,7 @@ set(NXEMU_INPUT_SOURCES
     motion_input.h
     switch_hid_types.h
     threadsafe_queue.h
+    vibration_filter.h
 )
 
 set(STRICT_CONVERSION_SOURCES

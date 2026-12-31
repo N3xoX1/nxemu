@@ -133,7 +133,7 @@ void HostLocInfo::ReleaseAll() {
     is_set_last_use = false;
 
     if (total_uses == accumulated_uses) {
-        values.clear();
+        RetireValues();
         accumulated_uses = 0;
         total_uses = 0;
         max_bit_width = 0;
@@ -151,10 +151,23 @@ size_t HostLocInfo::GetMaxBitWidth() const {
     return max_bit_width;
 }
 
+void HostLocInfo::RetireValues() {
+    for (IR::Inst* value : values) {
+        value->RetireHostLocation();
+    }
+    values.clear();
+}
+
+void HostLocInfo::Relocate(HostLoc loc) {
+    for (IR::Inst* value : values) {
+        value->SetHostLocation(static_cast<int>(loc));
+    }
+}
+
 void HostLocInfo::AddValue(IR::Inst* inst) {
     if (is_set_last_use) {
         is_set_last_use = false;
-        values.clear();
+        RetireValues();
     }
     values.push_back(inst);
     total_uses += inst->UseCount();
@@ -514,20 +527,9 @@ void RegAlloc::ReleaseStackSpace(size_t stack_space) {
 }
 
 void RegAlloc::EndOfAllocScope() {
-#ifndef NDEBUG
-    for (size_t index = 0; index < hostloc_info.size(); ++index) {
-        ASSERT((occupied[index / 64] & (u64{1} << (index % 64))) != 0 ||
-               hostloc_info[index].IsEmpty());
-    }
-#endif
-    for (size_t word = 0; word < occupied.size(); ++word) {
-        for (u64 pending = occupied[word]; pending != 0; pending &= pending - 1) {
-            const auto bit = std::countr_zero(pending);
-            auto& info = hostloc_info[word * 64 + bit];
-            info.ReleaseAll();
-            if (info.IsEmpty()) {
-                occupied[word] &= ~(u64{1} << bit);
-            }
+    for (size_t word = 0; word < touched.size(); ++word) {
+        for (u64 pending = std::exchange(touched[word], 0); pending != 0; pending &= pending - 1) {
+            hostloc_info[word * 64 + std::countr_zero(pending)].ReleaseAll();
         }
     }
 }
@@ -563,21 +565,16 @@ HostLoc RegAlloc::SelectARegister(const std::vector<HostLoc>& desired_locations)
 }
 
 std::optional<HostLoc> RegAlloc::ValueLocation(const IR::Inst* value) const {
-    if (memo_inst == value && hostloc_info[memo_loc].ContainsValue(value)) {
-        return static_cast<HostLoc>(memo_loc);
+    const int slot = value->GetHostLocation();
+#ifndef NDEBUG
+    for (size_t i = 0; i < hostloc_info.size(); ++i) {
+        ASSERT(hostloc_info[i].ContainsValue(value) == (slot == static_cast<int>(i)));
     }
-    for (size_t word = 0; word < occupied.size(); ++word) {
-        for (u64 pending = occupied[word]; pending != 0; pending &= pending - 1) {
-            const size_t index = word * 64 + std::countr_zero(pending);
-            if (hostloc_info[index].ContainsValue(value)) {
-                memo_inst = value;
-                memo_loc = index;
-                return static_cast<HostLoc>(index);
-            }
-        }
+#endif
+    if (slot < 0) {
+        return std::nullopt;
     }
-
-    return std::nullopt;
+    return static_cast<HostLoc>(slot);
 }
 
 void RegAlloc::DefineValueImpl(IR::Inst* def_inst, HostLoc host_loc) {
@@ -585,6 +582,7 @@ void RegAlloc::DefineValueImpl(IR::Inst* def_inst, HostLoc host_loc) {
     ASSERT_MSG(!ValueLocation(def_inst), "def_inst has already been defined");
 #endif
     LocInfo(host_loc).AddValue(def_inst);
+    def_inst->SetHostLocation(static_cast<int>(host_loc));
 }
 
 void RegAlloc::DefineValueImpl(IR::Inst* def_inst, const IR::Value& use_inst) {
@@ -647,6 +645,7 @@ void RegAlloc::Move(HostLoc to, HostLoc from) {
     EmitMove(bit_width, to, from);
 
     LocInfo(to) = std::exchange(LocInfo(from), {});
+    LocInfo(to).Relocate(to);
 }
 
 void RegAlloc::CopyToScratch(size_t bit_width, HostLoc to, HostLoc from) {
@@ -673,6 +672,8 @@ void RegAlloc::Exchange(HostLoc a, HostLoc b) {
     EmitExchange(a, b);
 
     std::swap(LocInfo(a), LocInfo(b));
+    LocInfo(a).Relocate(a);
+    LocInfo(b).Relocate(b);
 }
 
 void RegAlloc::MoveOutOfTheWay(HostLoc reg) {
@@ -725,7 +726,7 @@ HostLoc RegAlloc::FindFreeSpill() const {
 HostLocInfo& RegAlloc::LocInfo(HostLoc loc) {
     ASSERT(loc != HostLoc::RSP && loc != HostLoc::R15);
     const size_t index = static_cast<size_t>(loc);
-    occupied[index / 64] |= u64{1} << (index % 64);
+    touched[index / 64] |= u64{1} << (index % 64);
     return hostloc_info[static_cast<size_t>(loc)];
 }
 

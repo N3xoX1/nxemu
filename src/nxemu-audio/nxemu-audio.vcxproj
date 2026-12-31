@@ -126,6 +126,7 @@
     <ClInclude Include="renderer\command\mix\copy_mix.h" />
     <ClInclude Include="renderer\command\mix\depop_for_mix_buffers.h" />
     <ClInclude Include="renderer\command\mix\depop_prepare.h" />
+    <ClInclude Include="renderer\command\mix\gain.h" />
     <ClInclude Include="renderer\command\mix\mix.h" />
     <ClInclude Include="renderer\command\mix\mix_ramp.h" />
     <ClInclude Include="renderer\command\mix\mix_ramp_grouped.h" />

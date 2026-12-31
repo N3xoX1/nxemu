@@ -20,6 +20,7 @@
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/guest_memory.h"
@@ -99,7 +100,7 @@ TextureCache<P>::TextureCache(Runtime & runtime_, Tegra::MaxwellDeviceMemoryMana
     // This way the null resource becomes a compile time constant
     void(slot_images.insert(NullImageParams{}));
     void(slot_image_views.insert(runtime, NullImageViewParams{}));
-    void(slot_samplers.insert(runtime, sampler_descriptor));
+    void(slot_samplers.insert(runtime, SamplerInfo(sampler_descriptor)));
 
     if constexpr (HAS_DEVICE_MEMORY_INFO)
     {
@@ -420,6 +421,7 @@ void TextureCache<P>::CancelGCReadback(ImageId id)
 template <class P>
 uint64_t TextureCache<P>::FinishGCReadbacks()
 {
+    const FrameLog::Part frame_part{FrameTime::Memory};
     gc_removed_views.clear();
     const uint64_t evicted_bytes = PollGCReadbacks();
     if (evicted_bytes != 0)
@@ -448,6 +450,7 @@ void TextureCache<P>::InvalidateCollectedImages()
 template <class P>
 uint64_t TextureCache<P>::RunGarbageCollector()
 {
+    const FrameLog::Part frame_part{FrameTime::Memory};
     gc_removed_views.clear();
     uint64_t evicted_bytes = PollGCReadbacks();
     const size_t queued_before = gc_readbacks.size();
@@ -584,11 +587,11 @@ uint64_t TextureCache<P>::RunGarbageCollector()
             }
             if constexpr (SUPPORTS_ASYNC_GC)
             {
-                if (!aggressive_mode && image.unswizzled_size_bytes > 0 &&
-                    image.unswizzled_size_bytes <= GC_READBACK_LIMIT)
+                // The readback queue is full, or too small for this image
+                const bool fits_in_queue = image.unswizzled_size_bytes > 0 &&
+                                           image.unswizzled_size_bytes <= GC_READBACK_LIMIT;
+                if (!memory_levels.MayWaitForReadback(total_used_memory, fits_in_queue))
                 {
-                    // Async GC readback queue is saturated; defer eviction to a later
-                    // tick instead of stalling the GPU with a synchronous Finish().
                     return false;
                 }
             }
@@ -631,11 +634,13 @@ uint64_t TextureCache<P>::RunGarbageCollector()
         return false;
     };
 
-    // Try to remove anything old enough and not high priority.
+    // A long prefix of decoding, costly or GPU-modified textures can exceed
+    // the visit budget indefinitely. Resume each pass independently so that
+    // the aggressive pass still considers the oldest costly textures first.
     Configure(false);
     if (frame_tick > ticks_to_destroy)
     {
-        lru_cache.ForEachItemBelow(frame_tick - ticks_to_destroy, Cleanup);
+        lru_cache.template ScanBelow<0>(frame_tick - ticks_to_destroy, Cleanup);
     }
 
     // If pressure is still too high, prune aggressively.
@@ -644,7 +649,7 @@ uint64_t TextureCache<P>::RunGarbageCollector()
         Configure(true);
         if (frame_tick > ticks_to_destroy)
         {
-            lru_cache.ForEachItemBelow(frame_tick - ticks_to_destroy, Cleanup);
+            lru_cache.template ScanBelow<1>(frame_tick - ticks_to_destroy, Cleanup);
         }
     }
 
@@ -838,7 +843,7 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
     const uint64_t previous_view_epoch = runtime_view_epoch;
     bool resolve = mapping_changed || tics_changed || runtime_view_epoch != image_view_epoch;
     const bool targets_dirty = render_targets_changed ||
-                               maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets];
+                               graphics->dirty.flags[VideoCommon::Dirty::RenderTargets];
     const bool structure_changed = runtime_structure_epoch != image_structure_epoch;
     const bool new_frame = runtime_prepared_frame != frame_tick;
     const bool need_full_prepare = new_frame ||
@@ -2054,7 +2059,7 @@ bool TextureCache<P>::IsCompute3DImage(uint32_t index, bool is_integer, bool is_
 template <class P>
 bool TextureCache<P>::RescaleRenderTargets(const VideoCommon::IR::ClearCommand * clear)
 {
-    Tegra::Engines::Maxwell3D::DirtyState::Flags & flags = maxwell3d->dirty.flags;
+    VideoCommon::IR::DirtyState::Flags & flags = graphics->dirty.flags;
     uint32_t scale_rating = 0;
     bool rescaled = false;
     std::array<ImageId, NUM_RT> tmp_color_images{};
@@ -2175,7 +2180,7 @@ template <class P>
 void TextureCache<P>::UpdateRenderTargets(bool is_clear, const VideoCommon::IR::ClearCommand * clear)
 {
     using namespace VideoCommon::Dirty;
-    Tegra::Engines::Maxwell3D::DirtyState::Flags & flags = maxwell3d->dirty.flags;
+    VideoCommon::IR::DirtyState::Flags & flags = graphics->dirty.flags;
     // Aliases that never agree on a scale unbind a target on every pass
     static constexpr uint32_t MAX_PASSES = 2;
     uint32_t passes = 0;
@@ -2213,19 +2218,6 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, const VideoCommon::IR::
 
     const VideoCommon::IR::TargetsBlock & block = *ir_draw->targets;
     render_targets.draw_buffers = block.output_slots;
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
-    {
-        const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-        bool differs = regs.surface_clip.width != block.render_width || regs.surface_clip.height != block.render_height;
-        for (size_t index = 0; index < NUM_RT; ++index)
-        {
-            differs |= static_cast<uint8_t>(regs.rt_control.Map(index)) != block.output_slots[index];
-        }
-        if (differs)
-        {
-            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
-        }
-    }
     uint32_t up_scale = 1;
     uint32_t down_shift = 0;
     if (is_rescaling)
@@ -2335,7 +2327,7 @@ void TextureCache<P>::SyncEagerAliases()
             SynchronizeAliases(alias_id);
         }
     };
-    const Tegra::Engines::Maxwell3D::DirtyState::Flags & flags = maxwell3d->dirty.flags;
+    const VideoCommon::IR::DirtyState::Flags & flags = graphics->dirty.flags;
     const bool force = flags[VideoCommon::Dirty::RenderTargetControl];
     for (size_t index = 0; index < NUM_RT; ++index)
     {
@@ -2792,7 +2784,8 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
     // Keep independent staging allocations alive until their shared GPU fence completes.
     // Waiting once per image serializes CPU and GPU when a readback spans multiple images.
     static const bool batch_native = std::getenv("NXEMU_NCE_BATCH_READBACK") != nullptr;
-    if (images.size() > 1 || (native_read && batch_native))
+    static const bool serial = std::getenv("NXEMU_SERIAL_TEXTURE_READBACK") != nullptr;
+    if (!serial && (images.size() > 1 || (native_read && batch_native)))
     {
         constexpr size_t MAX_BATCH_BYTES = 64_MiB;
         constexpr size_t MAX_BATCH_IMAGES = 64;
@@ -4195,6 +4188,7 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
         // Only upload modified images
         return;
     }
+    const FrameLog::Part frame_part{FrameTime::Textures};
     const DirtySpanTracker pending_dirty = image.dirty_spans;
     const uint64_t pending_serial = image.guest_readback_serial;
     ClearDirtySpans(image);
@@ -4483,7 +4477,7 @@ ImageId TextureCache<P>::FindImage(const ImageInfo & info, GPUVAddr gpu_addr,
     const bool broken_views =
         runtime.HasBrokenTextureViewFormats() || True(options & RelaxedOptions::ForceBrokenViews);
     const bool native_bgr = runtime.HasNativeBgr();
-    const bool flexible_formats = True(options & RelaxedOptions::Format);
+    const bool take_first = False(options & (RelaxedOptions::Format | RelaxedOptions::Newest));
     ImageId image_id{};
     boost::container::small_vector<ImageId, 8> image_ids;
     const auto lambda = [&](ImageId existing_image_id, ImageBase & existing_image) {
@@ -4504,7 +4498,7 @@ ImageId TextureCache<P>::FindImage(const ImageInfo & info, GPUVAddr gpu_addr,
             {
                 image_id = existing_image_id;
                 image_ids.push_back(existing_image_id);
-                return !flexible_formats && existing.format == info.format;
+                return take_first && existing.format == info.format;
             }
         }
         else if (IsSubresource(info, existing_image, gpu_addr, options, broken_views,
@@ -4512,7 +4506,7 @@ ImageId TextureCache<P>::FindImage(const ImageInfo & info, GPUVAddr gpu_addr,
         {
             image_id = existing_image_id;
             image_ids.push_back(existing_image_id);
-            return !flexible_formats && existing_image.info.format == info.format;
+            return take_first && existing_image.info.format == info.format;
         }
         return false;
     };
@@ -4580,7 +4574,7 @@ void TextureCache<P>::InvalidateScale(Image & image)
         image.scale_tick = frame_tick + 1;
     }
     const std::span<const ImageViewId> image_view_ids = image.image_view_ids;
-    Tegra::Engines::Maxwell3D::DirtyState::Flags & dirty = maxwell3d->dirty.flags;
+    VideoCommon::IR::DirtyState::Flags & dirty = graphics->dirty.flags;
     dirty[Dirty::RenderTargets] = true;
     dirty[Dirty::ZetaBuffer] = true;
     for (size_t rt = 0; rt < NUM_RT; ++rt)
@@ -4604,7 +4598,7 @@ void TextureCache<P>::InvalidateScale(Image & image)
         slot_image_views.erase(image_view_id);
     }
     image.image_view_ids.clear();
-    image.image_view_infos.clear();
+    image.image_view_infos.Clear();
     InvalidateImageTables();
     has_deleted_images = true;
 }
@@ -4691,6 +4685,7 @@ void TextureCache<P>::CancelAsyncDecode(ImageId image_id)
 template <class P>
 void TextureCache<P>::TickAsyncDecode()
 {
+    const FrameLog::Part frame_part{FrameTime::Textures};
     bool has_uploads{};
     std::vector<std::shared_ptr<AsyncDecodeContext>>::iterator i = async_decodes.begin();
     for (; i != async_decodes.end(); ++i)
@@ -4810,6 +4805,7 @@ template <class P>
 ImageId TextureCache<P>::InsertImage(const ImageInfo & info, GPUVAddr gpu_addr,
                                      RelaxedOptions options, bool discard_contents)
 {
+    const FrameLog::Part frame_part{FrameTime::Textures};
     std::optional<DAddr> cpu_addr = gpu_memory->GpuToCpuAddress(gpu_addr);
     if (!cpu_addr)
     {
@@ -4993,9 +4989,17 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
     for (const ImageId overlap_id : join_ignore_textures)
     {
         Image & overlap = slot_images[overlap_id];
-        if (True(overlap.flags & ImageFlagBits::GpuModified))
+        // The new image takes this one's place without a copy between them: what the GPU wrote goes
+        // through guest memory. A remapped image no longer has any there.
+        if (!discard_contents && False(overlap.flags & ImageFlagBits::Remapped) &&
+            overlap.IsSafeDownload())
         {
-            UNIMPLEMENTED();
+            AsyncBuffer map = runtime.DownloadStagingBuffer(overlap.unswizzled_size_bytes);
+            const boost::container::small_vector<BufferImageCopy, 16> copies =
+                FullDownloadCopies(overlap.info);
+            overlap.DownloadMemory(map, copies);
+            runtime.FinishMidDraw();
+            WriteBackImage(*gpu_memory, overlap, copies, map.mapped_span);
         }
         if (True(overlap.flags & ImageFlagBits::Tracked))
         {
@@ -5178,7 +5182,8 @@ std::optional<typename TextureCache<P>::BlitImages> TextureCache<P>::GetBlitImag
     const VideoCommon::IR::BlitConfig & copy)
 {
 
-    static constexpr RelaxedOptions FIND_OPTIONS = RelaxedOptions::Samples;
+    // The memory can hold an older image from another use: a blit gives no layer stride to tell them apart
+    static constexpr RelaxedOptions FIND_OPTIONS = RelaxedOptions::Samples | RelaxedOptions::Newest;
     const GPUVAddr dst_addr = dst.address;
     const GPUVAddr src_addr = src.address;
     ImageInfo dst_info(dst);
@@ -5267,8 +5272,8 @@ std::optional<typename TextureCache<P>::BlitImages> TextureCache<P>::GetBlitImag
         do
         {
             has_deleted_images = false;
-            src_id = FindOrInsertImage(src_info, src_addr, RelaxedOptions{});
-            dst_id = FindOrInsertImage(dst_info, dst_addr, RelaxedOptions{});
+            src_id = FindOrInsertImage(src_info, src_addr, RelaxedOptions::Newest);
+            dst_id = FindOrInsertImage(dst_info, dst_addr, RelaxedOptions::Newest);
         } while (has_deleted_images);
     }
     return {BlitImages{
@@ -5351,7 +5356,7 @@ SamplerId TextureCache<P>::FindSampler(const TSCEntry & config)
     const auto [pair, is_new] = channel_state->samplers.try_emplace(config);
     if (is_new)
     {
-        pair->second = slot_samplers.insert(runtime, config);
+        pair->second = slot_samplers.insert(runtime, SamplerInfo(config));
     }
     return pair->second;
 }
@@ -5476,21 +5481,6 @@ ImageViewId TextureCache<P>::FindColorBuffer(size_t index, const VideoCommon::IR
     {
         info.emplace(surface, true, block.color_samples);
     }
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
-    {
-        const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-        const Tegra::Engines::Maxwell3D::Regs::RenderTargetConfig & rt = regs.rt[index];
-        const bool reg_target = index < regs.rt_control.count && rt.Address() != 0 &&
-                                rt.format != Tegra::RenderTargetFormat::NONE;
-        if (reg_target != info.has_value() ||
-            (reg_target &&
-             (rt.Address() != surface.address ||
-              (info->type != ImageType::Linear && rt.base_layer != surface.base_layer) ||
-              !SameRenderTargetInfo(ImageInfo(rt, regs.anti_alias_samples_mode), *info))))
-        {
-            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
-        }
-    }
     if (!info)
     {
         return ImageViewId{};
@@ -5542,63 +5532,12 @@ ImageViewId TextureCache<P>::FindDepthBuffer(const VideoCommon::IR::ClearCommand
     {
         info.emplace(surface, false, block.depth_samples);
     }
-    if (VideoCommon::IR::GetMode() == VideoCommon::IR::Mode::Verify)
-    {
-        ImageInfo reg_info;
-        GPUVAddr reg_addr{};
-        const bool has_reg = DepthBufferInfo(reg_info, reg_addr);
-        if (has_reg != info.has_value() ||
-            (has_reg && (reg_addr != surface.address || !SameRenderTargetInfo(reg_info, *info))))
-        {
-            VideoCommon::IR::ReportBackendMismatch(VideoCommon::IR::BlockKind::Targets);
-        }
-    }
     if (!info)
     {
         return ImageViewId{};
     }
     return FindRenderTargetView(*info, surface.address,
                                 CanDiscardOnClear(*info, false, 0, clear));
-}
-
-template <class P>
-bool TextureCache<P>::DepthBufferInfo(ImageInfo & out_info, GPUVAddr & out_addr) const
-{
-    const Tegra::Engines::Maxwell3D::Regs & regs = maxwell3d->regs;
-    if (!regs.zeta_enable)
-    {
-        return false;
-    }
-    const GPUVAddr gpu_addr = regs.zeta.Address();
-    if (gpu_addr == 0)
-    {
-        return false;
-    }
-    Tegra::Texture::MsaaMode depth_samples = regs.anti_alias_samples_mode;
-    // TIR is only emulated with single-sample color targets.
-    if (regs.anti_alias_raster != Tegra::Engines::Maxwell3D::Regs::AntiAliasRaster::Mode1x1 &&
-        regs.anti_alias_samples_mode == Tegra::Texture::MsaaMode::Msaa1x1)
-    {
-        const Tegra::Texture::MsaaMode raster_mode = static_cast<Tegra::Texture::MsaaMode>(regs.anti_alias_raster);
-        bool use_raster =
-            regs.tir_mode == Tegra::Engines::Maxwell3D::Regs::TIRMode::RasterNTargetM;
-        if (!use_raster)
-        {
-            // Clears can come before tir_mode is enabled. Keep a depth buffer sized for the
-            // raster samples multisampled, or it switches between 1x and MSAA every frame.
-            const Tegra::Engines::Maxwell3D::Regs::RenderTargetConfig & rt0 = regs.rt[0];
-            use_raster = rt0.Address() != 0 && rt0.format != Tegra::RenderTargetFormat::NONE &&
-                         regs.zeta_size.width == rt0.width * NumSamplesX(raster_mode) &&
-                         regs.zeta_size.height == rt0.height * NumSamplesY(raster_mode);
-        }
-        if (use_raster)
-        {
-            depth_samples = raster_mode;
-        }
-    }
-    out_info = ImageInfo(regs.zeta, regs.zeta_size, depth_samples);
-    out_addr = gpu_addr;
-    return true;
 }
 
 template <class P>
@@ -6174,7 +6113,7 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
     ASSERT_MSG(False(image.flags & ImageFlagBits::Registered), "Image was not unregistered");
 
     // Mark render targets as dirty
-    Tegra::Engines::Maxwell3D::DirtyState::Flags & dirty = maxwell3d->dirty.flags;
+    VideoCommon::IR::DirtyState::Flags & dirty = graphics->dirty.flags;
     dirty[Dirty::RenderTargets] = true;
     dirty[Dirty::ZetaBuffer] = true;
     for (size_t rt = 0; rt < NUM_RT; ++rt)

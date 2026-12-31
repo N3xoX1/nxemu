@@ -12,7 +12,6 @@
 #include "common/bit_field.h"
 #include <cstdint>
 
-#include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/ir/state_changes.h"
 #include "yuzu_video_core/surface.h"
@@ -31,41 +30,12 @@ struct DynamicFeatures {
 };
 
 struct FixedPipelineState {
-    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
-
-    static uint32_t PackComparisonOp(Maxwell::ComparisonOp op) noexcept;
-
     /// Single-sample targets cannot represent the 2x2 alpha-to-coverage dither: the fragment
     /// shader emulates it and host alpha-to-coverage is disabled.
     bool EmulatesAlphaToCoverageDither() const noexcept {
         return alpha_to_coverage_enabled != 0 && alpha_to_coverage_dither != 0 &&
                msaa_mode == Tegra::Texture::MsaaMode::Msaa1x1;
     }
-    static Maxwell::ComparisonOp UnpackComparisonOp(uint32_t packed) noexcept;
-
-    static uint32_t PackStencilOp(Maxwell::StencilOp::Op op) noexcept;
-    static Maxwell::StencilOp::Op UnpackStencilOp(uint32_t packed) noexcept;
-
-    static uint32_t PackCullFace(Maxwell::CullFace cull) noexcept;
-    static Maxwell::CullFace UnpackCullFace(uint32_t packed) noexcept;
-
-    static uint32_t PackFrontFace(Maxwell::FrontFace face) noexcept;
-    static Maxwell::FrontFace UnpackFrontFace(uint32_t packed) noexcept;
-
-    static uint32_t PackPolygonMode(Maxwell::PolygonMode mode) noexcept;
-    static Maxwell::PolygonMode UnpackPolygonMode(uint32_t packed) noexcept;
-
-    static uint32_t PackLogicOp(Maxwell::LogicOp::Op op) noexcept;
-    static Maxwell::LogicOp::Op UnpackLogicOp(uint32_t packed) noexcept;
-
-    static uint32_t PackBlendEquation(Maxwell::Blend::Equation equation) noexcept;
-    static Maxwell::Blend::Equation UnpackBlendEquation(uint32_t packed) noexcept;
-
-    static bool UsesDualSourceBlend(const Maxwell& regs) noexcept;
-
-    static uint32_t PackBlendFactor(Maxwell::Blend::Factor factor) noexcept;
-    static Maxwell::Blend::Factor UnpackBlendFactor(uint32_t packed) noexcept;
-
     struct BlendingAttachment {
         union {
             uint32_t raw;
@@ -82,34 +52,32 @@ struct FixedPipelineState {
             BitField<30, 1, uint32_t> enable;
         };
 
-        void Refresh(const Maxwell& regs, size_t index);
-
         std::array<bool, 4> Mask() const noexcept {
             return {mask_r != 0, mask_g != 0, mask_b != 0, mask_a != 0};
         }
 
-        Maxwell::Blend::Equation EquationRGB() const noexcept {
-            return UnpackBlendEquation(equation_rgb.Value());
+        VideoCommon::IR::BlendOp EquationRGB() const noexcept {
+            return static_cast<VideoCommon::IR::BlendOp>(equation_rgb.Value());
         }
 
-        Maxwell::Blend::Equation EquationAlpha() const noexcept {
-            return UnpackBlendEquation(equation_a.Value());
+        VideoCommon::IR::BlendOp EquationAlpha() const noexcept {
+            return static_cast<VideoCommon::IR::BlendOp>(equation_a.Value());
         }
 
-        Maxwell::Blend::Factor SourceRGBFactor() const noexcept {
-            return UnpackBlendFactor(factor_source_rgb.Value());
+        VideoCommon::IR::BlendFactor SourceRGBFactor() const noexcept {
+            return static_cast<VideoCommon::IR::BlendFactor>(factor_source_rgb.Value());
         }
 
-        Maxwell::Blend::Factor DestRGBFactor() const noexcept {
-            return UnpackBlendFactor(factor_dest_rgb.Value());
+        VideoCommon::IR::BlendFactor DestRGBFactor() const noexcept {
+            return static_cast<VideoCommon::IR::BlendFactor>(factor_dest_rgb.Value());
         }
 
-        Maxwell::Blend::Factor SourceAlphaFactor() const noexcept {
-            return UnpackBlendFactor(factor_source_a.Value());
+        VideoCommon::IR::BlendFactor SourceAlphaFactor() const noexcept {
+            return static_cast<VideoCommon::IR::BlendFactor>(factor_source_a.Value());
         }
 
-        Maxwell::Blend::Factor DestAlphaFactor() const noexcept {
-            return UnpackBlendFactor(factor_dest_a.Value());
+        VideoCommon::IR::BlendFactor DestAlphaFactor() const noexcept {
+            return static_cast<VideoCommon::IR::BlendFactor>(factor_dest_a.Value());
         }
     };
 
@@ -122,12 +90,12 @@ struct FixedPipelineState {
         BitField<23, 6, uint32_t> size;
         BitField<29, 1, uint32_t> bgra;
 
-        Maxwell::VertexAttribute::Type Type() const noexcept {
-            return static_cast<Maxwell::VertexAttribute::Type>(type.Value());
+        VideoCommon::IR::VertexNumeric Type() const noexcept {
+            return static_cast<VideoCommon::IR::VertexNumeric>(type.Value());
         }
 
-        Maxwell::VertexAttribute::Size Size() const noexcept {
-            return static_cast<Maxwell::VertexAttribute::Size>(size.Value());
+        VideoCommon::IR::VertexLayout Size() const noexcept {
+            return static_cast<VideoCommon::IR::VertexLayout>(size.Value());
         }
     };
 
@@ -138,20 +106,20 @@ struct FixedPipelineState {
         BitField<Position + 6, 3, uint32_t> action_depth_pass;
         BitField<Position + 9, 3, uint32_t> test_func;
 
-        Maxwell::StencilOp::Op ActionStencilFail() const noexcept {
-            return UnpackStencilOp(action_stencil_fail);
+        VideoCommon::IR::StencilOp ActionStencilFail() const noexcept {
+            return static_cast<VideoCommon::IR::StencilOp>(action_stencil_fail.Value());
         }
 
-        Maxwell::StencilOp::Op ActionDepthFail() const noexcept {
-            return UnpackStencilOp(action_depth_fail);
+        VideoCommon::IR::StencilOp ActionDepthFail() const noexcept {
+            return static_cast<VideoCommon::IR::StencilOp>(action_depth_fail.Value());
         }
 
-        Maxwell::StencilOp::Op ActionDepthPass() const noexcept {
-            return UnpackStencilOp(action_depth_pass);
+        VideoCommon::IR::StencilOp ActionDepthPass() const noexcept {
+            return static_cast<VideoCommon::IR::StencilOp>(action_depth_pass.Value());
         }
 
-        Maxwell::ComparisonOp TestFunc() const noexcept {
-            return UnpackComparisonOp(test_func);
+        VideoCommon::IR::CompareOp TestFunc() const noexcept {
+            return static_cast<VideoCommon::IR::CompareOp>(test_func.Value());
         }
     };
 
@@ -179,21 +147,16 @@ struct FixedPipelineState {
             BitField<29, 3, uint32_t> depth_test_func;
         };
 
-        void Refresh(const Maxwell& regs);
-        void Refresh2(const Maxwell& regs, Maxwell::PrimitiveTopology topology,
-                      bool base_features_supported);
-        void Refresh3(const Maxwell& regs);
-
-        Maxwell::ComparisonOp DepthTestFunc() const noexcept {
-            return UnpackComparisonOp(depth_test_func);
+        VideoCommon::IR::CompareOp DepthTestFunc() const noexcept {
+            return static_cast<VideoCommon::IR::CompareOp>(depth_test_func.Value());
         }
 
-        Maxwell::CullFace CullFace() const noexcept {
-            return UnpackCullFace(cull_face.Value());
+        VideoCommon::IR::CullFace CullFace() const noexcept {
+            return static_cast<VideoCommon::IR::CullFace>(cull_face.Value());
         }
 
-        Maxwell::FrontFace FrontFace() const noexcept {
-            return UnpackFrontFace(front_face.Value());
+        VideoCommon::IR::FrontFace FrontFace() const noexcept {
+            return static_cast<VideoCommon::IR::FrontFace>(front_face.Value());
         }
     };
 
@@ -213,7 +176,7 @@ struct FixedPipelineState {
         BitField<14, 1, uint32_t> tessellation_clockwise;
         BitField<15, 5, uint32_t> patch_control_points_minus_one;
 
-        BitField<24, 4, Maxwell::PrimitiveTopology> topology;
+        BitField<24, 4, uint32_t> topology; ///< VideoCommon::IR::Topology
         BitField<28, 4, Tegra::Texture::MsaaMode> msaa_mode;
     };
     union {
@@ -229,27 +192,27 @@ struct FixedPipelineState {
         BitField<14, 1, uint32_t> smooth_lines;
         BitField<15, 1, uint32_t> alpha_to_coverage_enabled;
         BitField<16, 1, uint32_t> alpha_to_one_enabled;
-        BitField<17, 3, Tegra::Engines::Maxwell3D::EngineHint> app_stage;
+        BitField<17, 3, VideoCommon::IR::DrawParameterSource> app_stage;
         BitField<20, 1, uint32_t> vertex_stride_workaround;
         BitField<21, 1, uint32_t> alpha_to_coverage_dither;
         BitField<22, 1, uint32_t> tir_resolve_color;
     };
-    std::array<uint8_t, Maxwell::NumRenderTargets> color_formats;
+    std::array<uint8_t, VideoCommon::IR::TargetsBlock::MaxColors> color_formats;
 
     uint32_t alpha_test_ref;
     uint32_t point_size;
-    std::array<uint16_t, Maxwell::NumViewports> viewport_swizzles;
+    std::array<uint16_t, VideoCommon::IR::ViewportsBlock::Count> viewport_swizzles;
     union {
         uint64_t attribute_types; // Used with VK_EXT_vertex_input_dynamic_state
         uint64_t enabled_divisors;
     };
 
     DynamicState dynamic_state;
-    std::array<BlendingAttachment, Maxwell::NumRenderTargets> attachments;
-    std::array<VertexAttribute, Maxwell::NumVertexAttributes> attributes;
-    std::array<uint32_t, Maxwell::NumVertexArrays> binding_divisors;
+    std::array<BlendingAttachment, VideoCommon::IR::TargetsBlock::MaxColors> attachments;
+    std::array<VertexAttribute, VideoCommon::IR::VertexInputBlock::Count> attributes;
+    std::array<uint32_t, VideoCommon::IR::VertexBuffersBlock::Count> binding_divisors;
     // Vertex stride is a 12 bits value, we have 4 bits to spare per element
-    std::array<uint16_t, Maxwell::NumVertexArrays> vertex_strides;
+    std::array<uint16_t, VideoCommon::IR::VertexBuffersBlock::Count> vertex_strides;
 
     VideoCommon::TransformFeedbackState xfb_state;
 
@@ -261,12 +224,7 @@ struct FixedPipelineState {
         bool blend_enable;
     };
 
-    void RefreshFromRegisters(const Maxwell& regs, Maxwell::PrimitiveTopology topology,
-                              Tegra::Engines::Maxwell3D::EngineHint hint, const DynamicFeatures& features,
-                              RefreshFlags& dirty);
-
-    /// Same key as RefreshFromRegisters, from the blocks of a draw. The numbers it holds are
-    /// the ones pipeline caches on disk have.
+    /// The key of a draw. The numbers it holds are the ones pipeline caches on disk have.
     void RefreshFromBlocks(const VideoCommon::IR::DrawBlocks& blocks,
                            const DynamicFeatures& features, RefreshFlags& dirty);
 
@@ -276,13 +234,31 @@ struct FixedPipelineState {
         if (depth_enabled == 0) {
             depth_format.Assign(0);
         }
-        const uint32_t func = alpha_test_func.Value();
-        if (func == PackComparisonOp(Maxwell::ComparisonOp::Never_GL) ||
-            func == PackComparisonOp(Maxwell::ComparisonOp::Always_GL)) {
+        const IR::CompareOp func = AlphaTestFunc();
+        if (func == IR::CompareOp::Never || func == IR::CompareOp::Always) {
             // Never/Always do not consume the reference. Ignore animated values
             // so they cannot split Vulkan pipelines or NXShader recipes.
             alpha_test_ref = 0;
         }
+    }
+
+    [[nodiscard]] IR::Topology Topology() const noexcept {
+        return static_cast<IR::Topology>(topology.Value());
+    }
+    void SetTopology(IR::Topology value) noexcept {
+        topology.Assign(static_cast<uint32_t>(value));
+    }
+    [[nodiscard]] IR::PolygonMode PolygonMode() const noexcept {
+        return static_cast<IR::PolygonMode>(polygon_mode.Value());
+    }
+    [[nodiscard]] IR::CompareOp AlphaTestFunc() const noexcept {
+        return static_cast<IR::CompareOp>(alpha_test_func.Value());
+    }
+    [[nodiscard]] IR::TessPrimitive TessPrimitive() const noexcept {
+        return static_cast<IR::TessPrimitive>(tessellation_primitive.Value());
+    }
+    [[nodiscard]] IR::TessSpacing TessSpacing() const noexcept {
+        return static_cast<IR::TessSpacing>(tessellation_spacing.Value());
     }
 
     size_t Hash() const noexcept;
@@ -324,9 +300,9 @@ struct FixedPipelineState {
     /// What Refresh keeps from draw to draw and MaskUnusedState may clear.
     struct MaskedFields {
         uint64_t attribute_types{};
-        std::array<BlendingAttachment, Maxwell::NumRenderTargets> attachments{};
-        std::array<VertexAttribute, Maxwell::NumVertexAttributes> attributes{};
-        std::array<uint32_t, Maxwell::NumVertexArrays> binding_divisors{};
+        std::array<BlendingAttachment, VideoCommon::IR::TargetsBlock::MaxColors> attachments{};
+        std::array<VertexAttribute, VideoCommon::IR::VertexInputBlock::Count> attributes{};
+        std::array<uint32_t, VideoCommon::IR::VertexBuffersBlock::Count> binding_divisors{};
     };
 
     /// Refresh only updates what changed, so the previous draw's mask comes off first.
@@ -345,15 +321,11 @@ static_assert(std::is_trivially_constructible_v<FixedPipelineState>);
 // `complete` always uses the all-static guest representation, with no host flags.
 // This is an in-memory model, NOT a serialized C++ struct or a frozen public V2 ABI.
 struct GuestPipelineState {
-    using Maxwell = Tegra::Engines::Maxwell3D::Regs;
-
     static constexpr size_t WordCount = 278;
     FixedPipelineState complete{};
     uint32_t enabled_vertex_streams{};
 
-    static GuestPipelineState Capture(const Maxwell& regs, Maxwell::PrimitiveTopology topology,
-                                      Tegra::Engines::Maxwell3D::EngineHint hint);
-    /// The same from the blocks of a draw
+    /// The state of a draw
     static GuestPipelineState Capture(const VideoCommon::IR::DrawBlocks& blocks);
     /// Follows the blocks of the next draw, which differ from the last ones in these groups
     void Refresh(const VideoCommon::IR::DrawBlocks& blocks, VideoCommon::IR::GroupMask changes);

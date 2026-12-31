@@ -18,6 +18,7 @@
 #include "yuzu_video_core/texture_cache/image_view_info.h"
 #include "yuzu_video_core/texture_cache/readback_schedule.h"
 #include "yuzu_video_core/texture_cache/types.h"
+#include "yuzu_video_core/view_cache.h"
 
 namespace VideoCommon {
 
@@ -175,7 +176,7 @@ struct ImageBase {
 
     std::array<uint32_t, MAX_MIP_LEVELS> mip_level_offsets{};
 
-    std::vector<ImageViewInfo> image_view_infos;
+    ViewCache<ImageViewInfo> image_view_infos;
     std::vector<ImageViewId> image_view_ids;
 
     boost::container::small_vector<uint32_t, 16> slice_offsets;

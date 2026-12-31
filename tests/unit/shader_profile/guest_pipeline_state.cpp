@@ -12,7 +12,7 @@
 #include "common/bit_cast.h"
 #include "common/cityhash.h"
 #include "video_settings.h"
-#include "yuzu_video_core/guest_pipeline_state.h"
+#include "yuzu_video_core/guest_pipeline_registers.h"
 #include "yuzu_video_core/renderer_vulkan/vertex_input_mapping.h"
 #include "yuzu_video_core/shader_profile_guest_state.h"
 #include "yuzu_video_core/texture_cache/format_lookup_table.h"
@@ -28,7 +28,7 @@ void assert_fail_impl(const char *, uint32_t, const char *, const char *) { thro
 
 using namespace Vulkan;
 using namespace VideoCommon;
-using Maxwell = FixedPipelineState::Maxwell;
+using Maxwell = Tegra::Engines::Maxwell3D::Regs;
 static constexpr size_t RECORDED_STATE_BYTES = 984;
 static constexpr uint64_t RECORDED_FORMAT_HASH = 0xe67fb9bbcc6031baull;
 using VideoCommon::FindUnreplacedPipelineAlias;
@@ -120,8 +120,8 @@ static void TestRecordedFormat() {
             regs.vertex_stream_instances.is_instanced[i] = next(2);
             regs.vertex_attrib_format[i].offset.Assign(next(4096));
         }
-        const GuestPipelineState guest = GuestPipelineState::Capture(
-            regs, static_cast<Maxwell::PrimitiveTopology>(next(10)), {});
+        const GuestPipelineState guest = VideoCommon::CaptureRegisters(
+            regs, static_cast<VideoCommon::IR::Topology>(next(10)), {});
         const std::vector<uint32_t> words = guest.Words();
         add(words.data(), words.size() * sizeof(uint32_t));
         for (unsigned bits = 0; bits < 128; ++bits) {
@@ -177,8 +177,8 @@ int main() try {
         auto regs = std::make_unique<Maxwell>();
         Initialise(*regs);
         const auto capture = [&] {
-            return GuestPipelineState::Capture(*regs, Maxwell::PrimitiveTopology::Triangles,
-                                               Tegra::Engines::Maxwell3D::EngineHint::None);
+            return VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
+                                               VideoCommon::IR::DrawParameterSource::Guest);
         };
         regs->alpha_test_enabled = 0;
         regs->alpha_test_ref = 0.25f;
@@ -202,8 +202,8 @@ int main() try {
                 Check(a == b && a.Hash() == b.Hash(), "inactive alpha test split host key");
                 FixedPipelineState live{};
                 FixedPipelineState::RefreshFlags dirty{true, true, true, true};
-                live.RefreshFromRegisters(*regs, Maxwell::PrimitiveTopology::Triangles,
-                    Tegra::Engines::Maxwell3D::EngineHint::None, Features(bits), dirty);
+                VideoCommon::RefreshFromRegisters(live, *regs, VideoCommon::IR::Topology::Triangles,
+                    VideoCommon::IR::DrawParameterSource::Guest, Features(bits), dirty);
                 Check(live == b, "live alpha key differs from recipe projection");
             }
         }
@@ -291,11 +291,11 @@ int main() try {
                 default: regs->stream_out_layout[slot][0].attribute0.Assign(pick(4)); break;
                 }
             }
-            const Maxwell::PrimitiveTopology topology =
-                static_cast<Maxwell::PrimitiveTopology>(3 + pick(3));
-            const Tegra::Engines::Maxwell3D::EngineHint hint =
-                pick(4) == 0 ? Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro
-                             : Tegra::Engines::Maxwell3D::EngineHint::None;
+            const VideoCommon::IR::Topology topology =
+                static_cast<VideoCommon::IR::Topology>(3 + pick(3));
+            const VideoCommon::IR::DrawParameterSource hint =
+                pick(4) == 0 ? VideoCommon::IR::DrawParameterSource::Host
+                             : VideoCommon::IR::DrawParameterSource::Guest;
             const VideoCommon::IR::DrawBlocks& blocks = draws.Draw(*regs, topology, hint);
             // Changes add up over the draws that are not observed
             if (pick(3) == 0) {
@@ -307,7 +307,7 @@ int main() try {
             Check(followed.Words() == GuestPipelineState::Capture(blocks).Words(),
                   "a change of the blocks was missed");
             Check(followed.Words() ==
-                      GuestPipelineState::Capture(*regs, topology, hint).Words(),
+                      VideoCommon::CaptureRegisters(*regs, topology, hint).Words(),
                   "blocks and registers give different recipes");
         }
         Check(changed_draws > 5000, "the recipe walk changed too little");
@@ -319,8 +319,8 @@ int main() try {
         struct AllLoads { bool Generic(size_t) const { return true; } } loads;
         for(bool hle:{false,true})for(bool xfb:{false,true}) {
             Initialise(*regs);regs->transform_feedback_enabled=xfb;
-            const auto hint=hle?Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro:Tegra::Engines::Maxwell3D::EngineHint::None;
-            const auto capture=[&]{return GuestPipelineState::Capture(*regs,Maxwell::PrimitiveTopology::Triangles,hint);};
+            const VideoCommon::IR::DrawParameterSource hint=hle?VideoCommon::IR::DrawParameterSource::Host:VideoCommon::IR::DrawParameterSource::Guest;
+            const auto capture=[&]{return VideoCommon::CaptureRegisters(*regs,VideoCommon::IR::Topology::Triangles,hint);};
             const auto base=capture();
             for(size_t i=4;i<Maxwell::NumVertexAttributes;++i) {
                 auto& attr=regs->vertex_attrib_format[i];
@@ -377,10 +377,10 @@ int main() try {
             regs->vertex_attrib_format[5].buffer.Assign(i%32);
             FixedPipelineState state{};LegacyState legacy{};
             FixedPipelineState::RefreshFlags a{true,true,true,true},b=a;
-            state.RefreshFromRegisters(*regs,Maxwell::PrimitiveTopology::Triangles,
-                Tegra::Engines::Maxwell3D::EngineHint::None,Features(67),a);
-            legacy.RefreshReference(*regs,Maxwell::PrimitiveTopology::Triangles,
-                Tegra::Engines::Maxwell3D::EngineHint::None,Features(67),b);
+            VideoCommon::RefreshFromRegisters(state, *regs,VideoCommon::IR::Topology::Triangles,
+                VideoCommon::IR::DrawParameterSource::Guest,Features(67),a);
+            legacy.RefreshReference(*regs,VideoCommon::IR::Topology::Triangles,
+                VideoCommon::IR::DrawParameterSource::Guest,Features(67),b);
             previous.emplace(reinterpret_cast<const char*>(&legacy),state.Size());
             current.emplace(reinterpret_cast<const char*>(&state),state.Size());
         }
@@ -429,11 +429,11 @@ int main() try {
             regs->transform_feedback_enabled=step%7==0;
             regs->transform_feedback.controls[0].stride=step*4;
             regs->stream_out_layout[0][0].attribute0.Assign(step);
-            const auto topology=static_cast<Maxwell::PrimitiveTopology>(step%15);
-            const auto hint=step%2 ? Tegra::Engines::Maxwell3D::EngineHint::OnHLEMacro : Tegra::Engines::Maxwell3D::EngineHint::None;
+            const VideoCommon::IR::Topology topology=static_cast<VideoCommon::IR::Topology>(step%15);
+            const VideoCommon::IR::DrawParameterSource hint=step%2 ? VideoCommon::IR::DrawParameterSource::Host : VideoCommon::IR::DrawParameterSource::Guest;
             FixedPipelineState::RefreshFlags a{dirty_input, dirty_viewport, dirty_blend, dirty_blend};
             auto b=a;
-            local.RefreshFromRegisters(*regs, topology, hint, features, a);
+            VideoCommon::RefreshFromRegisters(local, *regs, topology, hint, features, a);
             reference.RefreshReference(*regs, topology, hint, features, b);
             // Deliberate change from the frozen implementation: inactive depth
             // formats do not affect the native render pass or translated shaders.
@@ -443,7 +443,7 @@ int main() try {
             Check(std::memcmp(&local, &reference, sizeof(local))==0, "refactor differs from frozen legacy state");
             Check(a.vertex_input==b.vertex_input && a.viewport_swizzles==b.viewport_swizzles &&
                   a.blending==b.blending && a.blend_enable==b.blend_enable, "dirty-bit transitions differ");
-            const auto guest=GuestPipelineState::Capture(*regs, topology, hint);
+            const VideoCommon::GuestPipelineState guest=VideoCommon::CaptureRegisters(*regs, topology, hint);
             const auto projected=guest.Project(features);
             const auto decoded=GuestPipelineState::FromWords(guest.Words());
             Check(decoded.has_value() && decoded->Words()==guest.Words() &&
@@ -471,8 +471,8 @@ int main() try {
     for (unsigned bits=0; bits<128; ++bits) {
         regs->zeta_enable=0;
         regs->zeta.format=static_cast<Tegra::DepthFormat>(20);
-        auto disabled=GuestPipelineState::Capture(*regs, Maxwell::PrimitiveTopology::Triangles,
-            Tegra::Engines::Maxwell3D::EngineHint::None);
+        VideoCommon::GuestPipelineState disabled=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
+            VideoCommon::IR::DrawParameterSource::Guest);
         auto old_words=disabled.Words();
         old_words[2] |= 20U << 6; // Existing v2 profiles retain this inactive field.
         const auto legacy=GuestPipelineState::FromWords(old_words);
@@ -483,24 +483,24 @@ int main() try {
         old_cache.NormalizeInactiveFields();
         Check(old_cache.depth_format==0, "legacy local cache format was not normalized");
         regs->zeta_enable=1;
-        auto enabled=GuestPipelineState::Capture(*regs, Maxwell::PrimitiveTopology::Triangles,
-            Tegra::Engines::Maxwell3D::EngineHint::None);
+        VideoCommon::GuestPipelineState enabled=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
+            VideoCommon::IR::DrawParameterSource::Guest);
         regs->zeta.format=static_cast<Tegra::DepthFormat>(21);
-        auto different=GuestPipelineState::Capture(*regs, Maxwell::PrimitiveTopology::Triangles,
-            Tegra::Engines::Maxwell3D::EngineHint::None);
+        VideoCommon::GuestPipelineState different=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles,
+            VideoCommon::IR::DrawParameterSource::Guest);
         Check(enabled.Project(Features(bits))!=different.Project(Features(bits)),
               "active depth format variants were merged");
     }
     regs->zeta_enable=0;
     regs->blend.enable[0]=1;
-    auto first=GuestPipelineState::Capture(*regs, Maxwell::PrimitiveTopology::Triangles, Tegra::Engines::Maxwell3D::EngineHint::None);
+    VideoCommon::GuestPipelineState first=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles, VideoCommon::IR::DrawParameterSource::Guest);
     regs->vertex_attrib_format[0].offset.Assign(64);
-    auto layout=GuestPipelineState::Capture(*regs, Maxwell::PrimitiveTopology::Triangles, Tegra::Engines::Maxwell3D::EngineHint::None);
+    VideoCommon::GuestPipelineState layout=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles, VideoCommon::IR::DrawParameterSource::Guest);
     Check(first.Words()!=layout.Words(), "vertex layout combinations merged");
     Check(first.Project(Features(63))==layout.Project(Features(63)), "test requires same dynamic host key");
     Check(first.Project(Features(0))!=layout.Project(Features(0)), "static target lost vertex layout combination");
     regs->color_mask[0].R.Assign(1);
-    auto blend=GuestPipelineState::Capture(*regs, Maxwell::PrimitiveTopology::Triangles, Tegra::Engines::Maxwell3D::EngineHint::None);
+    VideoCommon::GuestPipelineState blend=VideoCommon::CaptureRegisters(*regs, VideoCommon::IR::Topology::Triangles, VideoCommon::IR::DrawParameterSource::Guest);
     Check(blend.Words()!=layout.Words(), "blend combinations merged");
     Check(blend.Project(Features(63))==layout.Project(Features(63)), "dynamic blend should share local key");
     Check(blend.Project(Features(0))!=layout.Project(Features(0)), "static target lost blend combination");
@@ -514,8 +514,8 @@ int main() try {
     Check(!GuestPipelineState::FromWords(invalid), "out-of-range narrow field accepted");
     // What earlier draws left behind stays out of a static key, and comes back when a draw needs it.
     {
-        const auto hint = Tegra::Engines::Maxwell3D::EngineHint::None;
-        const auto topology = Maxwell::PrimitiveTopology::Triangles;
+        const VideoCommon::IR::DrawParameterSource hint = VideoCommon::IR::DrawParameterSource::Guest;
+        const VideoCommon::IR::Topology topology = VideoCommon::IR::Topology::Triangles;
         const auto features = Features(1 | 2 | 64);
         const uint64_t first_two = 0xF;
         auto leftovers = std::make_unique<Maxwell>();
@@ -533,7 +533,7 @@ int main() try {
         leftovers->color_mask[1].G.Assign(1);
         leftovers->blend.enable[1] = 1;
         const auto key_of = [&](uint64_t declared) {
-            auto state = GuestPipelineState::Capture(*leftovers, topology, hint).Project(features);
+            VideoCommon::FixedPipelineState state = VideoCommon::CaptureRegisters(*leftovers, topology, hint).Project(features);
             state.MaskUnusedState(declared);
             return state;
         };
@@ -576,7 +576,7 @@ int main() try {
         const auto draw = [&](uint64_t declared, bool dirty) {
             FixedPipelineState::RefreshFlags flags{dirty, dirty, dirty, dirty};
             state.RestoreMaskedFields(saved);
-            state.RefreshFromRegisters(*leftovers, topology, hint, features, flags);
+            VideoCommon::RefreshFromRegisters(state, *leftovers, topology, hint, features, flags);
             state.SaveMaskedFields(saved);
             state.MaskUnusedState(declared);
         };
@@ -602,7 +602,7 @@ int main() try {
         leftovers->rt[1].format = Tegra::RenderTargetFormat::NONE;
 
         // Dynamic features keep their own rules.
-        auto dynamic = GuestPipelineState::Capture(*leftovers, topology, hint).Project(Features(63));
+        VideoCommon::FixedPipelineState dynamic = VideoCommon::CaptureRegisters(*leftovers, topology, hint).Project(Features(63));
         dynamic.MaskUnusedState(first_two);
         Check(dynamic.DynamicAttributeType(0) != 0 && dynamic.DynamicAttributeType(2) == 0, "dynamic attribute types were not masked");
     }
@@ -619,9 +619,9 @@ int main() try {
         targets->rt[0].format = Tegra::RenderTargetFormat::A8B8G8R8_UNORM;
         targets->rt[2].address_low = 0x30000;
         targets->rt[2].format = Tegra::RenderTargetFormat::R16G16B16A16_FLOAT;
-        const std::vector<uint32_t> words = GuestPipelineState::Capture(
-            *targets, Maxwell::PrimitiveTopology::Triangles,
-            Tegra::Engines::Maxwell3D::EngineHint::None).Words();
+        const std::vector<uint32_t> words = VideoCommon::CaptureRegisters(
+            *targets, VideoCommon::IR::Topology::Triangles,
+            VideoCommon::IR::DrawParameterSource::Guest).Words();
         const auto registers = GuestState::FromWords(words);
         Check(registers.has_value(), "recipe with an addressed color target dropped on export");
         Check(GuestState::ToWords(*registers) == words, "exported color targets decode differently");

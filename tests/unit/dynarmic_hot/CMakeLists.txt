@@ -1,0 +1,6 @@
+if(ARCHITECTURE_x86_64)
+    add_executable(test_dynarmic_hot "${CMAKE_CURRENT_LIST_DIR}/jit.cpp" $<TARGET_OBJECTS:nxemu-cpu>)
+    target_include_directories(test_dynarmic_hot PRIVATE "${CMAKE_SOURCE_DIR}/src/nxemu-cpu")
+    target_link_libraries(test_dynarmic_hot PRIVATE common yuzu_common module_common fmt merry::mcl ${_cpu_x64_libs})
+    nxemu_unit_test(test_dynarmic_hot LINUX)
+endif()

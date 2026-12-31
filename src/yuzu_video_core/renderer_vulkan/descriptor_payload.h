@@ -57,8 +57,8 @@ public:
     }
 
     void Append(const Entry& value) {
-        if (written >= reserved) {
-            throw std::length_error("Descriptor upload exceeded its reservation");
+        if (written >= reserved) [[unlikely]] {
+            ThrowOverflow();
         }
         upload[written++] = value;
     }
@@ -66,8 +66,8 @@ public:
         if (values.empty()) {
             return;
         }
-        if (values.size() > reserved - written) {
-            throw std::length_error("Descriptor upload exceeded its reservation");
+        if (values.size() > reserved - written) [[unlikely]] {
+            ThrowOverflow();
         }
         std::memcpy(upload + written, values.data(), values.size() * sizeof(Entry));
         written += values.size();
@@ -76,6 +76,9 @@ public:
     size_t Size() const noexcept { return written; }
 
 private:
+    [[noreturn]] static void ThrowOverflow() {
+        throw std::length_error("Descriptor upload exceeded its reservation");
+    }
     static_assert(BlockCapacity > 0 && MaxBlocks > 0);
     struct Block {
         std::unique_ptr<Entry[]> entries;

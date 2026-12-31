@@ -20,6 +20,7 @@
 #include "yuzu_video_core/buffer_cache/readback_shadow.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 
+#include "yuzu_video_core/renderer_vulkan/ir_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
@@ -88,6 +89,11 @@ vk::Buffer CreateBuffer(const Device& device, const MemoryAllocator& memory_allo
         .queueFamilyIndexCount = 0,
         .pQueueFamilyIndices = nullptr,
     };
+    if (device.ReadsBuffersInPlace()) {
+        if (vk::Buffer buffer = memory_allocator.TryCreateMappedBuffer(buffer_ci)) {
+            return buffer;
+        }
+    }
     if (vk::Buffer buffer = memory_allocator.TryCreateBuffer(buffer_ci, MemoryUsage::DeviceLocal)) {
         return buffer;
     }
@@ -367,7 +373,7 @@ private:
 };
 
 void BufferCacheRuntime::NotifyVertexBufferStride(
-    uint32_t index, uint32_t stride, Tegra::Engines::Maxwell3D::DirtyState::Flags& dirty) noexcept {
+    uint32_t index, uint32_t stride, VideoCommon::IR::DirtyState::Flags& dirty) noexcept {
     if (!track_vertex_input_strides) {
         return;
     }
@@ -745,6 +751,23 @@ void BufferCacheRuntime::TickFrame(Common::SlotVector<Buffer>& slot_buffers) noe
     slot_buffers.ForEachOccupied([](Buffer& buffer) { buffer.ResetUsageTracking(); });
 }
 
+bool BufferCacheRuntime::CanDirectDownload(const Buffer& buffer, uint64_t size) const noexcept {
+    // The host does not cache this memory: measured on an AMD integrated GPU, reading 4 KiB takes
+    // 11 us instead of 42 us for a copy and its wait, 16 KiB as long, and 64 KiB twice as long.
+    static constexpr uint64_t MAX_BYTES = 16 * 1024;
+    return size <= MAX_BYTES && buffer.Mapped() != nullptr;
+}
+
+uint64_t BufferCacheRuntime::DirectDownloadTick(const Buffer& buffer) const noexcept {
+    const uint64_t tick = buffer.LastUsageTick();
+    // A submission between the mark and the commands puts them in a later tick
+    return tick != 0 ? std::max(tick, usage_tick_floor) : 0;
+}
+
+void BufferCacheRuntime::WaitForTick(uint64_t tick) {
+    scheduler.Wait(tick);
+}
+
 VkBuffer BufferCacheRuntime::WriteTrackBitmap() {
     if (!write_track_bitmap) {
         constexpr uint64_t size = Shader::Backend::SPIRV::WRITE_TRACK_WORDS * sizeof(uint32_t);
@@ -1048,7 +1071,7 @@ bool BufferCacheRuntime::ClearNewBuffer(Buffer& buffer, uint32_t offset, size_t 
 void BufferCacheRuntime::BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format,
                                          uint32_t first_index, uint32_t num_indices, VkBuffer buffer,
                                          uint32_t offset, uint32_t size) {
-    VkIndexType vk_index_type = MaxwellToVK::IndexFormat(index_format);
+    VkIndexType vk_index_type = IrToVK::IndexFormat(index_format);
     VkDeviceSize vk_offset = offset;
     VkBuffer vk_buffer = buffer;
     first_index_bias = 0;
@@ -1066,7 +1089,7 @@ void BufferCacheRuntime::BindIndexBuffer(PrimitiveTopology topology, IndexFormat
         }
     }
     if (rebase_indices && vk_buffer != VK_NULL_HANDLE && vk_buffer == buffer &&
-        index_format != IndexFormat::UnsignedByte &&
+        index_format != IndexFormat::U8 &&
         topology != PrimitiveTopology::Quads && topology != PrimitiveTopology::QuadStrip &&
         (vk_index_type == VK_INDEX_TYPE_UINT16 || vk_index_type == VK_INDEX_TYPE_UINT32)) {
         const uint32_t stride = vk_index_type == VK_INDEX_TYPE_UINT16 ? 2 : 4;
@@ -1116,8 +1139,8 @@ void BufferCacheRuntime::BindHostUint8IndexBuffer(std::span<const uint8_t> indic
 void BufferCacheRuntime::BindHostQuadIndexBuffer(std::span<const uint8_t> indices,
                                                  IndexFormat index_format, uint32_t num_indices,
                                                  bool is_strip) {
-    const uint32_t index_size = index_format == IndexFormat::UnsignedByte    ? 1
-                           : index_format == IndexFormat::UnsignedShort ? 2
+    const uint32_t index_size = index_format == IndexFormat::U8    ? 1
+                           : index_format == IndexFormat::U16 ? 2
                                                                         : 4;
     const size_t available_indices = indices.size() / index_size;
     const uint32_t count = static_cast<uint32_t>(std::min<size_t>(num_indices, available_indices));

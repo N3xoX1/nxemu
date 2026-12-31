@@ -9,12 +9,11 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.documentfile.provider.DocumentFile
+import org.nxemu.NativeLibrary
 import org.nxemu.utils.Translation.tr
 import java.io.File
 import java.io.IOException
-import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 
 class GameDataActions(
     private val activity: MainActivity,
@@ -81,17 +80,20 @@ class GameDataActions(
     }
 
     private fun writeSaveZip(uri: Uri) {
-        val source = File(saveDirectory)
+        val source = saveDirectory
         work(tr("Exporting the save data..."), done = tr("The save data is exported.")) {
-            activity.contentResolver.openOutputStream(uri)?.use { output ->
-                ZipOutputStream(output).use { zip ->
-                    source.walkTopDown().filter { it.isFile }.forEach { file ->
-                        zip.putNextEntry(ZipEntry(file.relativeTo(source).invariantSeparatorsPath))
-                        file.inputStream().use { it.copyTo(zip) }
-                        zip.closeEntry()
-                    }
+            // Not from here: the files of a save are compressed.
+            val zip = File(activity.cacheDir, "save_data.zip")
+            try {
+                if (!NativeLibrary.exportSaveData(source, zip.path)) {
+                    throw IOException(tr("Could not write the zip file"))
                 }
-            } ?: throw IOException(tr("Could not write the zip file"))
+                activity.contentResolver.openOutputStream(uri)?.use { output ->
+                    zip.inputStream().use { it.copyTo(output) }
+                } ?: throw IOException(tr("Could not write the zip file"))
+            } finally {
+                zip.delete()
+            }
         }
     }
 

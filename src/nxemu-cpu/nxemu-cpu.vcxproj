@@ -192,6 +192,7 @@
     <ClInclude Include="aot\aot_byte_io.h" />
     <ClInclude Include="aot\aot_cache_store.h" />
     <ClInclude Include="aot\aot_recipe.h" />
+    <ClInclude Include="aot\aot_resume_filter.h" />
     <ClInclude Include="aot\aot_profiler.h" />
     <ClInclude Include="aot\aot_runtime.h" />
     <ClInclude Include="aot\aot_fault_site.h" />

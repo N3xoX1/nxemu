@@ -7,9 +7,8 @@
 #include <initializer_list>
 
 #include <cstdint>
-#include "yuzu_video_core/control/channel_state.h"
 #include "yuzu_video_core/dirty_flags.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/guest_pipeline_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_state_tracker.h"
 
@@ -17,9 +16,7 @@ namespace Vulkan {
 namespace {
 using namespace Dirty;
 using namespace VideoCommon::Dirty;
-using Tegra::Engines::Maxwell3D;
-using Regs = Maxwell3D::Regs;
-using Flags = Maxwell3D::DirtyState::Flags;
+using Flags = VideoCommon::IR::DirtyState::Flags;
 
 Flags MakeInvalidationFlags(const DynamicFeatures& features) {
     static constexpr int BASE_INVALIDATION_FLAGS[]{
@@ -120,30 +117,11 @@ const GroupFlags GROUP_FLAGS = MakeGroupFlags();
 
 /// Flags the dynamic state is recorded for, see RasterizerVulkan::UpdateDynamicStates
 Flags MakeDynamicFlags(const DynamicFeatures& features) {
-    Flags flags{};
-    for (const int flag : std::initializer_list<int>{
-             Viewports, RescaleViewports, Scissors, RescaleScissors, DepthBias, DepthBiasGlobal,
-             BlendConstants, DepthBounds, StencilProperties, LineWidth}) {
-        flags[flag] = true;
-    }
-    if (features.has_extended_dynamic_state) {
-        for (const int flag : std::initializer_list<int>{CullMode, DepthCompareOp, FrontFace,
-                                                         StencilOp, StateEnable}) {
-            flags[flag] = true;
-        }
-        if (features.has_extended_dynamic_state_2) {
-            flags[DepthBiasEnable] = true;
-        }
-        if (features.has_extended_dynamic_state_2_extra) {
-            flags[LogicOp] = true;
-        }
-        if (features.has_extended_dynamic_state_3_blend) {
-            flags[Blending] = true;
-        }
-    }
-    if (features.has_dynamic_vertex_input) {
-        flags[VertexInput] = true;
-    }
+    Flags flags = StateTracker::DynamicMask(
+        features.has_extended_dynamic_state, features.has_extended_dynamic_state_2,
+        features.has_extended_dynamic_state_2_extra, features.has_extended_dynamic_state_3_blend,
+        features.has_dynamic_vertex_input);
+    flags.set(Viewports).set(RescaleViewports);
     return flags;
 }
 } // Anonymous namespace
@@ -187,13 +165,13 @@ IR::GroupMask StateTracker::DynamicGroups(const DynamicFeatures& features) {
     return groups;
 }
 
-void StateTracker::AddChanges(Maxwell3D& maxwell3d, const IR::StateChanges& changes,
+void StateTracker::AddChanges(IR::DirtyState& dirty, const IR::StateChanges& changes,
                               IR::GroupMask dynamic_groups) {
-    VideoCommon::Dirty::AddChanges(maxwell3d, changes, GROUP_FLAGS, dynamic_groups);
+    VideoCommon::Dirty::AddChanges(dirty, changes, GROUP_FLAGS, dynamic_groups);
 }
 
-void StateTracker::ChangeChannel(Tegra::Control::ChannelState& channel_state) {
-    flags = &channel_state.maxwell_3d->dirty.flags;
+void StateTracker::ChangeChannel(IR::GraphicsState& graphics) {
+    flags = &graphics.dirty.flags;
 }
 
 void StateTracker::InvalidateState() {

@@ -14,6 +14,7 @@
 #include <cstdint>
 #include "common/dynamic_library.h"
 #include "yuzu_video_core/renderer_vulkan/present_recovery.h"
+#include "yuzu_video_core/renderer_vulkan/vk_present_timer.h"
 #include "yuzu_video_core/renderer_vulkan/vk_swapchain.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"
@@ -139,6 +140,8 @@ private:
     Device device;
     MemoryAllocator memory_allocator;
     Swapchain swapchain;
+    PresentWaitTimer present_timer{swapchain};
+    uint64_t last_present_id{};
 
     /// Guards everything below, and the swapchain. With VSync the present
     /// thread holds it nearly all the time, waiting for the screen, so the UI

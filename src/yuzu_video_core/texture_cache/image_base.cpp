@@ -108,15 +108,12 @@ std::optional<SubresourceBase> ImageBase::TryFindBase(GPUVAddr other_addr) const
 }
 
 ImageViewId ImageBase::FindView(const ImageViewInfo& view_info) const noexcept {
-    const std::vector<ImageViewInfo>::const_iterator it = std::ranges::find(image_view_infos, view_info);
-    if (it == image_view_infos.end()) {
-        return ImageViewId{};
-    }
-    return image_view_ids[std::distance(image_view_infos.begin(), it)];
+    const size_t index = image_view_infos.Find(view_info);
+    return index == image_view_infos.Size() ? ImageViewId{} : image_view_ids[index];
 }
 
 void ImageBase::InsertView(const ImageViewInfo& view_info, ImageViewId image_view_id) {
-    image_view_infos.push_back(view_info);
+    image_view_infos.Add(view_info);
     image_view_ids.push_back(image_view_id);
 }
 

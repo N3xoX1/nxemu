@@ -14,11 +14,6 @@
 
 namespace Tegra {
 
-namespace Engines {
-class Maxwell3D;
-class KeplerCompute;
-} // namespace Engines
-
 class MemoryManager;
 
 namespace Control {
@@ -29,6 +24,10 @@ struct ChannelState;
 
 namespace VideoCommon {
 
+namespace IR {
+class GraphicsState;
+}
+
 class ChannelInfo {
 public:
     ChannelInfo() = delete;
@@ -36,8 +35,7 @@ public:
     ChannelInfo(const ChannelInfo& state) = delete;
     ChannelInfo& operator=(const ChannelInfo&) = delete;
 
-    Tegra::Engines::Maxwell3D& maxwell3d;
-    Tegra::Engines::KeplerCompute& kepler_compute;
+    VideoCommon::IR::GraphicsState& graphics;
     Tegra::MemoryManager& gpu_memory;
     uint64_t program_id;
 };
@@ -78,8 +76,7 @@ protected:
     P* channel_state = nullptr;
     size_t current_channel_id{UNSET_CHANNEL};
     size_t current_address_space{};
-    Tegra::Engines::Maxwell3D* maxwell3d{};
-    Tegra::Engines::KeplerCompute* kepler_compute{};
+    VideoCommon::IR::GraphicsState* graphics{};
     Tegra::MemoryManager* gpu_memory{};
     uint64_t program_id{};
 

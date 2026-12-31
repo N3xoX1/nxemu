@@ -9,9 +9,10 @@
 #include <limits>
 
 #include <cstdint>
-#include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
-#include "yuzu_video_core/guest_pipeline_state.h"
+#include "yuzu_video_core/ir/graphics_state.h"
+#include "yuzu_video_core/ir/maxwell_frontend.h"
+#include "yuzu_video_core/guest_pipeline_registers.h"
 #include "yuzu_video_core/renderer_vulkan/surface_clip_state.h"
 #include "yuzu_video_core/renderer_vulkan/vk_draw_state.h"
 
@@ -85,8 +86,13 @@ bool SameViewports(const ViewportList& lhs, const ViewportList& rhs, float scale
 
 } // Anonymous namespace
 
-void VerifyViewports(const Device& device, const Maxwell& regs, const ViewportList& viewports,
-                     float scale, float depth_offset) {
+void VerifyViewports(const Device& device, const IR::GraphicsState& graphics,
+                     const ViewportList& viewports, float scale, float depth_offset) {
+    const Maxwell* const registers = IR::RegistersOf(graphics);
+    if (registers == nullptr) {
+        return;
+    }
+    const Maxwell& regs = *registers;
     ViewportList list;
     if (!regs.viewport_scale_offset_enabled) {
         list.fill(SurfaceClipViewport(regs.surface_clip.x, regs.surface_clip.y,
@@ -102,8 +108,13 @@ void VerifyViewports(const Device& device, const Maxwell& regs, const ViewportLi
     }
 }
 
-void VerifyScissors(const Maxwell& regs, const ScissorList& scissors, uint32_t up_scale,
-                    uint32_t down_shift) {
+void VerifyScissors(const IR::GraphicsState& graphics, const ScissorList& scissors,
+                    uint32_t up_scale, uint32_t down_shift) {
+    const Maxwell* const registers = IR::RegistersOf(graphics);
+    if (registers == nullptr) {
+        return;
+    }
+    const Maxwell& regs = *registers;
     ScissorList list;
     if (!regs.viewport_scale_offset_enabled) {
         list.fill(SurfaceClipScissor(regs.surface_clip.x, regs.surface_clip.y,
@@ -119,16 +130,18 @@ void VerifyScissors(const Maxwell& regs, const ScissorList& scissors, uint32_t u
     }
 }
 
-void VerifyDraw(const Tegra::Engines::Maxwell3D& maxwell3d, const IR::DrawBlocks& blocks) {
-    const Maxwell& regs = maxwell3d.regs;
+void VerifyDraw(const IR::GraphicsState& graphics, const IR::DrawBlocks& blocks) {
+    const Maxwell* const guest = IR::RegistersOf(graphics);
+    if (guest == nullptr) {
+        return;
+    }
+    const Maxwell& regs = *guest;
     // Without any dynamic state the key holds nearly all the state of a draw
     FixedPipelineState registers{};
     FixedPipelineState from_blocks{};
     FixedPipelineState::RefreshFlags dirty{true, true, true, true};
-    const Maxwell::PrimitiveTopology topology =
-        static_cast<Maxwell::PrimitiveTopology>(blocks.command.args.topology);
-    registers.RefreshFromRegisters(regs, topology, maxwell3d.engine_state, DynamicFeatures{},
-                                   dirty);
+    VideoCommon::RefreshFromRegisters(registers, regs, blocks.command.args.topology,
+                                      graphics.parameter_source, DynamicFeatures{}, dirty);
     dirty = {true, true, true, true};
     from_blocks.RefreshFromBlocks(blocks, DynamicFeatures{}, dirty);
     const auto check = [](bool same, IR::BlockKind kind) {

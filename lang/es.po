@@ -4917,6 +4917,21 @@ msgstr ""
 "\n"
 "¿Abrir su carpeta?"
 
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr "Restaurar una copia"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
+msgstr "¿Reemplazar los datos guardados de %1 por la copia del %2?\n\nLos datos actuales se copian antes, para poder volver atrás."
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
+msgstr "No se pudo restaurar la copia. Los datos guardados no se han modificado."
+
 msgid "Ctrl + Shift + G · GPU capture"
 msgstr "Ctrl + Mayús + G · Captura de GPU"
 

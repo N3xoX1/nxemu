@@ -4,9 +4,9 @@
 #pragma once
 
 #include "yuzu_video_core/ir/transfer_command.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/surface.h"
 #include "yuzu_video_core/texture_cache/types.h"
+#include "yuzu_video_core/textures/texture.h"
 #include "yuzu_video_core/ir/ir_types.h"
 
 namespace VideoCommon {
@@ -14,14 +14,13 @@ namespace VideoCommon {
 using Tegra::Texture::TICEntry;
 using VideoCore::Surface::PixelFormat;
 
+/// Images taller than these can be scaled up, or down
+inline constexpr uint32_t RescaleHeightThreshold = 288;
+inline constexpr uint32_t DownscaleHeightThreshold = 512;
+
 struct ImageInfo {
     ImageInfo() = default;
     explicit ImageInfo(const TICEntry& config) noexcept;
-    explicit ImageInfo(const Tegra::Engines::Maxwell3D::Regs::RenderTargetConfig& ct,
-                       Tegra::Texture::MsaaMode msaa_mode) noexcept;
-    explicit ImageInfo(const Tegra::Engines::Maxwell3D::Regs::Zeta& zt,
-                       const Tegra::Engines::Maxwell3D::Regs::ZetaSize& zt_size,
-                       Tegra::Texture::MsaaMode msaa_mode) noexcept;
     explicit ImageInfo(const VideoCommon::IR::BlitSurface& config) noexcept;
     explicit ImageInfo(const VideoCommon::IR::ImageOperand& config) noexcept;
     /// A render target of the GPU IR targets block
@@ -46,8 +45,5 @@ struct ImageInfo {
     bool dma_downloaded = false;
     bool is_sparse = false;
 };
-
-/// Same image description: the GPU IR verify mode compares the targets block with the registers
-[[nodiscard]] bool SameRenderTargetInfo(const ImageInfo& lhs, const ImageInfo& rhs) noexcept;
 
 } // namespace VideoCommon

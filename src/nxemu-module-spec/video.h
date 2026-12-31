@@ -357,6 +357,9 @@ nxinterface IVideo
     virtual bool IsSyncpointCompleted(uint32_t fence_id, uint32_t target_value) = 0;
     // Runs once the GPU thread has recorded the work up to target_value, which the host GPU may still be running
     virtual void SyncpointRegisterGuestAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) = 0;
+    // How much longer than 1/60 s the emulated display refresh must last to stay with the host
+    // display, in parts per million; 0 when it need not
+    virtual uint32_t DisplayStretchPpm() = 0;
 };
 
 EXPORT IVideo * CALL CreateVideo(IRenderWindow & renderWindow, ISystemModules & modules);

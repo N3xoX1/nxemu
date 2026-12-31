@@ -127,7 +127,7 @@ struct Jit::Impl final {
     }
 
     void SetFpcr(std::uint32_t value) {
-        current_state.fpcr = value;
+        current_state.SetFpcr(value);
     }
 
     std::uint32_t Fpsr() const {

@@ -15,6 +15,7 @@
 
 #include "module_common/log.h"
 #include "yuzu_video_core/fence_profile.h"
+#include "yuzu_video_core/frame_log.h"
 #include <cstdint>
 #include "yuzu_video_core/parallel_readback_copy.h"
 #include "common/scope_exit.h"
@@ -184,6 +185,32 @@ private:
             texture_cache.QueueDownloadsForCpu();
         }
         const bool should_flush = ShouldFlush();
+
+        // Fast path for early no-flush fences when an older entry already occupies the queue:
+        // skip empty placeholder commits/pops across all three caches and avoid waking GPUFencingThread.
+        if (!should_flush && !force_delay && !Settings::IsGpuReadbackExact() &&
+            waiter == nullptr && !query_cache.HasUnfencedReports()) {
+            std::unique_lock lock{guard};
+            if (pending_delayed_fences == 0 && !queue.empty()) {
+                if (profiling) {
+                    profile.Queued(FenceDelay::None);
+                }
+                if (!uncommitted_operations.empty()) {
+                    std::deque<std::function<void()>>& target = queue.back().operations;
+                    for (std::function<void()>& op : uncommitted_operations) {
+                        target.emplace_back(std::move(op));
+                    }
+                    uncommitted_operations.clear();
+                }
+                lock.unlock();
+                if (func) {
+                    func();
+                }
+                rasterizer.InvalidateGPUCache();
+                return false;
+            }
+        }
+
         CommitAsyncFlushes();
         // Read after the commit, which can leave a rare readback unprotected
         const bool unprotected_image_flush = HasUnprotectedImageFlushes();
@@ -325,6 +352,7 @@ private:
     }
 
     void PopAsyncFlushes() {
+        const FrameLog::Part frame_part{FrameTime::Readback};
         {
             std::scoped_lock lock{texture_cache.mutex};
             texture_cache.PopAsyncFlushes();

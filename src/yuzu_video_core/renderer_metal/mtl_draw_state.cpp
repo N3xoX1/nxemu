@@ -115,8 +115,8 @@ DrawParams MakeDrawParams(const IR::DrawArgs& args, uint32_t num_instances) {
 
     // An expanded topology becomes indexed, and `first` is folded into the
     // generated indices, which is why the base vertex drops to zero.
-    const Tegra::Engines::Maxwell3D::Regs::PrimitiveTopology topology =
-        GuestTopology(args.topology);
+    const VideoCommon::IR::Topology topology =
+        args.topology;
     if (!is_indexed && NeedsIndexConversion(topology)) {
         params.num_vertices = ConvertedIndexCount(topology, params.num_vertices);
         params.base_vertex = 0;

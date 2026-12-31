@@ -10,6 +10,7 @@
 #include "common/thread.h"
 #include <cstdint>
 #include "frontend/emu_window.h"
+#include "yuzu_video_core/frame_log.h"
 #include "yuzu_video_core/renderer_vulkan/vk_display.h"
 #include "yuzu_video_core/renderer_vulkan/vk_present_manager.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
@@ -84,6 +85,7 @@ PresentManager::~PresentManager() {
 }
 
 Frame* PresentManager::GetRenderFrame() {
+    const VideoCommon::FrameLog::Part frame_part{VideoCommon::FrameTime::Display};
 #if defined(__ANDROID__) && defined(NXEMU_ENABLE_ANDROID_GPU_THREAD_ADPF)
     const Common::Android::PerformanceHintWait hint_wait;
 #endif
@@ -121,21 +123,28 @@ Frame* PresentManager::GetRenderFrame() {
 
 void PresentManager::Present(Frame* frame) {
     RethrowPresentError();
+    const std::chrono::nanoseconds budget = std::chrono::nanoseconds{frame->frame_interval_ns};
     if (!use_present_thread) {
+        scheduler.Flush(*frame->render_ready, nullptr, budget);
         scheduler.WaitWorker();
         CopyToSwapchain(frame);
         return;
     }
 
-    scheduler.Record([this, frame](vk::CommandBuffer) {
-        std::unique_lock lock{queue_mutex};
-        present_queue.push(frame);
-        // WaitPresent waits on the same condition variable.
-        frame_cv.notify_all();
-    });
-    // Flush() has already dispatched the GPU work. The presentation callback
-    // is in a fresh chunk and must not wait for the next emulated frame.
-    scheduler.DispatchWork();
+    // Attach the handoff to the actual submission with a zero-overhead POD callback.
+    scheduler.Flush(*frame->render_ready, nullptr, budget,
+                    SubmitCallback{
+                        [](void* mgr_ptr, void* frame_ptr) {
+                            PresentManager* const self = static_cast<PresentManager*>(mgr_ptr);
+                            Frame* const submitted = static_cast<Frame*>(frame_ptr);
+                            {
+                                std::scoped_lock lock{self->queue_mutex};
+                                self->present_queue.push(submitted);
+                            }
+                            // WaitPresent waits on the same condition variable.
+                            self->frame_cv.notify_all();
+                        },
+                        this, frame});
 }
 
 void PresentManager::RecreateFrame(Frame* frame, uint32_t width, uint32_t height, VkFormat image_view_format,

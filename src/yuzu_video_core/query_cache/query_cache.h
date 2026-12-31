@@ -21,7 +21,7 @@
 #include <cstdint>
 #include "common/scope_exit.h"
 #include "video_settings.h"
-#include "yuzu_video_core/engines/maxwell_3d.h"
+#include "yuzu_video_core/ir/graphics_state.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/lock_order.h"
@@ -33,8 +33,6 @@
 #include "yuzu_video_core/query_cache/types.h"
 
 namespace VideoCommon {
-
-using Maxwell = Tegra::Engines::Maxwell3D;
 
 inline std::pair<uint64_t, uint32_t> CachingIndex(DAddr address) {
     return std::make_pair<uint64_t, uint32_t>(address >> Core::DEVICE_PAGEBITS,
@@ -274,14 +272,14 @@ void QueryCacheBase<Traits>::CounterReset(QueryType counter_type) {
 template <typename Traits>
 void QueryCacheBase<Traits>::BindToChannel(int32_t id) {
     VideoCommon::ChannelSetupCaches<VideoCommon::ChannelInfo>::BindToChannel(id);
-    impl->runtime.Bind3DEngine(maxwell3d);
+    impl->runtime.BindGraphicsState(graphics);
 }
 
 template <typename Traits>
 void QueryCacheBase<Traits>::EraseChannel(int32_t id) {
     VideoCommon::ChannelSetupCaches<VideoCommon::ChannelInfo>::EraseChannel(id);
     // The final scheduler flush at shutdown closes the counters, which read the 3D registers.
-    impl->runtime.Bind3DEngine(maxwell3d);
+    impl->runtime.BindGraphicsState(graphics);
 }
 
 template <typename Traits>
@@ -1015,7 +1013,7 @@ bool QueryCacheBase<Traits>::AccelerateHostConditionalRendering() {
         return std::pair{object_1, gen_lookup(first + 16)};
     };
 
-    const VideoCommon::IR::Predicate& predicate = maxwell3d->CurrentPredicate();
+    const VideoCommon::IR::Predicate& predicate = graphics->predicate;
     const GPUVAddr address = predicate.address;
     using Mode = VideoCommon::IR::Predicate::Mode;
     switch (predicate.mode) {

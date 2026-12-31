@@ -4,6 +4,8 @@
 #pragma once
 
 #include <memory>
+#include <mutex>
+#include <set>
 #include <string>
 #include "yuzu_common/common_funcs.h"
 #include <array>
@@ -48,6 +50,9 @@ private:
     VirtualDir dir;
     std::shared_ptr<SaveStore> store;
     bool auto_create;
+    // Those that were made ready, once for each start of a game.
+    mutable std::mutex prepared_mutex;
+    mutable std::set<std::string> prepared;
 };
 
 } // namespace FileSys

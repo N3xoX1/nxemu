@@ -42,6 +42,7 @@
 #include "yuzu_video_core/texture_cache/image_base.h"
 #include "yuzu_video_core/texture_cache/image_info.h"
 #include "yuzu_video_core/texture_cache/image_view_base.h"
+#include "yuzu_video_core/texture_cache/sampler_info.h"
 #include "yuzu_video_core/texture_cache/render_targets.h"
 #include "yuzu_video_core/coherence/manager.h"
 #include "yuzu_video_core/gpu_write_history.h"
@@ -880,9 +881,6 @@ private:
                                               const VideoCommon::IR::ClearCommand* clear = nullptr);
 
     /// Find or create an image view for the depth buffer
-    /// Depth target description and address from the registers; false without one
-    [[nodiscard]] bool DepthBufferInfo(ImageInfo& out_info, GPUVAddr& out_addr) const;
-
     [[nodiscard]] ImageViewId FindDepthBuffer(const VideoCommon::IR::ClearCommand* clear = nullptr);
 
     /// Find or create a view for a render target with the given image parameters
@@ -1193,7 +1191,7 @@ private:
         using ObjectType = ImageId;
         using TickType = uint64_t;
     };
-    Common::LeastRecentlyUsedCache<LRUItemParams> lru_cache;
+    Common::LeastRecentlyUsedCache<LRUItemParams, 2> lru_cache;
 
     static constexpr size_t TICKS_TO_DESTROY = 8;
     TimelineDestructionQueue<Image, TICKS_TO_DESTROY> sentenced_images;
