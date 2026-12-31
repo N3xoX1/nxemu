@@ -81,6 +81,7 @@
     <ClInclude Include="steady_clock.h" />
     <ClInclude Include="swap.h" />
     <ClInclude Include="thread.h" />
+    <ClInclude Include="thread_worker.h" />
     <ClInclude Include="tiny_mt.h" />
     <ClInclude Include="tree.h" />
     <ClInclude Include="uint128.h" />

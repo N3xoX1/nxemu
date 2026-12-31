@@ -101,6 +101,7 @@ TextureCache<P>::TextureCache(Runtime & runtime_, Tegra::MaxwellDeviceMemoryMana
     void(slot_images.insert(NullImageParams{}));
     void(slot_image_views.insert(runtime, NullImageViewParams{}));
     void(slot_samplers.insert(runtime, SamplerInfo(sampler_descriptor)));
+    MarkHostContents(slot_images[NULL_IMAGE_ID]);
 
     if constexpr (HAS_DEVICE_MEMORY_INFO)
     {
@@ -634,11 +635,13 @@ uint64_t TextureCache<P>::RunGarbageCollector()
         return false;
     };
 
-    // Try to remove anything old enough and not high priority.
+    // A long prefix of decoding, costly or GPU-modified textures can exceed
+    // the visit budget indefinitely. Resume each pass independently so that
+    // the aggressive pass still considers the oldest costly textures first.
     Configure(false);
     if (frame_tick > ticks_to_destroy)
     {
-        lru_cache.ForEachItemBelow(frame_tick - ticks_to_destroy, Cleanup);
+        lru_cache.template ScanBelow<0>(frame_tick - ticks_to_destroy, Cleanup);
     }
 
     // If pressure is still too high, prune aggressively.
@@ -647,7 +650,7 @@ uint64_t TextureCache<P>::RunGarbageCollector()
         Configure(true);
         if (frame_tick > ticks_to_destroy)
         {
-            lru_cache.ForEachItemBelow(frame_tick - ticks_to_destroy, Cleanup);
+            lru_cache.template ScanBelow<1>(frame_tick - ticks_to_destroy, Cleanup);
         }
     }
 
@@ -1057,7 +1060,8 @@ void TextureCache<P>::FillComputeImageViews(std::span<ImageViewInOut> views)
 template <class P>
 void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
 {
-    if (!videoSettings.barrier_feedback_loops || views.empty())
+    // The setting skips the loops a game does not ask for, not the reads after its barriers
+    if ((!videoSettings.barrier_feedback_loops && !runtime.IsReadBarrierPending()) || views.empty())
     {
         return;
     }
@@ -1181,6 +1185,17 @@ void TextureCache<P>::CheckFeedbackLoop(std::span<const ImageViewInOut> views)
     {
         runtime.BarrierFeedbackLoop();
     }
+}
+
+template <class P>
+bool TextureCache<P>::DeferReadBarrier()
+{
+    if (last_rt_written_tick != runtime.AttachmentBarrierTick() + 1)
+    {
+        return false;
+    }
+    runtime.DeferReadBarrier();
+    return true;
 }
 
 namespace {
@@ -2782,7 +2797,8 @@ void TextureCache<P>::DownloadMemory(DAddr cpu_addr, size_t size, bool native_re
     // Keep independent staging allocations alive until their shared GPU fence completes.
     // Waiting once per image serializes CPU and GPU when a readback spans multiple images.
     static const bool batch_native = std::getenv("NXEMU_NCE_BATCH_READBACK") != nullptr;
-    if (images.size() > 1 || (native_read && batch_native))
+    static const bool serial = std::getenv("NXEMU_SERIAL_TEXTURE_READBACK") != nullptr;
+    if (!serial && (images.size() > 1 || (native_read && batch_native)))
     {
         constexpr size_t MAX_BATCH_BYTES = 64_MiB;
         constexpr size_t MAX_BATCH_IMAGES = 64;
@@ -3089,6 +3105,10 @@ bool TextureCache<P>::BlitImage(const VideoCommon::IR::BlitSurface & dst,
     const ImageId dst_id = images.dst_id;
     const ImageId src_id = images.src_id;
 
+    if (runtime.IsReadBarrierPending())
+    {
+        runtime.BarrierFeedbackLoop();
+    }
     PrepareImage(src_id, false, false);
     PrepareImage(dst_id, true, false);
 
@@ -3240,9 +3260,9 @@ std::pair<typename P::ImageView *, bool> TextureCache<P>::TryFindFramebufferImag
     const auto view_format = [&]() {
         switch (config.pixel_format)
         {
-        case Service::android::PixelFormat::Rgb565:
+        case VideoPixelFormat::Rgb565:
             return PixelFormat::R5G6B5_UNORM;
-        case Service::android::PixelFormat::Bgra8888:
+        case VideoPixelFormat::Bgra8888:
             return PixelFormat::B8G8R8A8_UNORM;
         default:
             return PixelFormat::A8B8G8R8_UNORM;
@@ -3251,7 +3271,7 @@ std::pair<typename P::ImageView *, bool> TextureCache<P>::TryFindFramebufferImag
 
     const auto GetImageViewForFramebuffer = [&](ImageId image_id) {
         ImageViewInfo info{ImageViewType::e2D, view_format};
-        if (config.blending == Tegra::BlendMode::Opaque)
+        if (config.blending == VideoBlendMode::Opaque)
         {
             info.x_source = static_cast<uint8_t>(SwizzleSource::R);
             info.y_source = static_cast<uint8_t>(SwizzleSource::G);
@@ -4205,22 +4225,19 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
         LOG_WARNING(HW_GPU, "MSAA image upload is not supported for format {}",
                     static_cast<uint32_t>(image.info.format));
         runtime.TransitionImageLayout(image);
-        return;
     }
-    if (True(image.flags & ImageFlagBits::AsynchronousDecode))
+    else if (True(image.flags & ImageFlagBits::AsynchronousDecode))
     {
         QueueAsyncDecode(image, image_id);
-        return;
     }
-    if (UploadPartialImageContents(image, pending_dirty, pending_serial)) {
-        return;
+    else if (!UploadPartialImageContents(image, pending_dirty, pending_serial) &&
+             !UploadInChunks(image))
+    {
+        AsyncBuffer staging = runtime.UploadStagingBuffer(MapSizeBytes(image));
+        UploadImageContents(image, staging);
+        runtime.InsertUploadMemoryBarrier();
     }
-    if (UploadInChunks(image)) {
-        return;
-    }
-    AsyncBuffer staging = runtime.UploadStagingBuffer(MapSizeBytes(image));
-    UploadImageContents(image, staging);
-    runtime.InsertUploadMemoryBarrier();
+    MarkHostContents(image);
 }
 
 template <class P>
@@ -4595,7 +4612,7 @@ void TextureCache<P>::InvalidateScale(Image & image)
         slot_image_views.erase(image_view_id);
     }
     image.image_view_ids.clear();
-    image.image_view_infos.clear();
+    image.image_view_infos.Clear();
     InvalidateImageTables();
     has_deleted_images = true;
 }
@@ -4705,6 +4722,7 @@ void TextureCache<P>::TickAsyncDecode()
         std::memcpy(staging.mapped_span.data(), async_decode->decoded_data.data(),
                     async_decode->decoded_data.size());
         image.UploadMemory(staging, async_decode->copies);
+        MarkHostContents(image);
         image.flags &= ~ImageFlagBits::IsDecoding;
         has_uploads = true;
     }
@@ -4724,6 +4742,7 @@ bool TextureCache<P>::ScaleUp(Image & image)
     {
         return false;
     }
+    MarkHostContents(image);
     if (!has_copy)
     {
         const uint64_t scaled_bytes = GetScaledImageSizeBytes(image);
@@ -4742,6 +4761,7 @@ bool TextureCache<P>::ScaleDown(Image & image)
     {
         return false;
     }
+    MarkHostContents(image);
     InvalidateScale(image);
     ResyncMissingLevels(image);
     return true;
@@ -5168,6 +5188,8 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
         UnregisterImage(copy_object.id);
         DeleteImage(copy_object.id);
     }
+    // Even without contents, this submission gives it its first layout
+    MarkHostContents(new_image);
 
     RegisterImage(new_image_id);
     return new_image_id;
@@ -6447,11 +6469,21 @@ void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id,
     if constexpr (requires { runtime.CurrentTick(); })
     {
         image.host_write_tick = runtime.CurrentTick();
+        image.host_content_tick = image.host_write_tick;
     }
     NotifyNativeImageModification(image, image_id);
     UpdateNativeReadTracking(image, image_id);
     QueuePreemptiveDownload(image, image_id);
     AwaitReadback(image, image_id, write);
+}
+
+template <class P>
+void TextureCache<P>::MarkHostContents(ImageBase & image)
+{
+    if constexpr (requires { runtime.CurrentTick(); })
+    {
+        image.host_content_tick = runtime.CurrentTick();
+    }
 }
 
 template <class P>
@@ -6762,6 +6794,7 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id)
                 ScaleImageCopies(image, source, copies);
                 if (copies.empty() || runtime.CopyImageThroughBuffer(image, source, copies))
                 {
+                    MarkHostContents(image);
                     return;
                 }
             }
@@ -6904,6 +6937,7 @@ void TextureCache<P>::SynchronizeMsaaDepthAliases(ImageId image_id) {
         if (!runtime.CopyDepthToMSAAAlias(image, source)) {
             return;
         }
+        MarkHostContents(image);
         SetImageModificationTick(image, newest_tick);
         NotifyNativeImageModification(image, image_id);
         image.flags |= ImageFlagBits::GpuModified;
@@ -7017,13 +7051,17 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
     const SurfaceType src_format_type = GetFormatType(src.info.format);
     if (src_format_type == dst_format_type)
     {
-        return runtime.CopyImage(dst, src, copies);
+        runtime.CopyImage(dst, src, copies);
+        MarkHostContents(dst);
+        return;
     }
     UNIMPLEMENTED_IF(dst.info.type != ImageType::e2D);
     UNIMPLEMENTED_IF(src.info.type != ImageType::e2D);
     if (runtime.ShouldReinterpret(dst, src))
     {
-        return runtime.ReinterpretImage(dst, src, copies);
+        runtime.ReinterpretImage(dst, src, copies);
+        MarkHostContents(dst);
+        return;
     }
     for (const ImageCopy & copy : copies)
     {
@@ -7079,6 +7117,7 @@ void TextureCache<P>::CopyImage(ImageId dst_id, ImageId src_id, std::vector<Imag
 
         runtime.ConvertImage(dst_framebuffer, dst_view, src_view);
     }
+    MarkHostContents(dst);
 }
 
 template <class P>

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 NXEmu Contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-// Runs random MME programs through the production interpreter and the x64 macro JIT and
+// Runs random MME programs through the production interpreter and the host macro JIT and
 // compares every method call they make. The interpreter is the reference. Programs only branch
 // forward, so they always end, and an epilogue sends all registers and the carry flag.
 //
@@ -232,6 +232,23 @@ void Check(bool condition, const char* what) {
 void DirectedCases() {
     Tegra::Engines::Maxwell3D maxwell3d;
     const std::vector<uint32_t> params{1, 2, 3};
+    {
+        const std::vector<uint32_t> code{
+            AddImmediate(ResultOperation::MoveAndSetMethod, 0, 0, 0xE00).raw,
+            AddImmediate(ResultOperation::MoveAndSend, 0, 1, 0).raw,
+            AddImmediate(ResultOperation::MoveAndSetMethodFetchAndSend, 0, 0, 0x200).raw,
+            AddImmediate(ResultOperation::MoveAndSetMethodFetchAndSend, 0, 0, 0x201).raw,
+            Read(ResultOperation::MoveAndSend, 0, 0, -1).raw,
+            Read(ResultOperation::MoveAndSend, 0, 0, 0xE00).raw,
+        };
+        Check(Run(true, code, {}, maxwell3d).empty(), "empty FIFO");
+        std::vector<uint32_t> fifo{42, 17};
+        Tegra::Engines::Maxwell3D engine;
+        engine.caller_fifo = &fifo;
+        MakeTestJit(engine, code)->Execute(fifo, 0);
+        Check(engine.calls == Calls{{0xE00, 42}, {0x200, 17}, {0x201, 0}, {0x201, 0}, {0x201, 0}},
+              "recursive send preserves FIFO and out-of-range fetches and reads yield zero");
+    }
     for (const int32_t offset : {1000, 0x1FFFF, -100, -0x20000}) {
         // A branch outside the macro ends it, also when the target is negative or past the
         // old fixed label table.

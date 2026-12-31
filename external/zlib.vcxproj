@@ -43,12 +43,14 @@
     <ClCompile Include="zlib\zutil.c" />
     <ClCompile Include="zlib\contrib\minizip\ioapi.c" />
     <ClCompile Include="zlib\contrib\minizip\unzip.c" />
+    <ClCompile Include="zlib\contrib\minizip\zip.c" />
     <ClCompile Include="zlib\contrib\minizip\iowin32.c" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="zlib\zlib.h" />
     <ClInclude Include="zlib\zconf.h" />
     <ClInclude Include="zlib\contrib\minizip\unzip.h" />
+    <ClInclude Include="zlib\contrib\minizip\zip.h" />
     <ClInclude Include="zlib\contrib\minizip\ioapi.h" />
     <ClInclude Include="zlib\contrib\minizip\iowin32.h" />
   </ItemGroup>

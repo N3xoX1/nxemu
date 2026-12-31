@@ -21,6 +21,7 @@
 #include "yuzu_video_core/metal_common/metal_wrapper.h"
 #include "yuzu_video_core/renderer_metal/mtl_index_pass.h"
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
+#include "yuzu_video_core/renderer_metal/texel_view_cache.h"
 #include "yuzu_video_core/surface.h"
 
 namespace Common {
@@ -111,19 +112,13 @@ public:
     std::shared_ptr<ReadbackShadow> readback_shadow;
 
 private:
-    struct BufferView {
-        uint32_t offset{};
-        uint32_t size{};
-        VideoCore::Surface::PixelFormat format{};
-        Owned<MTL::Texture> texture;
-    };
-
     const Device* device{};
     Scheduler* scheduler{};
     Owned<MTL::Buffer> buffer;
     uint64_t gpu_address{};
     uint8_t* mapped{};
-    std::vector<BufferView> views;
+    using Views = TexelViewCache<Owned<MTL::Texture>>;
+    std::unique_ptr<Views> views;
     VideoCommon::UsageTracker tracker;
     uint64_t last_usage_tick{};
     uint64_t previous_usage_tick{};
@@ -199,6 +194,12 @@ public:
                                                  uint32_t size) const {
         return buffer.IsRegionUsed(offset, size);
     }
+    [[nodiscard]] bool ShouldStreamComputeUniform(const Buffer& buffer, uint32_t offset,
+                                                  uint32_t size) const {
+        return buffer.IsRegionUsed(offset, size);
+    }
+    // Draws may read guest RAM in place only once RasterizerMetal has WaitInPlaceReads, which makes
+    // the guest wait before it writes what the GPU still reads.
     template <typename OnPin = std::nullptr_t>
     [[nodiscard]] bool InitHostMappedGuestMemory(const uint8_t*, uint64_t, OnPin&& = {}) noexcept {
         return false;

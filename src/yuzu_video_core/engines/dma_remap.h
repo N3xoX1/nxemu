@@ -8,10 +8,10 @@
 #include <optional>
 #include <span>
 
-#if defined(__ARM_NEON) || defined(__aarch64__)
+#if defined(__ARM_NEON) || defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
 #include <arm_neon.h>
-#elif defined(__SSSE3__)
-#include <tmmintrin.h>
+#elif defined(__x86_64__) || defined(_M_X64)
+#include "yuzu_common/simd_x64.h"
 #endif
 
 #include "yuzu_video_core/engines/maxwell_dma.h"
@@ -189,6 +189,121 @@ inline std::optional<RemapShuffle> MakeRemapShuffle(const MaxwellDMA::RemapConst
     return shuffle;
 }
 
+namespace Detail {
+
+#if (defined(__x86_64__) || defined(_M_X64)) && !defined(_M_ARM64EC)
+#if defined(_MSC_VER) && !defined(__clang__)
+#define NXEMU_REMAP_TARGET(isa) __declspec(noinline)
+#else
+#define NXEMU_REMAP_TARGET(isa) __attribute__((target(isa), noinline))
+#endif
+
+NXEMU_REMAP_TARGET("ssse3")
+inline size_t ApplyRemapShuffleSsse3(const RemapShuffle& shuffle, const uint8_t* src, uint8_t* dst,
+                                     size_t src_bytes, size_t dst_bytes) noexcept {
+    const size_t step = shuffle.src_group_bytes;
+    size_t in = 0;
+    size_t out = 0;
+    const __m128i index = _mm_loadu_si128(reinterpret_cast<const __m128i*>(shuffle.index.data()));
+    const __m128i constant =
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(shuffle.constant.data()));
+    const __m128i keep = _mm_loadu_si128(reinterpret_cast<const __m128i*>(shuffle.keep.data()));
+    if (shuffle.keeps) {
+        for (; out + 16 <= dst_bytes && in + 16 <= src_bytes; out += 16, in += step) {
+            const __m128i source = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + in));
+            const __m128i value = _mm_or_si128(_mm_shuffle_epi8(source, index), constant);
+            const __m128i old = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst + out));
+            const __m128i merged =
+                _mm_or_si128(_mm_and_si128(keep, old), _mm_andnot_si128(keep, value));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + out), merged);
+        }
+    } else {
+        for (; out + 16 <= dst_bytes && in + 16 <= src_bytes; out += 16, in += step) {
+            const __m128i source = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + in));
+            const __m128i value = _mm_or_si128(_mm_shuffle_epi8(source, index), constant);
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + out), value);
+        }
+    }
+    return out;
+}
+
+NXEMU_REMAP_TARGET("avx2")
+inline size_t ApplyRemapShuffleAvx2(const RemapShuffle& shuffle, const uint8_t* src, uint8_t* dst,
+                                    size_t src_bytes, size_t dst_bytes) noexcept {
+    const size_t step = shuffle.src_group_bytes;
+    size_t in = 0;
+    size_t out = 0;
+    const __m128i idx128 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(shuffle.index.data()));
+    const __m128i cst128 =
+        _mm_loadu_si128(reinterpret_cast<const __m128i*>(shuffle.constant.data()));
+    const __m128i keep128 = _mm_loadu_si128(reinterpret_cast<const __m128i*>(shuffle.keep.data()));
+    const __m256i idx256 = _mm256_broadcastsi128_si256(idx128);
+    const __m256i cst256 = _mm256_broadcastsi128_si256(cst128);
+    const __m256i keep256 = _mm256_broadcastsi128_si256(keep128);
+    const bool contiguous = (step == 16);
+    if (shuffle.keeps) {
+        for (; out + 32 <= dst_bytes && in + step + 16 <= src_bytes; out += 32, in += step * 2) {
+            const __m256i source =
+                contiguous
+                    ? _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + in))
+                    : _mm256_inserti128_si256(
+                          _mm256_castsi128_si256(
+                              _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + in))),
+                          _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + in + step)), 1);
+            const __m256i value = _mm256_or_si256(_mm256_shuffle_epi8(source, idx256), cst256);
+            const __m256i old = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(dst + out));
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + out),
+                                _mm256_blendv_epi8(value, old, keep256));
+        }
+        if (out + 16 <= dst_bytes && in + 16 <= src_bytes) {
+            const __m128i source = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + in));
+            const __m128i value = _mm_or_si128(_mm_shuffle_epi8(source, idx128), cst128);
+            const __m128i old = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst + out));
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + out),
+                             _mm_blendv_epi8(value, old, keep128));
+            out += 16;
+        }
+    } else {
+        for (; out + 32 <= dst_bytes && in + step + 16 <= src_bytes; out += 32, in += step * 2) {
+            const __m256i source =
+                contiguous
+                    ? _mm256_loadu_si256(reinterpret_cast<const __m256i*>(src + in))
+                    : _mm256_inserti128_si256(
+                          _mm256_castsi128_si256(
+                              _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + in))),
+                          _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + in + step)), 1);
+            const __m256i value = _mm256_or_si256(_mm256_shuffle_epi8(source, idx256), cst256);
+            _mm256_storeu_si256(reinterpret_cast<__m256i*>(dst + out), value);
+        }
+        if (out + 16 <= dst_bytes && in + 16 <= src_bytes) {
+            const __m128i source = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + in));
+            const __m128i value = _mm_or_si128(_mm_shuffle_epi8(source, idx128), cst128);
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + out), value);
+            out += 16;
+        }
+    }
+    _mm256_zeroupper();
+    return out;
+}
+#undef NXEMU_REMAP_TARGET
+
+using RemapShuffleFn = size_t (*)(const RemapShuffle&, const uint8_t*, uint8_t*, size_t,
+                                  size_t) noexcept;
+
+inline RemapShuffleFn SelectRemapShuffle() noexcept {
+    const Common::X64Simd::Features features = Common::X64Simd::DetectFeatures();
+    if (features.avx2) {
+        return ApplyRemapShuffleAvx2;
+    }
+    if (features.ssse3) {
+        return ApplyRemapShuffleSsse3;
+    }
+    return nullptr;
+}
+#endif
+
+} // namespace Detail
+
 // Remaps `count` elements. `src` and `dst` may be equal when the element sizes are,
 // but must not otherwise overlap.
 inline void ApplyRemapShuffle(const RemapShuffle& shuffle, const uint8_t* src, uint8_t* dst,
@@ -198,31 +313,40 @@ inline void ApplyRemapShuffle(const RemapShuffle& shuffle, const uint8_t* src, u
     const size_t step = shuffle.src_group_bytes;
     size_t in = 0;
     size_t out = 0;
-#if defined(__ARM_NEON) || defined(__aarch64__)
+#if defined(__ARM_NEON) || defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
     const uint8x16_t index = vld1q_u8(shuffle.index.data());
     const uint8x16_t constant = vld1q_u8(shuffle.constant.data());
     const uint8x16_t keep = vld1q_u8(shuffle.keep.data());
-    // A group reads 16 source bytes even when it consumes fewer.
-    for (; out + 16 <= dst_bytes && in + 16 <= src_bytes; out += 16, in += step) {
-        uint8x16_t value = vorrq_u8(vqtbl1q_u8(vld1q_u8(src + in), index), constant);
-        if (shuffle.keeps) {
-            value = vbslq_u8(keep, vld1q_u8(dst + out), value);
+    // Unroll 2x16 bytes to hide TBL latency; a group reads 16 source bytes even when consuming fewer.
+    if (shuffle.keeps) {
+        for (; out + 32 <= dst_bytes && in + step + 16 <= src_bytes; out += 32, in += step * 2) {
+            const uint8x16_t s0 = vld1q_u8(src + in);
+            const uint8x16_t s1 = vld1q_u8(src + in + step);
+            const uint8x16_t v0 = vorrq_u8(vqtbl1q_u8(s0, index), constant);
+            const uint8x16_t v1 = vorrq_u8(vqtbl1q_u8(s1, index), constant);
+            vst1q_u8(dst + out, vbslq_u8(keep, vld1q_u8(dst + out), v0));
+            vst1q_u8(dst + out + 16, vbslq_u8(keep, vld1q_u8(dst + out + 16), v1));
         }
-        vst1q_u8(dst + out, value);
+        for (; out + 16 <= dst_bytes && in + 16 <= src_bytes; out += 16, in += step) {
+            const uint8x16_t value = vorrq_u8(vqtbl1q_u8(vld1q_u8(src + in), index), constant);
+            vst1q_u8(dst + out, vbslq_u8(keep, vld1q_u8(dst + out), value));
+        }
+    } else {
+        for (; out + 32 <= dst_bytes && in + step + 16 <= src_bytes; out += 32, in += step * 2) {
+            const uint8x16_t s0 = vld1q_u8(src + in);
+            const uint8x16_t s1 = vld1q_u8(src + in + step);
+            vst1q_u8(dst + out, vorrq_u8(vqtbl1q_u8(s0, index), constant));
+            vst1q_u8(dst + out + 16, vorrq_u8(vqtbl1q_u8(s1, index), constant));
+        }
+        for (; out + 16 <= dst_bytes && in + 16 <= src_bytes; out += 16, in += step) {
+            vst1q_u8(dst + out, vorrq_u8(vqtbl1q_u8(vld1q_u8(src + in), index), constant));
+        }
     }
-#elif defined(__SSSE3__)
-    const __m128i index = _mm_loadu_si128(reinterpret_cast<const __m128i*>(shuffle.index.data()));
-    const __m128i constant =
-        _mm_loadu_si128(reinterpret_cast<const __m128i*>(shuffle.constant.data()));
-    const __m128i keep = _mm_loadu_si128(reinterpret_cast<const __m128i*>(shuffle.keep.data()));
-    for (; out + 16 <= dst_bytes && in + 16 <= src_bytes; out += 16, in += step) {
-        const __m128i source = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + in));
-        __m128i value = _mm_or_si128(_mm_shuffle_epi8(source, index), constant);
-        if (shuffle.keeps) {
-            const __m128i old = _mm_loadu_si128(reinterpret_cast<const __m128i*>(dst + out));
-            value = _mm_or_si128(_mm_and_si128(keep, old), _mm_andnot_si128(keep, value));
-        }
-        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + out), value);
+#elif defined(__x86_64__) || defined(_M_X64)
+    static const Detail::RemapShuffleFn kernel = Detail::SelectRemapShuffle();
+    if (kernel != nullptr) {
+        out = kernel(shuffle, src, dst, src_bytes, dst_bytes);
+        in = (out / 16) * step;
     }
 #endif
     // Remaining groups, or all of them without SIMD. Elements never straddle a group.

@@ -13,6 +13,8 @@
 #include <cstring>
 #include <vector>
 
+#include "../fast_copy/texture_readback.h"
+
 #include "module_common/log.h"
 #include "nxemu-video/video_settings.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
@@ -25,6 +27,7 @@
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/metal_common/metal_memory_allocator.h"
 #include "yuzu_video_core/renderer_metal/mtl_blit_image.h"
+#include "yuzu_video_core/renderer_metal/mtl_buffer_cache.h"
 #include "yuzu_video_core/renderer_metal/mtl_compute_pipeline.h"
 #include "yuzu_video_core/renderer_metal/mtl_scheduler.h"
 #include "yuzu_video_core/renderer_metal/mtl_shader_util.h"
@@ -173,7 +176,7 @@ kernel void unpack_ds_msaa(depth2d_ms<float> d_ms [[texture(0)]],
     s_out[idx] = s_ms.read(p, sid).r;
 }
 )MSL";
-    Metal::MslShader shader{.source = unpack_msl, .entry_point = "unpack_ds_msaa"};
+    Metal::MslShader shader{.source = Metal::MslSource{unpack_msl}, .entry_point = "unpack_ds_msaa"};
     auto library = Metal::BuildLibrary(runtime.device, shader);
     Require(static_cast<bool>(library), "unpack_ds_msaa library compiled");
     auto pipeline =
@@ -346,7 +349,7 @@ kernel void bgra_rmw(texture2d<float, access::read_write> img [[texture(0)]],
     img.write(c, gid);
 }
 )MSL";
-    Metal::MslShader shader{.source = rmw_msl, .entry_point = "bgra_rmw"};
+    Metal::MslShader shader{.source = Metal::MslSource{rmw_msl}, .entry_point = "bgra_rmw"};
     auto library = Metal::BuildLibrary(runtime.device, shader);
     Require(static_cast<bool>(library), "bgra_rmw library compiled");
     auto pipeline =
@@ -530,6 +533,58 @@ void TestMultiWordHandleMslPipeline(const Metal::Device& device, Metal::Schedule
             "argument buffer slots match 1 cbuf + 2-element sampled image array");
 }
 
+void TestMetalTransfers(Metal::Device& device, Metal::Scheduler& scheduler,
+                        Metal::MemoryAllocator& allocator, Metal::StagingBufferPool& staging) {
+    Metal::BufferCacheRuntime runtime(device, allocator, scheduler, staging);
+    Metal::Buffer buffer{runtime, 0x200000, 512 * 1024};
+    const auto view = [&](uint32_t i) {
+        MTL::Texture* texture = buffer.View(i * 4096, 4096, VideoCore::Surface::PixelFormat::R32_UINT);
+        Require(texture != nullptr && texture->width() == 1024, "Metal texel view");
+        return texture;
+    };
+    std::array<MTL::Texture*, 64> views{};
+    for (uint32_t i = 0; i < 64; ++i) views[i] = view(i);
+    for (uint32_t i = 0; i < 64; ++i) Require(view(63 - i) == views[63 - i], "Metal view reuse");
+    view(64);
+    Require(view(0) == views[0] && view(63) != views[63], "least recently used view retired");
+
+    std::vector<Metal::StagingBufferRef> downloads;
+    for (int i = 0; i < 80; ++i) {
+        downloads.push_back(staging.Request(1024, Metal::MemoryUsage::Download, true));
+    }
+    scheduler.Finish();
+    for (size_t i = 0; i < 79; ++i) scheduler.MarkBufferWrite(downloads[i].buffer);
+    Require(!scheduler.IsBufferWritten(downloads.back().buffer), "independent after 64 writes");
+    Require(scheduler.IsBufferWritten(downloads[1].buffer), "prior producer still tracked");
+    scheduler.Finish();
+    Require(!scheduler.HasWrittenBuffers(), "new Metal submission");
+
+    Metal::StagingBufferRef source = staging.Request(1024, Metal::MemoryUsage::Upload, true);
+    for (size_t i = 0; i < 1024; ++i) source.mapped_span[i] = static_cast<uint8_t>(i ^ (i >> 7));
+    const std::array<VideoCommon::BufferCopy, 1> upload{{{source.offset, 0, 1024}}};
+    runtime.CopyBuffer(buffer, source.buffer, upload, true, true);
+    std::array<VideoCommon::BufferCopy, 16> ranges{};
+    for (size_t i = 0; i < ranges.size(); ++i) ranges[i] = {(15 - i) * 64, i * 64, 64};
+    runtime.CopyBuffer(downloads[0].buffer, buffer, ranges, true);
+    scheduler.Finish();
+    for (size_t i = 0; i < 1024; ++i) {
+        Require(downloads[0].mapped_span[i] == source.mapped_span[(15 - i / 64) * 64 + i % 64],
+                "Metal upload to device and fragmented readback");
+    }
+    staging.FreeDeferred(source);
+    for (size_t i = 0; i < 80; i += 2) staging.FreeDeferred(downloads[i]);
+    scheduler.Finish();
+    scheduler.Finish();
+    for (int i = 0; i < 360; ++i) staging.TickFrame();
+    for (size_t i = 80; i > 0; i -= 2) staging.FreeDeferred(downloads[i - 1]);
+    scheduler.Finish();
+    scheduler.Finish();
+    Metal::StagingBufferRef reused = staging.Request(1024, Metal::MemoryUsage::Download, true);
+    Require(reused.index == downloads[1].index, "Metal staging survives partial retirement");
+    staging.FreeDeferred(reused);
+    std::puts("Metal views, write tracking, staging retirement and transfers passed");
+}
+
 } // namespace
 
 int main() {
@@ -547,6 +602,18 @@ int main() {
     Metal::BlitImageHelper blitter(device, scheduler);
     Metal::TextureCacheRuntime runtime(device, scheduler, allocator, staging, blitter);
 
+    {
+        CopyFixture memory;
+        Tegra::Control::ChannelState channel{0};
+        channel.memory_manager = std::shared_ptr<Tegra::MemoryManager>(&memory.gpu, [](auto*) {});
+        channel.maxwell_3d = std::make_unique<Tegra::Engines::Maxwell3D>(memory.gpu);
+        channel.kepler_compute = std::make_unique<Tegra::Engines::KeplerCompute>(memory.gpu);
+        std::unique_ptr<Metal::TextureCache> cache = std::make_unique<Metal::TextureCache>(runtime, memory.device);
+        cache->CreateChannel(channel);
+        cache->BindToChannel(0);
+        TextureReadbackTest::Verify(*cache, scheduler, memory, Require);
+    }
+    TestMetalTransfers(device, scheduler, allocator, staging);
     TestCopyDepthOnlyToMSAA(runtime, 2, 8, 8);
     TestCopyDepthOnlyToMSAA(runtime, 4, 8, 8);
     TestCopyDepthStencilToMSAA(runtime, 8, 8);

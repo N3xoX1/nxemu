@@ -14,6 +14,7 @@
 #include "core/file_sys/registered_cache.h"
 #include "core/file_sys/romfs.h"
 #include "core/file_sys/romfs_factory.h"
+#include "core/file_sys/save_transaction.h"
 #include "core/file_sys/submission_package.h"
 #include "core/file_sys/system_archive/system_archive.h"
 #include "core/file_sys/vfs/vfs.h"
@@ -46,6 +47,7 @@
 #include <yuzu_common/fs/fs.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <yuzu_common/fs/fs_util.h>
+#include <yuzu_common/fs/path_util.h>
 
 extern IModuleSettings * g_settings;
 extern IModuleNotification * g_notify;
@@ -976,6 +978,65 @@ uint32_t Systemloader::GetGameCardFirmwareUpdate(const char * utf8_path, char * 
     std::memcpy(versionBuffer, version.data(), length);
     versionBuffer[length] = '\0';
     return length;
+}
+
+namespace
+{
+
+std::shared_ptr<FileSys::SaveStore> OpenSaveStore()
+{
+    return FileSys::SaveStore::Get(Common::FS::GetYuzuPath(Common::FS::YuzuPath::NANDDir));
+}
+
+// Relative to the NAND. SaveStore refuses what is not a save.
+std::string SavePath(const char * saveDirectory)
+{
+    const std::filesystem::path directory = std::filesystem::path{Common::FS::ToU8String(saveDirectory)}.lexically_normal();
+    const std::u8string path = directory.lexically_relative(Common::FS::GetYuzuPath(Common::FS::YuzuPath::NANDDir).lexically_normal()).generic_u8string();
+    return {path.begin(), path.end()};
+}
+
+} // namespace
+
+uint32_t Systemloader::GetSaveBackups(uint64_t programId, const uint8_t * userId, SaveBackupInfo * backups, uint32_t maxCount)
+{
+    uint32_t count = 0;
+    for (const FileSys::SaveBackup & backup : OpenSaveStore()->GameBackups(programId, userId))
+    {
+        if (count == maxCount)
+        {
+            break;
+        }
+        SaveBackupInfo & info = backups[count];
+        if (backup.name.size() >= sizeof(info.name) || backup.save.size() >= sizeof(info.save))
+        {
+            continue;
+        }
+        info = {};
+        backup.save.copy(info.save, sizeof(info.save) - 1);
+        backup.name.copy(info.name, sizeof(info.name) - 1);
+        std::string time = backup.name.substr(0, backup.name.rfind('.'));
+        // "2026-12-27 21-34-05": a file name cannot have colons.
+        if (time.size() >= 19 && time[10] == ' ' && time[13] == '-' && time[16] == '-')
+        {
+            time[13] = time[16] = ':';
+        }
+        time.copy(info.time, sizeof(info.time) - 1);
+        info.size = backup.size;
+        info.shared = backup.save.starts_with("user/save/device/") || backup.save.find("/00000000000000000000000000000000/") != std::string::npos;
+        ++count;
+    }
+    return count;
+}
+
+bool Systemloader::RestoreSaveBackup(const SaveBackupInfo & backup)
+{
+    return OpenSaveStore()->Restore(backup.save, backup.name);
+}
+
+bool Systemloader::ExportSaveData(const char * saveDirectory, const char * zipPath)
+{
+    return OpenSaveStore()->Export(SavePath(saveDirectory), std::filesystem::path{Common::FS::ToU8String(zipPath)});
 }
 
 FirmwareInstallStatus Systemloader::InstallFirmwarePackage(const char * utf8_path, IFirmwareInstallObserver * observer, char * versionBuffer,

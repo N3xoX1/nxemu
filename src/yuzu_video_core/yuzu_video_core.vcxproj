@@ -43,6 +43,18 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="view_cache.h" />
+    <ClInclude Include="texel_view_key.h" />
+    <ClInclude Include="shader_code_scan.h" />
+    <ClInclude Include="shader_cache_index.h" />
+    <ClInclude Include="renderer_vulkan\pipeline_transitions.h" />
+    <ClInclude Include="renderer_vulkan\graphics_pipeline_key.h" />
+    <ClInclude Include="renderer_vulkan\compute_pipeline_table.h" />
+    <ClInclude Include="frame_hold.h" />
+    <ClInclude Include="engines\register_changes.h" />
+    <ClInclude Include="engines\execution_mask.h" />
+    <ClInclude Include="buffer_writes.h" />
+    <ClInclude Include="buffer_cache\copy_ranges.h" />
     <ClInclude Include="android\performance_hint.h" />
     <ClInclude Include="buffer_cache\buffer_base.h" />
     <ClInclude Include="coherence\manager.h" />
@@ -152,10 +164,8 @@
     <ClInclude Include="stage_translation.h" />
     <ClInclude Include="program_match.h" />
     <ClInclude Include="completed_keys.h" />
-    <ClInclude Include="written_buffers.h" />
     <ClInclude Include="gpu_ticks.h" />
     <ClInclude Include="shader_resources.h" />
-    <ClInclude Include="incomplete_frame_hold.h" />
     <ClInclude Include="composite_request.h" />
     <ClInclude Include="compatible_formats.h" />
     <ClInclude Include="capture\gpu_capture.h" />
@@ -213,6 +223,7 @@
     <ClInclude Include="macro\macro.h" />
     <ClInclude Include="macro\macro_hle.h" />
     <ClInclude Include="macro\macro_interpreter.h" />
+    <ClInclude Include="macro\macro_jit_state.h" />
     <ClInclude Include="macro\macro_jit_x64.h" />
     <ClInclude Include="macro\xbyak_abi.h" />
     <ClInclude Include="macro\xbyak_util.h" />
@@ -314,6 +325,7 @@
     <ClInclude Include="textures\astc.h" />
     <ClInclude Include="textures\bcn.h" />
     <ClInclude Include="textures\decoders.h" />
+    <ClInclude Include="textures\swizzle_x64.h" />
     <ClInclude Include="textures\texture.h" />
     <ClInclude Include="textures\unswizzle_workers.h" />
     <ClInclude Include="textures\workers.h" />

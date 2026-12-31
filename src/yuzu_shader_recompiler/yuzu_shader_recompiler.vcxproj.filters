@@ -59,6 +59,9 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="frontend\ir\visit_queue.h">
+      <Filter>Header Files\frontend\ir</Filter>
+    </ClInclude>
     <ClInclude Include="environment.h">
       <Filter>Header Files</Filter>
     </ClInclude>

@@ -14,11 +14,11 @@
 #include <set>
 #include <vector>
 
+#include "core/hle/service/nvdrv/nvdata.h"
 #include "core/hle/service/nvnflinger/buffer_item.h"
 #include "core/hle/service/nvnflinger/buffer_queue_defs.h"
 #include "core/hle/service/nvnflinger/status.h"
 #include "core/hle/service/nvnflinger/window.h"
-#include "yuzu_common/nvdata.h"
 
 namespace Service::android {
 

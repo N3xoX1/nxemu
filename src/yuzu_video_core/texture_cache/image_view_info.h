@@ -26,6 +26,20 @@ struct ImageViewInfo {
 
     std::strong_ordering operator<=>(const ImageViewInfo&) const noexcept = default;
 
+    [[nodiscard]] size_t Hash() const noexcept {
+        // Mix independently varying mip, layer and swizzle fields.
+        const uint32_t swizzle = x_source | (uint32_t{y_source} << 8) | (uint32_t{z_source} << 16) |
+                            (uint32_t{w_source} << 24);
+        const uint64_t hash = static_cast<uint64_t>(type) * 0x9E3779B97F4A7C15ULL +
+                         static_cast<uint64_t>(format) * 0xD6E8FEB86659FD93ULL +
+                         static_cast<uint32_t>(range.base.level) * 0xBF58476D1CE4E5B9ULL +
+                         static_cast<uint32_t>(range.base.layer) * 0x94D049BB133111EBULL +
+                         static_cast<uint32_t>(range.extent.levels) * 0xC2B2AE3D27D4EB4FULL +
+                         static_cast<uint32_t>(range.extent.layers) * 0x165667B19E3779F9ULL +
+                         swizzle * 0x85EBCA77C2B2AE63ULL;
+        return static_cast<size_t>(hash >> 32);
+    }
+
     [[nodiscard]] bool IsRenderTarget() const noexcept;
 
     [[nodiscard]] std::array<SwizzleSource, 4> Swizzle() const noexcept {

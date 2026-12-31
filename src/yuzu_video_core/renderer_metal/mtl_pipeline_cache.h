@@ -16,10 +16,10 @@
 
 #include <pthread.h>
 
+#include "common/thread_worker.h"
 #include "common/unique_function.h"
 #include "yuzu_common/common_funcs.h"
 #include <cstdint>
-#include "yuzu_common/thread_worker.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
 #include "yuzu_shader_recompiler/profile.h"
@@ -29,6 +29,8 @@
 #include "yuzu_video_core/renderer_metal/fixed_pipeline_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_compute_pipeline.h"
 #include "yuzu_video_core/renderer_metal/mtl_graphics_pipeline.h"
+#include "yuzu_video_core/renderer_vulkan/compute_pipeline_table.h"
+#include "yuzu_video_core/renderer_vulkan/pipeline_transitions.h"
 #include "yuzu_video_core/shader_cache.h"
 #include "yuzu_video_core/stage_translation.h"
 
@@ -71,6 +73,7 @@ struct GraphicsPipelineCacheKey {
     }
 
     [[nodiscard]] size_t Hash() const noexcept;
+    [[nodiscard]] size_t ShaderHash() const noexcept;
 };
 #pragma pack(pop)
 
@@ -138,6 +141,8 @@ public:
     explicit PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory, const Device& device,
                            Scheduler& scheduler, VideoCore::ShaderNotify& shader_notify);
     ~PipelineCache();
+
+    void SetWaitingForScene(bool waiting);
 
     using CanSkipDrawFn = bool (*)(void*);
 
@@ -302,6 +307,7 @@ private:
     const bool use_asynchronous_shaders;
     mutable bool skipped_unfinished{false};
     size_t live_background_workers{1};
+    bool waiting_for_scene{};
 
     // Version stamped into the shader cache file. MUST be bumped whenever the
     // pipeline key layout or the translation changes. Entries are [env...][key]
@@ -363,14 +369,13 @@ private:
 
     GraphicsPipeline* current_graphics_pipeline{};
 
-    /// Pipelines drawn right after a given one, so most draws find theirs by
-    /// comparing a few keys instead of hashing one. Entries of an unordered_map
-    /// stay where they are, and graphics_cache never erases.
-    struct GraphicsTransition {
-        const GraphicsPipelineCacheKey* key;
-        std::unique_ptr<GraphicsPipeline>* pipeline;
-    };
-    std::unordered_map<const void*, std::vector<GraphicsTransition>> graphics_transitions;
+    /// Pipelines drawn right after a given one, so most draws find theirs without
+    /// hashing the full key. Starts as a small linear list and automatically promotes
+    /// to a shader-hash (then full-hash) index once outgoing transitions grow beyond 16.
+    /// Entries of an unordered_map stay where they are, and graphics_cache never erases.
+    using GraphicsTransitionTable =
+        Vulkan::PipelineTransitions<GraphicsPipelineCacheKey, std::unique_ptr<GraphicsPipeline>>;
+    std::unordered_map<const void*, GraphicsTransitionTable> graphics_transitions;
     const void* last_graphics_entry{};
     /// Bumped by SetGraphicsState. A lookup made at the current generation, with the
     /// same stages, answers the next one without comparing keys.
@@ -396,7 +401,7 @@ private:
     VideoCommon::CompletedKeys<GraphicsPipelineCacheKey> completed_graphics;
     VideoCommon::GraphicsEnvironment::SnapshotCache snapshot_cache;
 
-    std::unordered_map<ComputePipelineCacheKey, std::unique_ptr<ComputePipeline>> compute_cache;
+    Vulkan::ComputePipelineTable<ComputePipeline, ComputePipelineCacheKey> compute_cache;
     /// How many times we retried a kernel that failed to build. See
     /// CurrentComputePipeline, a build can fail just because the guest hasn't
     /// written the code yet and a later dispatch gets it right.
