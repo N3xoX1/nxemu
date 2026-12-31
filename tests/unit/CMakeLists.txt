@@ -278,6 +278,16 @@ target_link_libraries(test_fast_copy PRIVATE nxemu_test_support
     fmt bc_decoder stb_dxt)
 nxemu_unit_test(test_fast_copy)
 
+# The channel list under two threads, and which compute launches run.
+add_executable(test_gpu_channels gpu_channels/gpu_channels.cpp
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video/video_settings.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video/video_enum_strings.cpp")
+target_include_directories(test_gpu_channels PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/src/nxemu-video"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
+target_link_libraries(test_gpu_channels PRIVATE nxemu_test_support video_core)
+nxemu_unit_test(test_gpu_channels)
+
 # CPU ASTC decoder against texels computed with the ASTC specification formulas.
 add_executable(test_astc_spec astc_spec/cpu.cpp)
 target_include_directories(test_astc_spec PRIVATE "${CMAKE_SOURCE_DIR}/src"
