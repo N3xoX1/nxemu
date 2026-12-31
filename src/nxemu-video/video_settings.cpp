@@ -49,6 +49,7 @@ constexpr GpuBehavior gpu_behaviors[] = {
     {NXCoreSetting::GpuSafeDmaReads, "safe_dma_reads", &VideoSettings::safe_dma_reads},
     {NXCoreSetting::GpuExactReadback, "exact_readback", &VideoSettings::exact_gpu_readback},
     {NXCoreSetting::GpuFencesWaitForGpuThread, "fences_wait_for_gpu_thread", &VideoSettings::fences_wait_for_gpu_thread},
+    {NXCoreSetting::GpuPayloadsWaitForOcclusionReports, "payloads_wait_for_occlusion_reports", &VideoSettings::payloads_wait_for_occlusion_reports},
 };
 
 void LoadGpuBehaviors()

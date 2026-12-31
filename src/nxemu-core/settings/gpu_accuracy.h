@@ -25,6 +25,7 @@ enum class GpuAccuracyFeature : uint32_t
     ForcedDmaUnsafe = 1u << 9,
     FencesWaitForGpuThread = 1u << 10,
     PatchesWaitForGpuFences = 1u << 11,
+    PayloadsWaitForOcclusionReports = 1u << 12,
 };
 
 constexpr uint32_t FeatureBit(GpuAccuracyFeature feature)
@@ -40,7 +41,8 @@ constexpr bool HasGpuFeature(uint32_t features, GpuAccuracyFeature feature)
 constexpr uint32_t PresetGpuFeatures(GpuAccuracy preset)
 {
     using F = GpuAccuracyFeature;
-    uint32_t flags = FeatureBit(F::FencesWaitForGpuThread) | FeatureBit(F::PatchesWaitForGpuFences);
+    uint32_t flags = FeatureBit(F::FencesWaitForGpuThread) | FeatureBit(F::PatchesWaitForGpuFences) |
+                     FeatureBit(F::PayloadsWaitForOcclusionReports);
     if (preset == GpuAccuracy::Normal)
     {
 #ifdef ANDROID

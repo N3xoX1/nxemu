@@ -131,6 +131,9 @@ struct VideoSettings
     DmaAccuracy dma_accuracy;
     bool exact_gpu_readback;
     bool fences_wait_for_gpu_thread;
+    // A semaphore payload published early must not reveal an occlusion report the CPU could
+    // still read stale: off for a game that reads its reports only on the GPU (render_enable)
+    bool payloads_wait_for_occlusion_reports;
 
     bool use_asynchronous_shaders;
     bool global_use_asynchronous_shaders;

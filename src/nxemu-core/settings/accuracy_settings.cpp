@@ -46,6 +46,7 @@ constexpr GpuFeatureKey gpu_feature_keys[] = {
     {GpuAccuracyFeature::ExactReadback, "exact_readback", NXCoreSetting::GpuExactReadback, NXCoreSetting::SystemGpuCustomExactReadback, NXCoreSetting::GameGpuCustomExactReadback},
     {GpuAccuracyFeature::FencesWaitForGpuThread, "fences_wait_for_gpu_thread", NXCoreSetting::GpuFencesWaitForGpuThread, NXCoreSetting::SystemGpuCustomFencesWaitForGpuThread, NXCoreSetting::GameGpuCustomFencesWaitForGpuThread},
     {GpuAccuracyFeature::PatchesWaitForGpuFences, "patches_wait_for_gpu_fences", NXCoreSetting::GpuPatchesWaitForGpuFences, NXCoreSetting::SystemGpuCustomPatchesWaitForGpuFences, NXCoreSetting::GameGpuCustomPatchesWaitForGpuFences},
+    {GpuAccuracyFeature::PayloadsWaitForOcclusionReports, "payloads_wait_for_occlusion_reports", NXCoreSetting::GpuPayloadsWaitForOcclusionReports, NXCoreSetting::SystemGpuCustomPayloadsWaitForOcclusionReports, NXCoreSetting::GameGpuCustomPayloadsWaitForOcclusionReports},
 };
 
 GpuAccuracyOverrides title_accuracy;

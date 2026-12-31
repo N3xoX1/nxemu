@@ -11,5 +11,12 @@
             "skip_untracked_store_readback" : true
          }
       }
+   },
+   "0400486024DEC000" : {
+      "name" : "The Legend of Zelda: Ocarina of Time",
+      "reason" : "Reads its occlusion reports with a macro that sets render_enable. Holding each semaphore payload until those reports are written makes every frame wait for the host GPU",
+      "accuracy" : {
+         "payloads_wait_for_occlusion_reports" : false
+      }
    }
 }

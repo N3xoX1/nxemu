@@ -89,6 +89,7 @@ constexpr const char * SystemGpuCustomSafeDmaReads = "nxcore:SystemGpuCustomSafe
 constexpr const char * SystemGpuCustomExactReadback = "nxcore:SystemGpuCustomExactReadback";
 constexpr const char * SystemGpuCustomFencesWaitForGpuThread = "nxcore:SystemGpuCustomFencesWaitForGpuThread";
 constexpr const char * SystemGpuCustomPatchesWaitForGpuFences = "nxcore:SystemGpuCustomPatchesWaitForGpuFences";
+constexpr const char * SystemGpuCustomPayloadsWaitForOcclusionReports = "nxcore:SystemGpuCustomPayloadsWaitForOcclusionReports";
 constexpr const char * GameGpuCustomCheckModifiedTextures = "nxcore:GameGpuCustomCheckModifiedTextures";
 constexpr const char * GameGpuCustomWaitForAsyncFlush = "nxcore:GameGpuCustomWaitForAsyncFlush";
 constexpr const char * GameGpuCustomPreciseOcclusionQueries = "nxcore:GameGpuCustomPreciseOcclusionQueries";
@@ -99,6 +100,7 @@ constexpr const char * GameGpuCustomSafeDmaReads = "nxcore:GameGpuCustomSafeDmaR
 constexpr const char * GameGpuCustomExactReadback = "nxcore:GameGpuCustomExactReadback";
 constexpr const char * GameGpuCustomFencesWaitForGpuThread = "nxcore:GameGpuCustomFencesWaitForGpuThread";
 constexpr const char * GameGpuCustomPatchesWaitForGpuFences = "nxcore:GameGpuCustomPatchesWaitForGpuFences";
+constexpr const char * GameGpuCustomPayloadsWaitForOcclusionReports = "nxcore:GameGpuCustomPayloadsWaitForOcclusionReports";
 // Runtime-only: the GPU behaviors the accuracy settings resolve to for the current game.
 constexpr const char * GpuCheckModifiedTextures = "nxcore:GpuCheckModifiedTextures";
 constexpr const char * GpuWaitForAsyncFlush = "nxcore:GpuWaitForAsyncFlush";
@@ -111,5 +113,6 @@ constexpr const char * GpuDmaAccuracy = "nxcore:GpuDmaAccuracy";
 constexpr const char * GpuExactReadback = "nxcore:GpuExactReadback";
 constexpr const char * GpuFencesWaitForGpuThread = "nxcore:GpuFencesWaitForGpuThread";
 constexpr const char * GpuPatchesWaitForGpuFences = "nxcore:GpuPatchesWaitForGpuFences";
+constexpr const char * GpuPayloadsWaitForOcclusionReports = "nxcore:GpuPayloadsWaitForOcclusionReports";
 
 } // namespace NXCoreSetting

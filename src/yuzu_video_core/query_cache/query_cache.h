@@ -302,9 +302,11 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     // the CPU could read before its publication keeps them behind it. Commit before this
     // report exists: the fence also prepares the pending queries.
     const bool fast_payload = !Settings::IsGpuReadbackExact() && counter_type == QueryType::Payload;
+    // Unprotected occlusion reports keep payloads behind them only if the CPU may read them
     const bool order_visibility = fast_payload &&
         (impl->pending_visibility_payloads.load(std::memory_order_acquire) != 0 ||
-         impl->pending_unprotected_occlusion_reports.load(std::memory_order_acquire) != 0);
+         (videoSettings.payloads_wait_for_occlusion_reports &&
+          impl->pending_unprotected_occlusion_reports.load(std::memory_order_acquire) != 0));
     const bool behind_readback = fast_payload &&
         (!impl->rasterizer.CommitReadbacksForEarlySignal() || order_visibility);
     impl->device_memory.InvalidateNativeReadRegion(cpu_addr, report_size);
