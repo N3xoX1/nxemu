@@ -4596,6 +4596,11 @@ bool TextureCache<P>::UploadSparseImage(Image& image, const DirtySpanTracker& di
             mapped.push_back({begin, begin + static_cast<uint32_t>(size)});
         }
     }
+    if (changed.IsFull() && image.modification_tick != image.cleared_tick) {
+        // Everything the GPU wrote goes away, in the parts without memory too
+        image.uploaded_spans.reset();
+        image.cleared_tick = image.modification_tick;
+    }
     const SparseUploadPlan plan = PlanSparseUpload(image.info, image.guest_size_bytes, changed,
                                                    mapped, image.uploaded_spans);
     ClearSpans(image, plan.cleared);

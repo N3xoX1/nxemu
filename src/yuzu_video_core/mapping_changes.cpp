@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+#include <utility>
+
 #include "yuzu_video_core/mapping_changes.h"
 #include "yuzu_video_core/memory_manager.h"
 
@@ -66,19 +69,37 @@ bool MappingChanges::HasQueued(uint64_t submission) const {
     return !queued.empty() && queued.front().submission <= submission;
 }
 
-void MappingChanges::ApplyQueued(uint64_t submission) {
-    std::scoped_lock lock{mutex};
-    ApplyQueuedLocked(submission);
-}
-
 void MappingChanges::ApplyNow(const MappingChange& change) {
     std::scoped_lock lock{mutex};
-    ApplyQueuedLocked(current_submission);
+    // Backwards: a change also needs those before it that it overlaps. All of them together cover a
+    // single range, as each one overlaps the range of those found so far.
+    GPUVAddr begin = change.gpu_addr;
+    GPUVAddr end = change.gpu_addr + change.size;
+    std::vector<MappingChange> needed;
+    for (size_t i = queued.size(); i-- > 0;) {
+        MappingChange& other = queued[i].change;
+        const GPUVAddr other_end = other.gpu_addr + other.size;
+        if (other.memory != change.memory || other.gpu_addr >= end || begin >= other_end) {
+            continue;
+        }
+        begin = std::min(begin, other.gpu_addr);
+        end = std::max(end, other_end);
+        needed.push_back(std::move(other));
+        other.memory.reset();
+    }
+    if (!needed.empty()) {
+        std::erase_if(queued, [](const QueuedChange& other) { return !other.change.memory; });
+        for (size_t i = needed.size(); i-- > 0;) {
+            Apply(needed[i]);
+        }
+        change.memory->FinishChanges();
+    }
     Apply(change);
     change.memory->FinishChanges();
 }
 
-void MappingChanges::ApplyQueuedLocked(uint64_t submission) {
+void MappingChanges::ApplyQueued(uint64_t submission) {
+    std::scoped_lock lock{mutex};
     size_t count = 0;
     while (count < queued.size() && queued[count].submission <= submission) {
         Apply(queued[count++].change);
