@@ -13,6 +13,8 @@
 #include "common/literals.h"
 #include "yuzu_common/logging/log.h"
 #include "common/polyfill_ranges.h"
+#include "common/polyfill_ranges.h"
+#include "yuzu_video_core/switch2.h"
 #include "yuzu_video_core/vulkan_common/vma.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"
@@ -20,6 +22,12 @@
 
 namespace Vulkan {
 namespace {
+
+/// Block compressed images cannot be drawn to
+[[nodiscard]] bool IsTexture(const VkImageCreateInfo& ci) {
+    return ci.format >= VK_FORMAT_BC1_RGB_UNORM_BLOCK &&
+           ci.format <= VK_FORMAT_ASTC_12x12_SRGB_BLOCK;
+}
 struct Range {
     uint64_t begin;
     uint64_t end;
@@ -233,8 +241,16 @@ MemoryAllocator::~MemoryAllocator() = default;
 
 vk::Image MemoryAllocator::CreateImage(const VkImageCreateInfo& ci, bool dedicated) const {
     const VmaAllocator image_allocator = device.GetImageAllocator();
+    const bool limits_textures = Tegra::IsSwitch2Gpu();
+    const bool is_texture = IsTexture(ci);
+    if (limits_textures && is_texture && !dedicated) {
+        if (vk::Image image = CreateTexture(ci)) {
+            return image;
+        }
+    }
+    // Render targets that do not fit the budget are still best kept on the card
     const VmaAllocationCreateInfo alloc_ci = {
-        .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT |
+        .flags = (limits_textures && !is_texture ? 0U : VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT) |
                  (dedicated ? VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT : 0U),
         .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
         .requiredFlags = 0,
@@ -270,6 +286,33 @@ vk::Image MemoryAllocator::CreateImage(const VkImageCreateInfo& ci, bool dedicat
     }
     vk::Check(vmaCreateImage(image_allocator, &ci, &alloc_ci, &handle, &allocation, nullptr));
 
+    return vk::Image(handle, *device.GetLogical(), image_allocator, allocation,
+                     device.GetDispatchLoader());
+}
+
+vk::Image MemoryAllocator::CreateTexture(const VkImageCreateInfo& ci) const {
+    const Device::TexturePool textures = device.GetTexturePool(ci);
+    if (!textures.pool) {
+        return {};
+    }
+    const VmaAllocator image_allocator = device.GetImageAllocator();
+    const VmaAllocationCreateInfo alloc_ci = {
+        .flags = 0,
+        .usage = textures.is_full ? VMA_MEMORY_USAGE_AUTO_PREFER_HOST
+                                  : VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+        .requiredFlags = 0,
+        .preferredFlags = 0,
+        .memoryTypeBits = textures.is_full ? textures.host_type_bits : 0U,
+        .pool = textures.is_full ? VK_NULL_HANDLE : textures.pool,
+        .pUserData = nullptr,
+        .priority = 0.f,
+    };
+    VkImage handle{};
+    VmaAllocation allocation{};
+    if (vmaCreateImage(image_allocator, &ci, &alloc_ci, &handle, &allocation, nullptr) !=
+        VK_SUCCESS) {
+        return {};
+    }
     return vk::Image(handle, *device.GetLogical(), image_allocator, allocation,
                      device.GetDispatchLoader());
 }
@@ -314,7 +357,11 @@ vk::Buffer MemoryAllocator::TryCreateBuffer(const VkBufferCreateInfo& ci, Memory
 VkResult MemoryAllocator::AllocateBuffer(const VkBufferCreateInfo& ci, MemoryUsage usage,
                                          vk::Buffer& buffer) const {
     const VmaAllocationCreateInfo alloc_ci = {
-        .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT | MemoryUsageVmaFlags(usage),
+        // Switch 2 buffers stay on the card like its render targets; its textures make room
+        .flags = (usage == MemoryUsage::DeviceLocal && Tegra::IsSwitch2Gpu()
+                      ? 0U
+                      : VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT) |
+                 MemoryUsageVmaFlags(usage),
         .usage = MemoryUsageVma(usage),
         .requiredFlags = 0,
         .preferredFlags = MemoryUsagePreferredVmaFlags(usage),

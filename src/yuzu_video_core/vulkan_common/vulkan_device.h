@@ -20,6 +20,7 @@
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 VK_DEFINE_HANDLE(VmaAllocator)
+VK_DEFINE_HANDLE(VmaPool)
 
 // Define all features which may be used by the implementation here.
 // Vulkan version in the macro describes the minimum version required for feature availability.
@@ -260,6 +261,19 @@ public:
     VmaAllocator GetImageAllocator() const {
         return image_allocator ? image_allocator : allocator;
     }
+
+    /// Where the textures of games that need more memory than the card has are placed
+    struct TexturePool {
+        VmaPool pool{};        ///< Null when textures need no limit
+        uint32_t host_type_bits{};  ///< Memory types outside the card
+        bool is_full{};        ///< New textures should be placed outside the card
+    };
+
+    /// Returns the pool for images like the passed one, creating it on first use.
+    TexturePool GetTexturePool(const VkImageCreateInfo& ci) const;
+
+    /// Cards with this much memory to spare keep every texture
+    static constexpr uint64_t LARGE_TEXTURE_BUDGET = 10ULL << 30;
 
     /// Returns the logical device.
     const vk::Device& GetLogical() const {
@@ -884,6 +898,15 @@ public:
 
     uint64_t GetDeviceMemoryUsage() const;
 
+    /// Returns the memory the allocators hold, on the card and off it.
+    uint64_t GetAllocatedMemory() const;
+
+    /// Returns the system memory Switch 2 textures may fill when the card cannot hold them all
+    /// (see GetTexturePool), or zero when the card keeps them.
+    uint64_t GetTextureHostMemory() const {
+        return texture_host_memory;
+    }
+
     uint32_t GetSetsPerPool() const {
         return sets_per_pool;
     }
@@ -1017,6 +1040,12 @@ private:
 
     /// Separate image heaps on MoltenVK.
     VmaAllocator image_allocator{};
+    mutable std::mutex texture_pool_mutex;
+    mutable VmaPool texture_pool{};
+    mutable bool texture_pool_created{};
+    mutable uint64_t texture_pool_limit{};
+    mutable uint32_t texture_host_type_bits{};
+    uint64_t texture_host_memory{};
     bool update_after_bind_descriptor_sets{};
     VkPhysicalDeviceLimits descriptor_set_limits{};
 

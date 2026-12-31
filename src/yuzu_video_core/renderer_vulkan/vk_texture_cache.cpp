@@ -1860,11 +1860,20 @@ bool TextureCacheRuntime::CopyDepthToMSAAAlias(Image& dst, Image& src) {
 }
 
 uint64_t TextureCacheRuntime::GetDeviceLocalMemory() const {
-    return device.GetDeviceLocalMemory();
+    return device.GetDeviceLocalMemory() + TextureHostMemory();
 }
 
 uint64_t TextureCacheRuntime::GetDeviceMemoryUsage() const {
+    if (TextureHostMemory() != 0) {
+        // The usage drivers report counts system memory in their own ways (NVIDIA adds it to the
+        // card's heap), count what was allocated on both sides instead
+        return device.GetAllocatedMemory();
+    }
     return device.GetDeviceMemoryUsage();
+}
+
+uint64_t TextureCacheRuntime::TextureHostMemory() const {
+    return Tegra::IsSwitch2Gpu() ? device.GetTextureHostMemory() : 0;
 }
 
 bool TextureCacheRuntime::CanReportMemoryUsage() const {

@@ -120,6 +120,9 @@ public:
     MemoryCommit Commit(const vk::Buffer& buffer, MemoryUsage usage);
 
 private:
+    /// Creates a texture that leaves room for render targets, null when that needs no care.
+    vk::Image CreateTexture(const VkImageCreateInfo& ci) const;
+
     /// CreateBuffer's body; the buffer is left null when the result is an error.
     VkResult AllocateBuffer(const VkBufferCreateInfo& ci, MemoryUsage usage,
                             vk::Buffer& buffer) const;

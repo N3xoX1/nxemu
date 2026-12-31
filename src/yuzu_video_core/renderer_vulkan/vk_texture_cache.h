@@ -90,6 +90,9 @@ public:
 
     bool CanReportMemoryUsage() const;
 
+    /// System memory textures may fill off the card
+    uint64_t TextureHostMemory() const;
+
     void BlitImage(Framebuffer* dst_framebuffer, ImageView& dst, ImageView& src,
                    const Region2D& dst_region, const Region2D& src_region,
                    VideoCommon::IR::BlitFilter filter,

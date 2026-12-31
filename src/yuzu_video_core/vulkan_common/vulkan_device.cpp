@@ -911,11 +911,81 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
 
 Device::~Device()
 {
+    if (texture_pool)
+    {
+        vmaDestroyPool(GetImageAllocator(), texture_pool);
+    }
     if (image_allocator)
     {
         vmaDestroyAllocator(image_allocator);
     }
     vmaDestroyAllocator(allocator);
+}
+
+Device::TexturePool Device::GetTexturePool(const VkImageCreateInfo & ci) const
+{
+    // Switch 2 games keep gigabytes of textures loaded. On cards that cannot hold them and the
+    // render targets, the textures read over the bus are the ones that slow the GPU down least.
+    static constexpr uint64_t TARGETS_MEMORY = 2_GiB;
+    std::scoped_lock lock{texture_pool_mutex};
+    if (!texture_pool_created)
+    {
+        texture_pool_created = true;
+        VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{};
+        budget.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
+        const VkPhysicalDeviceMemoryProperties properties = physical.GetMemoryProperties(extensions.memory_budget ? &budget : nullptr).memoryProperties;
+        const VmaAllocationCreateInfo alloc_ci = {
+            .flags = 0,
+            .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+            .requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+            .preferredFlags = 0,
+            .memoryTypeBits = 0,
+            .pool = VK_NULL_HANDLE,
+            .pUserData = nullptr,
+            .priority = 0.f,
+        };
+        uint32_t type = 0;
+        if (is_integrated || !extensions.memory_budget || vmaFindMemoryTypeIndexForImageInfo(GetImageAllocator(), &ci, &alloc_ci, &type) != VK_SUCCESS)
+        {
+            return {};
+        }
+        const uint64_t heap_budget = budget.heapBudget[properties.memoryTypes[type].heapIndex];
+        if (heap_budget >= LARGE_TEXTURE_BUDGET)
+        {
+            return {};
+        }
+        texture_pool_limit = std::max(heap_budget / 8, heap_budget - std::min(heap_budget, TARGETS_MEMORY));
+        for (uint32_t index = 0; index < properties.memoryTypeCount; ++index)
+        {
+            if ((properties.memoryTypes[index].propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) == 0)
+            {
+                texture_host_type_bits |= 1U << index;
+            }
+        }
+        const VmaPoolCreateInfo pool_ci = {
+            .memoryTypeIndex = type,
+            .flags = 0,
+            .blockSize = 0,
+            .minBlockCount = 0,
+            .maxBlockCount = 0,
+            .priority = 0.f,
+            .minAllocationAlignment = 0,
+            .pMemoryAllocateNext = nullptr,
+        };
+        if (vmaCreatePool(GetImageAllocator(), &pool_ci, &texture_pool) != VK_SUCCESS)
+        {
+            texture_pool = {};
+            return {};
+        }
+        LOG_INFO(Render_Vulkan, "Keeping up to {} MiB of textures in {} MiB of device memory", texture_pool_limit / 1_MiB, heap_budget / 1_MiB);
+    }
+    if (!texture_pool)
+    {
+        return {};
+    }
+    VmaStatistics statistics{};
+    vmaGetPoolStatistics(GetImageAllocator(), texture_pool, &statistics);
+    return {texture_pool, texture_host_type_bits, statistics.allocationBytes >= texture_pool_limit};
 }
 
 VkFormat Device::GetSupportedFormat(VkFormat wanted_format, VkFormatFeatureFlags wanted_usage, FormatType format_type) const
@@ -1557,6 +1627,25 @@ uint64_t Device::GetDeviceMemoryUsage() const
     return usage + limit_outside_budget;
 }
 
+uint64_t Device::GetAllocatedMemory() const
+{
+    uint64_t result{};
+    const auto add = [&result](VmaAllocator vma) {
+        std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
+        vmaGetHeapBudgets(vma, budgets.data());
+        for (const VmaBudget & heap : budgets)
+        {
+            result += heap.statistics.blockBytes;
+        }
+    };
+    add(allocator);
+    if (image_allocator && image_allocator != allocator)
+    {
+        add(image_allocator);
+    }
+    return result;
+}
+
 void Device::CollectPhysicalMemoryInfo()
 {
     // Calculate limits using memory budget
@@ -1590,6 +1679,20 @@ void Device::CollectPhysicalMemoryInfo()
     }
     if (!is_integrated)
     {
+        if (extensions.memory_budget && device_access_memory < LARGE_TEXTURE_BUDGET)
+        {
+            // Textures that do not fit the card are placed in system memory, let them have half
+            // of what the system offers
+            uint64_t host_budget = 0;
+            for (size_t element = 0; element < num_properties; ++element)
+            {
+                if ((mem_properties.memoryHeaps[element].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) == 0)
+                {
+                    host_budget += budget.heapBudget[element];
+                }
+            }
+            texture_host_memory = host_budget / 2;
+        }
         const uint64_t reserve_memory = std::min<uint64_t>(device_access_memory / 8, 1_GiB);
         device_access_memory -= reserve_memory;
 
