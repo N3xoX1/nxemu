@@ -19,6 +19,7 @@
 #include "yuzu_video_core/lifetime/resource_lifetime.h"
 #include "yuzu_video_core/rasterizer_interface.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
+#include "yuzu_video_core/renderer_vulkan/oot_network.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_fence_manager.h"
@@ -278,6 +279,7 @@ private:
     QueryCache query_cache;
     PipelineCache pipeline_cache;
     AccelerateDMA accelerate_dma;
+    OotNetwork oot_network{*this};
     FenceManager fence_manager;
 
     boost::container::static_vector<uint32_t, MAX_IMAGE_VIEWS> image_view_indices;

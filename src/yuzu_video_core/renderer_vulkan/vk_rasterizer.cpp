@@ -235,6 +235,9 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
             return;
         }
     }
+    if (program_id == OotNetwork::PROGRAM_ID) {
+        oot_network.TrackDraw(blocks.targets->colors[0]);
+    }
     // Other threads share the cache locks, so taking and releasing them costs a draw ~400 ns
     if (!std::exchange(draw_locks_kept, false)) {
         Common::LockBoth(buffer_cache.mutex, texture_cache.mutex);
@@ -849,6 +852,10 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
 void RasterizerVulkan::DispatchCompute(const VideoCommon::IR::ComputeCommand& command) {
     FlushWork(nullptr);
     gpu_memory->FlushCaching();
+
+    if (program_id == OotNetwork::PROGRAM_ID && oot_network.ReplaceDispatch(command, *gpu_memory)) {
+        return;
+    }
 
     ComputePipeline* pipeline{pipeline_cache.CurrentComputePipeline(command)};
     if (!pipeline) {

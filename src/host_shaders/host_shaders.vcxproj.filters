@@ -46,6 +46,9 @@
     <CustomBuild Include="..\yuzu_video_core\host_shaders\blit_color_msaa_sint.frag">
       <Filter>frag</Filter>
     </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\blit_color_srgb_to_linear.frag">
+      <Filter>frag</Filter>
+    </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\blit_color_msaa_uint.frag">
       <Filter>frag</Filter>
     </CustomBuild>

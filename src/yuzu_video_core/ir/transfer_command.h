@@ -37,6 +37,8 @@ enum class BlitOperation : std::uint32_t {
     ROP = 4,
     SrcCopyPremult = 5,
     BlendPremult = 6,
+    /// Not a guest operation: a copy that decodes sRGB colors
+    SrcCopySrgbToLinear = 7,
 };
 
 struct BlitConfig {
