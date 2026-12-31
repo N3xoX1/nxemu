@@ -17,6 +17,7 @@
 #include "common/polyfill_ranges.h"
 #include "yuzu_common/assert_format.h"
 #include "yuzu_common/logging/log.h"
+#include "yuzu_video_core/switch2.h"
 #include "yuzu_video_core/vulkan_common/nsight_aftermath_tracker.h"
 #include "yuzu_video_core/vulkan_common/vma.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
@@ -1413,6 +1414,14 @@ void Device::RemoveUnsuitableExtensions()
     dynamic_state3_enables = dynamic_state3_enables && extensions.extended_dynamic_state3;
     RemoveExtensionFeatureIfUnsuitable(extensions.extended_dynamic_state3, features.extended_dynamic_state3, VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME);
 
+    // VK_EXT_mesh_shader: Switch 2 games draw some geometry with task and mesh programs. Only the
+    // two stages are used; the multiview, shading rate and query features need other features.
+    features.mesh_shader.multiviewMeshShader = VK_FALSE;
+    features.mesh_shader.primitiveFragmentShadingRateMeshShader = VK_FALSE;
+    features.mesh_shader.meshShaderQueries = VK_FALSE;
+    extensions.mesh_shader = Tegra::IsSwitch2Gpu() && features.mesh_shader.taskShader && features.mesh_shader.meshShader;
+    RemoveExtensionFeatureIfUnsuitable(extensions.mesh_shader, features.mesh_shader, VK_EXT_MESH_SHADER_EXTENSION_NAME);
+
     // VK_EXT_provoking_vertex
     extensions.provoking_vertex = features.provoking_vertex.provokingVertexLast && features.provoking_vertex.transformFeedbackPreservesProvokingVertex;
     RemoveExtensionFeatureIfUnsuitable(extensions.provoking_vertex, features.provoking_vertex, VK_EXT_PROVOKING_VERTEX_EXTENSION_NAME);
@@ -1420,6 +1429,16 @@ void Device::RemoveUnsuitableExtensions()
     // VK_KHR_shader_atomic_int64
     extensions.shader_atomic_int64 = features.shader_atomic_int64.shaderBufferInt64Atomics && features.shader_atomic_int64.shaderSharedInt64Atomics;
     RemoveExtensionFeatureIfUnsuitable(extensions.shader_atomic_int64, features.shader_atomic_int64, VK_KHR_SHADER_ATOMIC_INT64_EXTENSION_NAME);
+
+    // VK_EXT_shader_atomic_float: Switch 2 programs add floats in storage buffers
+    const bool float_atomic_add = Tegra::IsSwitch2Gpu() && features.shader_atomic_float.shaderBufferFloat32AtomicAdd;
+    features.shader_atomic_float = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ATOMIC_FLOAT_FEATURES_EXT,
+        .pNext = features.shader_atomic_float.pNext,
+        .shaderBufferFloat32AtomicAdd = float_atomic_add,
+    };
+    extensions.shader_atomic_float = float_atomic_add;
+    RemoveExtensionFeatureIfUnsuitable(extensions.shader_atomic_float, features.shader_atomic_float, VK_EXT_SHADER_ATOMIC_FLOAT_EXTENSION_NAME);
 
     // VK_EXT_shader_demote_to_helper_invocation
     extensions.shader_demote_to_helper_invocation = features.shader_demote_to_helper_invocation.shaderDemoteToHelperInvocation;

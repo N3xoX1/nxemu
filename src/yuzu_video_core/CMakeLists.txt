@@ -365,6 +365,8 @@ add_library(video_core STATIC
     renderer_vulkan/vk_turbo_mode.h
     renderer_vulkan/vk_update_descriptor.cpp
     renderer_vulkan/vk_update_descriptor.h
+    native_program.cpp
+    native_program.h
     shader_cache.cpp
     shader_cache.h
     shader_environment.cpp

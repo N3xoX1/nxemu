@@ -44,6 +44,10 @@ struct ShaderInfo {
     /// Vertex B programs: the attribute types the draw key keeps (DeclaredInputTypeMask), made once
     /// here so each draw masks with one AND; all bits for other stages, which masks nothing
     uint64_t vertex_input_type_mask{~0ULL};
+    /// Set for Switch 2 programs
+    std::shared_ptr<const NativeProgram> native;
+    /// The program cannot be converted: what uses it is skipped until its memory changes
+    bool is_rejected{};
 };
 
 class ShaderCache : public VideoCommon::ChannelSetupCaches<VideoCommon::ChannelInfo> {
@@ -168,6 +172,14 @@ private:
 
     /// @brief Create a new shader entry and register it
     const ShaderInfo* MakeShaderInfo(GenericEnvironment& env, DAddr cpu_addr);
+
+    /// @brief Converts a Switch 2 program and registers it, marked as rejected if that fails
+    /// @return Null when the program cannot run now but may later
+    const ShaderInfo* MakeNativeShaderInfo(GPUVAddr gpu_addr, DAddr cpu_addr, Shader::Stage stage,
+                                           const VideoCommon::IR::ComputeCommand* qmd);
+
+    /// State besides the code that task and mesh programs are translated with
+    [[nodiscard]] uint64_t MeshStateHash(const IR::ProgramsBlock& block) const;
 
     static constexpr uint64_t SHADER_REGION_BITS = 20; // 1 MiB coarse lock-free filter
     static constexpr size_t SHADER_REGION_WORDS = 256; // 16384 buckets (16 GiB AS)

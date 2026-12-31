@@ -69,6 +69,21 @@ constexpr std::array<VkPipelineStageFlagBits, NUM_STAGES> PIPELINE_STAGE_FLAGS{
     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
 };
 
+// The stage of a program: Switch 2 task and mesh programs sit in the vertex and tessellation slots.
+VkShaderStageFlagBits StageFlag(const Shader::Info& info, size_t slot) {
+    return info.is_task   ? VK_SHADER_STAGE_TASK_BIT_EXT
+           : info.is_mesh ? VK_SHADER_STAGE_MESH_BIT_EXT
+                          : MaxwellToVK::ShaderStage(Shader::StageFromIndex(slot));
+}
+
+// Mesh pipelines have no vertex input or input assembly
+bool IsVertexInputState(VkDynamicState state) {
+    return state == VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY_EXT ||
+           state == VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE_EXT ||
+           state == VK_DYNAMIC_STATE_VERTEX_INPUT_EXT ||
+           state == VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE_EXT;
+}
+
 DescriptorLayoutBuilder MakeBuilder(const Device& device, std::span<const Shader::Info> infos,
                                     uint32_t num_color_attachments, bool reserve_global) {
     static constexpr std::array stages{
@@ -131,7 +146,7 @@ DescriptorLayoutBuilder MakeBuilder(const Device& device, std::span<const Shader
         builder.ReserveGlobalSet();
     }
     for (size_t index = 0; index < infos.size(); ++index) {
-        builder.Add(infos[index], stages.at(index));
+        builder.Add(infos[index], StageFlag(infos[index], index));
     }
     return builder;
 }
@@ -671,8 +686,11 @@ GraphicsPipeline::GraphicsPipeline(
         const auto is_written = [](const auto& desc) { return desc.is_written; };
         if (std::ranges::any_of(info->image_descriptors, is_written) ||
             std::ranges::any_of(info->image_buffer_descriptors, is_written)) {
-            image_write_stages |= PIPELINE_STAGE_FLAGS[stage];
+            image_write_stages |= info->is_task   ? VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT
+                                  : info->is_mesh ? VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT
+                                                  : PIPELINE_STAGE_FLAGS[stage];
         }
+        is_mesh |= info->is_task || info->is_mesh;
         enabled_uniform_buffer_masks[stage] = info->constant_buffer_mask;
         std::ranges::copy(info->constant_buffer_used_sizes, uniform_buffer_sizes[stage].begin());
         num_textures += NumCombinedSamplers(*info);
@@ -1872,7 +1890,7 @@ void GraphicsPipeline::BindStorageBuffers(size_t stage) {
         } else {
             buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
                                                    desc.cbuf_offset, desc.is_written,
-                                                   desc.untracked_writes_only);
+                                                   desc.untracked_writes_only, desc.indirect_offset);
         }
         ++ssbo_index;
     }
@@ -2643,7 +2661,7 @@ GraphicsPipeline* GraphicsPipeline::ConfigureVtg(bool is_indexed, bool is_indire
             ASSERT(desc.count == 1);
             buffer_cache.BindGraphicsStorageBuffer(stage, ssbo_index, desc.cbuf_index,
                                                    desc.cbuf_offset, desc.is_written,
-                                                   desc.untracked_writes_only);
+                                                   desc.untracked_writes_only, desc.indirect_offset);
             ++ssbo_index;
         }
         const std::array<Tegra::Engines::ConstBufferInfo, Maxwell::MaxConstBuffers>& cbufs{maxwell3d->state.shader_stages[stage].const_buffers};
@@ -3563,7 +3581,7 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
     if (uses_pointer_windows) {
         scheduler.Record([this, words = pointer_windows.words](vk::CommandBuffer cmdbuf) {
             if (IsBuilt()) {
-                cmdbuf.PushConstants(*pipeline_layout, VK_SHADER_STAGE_ALL_GRAPHICS,
+                cmdbuf.PushConstants(*pipeline_layout, device.GraphicsShaderStages(),
                                      Shader::Backend::SPIRV::POINTER_WINDOWS_LAYOUT_OFFSET,
                                      sizeof(words), words.data());
             }
@@ -3624,7 +3642,7 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
                     if (bind_pipeline) {
                         cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline);
                     }
-                    cmdbuf.PushConstants(*pipeline_layout, VK_SHADER_STAGE_ALL_GRAPHICS,
+                    cmdbuf.PushConstants(*pipeline_layout, device.GraphicsShaderStages(),
                                          RESCALING_LAYOUT_WORDS_OFFSET, size, &data);
                     // An empty draw set has a layout but nothing to update
                     if (!descriptor_update_template) {
@@ -3666,23 +3684,23 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
             if (bind_pipeline) {
                 cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, *pipeline);
             }
-            cmdbuf.PushConstants(*pipeline_layout, VK_SHADER_STAGE_ALL_GRAPHICS,
+            cmdbuf.PushConstants(*pipeline_layout, device.GraphicsShaderStages(),
                                  RESCALING_LAYOUT_WORDS_OFFSET, sizeof(rescaling_data),
                                  rescaling_data.data());
             if (!attachment_read_kinds.empty()) {
-                cmdbuf.PushConstants(*pipeline_layout, VK_SHADER_STAGE_ALL_GRAPHICS,
+                cmdbuf.PushConstants(*pipeline_layout, device.GraphicsShaderStages(),
                                      RESCALING_LAYOUT_ATTACHMENT_READS_OFFSET, sizeof(reads),
                                      &reads);
             }
             if (update_rescaling || bind_pipeline) {
                 const float config_down_factor{videoSettings.resolution_info.down_factor};
                 const float scale_down_factor{is_rescaling ? config_down_factor : 1.0f};
-                cmdbuf.PushConstants(*pipeline_layout, VK_SHADER_STAGE_ALL_GRAPHICS,
+                cmdbuf.PushConstants(*pipeline_layout, device.GraphicsShaderStages(),
                                      RESCALING_LAYOUT_DOWN_FACTOR_OFFSET, sizeof(scale_down_factor),
                                      &scale_down_factor);
             }
             if (uses_render_area) {
-                cmdbuf.PushConstants(*pipeline_layout, VK_SHADER_STAGE_ALL_GRAPHICS,
+                cmdbuf.PushConstants(*pipeline_layout, device.GraphicsShaderStages(),
                                      RENDERAREA_LAYOUT_OFFSET, sizeof(render_area_data),
                                      &render_area_data);
             }
@@ -3833,7 +3851,7 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
     if (!vertex_binding_divisors.empty()) {
         vertex_input_ci.pNext = &input_divisor_ci;
     }
-    const bool has_tess_stages = spv_modules[1] || spv_modules[2];
+    const bool has_tess_stages = !is_mesh && (spv_modules[1] || spv_modules[2]);
     VkPrimitiveTopology input_assembly_topology = MaxwellToVK::PrimitiveTopology(device, key.state.topology);
     if (input_assembly_topology == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST) {
         if (!has_tess_stages) {
@@ -4067,8 +4085,13 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         .pAttachments = cb_attachments.data(),
         .blendConstants = {},
     };
-    const boost::container::static_vector<VkDynamicState, 29> dynamic_states = BuildGraphicsDynamicStates(
+    boost::container::static_vector<VkDynamicState, 29> dynamic_states = BuildGraphicsDynamicStates(
         key.state, device.CanUseDepthBoundsDynamicState(), dynamic_topology);
+    if (is_mesh) {
+        dynamic_states.erase(
+            std::remove_if(dynamic_states.begin(), dynamic_states.end(), IsVertexInputState),
+            dynamic_states.end());
+    }
     const VkPipelineDynamicStateCreateInfo dynamic_state_ci{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
         .pNext = nullptr,
@@ -4076,7 +4099,7 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         .dynamicStateCount = static_cast<uint32_t>(dynamic_states.size()),
         .pDynamicStates = dynamic_states.data(),
     };
-    [[maybe_unused]] const VkPipelineShaderStageRequiredSubgroupSizeCreateInfoEXT subgroup_size_ci{
+    const VkPipelineShaderStageRequiredSubgroupSizeCreateInfoEXT subgroup_size_ci{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO_EXT,
         .pNext = nullptr,
         .requiredSubgroupSize = GuestWarpSize,
@@ -4086,21 +4109,21 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
         if (!spv_modules[stage]) {
             continue;
         }
-        [[maybe_unused]] VkPipelineShaderStageCreateInfo& stage_ci =
+        VkPipelineShaderStageCreateInfo& stage_ci =
             shader_stages.emplace_back(VkPipelineShaderStageCreateInfo{
                 .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
                 .pNext = nullptr,
                 .flags = 0,
-                .stage = MaxwellToVK::ShaderStage(Shader::StageFromIndex(stage)),
+                .stage = StageFlag((*build_stage_infos)[stage], stage),
                 .module = *spv_modules[stage],
                 .pName = "main",
                 .pSpecializationInfo = nullptr,
             });
-        /*
-        if (program[stage]->entries.uses_warps && device.IsGuestWarpSizeSupported(stage_ci.stage)) {
+        // Task and mesh programs index their outputs with the thread's position in its warp
+        if (is_mesh && device.IsExtSubgroupSizeControlSupported() &&
+            device.IsGuestWarpSizeSupported(stage_ci.stage)) {
             stage_ci.pNext = &subgroup_size_ci;
         }
-        */
     }
     VkPipelineCreateFlags flags{};
     if (device.IsKhrPipelineExecutablePropertiesEnabled()) {
@@ -4113,9 +4136,9 @@ void GraphicsPipeline::MakePipeline(VkRenderPass render_pass) {
             .flags = flags,
             .stageCount = static_cast<uint32_t>(shader_stages.size()),
             .pStages = shader_stages.data(),
-            .pVertexInputState = &vertex_input_ci,
-            .pInputAssemblyState = &input_assembly_ci,
-            .pTessellationState = &tessellation_ci,
+            .pVertexInputState = is_mesh ? nullptr : &vertex_input_ci,
+            .pInputAssemblyState = is_mesh ? nullptr : &input_assembly_ci,
+            .pTessellationState = is_mesh ? nullptr : &tessellation_ci,
             .pViewportState = &viewport_ci,
             .pRasterizationState = &rasterization_ci,
             .pMultisampleState = &multisample_ci,

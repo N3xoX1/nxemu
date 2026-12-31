@@ -425,6 +425,13 @@ struct ProgramsBlock {
     /// Program of each stage, 0 when the stage is off. The fragment stage is off when
     /// rasterization is disabled.
     std::array<ProgramHandle, Count> programs;
+    /// Switch 2 only: SET_MESH_CONTROL, SET_MESH_SHADER_A and _B and SET_MESH_INIT_SHADER, which
+    /// the task and mesh programs are translated with
+    std::array<std::uint32_t, 4> mesh;
+
+    [[nodiscard]] bool IsMesh() const noexcept {
+        return (mesh[0] & 1) != 0;
+    }
 };
 
 /// Primitive assembly and rasterization. Fields named as a question are 0 or 1.

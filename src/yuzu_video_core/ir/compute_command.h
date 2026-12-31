@@ -25,6 +25,9 @@ struct ComputeCommand {
     std::uint64_t sampler_table{};
     std::uint32_t program_start{};
     std::uint32_t local_memory_size{};
+    /// The call return stack part of local_memory_size. Converted Switch 2 programs keep it at
+    /// the top of the 24-bit local address space.
+    std::uint32_t local_crs_size{};
     std::uint32_t sampler_table_size{};
     std::uint32_t texture_buffer_index{};
     std::uint32_t constant_buffer_mask{};

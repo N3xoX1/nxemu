@@ -25,6 +25,7 @@
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/ir/ir_types.h"
+#include "yuzu_video_core/native_program.h"
 #include "yuzu_video_core/snapshot_memory_budget.h"
 #include "yuzu_video_core/shader_profile_reuse.h"
 #include "yuzu_video_core/shader_profile_candidate_budget.h"
@@ -64,6 +65,12 @@ public:
 
     [[nodiscard]] uint64_t ReadInstruction(uint32_t address) final;
 
+    [[nodiscard]] uint32_t TranslateProgramAddress(uint32_t address) const final;
+
+    [[nodiscard]] bool IsNativeProgram() const final {
+        return native_program != nullptr;
+    }
+
     [[nodiscard]] std::optional<uint64_t> Analyze();
 
     void SetCachedSize(size_t size_bytes);
@@ -71,6 +78,9 @@ public:
     void SetCachedCode(std::shared_ptr<const std::vector<uint64_t>> code_, size_t size_bytes);
 
     std::shared_ptr<const std::vector<uint64_t>> ShareCachedCode(size_t size_bytes);
+
+    /// Uses the code of a converted Switch 2 program, which has its own addresses starting at zero.
+    void SetNativeProgram(std::shared_ptr<const NativeProgram> program);
 
     void SetQueryRecording(bool enabled) noexcept { recording_queries=enabled; }
 
@@ -107,6 +117,9 @@ protected:
     }
     std::optional<uint64_t> TryFindSize();
 
+    /// Returns true when a value read from guest memory points to mapped memory.
+    [[nodiscard]] static bool IsMappedPointer(const Tegra::MemoryManager& gpu_memory, uint64_t value);
+
     /// Returns std::nullopt when the handle points outside of the texture table, which the
     /// texture cache binds as a null image view.
     std::optional<Tegra::Texture::TICEntry> ReadTextureInfo(GPUVAddr tic_addr, uint32_t tic_limit,
@@ -117,6 +130,7 @@ protected:
 
     std::vector<uint64_t> code;
     std::shared_ptr<const std::vector<uint64_t>> shared_code;
+    std::shared_ptr<const NativeProgram> native_program;
     std::unordered_map<uint32_t, Shader::TextureType> texture_types;
     std::unordered_map<uint32_t, Shader::TexturePixelFormat> texture_pixel_formats;
     std::unordered_map<uint64_t, uint32_t> cbuf_values;
@@ -155,6 +169,9 @@ public:
                    Tegra::Engines::Maxwell3D::Regs::MaxShaderStage>
             constant_buffers{};
         std::vector<uint8_t> constant_buffer_data;
+        // Whether a pointer to mapped memory starts at each byte of the constant buffers.
+        // Only filled for Switch 2 programs.
+        std::vector<bool> storage_pointers;
         // Shared between snapshots while the guest descriptor table is unchanged.
         std::shared_ptr<const std::vector<Tegra::Texture::TICEntry>> texture_descriptors;
         std::unordered_map<uint64_t, Shader::ReplaceConstant> cbuf_replacements;
@@ -170,7 +187,8 @@ public:
                                  Tegra::Engines::Maxwell3D::Regs::ShaderType program,
                                  const IR::DrawBlocks& draw, GPUVAddr program_base_, uint32_t start_address_,
                                  std::shared_ptr<const std::vector<uint64_t>> cached_code = {},
-                                 size_t cached_size = 0);
+                                 size_t cached_size = 0,
+                                 std::shared_ptr<const NativeProgram> native = {});
 
     ~GraphicsEnvironment() override = default;
 
@@ -194,6 +212,8 @@ public:
     uint32_t ReadCbufValue(uint32_t cbuf_index, uint32_t cbuf_offset) override;
 
     uint32_t ReadCbufSize(uint32_t cbuf_index) override;
+
+    bool IsCbufStorageBufferPointer(uint32_t cbuf_index, uint32_t cbuf_offset) override;
 
     std::optional<Shader::TexturePoolInfo> ReadTexturePoolInfo() override;
 
@@ -226,13 +246,23 @@ public:
     explicit ComputeEnvironment() = default;
     explicit ComputeEnvironment(const IR::ComputeCommand& command_,
                                 Tegra::MemoryManager& gpu_memory_, GPUVAddr program_base_,
-                                uint32_t start_address_);
+                                uint32_t start_address_,
+                                std::shared_ptr<const NativeProgram> native = {});
 
     ~ComputeEnvironment() override = default;
+
+    [[nodiscard]] uint32_t LocalMemoryHighSize() const override {
+        return local_memory_high_size;
+    }
 
     uint32_t ReadCbufValue(uint32_t cbuf_index, uint32_t cbuf_offset) override;
 
     uint32_t ReadCbufSize(uint32_t cbuf_index) override;
+
+    bool IsCbufStorageBufferPointer(uint32_t cbuf_index, uint32_t cbuf_offset) override;
+
+    bool IsCbufIndirectStorageBufferPointer(uint32_t cbuf_index, uint32_t cbuf_offset,
+                                            uint32_t indirect_offset) override;
 
     uint32_t ReadTextureTableSize() override;
 
@@ -257,7 +287,13 @@ public:
 
 private:
     IR::ComputeCommand compute_command{};
+    uint32_t local_memory_high_size{};
 };
+
+/// Reads a constant of the bound compute launch, if there is one at that place.
+[[nodiscard]] std::optional<uint32_t> ReadComputeConstant(const VideoCommon::IR::ComputeCommand& qmd,
+                                                          Tegra::MemoryManager& gpu_memory,
+                                                          uint32_t bank, uint32_t offset);
 
 class FileEnvironment final : public Shader::Environment {
 public:
@@ -332,6 +368,21 @@ public:
 
     [[nodiscard]] uint64_t ReadInstruction(uint32_t address) override;
 
+    [[nodiscard]] uint32_t TranslateProgramAddress(uint32_t address) const override;
+
+    [[nodiscard]] bool IsNativeProgram() const override {
+        return native;
+    }
+
+    [[nodiscard]] uint32_t LocalMemoryHighSize() const override {
+        return local_memory_high_size;
+    }
+
+    [[nodiscard]] bool IsCbufStorageBufferPointer(uint32_t cbuf_index, uint32_t cbuf_offset) override;
+
+    [[nodiscard]] bool IsCbufIndirectStorageBufferPointer(uint32_t cbuf_index, uint32_t cbuf_offset,
+                                                          uint32_t indirect_offset) override;
+
     [[nodiscard]] uint32_t ReadCbufValue(uint32_t cbuf_index, uint32_t cbuf_offset) override;
 
     [[nodiscard]] uint32_t ReadCbufSize(uint32_t cbuf_index) override;
@@ -396,6 +447,11 @@ private:
     uint32_t read_highest{};
     uint32_t initial_offset{};
     uint32_t viewport_transform_state = 1;
+    uint32_t local_memory_high_size{};
+    /// Converted from Switch 2 code: the code ends with the map of original addresses
+    bool native{};
+
+    [[nodiscard]] bool StoredPointerAnswer(uint64_t key);
 };
 
 // A cached environment kept in its stored form until its pipeline is built. Startup

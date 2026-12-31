@@ -251,7 +251,7 @@ public:
         // Graphics: the rescaling data, the render area and the pointer windows
         const VkPushConstantRange range{
             .stageFlags = static_cast<VkShaderStageFlags>(
-                is_compute ? VK_SHADER_STAGE_COMPUTE_BIT : VK_SHADER_STAGE_ALL_GRAPHICS),
+                is_compute ? VK_SHADER_STAGE_COMPUTE_BIT : device->GraphicsShaderStages()),
             .offset = 0,
             .size = is_compute ? compute_size : GRAPHICS_PUSH_CONSTANTS_SIZE,
         };

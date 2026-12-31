@@ -55,12 +55,14 @@ VK_DEFINE_HANDLE(VmaAllocator)
     FEATURE(EXT, 4444Formats, 4444_FORMATS, format_a4b4g4r4)                                       \
     FEATURE(EXT, IndexTypeUint8, INDEX_TYPE_UINT8, index_type_uint8)                               \
     FEATURE(EXT, LineRasterization, LINE_RASTERIZATION, line_rasterization)                        \
+    FEATURE(EXT, MeshShader, MESH_SHADER, mesh_shader)                                             \
     FEATURE(KHR, PortabilitySubset, PORTABILITY_SUBSET, portability_subset)                        \
     FEATURE(EXT, PrimitiveTopologyListRestart, PRIMITIVE_TOPOLOGY_LIST_RESTART,                    \
             primitive_topology_list_restart)                                                       \
     FEATURE(EXT, MultiDraw, MULTI_DRAW, multi_draw)                                               \
     FEATURE(EXT, ProvokingVertex, PROVOKING_VERTEX, provoking_vertex)                              \
     FEATURE(EXT, Robustness2, ROBUSTNESS_2, robustness2)                                           \
+    FEATURE(EXT, ShaderAtomicFloat, SHADER_ATOMIC_FLOAT, shader_atomic_float)                      \
     FEATURE(EXT, TransformFeedback, TRANSFORM_FEEDBACK, transform_feedback)                        \
     FEATURE(EXT, VertexInputDynamicState, VERTEX_INPUT_DYNAMIC_STATE, vertex_input_dynamic_state)  \
     FEATURE(KHR, PipelineExecutableProperties, PIPELINE_EXECUTABLE_PROPERTIES,                     \
@@ -799,6 +801,24 @@ public:
     }
 
     /// Returns true if the device supports VK_KHR_shader_atomic_int64.
+    /// Returns true if storage buffers support atomic additions of 32-bit floats.
+    bool IsFloat32AtomicAddSupported() const {
+        return extensions.shader_atomic_float;
+    }
+
+    /// Returns true if the device supports task and mesh shaders.
+    bool IsExtMeshShaderSupported() const {
+        return extensions.mesh_shader;
+    }
+
+    /// Stages of graphics push constants and of descriptor sets graphics pipelines share
+    VkShaderStageFlags GraphicsShaderStages() const {
+        return extensions.mesh_shader
+                   ? VK_SHADER_STAGE_ALL_GRAPHICS | VK_SHADER_STAGE_TASK_BIT_EXT |
+                         VK_SHADER_STAGE_MESH_BIT_EXT
+                   : VK_SHADER_STAGE_ALL_GRAPHICS;
+    }
+
     bool IsExtShaderAtomicInt64Supported() const {
         return extensions.shader_atomic_int64;
     }

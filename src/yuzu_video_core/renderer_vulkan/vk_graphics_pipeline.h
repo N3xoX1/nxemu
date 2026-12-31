@@ -288,6 +288,11 @@ public:
         return dynamic_topology;
     }
 
+    /// Drawn with vkCmdDrawMeshTasksEXT: the stages are Switch 2 task and mesh programs
+    [[nodiscard]] bool IsMesh() const noexcept {
+        return is_mesh;
+    }
+
     /// Returns true when the vertex and geometry stages run as compute before the draw
     [[nodiscard]] bool IsVtgAsCompute() const noexcept {
         return vtg != nullptr;
@@ -562,6 +567,7 @@ private:
     const std::vector<VideoCommon::ImageViewInOut>* dependency_cache_hit{};
     uint32_t enabled_stage_mask{};
     uint8_t fragment_color_write_mask{};
+    bool is_mesh{};
     bool has_shared_key{};
     bool key_has_cbuf_sizes{};
     bool shared_key_has_cbuf_sizes{};

@@ -84,7 +84,7 @@ BindlessHeap::BindlessHeap(const Device& device_, Scheduler& scheduler_,
             .descriptorType =
                 is_sampler ? VK_DESCRIPTOR_TYPE_SAMPLER : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
             .descriptorCount = is_sampler ? capacity.samplers : capacity.images,
-            .stageFlags = VK_SHADER_STAGE_ALL_GRAPHICS,
+            .stageFlags = device.GraphicsShaderStages(),
             .pImmutableSamplers = nullptr,
         };
         flags[binding] = BINDING_FLAGS;
@@ -104,7 +104,7 @@ BindlessHeap::BindlessHeap(const Device& device_, Scheduler& scheduler_,
     });
     // The push constant range of the graphics pipelines: layouts compatible for set 0 share it
     const VkPushConstantRange push_range{
-        .stageFlags = VK_SHADER_STAGE_ALL_GRAPHICS,
+        .stageFlags = device.GraphicsShaderStages(),
         .offset = 0,
         .size = Shader::Backend::SPIRV::GRAPHICS_PUSH_CONSTANTS_SIZE,
     };

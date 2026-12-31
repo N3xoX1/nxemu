@@ -248,6 +248,14 @@ Shader::RuntimeInfo MakeRuntimeInfo(std::span<const Shader::IR::Program> program
     } else {
         info.previous_stage_stores.mask.set();
     }
+    if (previous_program && previous_program->stage == Shader::Stage::Mesh) {
+        for (const uint32_t line : previous_program->mesh.primitive_lines) {
+            const Shader::IR::Attribute attribute{line};
+            if (Shader::IR::IsGeneric(attribute)) {
+                info.per_primitive_generics.set(Shader::IR::GenericAttributeIndex(attribute));
+            }
+        }
+    }
     const Shader::Stage stage{program.stage};
     const bool has_geometry{key.unique_hashes[4] != 0 && !programs[4].is_geometry_passthrough};
     const bool gl_ndc{key.state.ndc_minus_one_to_one != 0};
@@ -303,6 +311,12 @@ Shader::RuntimeInfo MakeRuntimeInfo(std::span<const Shader::IR::Program> program
             ASSERT(false);
             return Shader::TessSpacing::Equal;
         }();
+        break;
+    case Shader::Stage::Mesh:
+        info.convert_depth_mode = gl_ndc;
+        if (program.mesh.topology == 0) {
+            info.fixed_state_point_size = point_size;
+        }
         break;
     case Shader::Stage::Geometry:
         if (program.output_topology == Shader::OutputTopology::PointList) {
@@ -939,6 +953,7 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
         .support_demote_to_helper_invocation =
             device.IsExtShaderDemoteToHelperInvocationSupported(),
         .support_int64_atomics = device.IsExtShaderAtomicInt64Supported(),
+        .support_float32_atomic_add = device.IsFloat32AtomicAddSupported(),
         .support_derivative_control = true,
         .support_geometry_shader_passthrough = device.IsNvGeometryShaderPassthroughSupported(),
         .support_native_ndc = device.IsExtDepthClipControlSupported(),
@@ -2758,7 +2773,7 @@ ComputePipeline* PipelineCache::TryReuseCompute(const VideoCommon::IR::ComputeCo
     if(foreign_compute.empty())return nullptr;
     const ForeignComputeMap::iterator found=foreign_compute.find(WithoutSizes(key));
     if(found==foreign_compute.end())return nullptr;
-    ComputeEnvironment live{qmd, *gpu_memory, qmd.program_base, qmd.program_start};
+    ComputeEnvironment live{qmd, *gpu_memory, qmd.program_base, qmd.program_start, shader->native};
     live.SetCachedCode(shader->code,shader->size_bytes);
     live.SetQueryRecording(false);
     for(const std::shared_ptr<ForeignCompute> candidate:found->second) {
@@ -2853,7 +2868,7 @@ bool PipelineCache::CheckSyntheticCompute(const VideoCommon::IR::ComputeCommand&
     const SyntheticCompute check = std::move(found->second);
     synthetic_compute.erase(found);
     const VideoCommon::FileEnvironment synthetic = check.env.Expand();
-    ComputeEnvironment live{qmd, *gpu_memory, qmd.program_base, qmd.program_start};
+    ComputeEnvironment live{qmd, *gpu_memory, qmd.program_base, qmd.program_start, shader->native};
     live.SetCachedCode(shader->code, shader->size_bytes);
     live.SetQueryRecording(false);
     const bool relocatable = program_equivalence.CanRebase(synthetic.ProgramStorage(), synthetic.ShaderStage(),
@@ -3584,7 +3599,7 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     const VideoCommon::IR::ComputeCommand& qmd, const ComputePipelineCacheKey& key,
     const ShaderInfo* shader) {
     const GPUVAddr program_base{qmd.program_base};
-    ComputeEnvironment env{qmd, *gpu_memory, program_base, qmd.program_start};
+    ComputeEnvironment env{qmd, *gpu_memory, program_base, qmd.program_start, shader->native};
     env.SetCachedSize(shader->size_bytes);
 
     main_pools.ReleaseContents();
@@ -3615,7 +3630,9 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::BuildGraphicsNumericVariant(
 std::unique_ptr<ComputePipeline> PipelineCache::BuildComputeNumericVariant(
     const ComputePipelineCacheKey& key, const VideoCommon::IR::ComputeCommand& command) {
     const ShaderInfo* const shader{ComputeShader(command)};
-    ComputeEnvironment env{command, *gpu_memory, command.program_base, command.program_start};
+    ComputeEnvironment env{command, *gpu_memory, command.program_base, command.program_start,
+                           shader != nullptr ? shader->native
+                                             : std::shared_ptr<const VideoCommon::NativeProgram>{}};
     if (shader) {
         env.SetCachedSize(shader->size_bytes);
     }

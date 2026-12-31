@@ -488,6 +488,9 @@
     <ClInclude Include="renderer_base.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="native_program.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="shader_cache.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -1019,6 +1022,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="renderer_base.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="native_program.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="shader_cache.cpp">

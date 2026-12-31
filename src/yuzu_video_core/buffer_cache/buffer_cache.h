@@ -20,6 +20,7 @@
 #include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/rare_readbacks.h"
+#include "yuzu_video_core/switch2.h"
 #include "video_settings.h"
 
 namespace VideoCommon {
@@ -1132,16 +1133,22 @@ void BufferCache<P>::UnbindGraphicsStorageBuffers(size_t stage) {
 template <class P>
 void BufferCache<P>::BindGraphicsStorageBuffer(size_t stage, size_t ssbo_index, uint32_t cbuf_index,
                                                uint32_t cbuf_offset, bool is_written,
-                                               bool untracked_writes_only) {
-    channel_state->enabled_storage_buffers[stage] |= 1U << ssbo_index;
-    channel_state->written_storage_buffers[stage] |= (is_written ? 1U : 0U) << ssbo_index;
+                                               bool untracked_writes_only, uint32_t indirect_offset) {
+    channel_state->enabled_storage_buffers[stage] |= uint64_t{1} << ssbo_index;
+    channel_state->written_storage_buffers[stage] |= uint64_t{is_written} << ssbo_index;
     channel_state->untracked_storage_buffers[stage] |=
-        (SkipsWriteTracking(untracked_writes_only) ? 1U : 0U) << ssbo_index;
+        uint64_t{SkipsWriteTracking(untracked_writes_only)} << ssbo_index;
 
     const Tegra::Engines::Maxwell3D::State::ShaderStageInfo& cbufs = maxwell3d->state.shader_stages[stage];
     const GPUVAddr ssbo_addr = cbufs.const_buffers[cbuf_index].address + cbuf_offset;
+    // NVN keeps the address and size of each stage's storage buffers here. Other pointers are bare.
+    const uint32_t nvn_slots = 0x110 + static_cast<uint32_t>(stage) * 0x100;
+    const bool has_size = !is_written && cbuf_index == 0 && cbuf_offset >= nvn_slots &&
+                          cbuf_offset < nvn_slots + 0x100 && (cbuf_offset - nvn_slots) % 0x10 == 0;
     channel_state->storage_buffers[stage][ssbo_index] =
-        StorageBufferBinding(ssbo_addr, cbuf_index, cbuf_offset, is_written);
+        Tegra::IsSwitch2Gpu()
+            ? NativeStorageBufferBinding(ssbo_addr, indirect_offset, is_written, has_size)
+            : StorageBufferBinding(ssbo_addr, cbuf_index, cbuf_offset, is_written);
 }
 
 template <class P>
@@ -1150,7 +1157,7 @@ std::pair<GPUVAddr, uint32_t> BufferCache<P>::BindGraphicsStorageBufferRange(siz
                                                                         GPUVAddr gpu_addr,
                                                                         uint32_t size,
                                                                         bool is_written) {
-    channel_state->enabled_storage_buffers[stage] |= 1U << ssbo_index;
+    channel_state->enabled_storage_buffers[stage] |= uint64_t{1} << ssbo_index;
     const uint32_t alignment = runtime.GetStorageBufferAlignment();
     const GPUVAddr aligned_gpu_addr = Common::AlignDown(gpu_addr, alignment);
     const uint32_t aligned_size = static_cast<uint32_t>(gpu_addr - aligned_gpu_addr) + size;
@@ -1161,7 +1168,7 @@ std::pair<GPUVAddr, uint32_t> BufferCache<P>::BindGraphicsStorageBufferRange(siz
         channel_state->storage_buffers[stage][ssbo_index] = NULL_BINDING;
         return {0, 0};
     }
-    channel_state->written_storage_buffers[stage] |= (is_written ? 1U : 0U) << ssbo_index;
+    channel_state->written_storage_buffers[stage] |= uint64_t{is_written} << ssbo_index;
     channel_state->storage_buffers[stage][ssbo_index] = Binding{
         .device_addr = *device_addr,
         .size = aligned_size,
@@ -1288,16 +1295,17 @@ void BufferCache<P>::UnbindComputeStorageBuffers() {
 template <class P>
 void BufferCache<P>::BindComputeStorageBuffer(const VideoCommon::IR::ComputeCommand& launch_desc,
                                               size_t ssbo_index, uint32_t cbuf_index, uint32_t cbuf_offset,
-                                              bool is_written, bool untracked_writes_only) {
+                                              bool is_written, bool untracked_writes_only,
+                                              uint32_t indirect_offset) {
     if (ssbo_index >= channel_state->compute_storage_buffers.size()) [[unlikely]] {
         LOG_ERROR(HW_GPU, "Storage buffer index {} exceeds maximum storage buffer count",
                   ssbo_index);
         return;
     }
-    channel_state->enabled_compute_storage_buffers |= 1U << ssbo_index;
-    channel_state->written_compute_storage_buffers |= (is_written ? 1U : 0U) << ssbo_index;
+    channel_state->enabled_compute_storage_buffers |= uint64_t{1} << ssbo_index;
+    channel_state->written_compute_storage_buffers |= uint64_t{is_written} << ssbo_index;
     channel_state->untracked_compute_storage_buffers |=
-        (SkipsWriteTracking(untracked_writes_only) ? 1U : 0U) << ssbo_index;
+        uint64_t{SkipsWriteTracking(untracked_writes_only)} << ssbo_index;
 
     ASSERT(launch_desc.Enabled(cbuf_index));
     if (!launch_desc.Enabled(cbuf_index)) [[unlikely]] {
@@ -1307,7 +1315,9 @@ void BufferCache<P>::BindComputeStorageBuffer(const VideoCommon::IR::ComputeComm
 
     const GPUVAddr ssbo_addr = launch_desc.constant_buffer_addresses[cbuf_index] + cbuf_offset;
     channel_state->compute_storage_buffers[ssbo_index] =
-        StorageBufferBinding(ssbo_addr, cbuf_index, cbuf_offset, is_written);
+        Tegra::IsSwitch2Gpu()
+            ? NativeStorageBufferBinding(ssbo_addr, indirect_offset, is_written, true)
+            : StorageBufferBinding(ssbo_addr, cbuf_index, cbuf_offset, is_written);
 }
 
 template <class P>
@@ -3748,6 +3758,47 @@ void BufferCache<P>::RetireReplacedBuffers(std::span<const BufferId> replaced_id
     }
     channel_state->has_deleted_buffers = true;
     binding_signal.Raise();
+}
+
+template <class P>
+Binding BufferCache<P>::NativeStorageBufferBinding(GPUVAddr ssbo_addr, uint32_t indirect_offset,
+                                                   bool is_written, bool may_have_size) const {
+    static constexpr uint32_t DEFAULT_SIZE = static_cast<uint32_t>(8_MiB);
+    // A pointer read from a table is the base of a pool of objects, read far past it: Ocarina of
+    // Time's light probes lie about 130 MiB past theirs.
+    static constexpr uint32_t TABLE_SIZE = static_cast<uint32_t>(256_MiB);
+    const bool is_table = indirect_offset != NO_INDIRECT_OFFSET;
+    if (is_table) {
+        const GPUVAddr table = gpu_memory->Read<uint64_t>(ssbo_addr);
+        if (table == 0) {
+            return NULL_BINDING;
+        }
+        ssbo_addr = table + indirect_offset;
+    }
+    const GPUVAddr gpu_addr = gpu_memory->Read<uint64_t>(ssbo_addr);
+    if (gpu_addr == 0 || !gpu_memory->IsWithinGPUAddressRange(gpu_addr)) {
+        return NULL_BINDING;
+    }
+    uint32_t size = is_table && !is_written ? TABLE_SIZE : DEFAULT_SIZE;
+    if (may_have_size && !is_table) {
+        // The next word is usually another parameter, but a larger size there is used
+        const uint64_t next = gpu_memory->Read<uint64_t>(ssbo_addr + sizeof(uint64_t));
+        if (next > DEFAULT_SIZE && next <= TABLE_SIZE) {
+            size = static_cast<uint32_t>(next);
+        }
+    }
+    const GPUVAddr aligned_gpu_addr = Common::AlignDown(gpu_addr, runtime.GetStorageBufferAlignment());
+    const std::optional<DAddr> device_addr = gpu_memory->GpuToCpuAddress(aligned_gpu_addr);
+    const uint32_t mapped_size = static_cast<uint32_t>(gpu_memory->MaxContinuousRange(
+        aligned_gpu_addr, std::min<size_t>(gpu_memory->GetMemoryLayoutSize(aligned_gpu_addr), size)));
+    if (!device_addr || mapped_size == 0) {
+        return NULL_BINDING;
+    }
+    return Binding{
+        .device_addr = *device_addr,
+        .size = mapped_size,
+        .buffer_id = BufferId{},
+    };
 }
 
 template <class P>

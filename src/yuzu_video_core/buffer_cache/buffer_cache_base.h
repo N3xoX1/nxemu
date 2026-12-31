@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <concepts>
 #include <tuple>
 #include <functional>
 #include <memory>
@@ -21,6 +22,7 @@
 #include <cstdint>
 #include "common/div_ceil.h"
 #include "common/literals.h"
+#include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/lru_cache.h"
 #include "common/range_sets.h"
 #include "yuzu_video_core/buffer_cache/readback_reference.h"
@@ -54,7 +56,9 @@ constexpr uint32_t NUM_VERTEX_BUFFERS = 32;
 constexpr uint32_t NUM_TRANSFORM_FEEDBACK_BUFFERS = 4;
 constexpr uint32_t NUM_GRAPHICS_UNIFORM_BUFFERS = 18;
 constexpr uint32_t NUM_COMPUTE_UNIFORM_BUFFERS = 8;
-constexpr uint32_t NUM_STORAGE_BUFFERS = 16;
+constexpr uint32_t NUM_STORAGE_BUFFERS = Shader::Info::MAX_SSBOS;
+/// The storage buffer pointer is in the constant buffer, not in a table it points to
+constexpr uint32_t NO_INDIRECT_OFFSET = ~0U;
 constexpr uint32_t NUM_TEXTURE_BUFFERS = 32;
 constexpr uint32_t NUM_STAGES = 5;
 
@@ -175,12 +179,12 @@ public:
     const UniformBufferSizes* uniform_buffer_sizes{};
     const ComputeUniformBufferSizes* compute_uniform_buffer_sizes{};
 
-    std::array<uint32_t, NUM_STAGES> enabled_storage_buffers{};
-    std::array<uint32_t, NUM_STAGES> written_storage_buffers{};
-    std::array<uint32_t, NUM_STAGES> untracked_storage_buffers{};
-    uint32_t enabled_compute_storage_buffers = 0;
-    uint32_t written_compute_storage_buffers = 0;
-    uint32_t untracked_compute_storage_buffers = 0;
+    std::array<uint64_t, NUM_STAGES> enabled_storage_buffers{};
+    std::array<uint64_t, NUM_STAGES> written_storage_buffers{};
+    std::array<uint64_t, NUM_STAGES> untracked_storage_buffers{};
+    uint64_t enabled_compute_storage_buffers = 0;
+    uint64_t written_compute_storage_buffers = 0;
+    uint64_t untracked_compute_storage_buffers = 0;
 
     std::array<uint32_t, NUM_STAGES> enabled_texture_buffers{};
     std::array<uint32_t, NUM_STAGES> written_texture_buffers{};
@@ -498,7 +502,7 @@ public:
     /// GPU-backed, contiguous compute storage ranges that this dispatch may write.
     template <typename Func>
     void ForEachWrittenComputeStorageBuffer(Func&& func) {
-        const uint32_t written = channel_state->enabled_compute_storage_buffers &
+        const uint64_t written = channel_state->enabled_compute_storage_buffers &
                             channel_state->written_compute_storage_buffers;
         ForEachEnabledBit(written, [&](uint32_t index) {
             const Binding& binding = channel_state->compute_storage_buffers[index];
@@ -602,8 +606,11 @@ public:
                                                             GPUVAddr gpu_addr, uint32_t size,
                                                             bool is_written);
 
+    /// With an indirect offset, the buffer's pointer is read at that offset from the pointer in
+    /// the constant buffer.
     void BindGraphicsStorageBuffer(size_t stage, size_t ssbo_index, uint32_t cbuf_index, uint32_t cbuf_offset,
-                                   bool is_written, bool untracked_writes_only);
+                                   bool is_written, bool untracked_writes_only,
+                                   uint32_t indirect_offset = NO_INDIRECT_OFFSET);
 
     void UnbindGraphicsTextureBuffers(size_t stage);
 
@@ -614,7 +621,8 @@ public:
 
     void BindComputeStorageBuffer(const VideoCommon::IR::ComputeCommand& command, size_t ssbo_index,
                                   uint32_t cbuf_index, uint32_t cbuf_offset, bool is_written,
-                                  bool untracked_writes_only);
+                                  bool untracked_writes_only,
+                                  uint32_t indirect_offset = NO_INDIRECT_OFFSET);
 
     void UnbindComputeTextureBuffers();
 
@@ -815,8 +823,8 @@ public:
     Runtime& runtime;
 
 private:
-    template <typename Func>
-    static void ForEachEnabledBit(uint32_t enabled_mask, Func&& func) {
+    template <std::unsigned_integral Mask, typename Func>
+    static void ForEachEnabledBit(Mask enabled_mask, Func&& func) {
         for (uint32_t index = 0; enabled_mask != 0; ++index, enabled_mask >>= 1) {
             const int disabled_bits = std::countr_zero(enabled_mask);
             index += disabled_bits;
@@ -1035,6 +1043,11 @@ private:
     void DeleteBuffer(BufferId buffer_id, bool do_not_mark = false);
 
     void RetireReplacedBuffers(std::span<const BufferId> replaced_ids);
+
+    /// StorageBufferBinding for a Switch 2 program, whose pointers have no declared size unless
+    /// may_have_size is set and a plausible one follows the pointer.
+    [[nodiscard]] Binding NativeStorageBufferBinding(GPUVAddr ssbo_addr, uint32_t indirect_offset,
+                                                     bool is_written, bool may_have_size) const;
 
     [[nodiscard]] Binding StorageBufferBinding(GPUVAddr ssbo_addr, uint32_t cbuf_index,
                                                uint32_t cbuf_offset, bool is_written) const;

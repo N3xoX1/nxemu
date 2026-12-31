@@ -2546,6 +2546,11 @@ public:
             uint32_t binding_group;
             std::array<uint32_t, 4> reserved;
             INSERT_PADDING_BYTES_NOINIT(0x1C);
+
+            /// Switch 2 programs are placed anywhere, not at an offset in the program region
+            GPUVAddr NativeAddress() const {
+                return (GPUVAddr{reserved[0] & 0xFF} << 32) | reserved[1];
+            }
         };
         static_assert(sizeof(Pipeline) == 0x40);
 

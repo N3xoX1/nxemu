@@ -202,6 +202,7 @@ public:
             };
             command.program_start = program_start;
             command.local_memory_size = local_pos_alloc.Value() + local_crs_alloc.Value();
+            command.local_crs_size = local_crs_alloc.Value();
             command.linked_samplers = linked_tsc.Value() != 0;
             command.constant_buffer_mask = const_buffer_enable_mask.Value();
             static_assert(NumConstBuffers == command.constant_buffer_sizes.size());

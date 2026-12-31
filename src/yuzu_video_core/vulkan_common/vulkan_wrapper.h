@@ -209,6 +209,7 @@ struct DeviceDispatch : InstanceDispatch {
     PFN_vkCmdDispatchIndirect vkCmdDispatchIndirect{};
     PFN_vkCmdDraw vkCmdDraw{};
     PFN_vkCmdDrawIndexed vkCmdDrawIndexed{};
+    PFN_vkCmdDrawMeshTasksEXT vkCmdDrawMeshTasksEXT{};
     PFN_vkCmdDrawIndirect vkCmdDrawIndirect{};
     PFN_vkCmdDrawIndexedIndirect vkCmdDrawIndexedIndirect{};
     PFN_vkCmdDrawIndirectCount vkCmdDrawIndirectCount{};
@@ -1175,6 +1176,10 @@ public:
 
     void BindVertexBuffer(uint32_t binding, VkBuffer buffer, VkDeviceSize offset) const noexcept {
         BindVertexBuffers(binding, 1, &buffer, &offset);
+    }
+
+    void DrawMeshTasksEXT(uint32_t group_count_x, uint32_t group_count_y, uint32_t group_count_z) const noexcept {
+        dld->vkCmdDrawMeshTasksEXT(handle, group_count_x, group_count_y, group_count_z);
     }
 
     void Draw(uint32_t vertex_count, uint32_t instance_count, uint32_t first_vertex,

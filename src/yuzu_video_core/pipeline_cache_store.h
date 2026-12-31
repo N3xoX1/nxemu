@@ -13,7 +13,7 @@
 namespace VideoCommon::CacheStore {
 // The shader ABI of the Vulkan renderer's local store: the renderer writes it and profile export reads it.
 // Global-memory helper changes require a new one.
-inline constexpr uint32_t VulkanShaderAbi = 31;
+inline constexpr uint32_t VulkanShaderAbi = 32;
 // Local cache only: code, environments and pipeline combinations have separate identities.
 // All lengths are explicit little endian; shader ABI is independent of the storage revision.
 // Read throws it when the store was written by another storage revision or shader ABI.

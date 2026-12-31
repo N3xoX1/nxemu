@@ -47,6 +47,10 @@ struct LoweringSource {
 };
 
 ClearCommand LowerClear(const MaxwellRegs& regs, std::uint32_t layers);
+
+/// Where the program of a graphics stage is
+ProgramSource StageProgram(const MaxwellRegs& regs, std::size_t index, bool is_switch2);
+
 void Lower(const MaxwellRegs& regs, TargetsBlock& block);
 void Lower(const MaxwellRegs& regs, ViewportsBlock& block);
 void Lower(const MaxwellRegs& regs, VertexBuffersBlock& block);

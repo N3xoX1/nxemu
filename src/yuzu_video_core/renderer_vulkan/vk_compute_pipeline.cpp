@@ -197,7 +197,8 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
     for (const Shader::StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         ASSERT(desc.count == 1);
         buffer_cache.BindComputeStorageBuffer(qmd, ssbo_index, desc.cbuf_index, desc.cbuf_offset,
-                                              desc.is_written, desc.untracked_writes_only);
+                                              desc.is_written, desc.untracked_writes_only,
+                                              desc.indirect_offset);
         ++ssbo_index;
     }
 

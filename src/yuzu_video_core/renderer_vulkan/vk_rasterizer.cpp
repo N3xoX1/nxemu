@@ -95,6 +95,15 @@ struct DrawParams {
     bool is_indexed;
 };
 
+void LogIndirectMeshDraw() {
+    LOG_WARNING(Render_Vulkan, "Indirect mesh draws are not implemented");
+}
+
+void LogIndirectMeshDrawOnce() {
+    static std::once_flag logged;
+    std::call_once(logged, LogIndirectMeshDraw);
+}
+
 DrawParams MakeDrawParams(const VideoCommon::IR::DrawArgs& args) {
     DrawParams params{
         .base_instance = args.base_instance,
@@ -380,6 +389,16 @@ void RasterizerVulkan::Draw([[maybe_unused]] bool is_indexed, uint32_t instance_
             DrawVtgAsCompute(pipeline);
             return;
         }
+        if (pipeline->IsMesh()) {
+            // The vertex count of the draw is the number of workgroups
+            const uint32_t groups = ir_draw->command.args.count;
+            scheduler.Record([pipeline, groups](vk::CommandBuffer cmdbuf) {
+                if (pipeline->IsBuilt()) {
+                    cmdbuf.DrawMeshTasksEXT(groups, 1, 1);
+                }
+            });
+            return;
+        }
         DrawParams draw_params{MakeDrawParams(ir_draw->command.args)};
         draw_params.first_index += buffer_cache_runtime.FirstIndexBias();
         if (draw_params.is_indexed && device.MaxMultiDrawCount() >= 2 &&
@@ -462,6 +481,10 @@ bool RasterizerVulkan::DrawIndirect() {
             if (pipeline->VtgIndirectDraw()) {
                 DrawVtgAsCompute(pipeline);
             }
+            return;
+        }
+        if (pipeline->IsMesh()) {
+            LogIndirectMeshDrawOnce();
             return;
         }
         const std::pair<Buffer*, uint32_t> indirect_buffer = buffer_cache.GetDrawIndirectBuffer();

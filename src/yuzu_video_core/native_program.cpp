@@ -1,0 +1,191 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <algorithm>
+#include <array>
+#include <cstring>
+#include <span>
+
+#include "common/cityhash.h"
+#include "yuzu_common/logging/log.h"
+#include "yuzu_shader_recompiler/exception.h"
+#include "yuzu_shader_recompiler/frontend/ampere/lower_to_maxwell.h"
+#include "yuzu_shader_recompiler/frontend/ampere/program_address_map.h"
+#include "yuzu_shader_recompiler/frontend/ampere/program_capture.h"
+#include "yuzu_shader_recompiler/frontend/ampere/program_override.h"
+#include "yuzu_shader_recompiler/frontend/ampere/trap_guards.h"
+#include "yuzu_shader_recompiler/program_header.h"
+#include "yuzu_video_core/memory_manager.h"
+#include "yuzu_video_core/native_program.h"
+
+namespace VideoCommon {
+
+using Shader::Ampere::Instruction;
+using Shader::Ampere::ProgramCaptureState;
+
+namespace {
+
+constexpr uint32_t OPCODE_BPT = 0x95c;
+
+// Changes the hashes of converted programs whenever their layout does
+constexpr uint64_t HASH_VERSION = 0x4f554e4345000002ULL;
+
+// Reads a program one page at a time, so code the GPU wrote is flushed once per page.
+class InstructionReader {
+public:
+    explicit InstructionReader(Tegra::MemoryManager& gpu_memory) : m_gpu_memory{gpu_memory} {}
+
+    /// Returns false when the instruction is not mapped.
+    bool Read(GPUVAddr address, Instruction& instruction) {
+        if (address < m_begin || address + sizeof(Instruction) > m_end) {
+            Load(address);
+        }
+        if (address + sizeof(Instruction) > m_end) {
+            return false;
+        }
+        instruction = m_page[(address - m_begin) / sizeof(Instruction)];
+        return true;
+    }
+
+private:
+    static constexpr GPUVAddr READ_SIZE = 0x1000;
+
+    void Load(GPUVAddr address) {
+        const GPUVAddr next_page = (address | (READ_SIZE - 1)) + 1;
+        m_begin = address;
+        m_end = address;
+        if (next_page - address >= sizeof(Instruction) &&
+            m_gpu_memory.IsFullyMappedRange(address, next_page - address)) {
+            m_gpu_memory.ReadBlock(address, m_page.data(), next_page - address);
+            m_end = next_page;
+        }
+    }
+
+    Tegra::MemoryManager& m_gpu_memory;
+    std::array<Instruction, READ_SIZE / sizeof(Instruction)> m_page;
+    GPUVAddr m_begin{};
+    GPUVAddr m_end{};
+};
+
+std::vector<uint32_t> TrapOffsets(std::span<const Instruction> instructions) {
+    std::vector<uint32_t> offsets;
+    for (uint32_t index = 0; index < instructions.size(); ++index) {
+        if (instructions[index].Bits(0, 12) == OPCODE_BPT) {
+            offsets.push_back(index * static_cast<uint32_t>(sizeof(Instruction)));
+        }
+    }
+    return offsets;
+}
+
+Shader::Ampere::TessellationStage TessellationStageOf(Shader::Stage stage) {
+    switch (stage) {
+    case Shader::Stage::TessellationControl:
+        return Shader::Ampere::TessellationStage::Control;
+    case Shader::Stage::TessellationEval:
+        return Shader::Ampere::TessellationStage::Evaluation;
+    default:
+        return Shader::Ampere::TessellationStage::None;
+    }
+}
+
+std::vector<uint64_t> LayOutCode(const Shader::ProgramHeader& header, const Shader::Ampere::LoweredProgram& lowered) {
+    std::vector<uint64_t> code(sizeof(header) / sizeof(uint64_t));
+    std::memcpy(code.data(), &header, sizeof(header));
+    for (const uint64_t instruction : lowered.instructions) {
+        if ((code.size() * sizeof(uint64_t)) % 32 == 0) {
+            // Maxwell keeps a scheduling word in front of every three instructions
+            code.push_back(0);
+        }
+        code.push_back(instruction);
+    }
+    code.push_back(0);
+    Shader::Ampere::AppendNativeAddressMap(code, lowered.source_instruction_offsets);
+    return code;
+}
+
+} // Anonymous namespace
+
+std::vector<Instruction> ReadNativeCode(Tegra::MemoryManager& gpu_memory, GPUVAddr address) {
+    std::vector<Instruction> instructions;
+    InstructionReader reader{gpu_memory};
+    ProgramCaptureState capture;
+    for (uint32_t index = 0; index < ProgramCaptureState::MaximumInstructions; ++index) {
+        Instruction instruction;
+        if (!reader.Read(address + index * sizeof(Instruction), instruction)) {
+            break;
+        }
+        instructions.push_back(instruction);
+        const ProgramCaptureState::Result result = capture.Observe(instruction, index);
+        if (result == ProgramCaptureState::Result::InvalidTarget) {
+            throw Shader::RuntimeError("Shader at 0x{:x} branches out of bounds at 0x{:x}", address,
+                                       index * sizeof(Instruction));
+        }
+        if (result == ProgramCaptureState::Result::Complete) {
+            break;
+        }
+    }
+    if (instructions.empty()) {
+        throw Shader::RuntimeError("Shader at 0x{:x} is not mapped", address);
+    }
+    return instructions;
+}
+
+void CheckTrapGuards(const NativeProgram& program, const ReadConstant& read_constant) {
+    if (!Shader::Ampere::VerifyTrapGuards(program.trap_prefix, read_constant)) {
+        throw Shader::Ampere::TrapGuardError{};
+    }
+}
+
+std::shared_ptr<const NativeProgram> LoadNativeProgram(Tegra::MemoryManager& gpu_memory, GPUVAddr address,
+                                                       Shader::Stage stage, const ReadConstant& read_constant) {
+    const bool is_compute = stage == Shader::Stage::Compute;
+    const uint32_t header_size = is_compute ? 0 : NATIVE_HEADER_SIZE;
+    Shader::ProgramHeader header{};
+    if (!is_compute) {
+        gpu_memory.ReadBlock(address, &header, sizeof(header));
+    }
+    const GPUVAddr code_address = address + header_size;
+    const std::vector<Instruction> instructions = ReadNativeCode(gpu_memory, code_address);
+
+    std::shared_ptr<NativeProgram> program = std::make_shared<NativeProgram>();
+    const std::vector<uint32_t> traps = TrapOffsets(instructions);
+    if (!traps.empty()) {
+        if (!is_compute) {
+            throw Shader::RuntimeError("Shader at 0x{:x} has a trap", address);
+        }
+        const size_t prefix_size = traps.back() / sizeof(Instruction) + 1;
+        program->trap_prefix.assign(instructions.begin(), instructions.begin() + prefix_size);
+        CheckTrapGuards(*program, read_constant);
+    }
+
+    const Shader::Ampere::LoweredProgram lowered =
+        Shader::Ampere::LowerToMaxwell(instructions, {
+                                                         .geometry = stage == Shader::Stage::Geometry,
+                                                         .tensor = true,
+                                                         .native_code_address = code_address,
+                                                         .verified_traps = traps,
+                                                         .tessellation_stage = TessellationStageOf(stage),
+                                                     });
+    if (!lowered) {
+        const size_t index = lowered.error_offset / sizeof(Instruction);
+        const std::array<uint32_t, 4> words =
+            index < instructions.size() ? instructions[index].words : std::array<uint32_t, 4>{};
+        throw Shader::RuntimeError(
+            "Shader at 0x{:x} cannot be converted at 0x{:x}: {} [op {:03x}, {:08x} {:08x} {:08x} {:08x}]", address,
+            lowered.error_offset, lowered.error, words[0] & 0xFFF, words[0], words[1], words[2], words[3]);
+    }
+
+    std::vector<uint64_t> code = LayOutCode(header, lowered);
+    program->hash =
+        Common::CityHash64(reinterpret_cast<const char*>(code.data()), code.size() * sizeof(uint64_t)) ^ HASH_VERSION;
+    program->key = Shader::Ampere::NativeProgramKey(instructions);
+    program->code = std::make_shared<const std::vector<uint64_t>>(std::move(code));
+    program->source_size = header_size + lowered.source_size;
+    if (lowered.required_texture_buffer != ~0U) {
+        program->texture_bound = lowered.required_texture_buffer;
+    }
+    LOG_DEBUG(HW_GPU, "Converted shader at 0x{:x}: {} bytes, key {:016x}", address, program->source_size, program->key);
+    return program;
+}
+
+} // namespace VideoCommon

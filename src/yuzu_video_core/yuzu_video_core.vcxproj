@@ -264,6 +264,7 @@
     <ClInclude Include="renderer_vulkan\vk_update_descriptor.h" />
     <ClInclude Include="service\nvdrv\nvdata.h" />
     <ClInclude Include="service\nvnflinger\pixel_format.h" />
+    <ClInclude Include="native_program.h" />
     <ClInclude Include="shader_cache.h" />
     <ClInclude Include="shader_environment.h" />
     <ClInclude Include="shader_notify.h" />
@@ -429,6 +430,7 @@
     <ClCompile Include="renderer_vulkan\vk_texture_cache_base.cpp" />
     <ClCompile Include="renderer_vulkan\vk_turbo_mode.cpp" />
     <ClCompile Include="renderer_vulkan\vk_update_descriptor.cpp" />
+    <ClCompile Include="native_program.cpp" />
     <ClCompile Include="shader_cache.cpp" />
     <ClCompile Include="shader_environment.cpp" />
     <ClCompile Include="pipeline_cache_store.cpp" />

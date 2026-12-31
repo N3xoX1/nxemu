@@ -465,9 +465,24 @@ std::uint32_t LowerParts(const MaxwellRegs& regs, std::uint32_t parts,
     return found.vertex_buffers;
 }
 
+ProgramSource StageProgram(const MaxwellRegs& regs, std::size_t index, bool is_switch2) {
+    if (is_switch2) {
+        const GpuAddress address = regs.pipelines[index].NativeAddress();
+        return {address, address};
+    }
+    const GpuAddress code_base = regs.program_region.Address();
+    return {code_base, code_base + regs.pipelines[index].offset};
+}
+
 void Lower(const LoweringSource& source, ProgramsBlock& block) {
     const MaxwellRegs& regs = source.regs;
-    const GpuAddress code_base = regs.program_region.Address();
+    const bool is_switch2 = Tegra::IsSwitch2Gpu();
+    if (is_switch2) {
+        block.mesh = {regs.reg_array[MaxwellRegs::MeshControl],
+                      regs.reg_array[MaxwellRegs::MeshShaderA],
+                      regs.reg_array[MaxwellRegs::MeshShaderB],
+                      regs.reg_array[MaxwellRegs::MeshInitShader]};
+    }
     for (std::size_t i = 0; i < ProgramsBlock::Count; ++i) {
         if (!regs.IsShaderConfigEnabled(i)) {
             continue;
@@ -476,7 +491,7 @@ void Lower(const LoweringSource& source, ProgramsBlock& block) {
             regs.rasterize_enable == 0) {
             continue;
         }
-        const ProgramSource program{code_base, code_base + regs.pipelines[i].offset};
+        const ProgramSource program = StageProgram(regs, i, is_switch2);
         // Most of the time another stage changed, not this one
         ProgramNames::Entry& last = source.program_names.last[i];
         if (last.handle == 0 || last.source != program) {
@@ -732,6 +747,10 @@ std::array<RegisterUse, MaxwellRegs::NUM_REGS> LoweredRegisterUses(bool is_amper
     mark(IR_FIELD(program_region), BlockKind::Programs);
     mark(IR_FIELD(pipelines), BlockKind::Programs);
     mark(IR_FIELD(rasterize_enable), BlockKind::Programs);
+    if (is_ampere) {
+        mark(MaxwellRegs::MeshControl, (MaxwellRegs::MeshInitShader + 1 - MaxwellRegs::MeshControl) * 4,
+             BlockKind::Programs);
+    }
 
     mark(IR_FIELD(line_anti_alias_enable), BlockKind::Raster);
     mark(IR_FIELD(line_width_smooth), BlockKind::Raster);
