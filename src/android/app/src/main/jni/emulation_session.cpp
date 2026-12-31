@@ -519,6 +519,17 @@ void EmulationSession::SetPausedLocked(bool paused)
     CountPlayTime(paused ? 0 : m_playing_program);
 }
 
+void EmulationSession::TrimMemory()
+{
+    std::lock_guard lock(m_mutex);
+    if (m_system_modules && m_system_modules->IsValid() &&
+        SettingsStore::GetInstance().GetBool(NXCoreSetting::EmulationRunning))
+    {
+        const bool paused = m_system_modules->Modules().OperatingSystem().IsEmulationPaused();
+        m_system_modules->Modules().Video().TrimMemory(paused);
+    }
+}
+
 bool EmulationSession::IsPaused()
 {
     std::lock_guard lock(m_mutex);

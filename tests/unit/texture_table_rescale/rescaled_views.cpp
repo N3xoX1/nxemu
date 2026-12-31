@@ -1024,6 +1024,147 @@ void EvictedReuploadAndAccount() {
           "re-uploading an evicted texture increments the re-upload counter");
 }
 
+/// A system short of RAM makes the collector let go of idle textures much sooner.
+void EvictedSoonerWhenRamIsShort() {
+    const auto frames_kept = [](uint64_t shortage) {
+        Fixture f;
+        videoSettings.resolution_info = {};
+        VideoCommon::MemoryUsageAccount account;
+        account.Configure(4ULL << 30, false);
+        f.cache->SetMemoryUsageAccount(&account);
+        f.runtime.system_memory_shortage = shortage;
+        f.WriteTexture(0, MakeLinearTexture(64, 64, 256));
+        f.LookUpTexture(0);
+        uint32_t frame = 0;
+        while (f.cache->EvictionStats().evictions == 0 && frame < 400) {
+            f.cache->TickFrame();
+            ++frame;
+        }
+        Check(account.CurrentUsage() == shortage, "the buffer cache sees the same shortage");
+        return frame;
+    };
+    Check(frames_kept(0) > 290, "an idle texture stays for 300 frames");
+    Check(frames_kept(3ULL << 30) < 40, "it goes first when RAM is short");
+}
+
+constexpr uint32_t TRIM_TARGETS = 100;
+constexpr uint64_t TRIM_STRIDE = WIDTH / 2 * 4 * NATIVE_HEIGHT;
+constexpr GPUVAddr TRIM_RECENT = SHARED_ADDRESS + TRIM_TARGETS * TRIM_STRIDE;
+
+/// Targets left behind for 20 frames, then the picture on screen when the system asks for memory
+struct TrimScene : Fixture {
+    TrimScene() {
+        videoSettings.resolution_info = {};
+        for (uint32_t i = 0; i < TRIM_TARGETS; ++i) {
+            Draw(Address(i));
+            memory.physical.bytes[Address(i)] = 0;
+        }
+        UnbindTargets();
+        for (uint32_t frame = 0; frame < 20; ++frame) {
+            cache->TickFrame();
+        }
+        Draw(TRIM_RECENT);
+        UnbindTargets();
+        Check(Left() == TRIM_TARGETS, "no pressure: the targets stay");
+        runtime.finishes = 0;
+    }
+
+    static GPUVAddr Address(uint32_t i) {
+        return SHARED_ADDRESS + i * TRIM_STRIDE;
+    }
+
+    /// Nothing can read such a target back, so the guest memory does not have what it holds
+    void DrawMultisampled(GPUVAddr address) {
+        targets.colors[0] = MakeSurface(address, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+        targets.colors[0].width = WIDTH / 2;
+        targets.colors[0].height = NATIVE_HEIGHT;
+        targets.color_samples = 4;
+        targets.depth_samples = 4;
+        MarkTargetsDirty();
+        cache->UpdateRenderTargets(false);
+        UnbindTargets();
+    }
+
+    void Draw(GPUVAddr address) {
+        targets.colors[0] = MakeSurface(address, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+        targets.colors[0].width = WIDTH / 2;
+        targets.colors[0].height = NATIVE_HEIGHT;
+        BindTargets();
+    }
+
+    uint32_t Left() {
+        uint32_t left = 0;
+        for (uint32_t i = 0; i < TRIM_TARGETS; ++i) {
+            const bool is_dropped = !cache->IsRegionGpuModified(Address(i), 0x1000);
+            Check(!is_dropped ||
+                      memory.physical.bytes[Address(i)] == TestBackend::Image::HOST_CONTENTS,
+                  "a dropped target is written back first");
+            left += is_dropped ? 0 : 1;
+        }
+        return left;
+    }
+};
+
+/// The system asks for memory back while the game is paused: no frame comes after it.
+void TrimmedWhilePaused() {
+    TrimScene f;
+    f.cache->TrimMemory(true);
+    Check(f.Left() == 0, "every idle target is dropped");
+    Check(f.cache->IsRegionGpuModified(TRIM_RECENT, 0x1000), "a target of the last frames stays");
+    Check(f.runtime.deferred_bytes == 0, "every staging buffer is given back");
+    f.cache->TrimMemory(true);
+    f.cache->TickFrame();
+}
+
+/// The last collection stopped in the middle of the list, and nothing after this place can go.
+void TrimmedFromTheMiddle() {
+    constexpr uint32_t visits = 128; // Of a collection without pressure
+    constexpr GPUVAddr multisampled = CopyFixture::Destination + 0x400000;
+    // A collection that stopped there ends the list at the next frame
+    for (const uint32_t frames : {320U, 321U}) {
+        TrimScene f;
+        for (uint32_t i = TRIM_TARGETS + 1; i < visits; ++i) {
+            f.Draw(TrimScene::Address(i));
+            f.UnbindTargets();
+        }
+        f.DrawMultisampled(multisampled);
+        for (uint32_t frame = 0; frame < frames; ++frame) {
+            f.cache->TickFrame();
+        }
+        Check(f.Left() == TRIM_TARGETS, "without pressure, the collector leaves the targets");
+        f.cache->TrimMemory(true);
+        Check(f.Left() == 0, "the targets before this place are dropped too");
+        Check(f.cache->IsRegionGpuModified(multisampled, 0x1000),
+              "a target that can not be written back stays");
+    }
+}
+
+/// The same while the game runs: no frame may be long.
+void TrimmedOverTheNextFrames() {
+    TrimScene f;
+    f.cache->TrimMemory(false);
+    Check(f.Left() == TRIM_TARGETS, "nothing goes in the middle of a frame");
+    uint32_t left = TRIM_TARGETS;
+    uint32_t frames = 0;
+    for (; left > 1 && frames < 60; ++frames) {
+        f.Draw(TrimScene::Address(0)); // In use again
+        f.UnbindTargets();
+        f.cache->TickFrame();
+        const uint32_t now = f.Left();
+        Check(left - now <= 40, "a frame only frees a few");
+        left = now;
+    }
+    Check(left == 1 && f.cache->IsRegionGpuModified(TrimScene::Address(0), 0x1000),
+          "only the target in use again stays");
+    Check(frames > 2, "it takes several frames");
+    Check(f.runtime.finishes == 0, "no frame waits for the GPU");
+    for (uint32_t frame = 0; frame < 60; ++frame) {
+        f.cache->TickFrame();
+    }
+    Check(f.cache->IsRegionGpuModified(TRIM_RECENT, 0x1000),
+          "what goes unused later is not part of the request");
+}
+
 /// The game adds, removes and moves pages of a large sparse texture between draws, the first one
 /// too: the image stays, holds what its memory has, and knows which images share this memory.
 /// The texture is made of 128 pages.
@@ -1872,7 +2013,7 @@ struct Scenario {
     void (*run)();
 };
 
-constexpr std::array<Scenario, 55> SCENARIOS{{
+constexpr std::array<Scenario, 59> SCENARIOS{{
     {"runtime_view_replacement", RuntimeViewReplacement},
     {"compute_between_draws", ComputeBetweenDraws},
     {"graphics_table", GraphicsTable},
@@ -1904,6 +2045,10 @@ constexpr std::array<Scenario, 55> SCENARIOS{{
     {"evicted_overlaps_stay_under_the_limit", EvictedOverlapsStayUnderTheLimit},
     {"evicted_overlaps_are_spread", EvictedOverlapsAreSpread},
     {"evicted_reupload_and_account", EvictedReuploadAndAccount},
+    {"evicted_sooner_when_ram_is_short", EvictedSoonerWhenRamIsShort},
+    {"trimmed_while_paused", TrimmedWhilePaused},
+    {"trimmed_from_the_middle", TrimmedFromTheMiddle},
+    {"trimmed_over_the_next_frames", TrimmedOverTheNextFrames},
     {"sparse_pages", SparsePages},
     {"sparse_pages_compressed", SparsePagesCompressed},
     {"sparse_tiles", SparseTiles},

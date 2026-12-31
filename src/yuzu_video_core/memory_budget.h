@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <utility>
 #include <vector>
 
 #include "common/literals.h"
@@ -130,6 +131,11 @@ public:
         buffer_bytes.store(0, std::memory_order_relaxed);
     }
 
+    /// The limit moved: other programs took or gave back memory
+    void SetDeviceLimit(uint64_t bytes) noexcept {
+        device_limit.store(bytes, std::memory_order_relaxed);
+    }
+
     [[nodiscard]] uint64_t DeviceLimit() const noexcept {
         return device_limit.load(std::memory_order_relaxed);
     }
@@ -225,6 +231,57 @@ private:
     std::atomic<uint64_t> buffer_bytes{0};
     std::array<uint64_t, MaxPendingFrames> evicted_by_frame{};
     size_t frame{0};
+};
+
+/// The system asked for memory back: a cache frees what was not used in the last frames.
+class MemoryTrim {
+public:
+    /// Starting again takes in what went unused since.
+    void Start(uint64_t frame_tick) noexcept {
+        if (frame_tick <= RecentFrames) {
+            return;
+        }
+        last_tick = frame_tick - RecentFrames;
+        passes_left = MaxPasses;
+        idle_passes = 0;
+    }
+
+    [[nodiscard]] bool IsActive() const noexcept {
+        return passes_left != 0;
+    }
+
+    /// What was last used at this tick or before goes
+    [[nodiscard]] uint64_t LastTick() const noexcept {
+        return last_tick;
+    }
+
+    void AddBytes(uint64_t bytes) noexcept {
+        trimmed_bytes += bytes;
+    }
+
+    /// Ends the pass of a frame. An idle one found nothing left to free. Returns true once the
+    /// trim is over: a pass can start in the middle of the list, so it takes two idle ones.
+    [[nodiscard]] bool EndPass(bool is_idle) noexcept {
+        idle_passes = is_idle ? idle_passes + 1 : 0;
+        --passes_left;
+        return passes_left == 0 || idle_passes == 2;
+    }
+
+    /// Returns the bytes freed since the start
+    uint64_t Stop() noexcept {
+        passes_left = 0;
+        return std::exchange(trimmed_bytes, 0);
+    }
+
+private:
+    static constexpr uint64_t RecentFrames = 10;
+    /// Something the caches can not free must not keep them busy
+    static constexpr uint32_t MaxPasses = 600;
+
+    uint64_t last_tick{0};
+    uint64_t trimmed_bytes{0};
+    uint32_t passes_left{0};
+    uint32_t idle_passes{0};
 };
 
 /// NXEMU_MEMORY_PROFILE=1 logs what the caches hold, evict and load again.

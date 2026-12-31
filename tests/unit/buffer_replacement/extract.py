@@ -17,7 +17,8 @@ def method(anchor_text):
     return source[start:end]
 
 
-names = ['BufferCache<P>::ResolveOverlaps(', 'BufferCache<P>::JoinOverlap(',
+names = ['BufferCache<P>::RunGarbageCollector(', 'BufferCache<P>::TrimMemory(',
+         'BufferCache<P>::ResolveOverlaps(', 'BufferCache<P>::JoinOverlap(',
          'BufferCache<P>::CreateBuffer(', 'BufferCache<P>::RecordUpload(',
          'BufferCache<P>::DownloadBufferMemory(Buffer& buffer, DAddr device_addr, uint64_t size)',
          'BufferCache<P>::RecordDownload(', 'BufferCache<P>::ForEachReadbackPages(',

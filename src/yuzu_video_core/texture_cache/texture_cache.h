@@ -249,13 +249,13 @@ uint64_t TextureCache<P>::ImageTrackedBytes(const ImageBase & image) noexcept
 }
 
 template <class P>
-uint64_t TextureCache<P>::PollGCReadbacks()
+uint64_t TextureCache<P>::PollGCReadbacks(bool now)
 {
     uint64_t evicted_bytes = 0;
     if constexpr (SUPPORTS_ASYNC_GC)
     {
         // Many readbacks can end in the same frame, and writing them all back would hold it
-        const bool may_wait = total_used_memory < memory_levels.critical;
+        const bool may_wait = !now && total_used_memory < memory_levels.critical;
         size_t written_bytes = 0;
         while (!gc_readbacks.empty())
         {
@@ -426,11 +426,11 @@ void TextureCache<P>::CancelGCReadback(ImageId id)
 }
 
 template <class P>
-uint64_t TextureCache<P>::FinishGCReadbacks()
+uint64_t TextureCache<P>::FinishGCReadbacks(bool now)
 {
     const FrameLog::Part frame_part{FrameTime::Memory};
     gc_removed_views.clear();
-    const uint64_t evicted_bytes = PollGCReadbacks();
+    const uint64_t evicted_bytes = PollGCReadbacks(now);
     if (evicted_bytes != 0)
     {
         InvalidateCollectedImages();
@@ -455,11 +455,12 @@ void TextureCache<P>::InvalidateCollectedImages()
 }
 
 template <class P>
-uint64_t TextureCache<P>::RunGarbageCollector()
+uint64_t TextureCache<P>::RunGarbageCollector(bool now)
 {
+    const bool trims = memory_trim.IsActive();
     const FrameLog::Part frame_part{FrameTime::Memory};
     gc_removed_views.clear();
-    uint64_t evicted_bytes = PollGCReadbacks();
+    uint64_t evicted_bytes = PollGCReadbacks(now);
     const size_t queued_before = gc_readbacks.size();
     bool high_priority_mode = false;
     bool aggressive_mode = false;
@@ -469,8 +470,8 @@ uint64_t TextureCache<P>::RunGarbageCollector()
     size_t cheap_overlap_budget = 0;
 
     const auto Configure = [&](bool allow_aggressive) {
-        high_priority_mode = total_used_memory >= memory_levels.expected;
-        aggressive_mode = allow_aggressive && total_used_memory >= memory_levels.critical;
+        high_priority_mode = trims || total_used_memory >= memory_levels.expected;
+        aggressive_mode = trims || (allow_aggressive && total_used_memory >= memory_levels.critical);
         // Keep normal-pressure eviction lazy enough (300 frames, ~3-5s) that
         // dynamic-resolution titles (e.g. Fast RMX) do not thrash their active
         // resolution set every 0.5s with delete/re-create/unswizzle/residency churn.
@@ -481,14 +482,20 @@ uint64_t TextureCache<P>::RunGarbageCollector()
         // dynamic-resolution BadOverlap render targets sitting behind them.
         max_visits = aggressive_mode ? 320 : (high_priority_mode ? 160 : 128);
         cheap_overlap_budget = aggressive_mode ? 128 : 64;
+        if (now)
+        {
+            num_iterations = max_visits = cheap_overlap_budget = std::numeric_limits<size_t>::max();
+        }
     };
-    const bool retain_costly = runtime.CanReportMemoryUsage() &&
+    const bool retain_costly = !trims && runtime.CanReportMemoryUsage() &&
                                total_used_memory < memory_levels.emergency;
-    const auto Cleanup = [this, &num_iterations, &max_visits, &cheap_overlap_budget,
+    bool saw_all = true;
+    const auto Cleanup = [this, &saw_all, &num_iterations, &max_visits, &cheap_overlap_budget,
                           &high_priority_mode, &aggressive_mode, &evicted_bytes, &ticks_to_destroy,
-                          retain_costly](ImageId image_id) {
+                          retain_costly, trims, now](ImageId image_id) {
         if ((num_iterations == 0 && cheap_overlap_budget == 0) || max_visits == 0)
         {
+            saw_all = false;
             return true;
         }
         --max_visits;
@@ -569,6 +576,13 @@ uint64_t TextureCache<P>::RunGarbageCollector()
         {
             return false;
         }
+        // The guest memory does not have what these images hold, and they can not be read back: only
+        // a lack of video memory is worth losing it, not a request of the system
+        if (trims && total_used_memory < memory_levels.critical && !is_cheap_evict &&
+            holds_gpu_writes && !must_download)
+        {
+            return false;
+        }
         if (is_cheap_evict)
         {
             if (cheap_overlap_budget == 0)
@@ -604,7 +618,8 @@ uint64_t TextureCache<P>::RunGarbageCollector()
                 // The readback queue is full, or too small for this image
                 const bool fits_in_queue = image.unswizzled_size_bytes > 0 &&
                                            image.unswizzled_size_bytes <= GC_READBACK_LIMIT;
-                if (!memory_levels.MayWaitForReadback(total_used_memory, fits_in_queue))
+                if (!(now && !fits_in_queue) &&
+                    !memory_levels.MayWaitForReadback(total_used_memory, fits_in_queue))
                 {
                     return false;
                 }
@@ -630,7 +645,7 @@ uint64_t TextureCache<P>::RunGarbageCollector()
         }
         UnregisterImage(image_id);
         DeleteImage(image_id, image.scale_tick > frame_tick + 5, &gc_removed_views, true);
-        if (total_used_memory < memory_levels.critical)
+        if (!trims && total_used_memory < memory_levels.critical)
         {
             if (aggressive_mode)
             {
@@ -652,13 +667,17 @@ uint64_t TextureCache<P>::RunGarbageCollector()
     // the visit budget indefinitely. Resume each pass independently so that
     // the aggressive pass still considers the oldest costly textures first.
     Configure(false);
-    if (frame_tick > ticks_to_destroy)
+    if (trims && total_used_memory < memory_levels.critical)
+    {
+        lru_cache.template ScanBelow<0>(memory_trim.LastTick(), Cleanup);
+    }
+    else if (frame_tick > ticks_to_destroy)
     {
         lru_cache.template ScanBelow<0>(frame_tick - ticks_to_destroy, Cleanup);
     }
 
     // If pressure is still too high, prune aggressively.
-    if (total_used_memory >= memory_levels.critical)
+    if (!trims && total_used_memory >= memory_levels.critical)
     {
         Configure(true);
         if (frame_tick > ticks_to_destroy)
@@ -675,7 +694,42 @@ uint64_t TextureCache<P>::RunGarbageCollector()
         }
     }
     InvalidateCollectedImages();
+    if (trims)
+    {
+        memory_trim.AddBytes(evicted_bytes);
+        if (!now && memory_trim.EndPass(saw_all && evicted_bytes == 0 && gc_readbacks.empty()))
+        {
+            const uint64_t trimmed_bytes = memory_trim.Stop();
+            LOG_INFO(HW_GPU, "Textures given back to the system: {} MiB", trimmed_bytes >> 20);
+        }
+    }
     return evicted_bytes;
+}
+
+template <class P>
+void TextureCache<P>::TrimMemory(bool now)
+{
+    memory_trim.Start(frame_tick);
+    if (!now || !memory_trim.IsActive())
+    {
+        return;
+    }
+    uint64_t evicted_bytes = 0;
+    do
+    {
+        // The readbacks go through a queue: each pass fills it again until nothing is left
+        evicted_bytes = RunGarbageCollector(true);
+        runtime.Finish();
+        const uint64_t read_back_bytes = FinishGCReadbacks(true);
+        memory_trim.AddBytes(read_back_bytes);
+        evicted_bytes += read_back_bytes;
+        // The first pass starts where the last collection stopped: the one after it sees the whole list
+    } while (!memory_trim.EndPass(evicted_bytes == 0));
+    sentenced_framebuffers.Tick(true);
+    sentenced_image_view.Tick(true);
+    sentenced_images.Tick(true);
+    const uint64_t trimmed_bytes = memory_trim.Stop();
+    LOG_INFO(HW_GPU, "Textures given back to the system: {} MiB", trimmed_bytes >> 20);
 }
 
 template <class P>
@@ -692,6 +746,16 @@ void TextureCache<P>::TickFrame()
     if (reports_usage)
     {
         const uint64_t driver_usage = runtime.GetDeviceMemoryUsage();
+        if constexpr (HAS_DEVICE_MEMORY_INFO)
+        {
+            // The limit of a card follows what other programs take of it
+            const uint64_t limit = runtime.GetDeviceLocalMemory();
+            memory_levels = MemoryBudget::From(limit, MEMORY_FLOOR);
+            if (memory_usage)
+            {
+                memory_usage->SetDeviceLimit(limit);
+            }
+        }
         total_used_memory =
             memory_usage ? memory_usage->BeginFrameDriverUsage(driver_usage) : driver_usage;
     }
@@ -702,11 +766,15 @@ void TextureCache<P>::TickFrame()
             // Device totals already include these images. Only adjust the fallback estimate.
             dimensions_memory = runtime.DimensionsMemoryUsage();
         }
-        const uint64_t estimated = tracked_texture_bytes + dimensions_memory;
+        if constexpr (requires { runtime.SystemMemoryShortage(); })
+        {
+            system_shortage = runtime.SystemMemoryShortage();
+        }
+        const uint64_t estimated = tracked_texture_bytes + dimensions_memory + system_shortage;
         total_used_memory = memory_usage ? memory_usage->SetTextureBytes(estimated) : estimated;
     }
     UpdateRuntimeTableTouchFrames();
-    const bool collects = total_used_memory > memory_levels.minimum;
+    const bool collects = total_used_memory > memory_levels.minimum || memory_trim.IsActive();
     if (collects || !gc_readbacks.empty())
     {
         // Readbacks already queued end even when memory is no longer short
@@ -724,7 +792,8 @@ void TextureCache<P>::TickFrame()
             else
             {
                 total_used_memory =
-                    memory_usage->SetTextureBytes(tracked_texture_bytes + dimensions_memory);
+                    memory_usage->SetTextureBytes(tracked_texture_bytes + dimensions_memory +
+                                                  system_shortage);
             }
         }
     }

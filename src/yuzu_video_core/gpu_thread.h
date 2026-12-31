@@ -264,6 +264,9 @@ public:
 
     void TickGPU();
 
+    /// The same, but never waits, also in synchronous GPU mode
+    void WakeGPU();
+
     /// Fence the command queue before publishing a capture callback to TickWork.
     void WaitForSubmittedCommands() {
         PushCommand(GPUTickCommand{}, true);
@@ -296,6 +299,7 @@ public:
 private:
     /// Pushes a command to be executed by the GPU thread
     uint64_t PushCommand(CommandData&& command_data, bool block = false);
+    uint64_t Push(CommandData&& command_data, bool block);
 
     Tegra::GPU & gpu;
     const bool is_async;

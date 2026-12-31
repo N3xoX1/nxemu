@@ -685,23 +685,51 @@ void KeepsImagesOutOfStagingMemory()
             "an image on an integrated GPU does not share a block with staging buffers");
 }
 
-void DiscreteGpusKeepLargeBlocks()
+void DiscreteGpusUseMediumBlocks()
 {
     Vulkan::Device device{false};
     const MemoryAllocator allocator{device};
     std::vector<Vulkan::vk::Image> images;
-    for (uint32_t index = 0; index < 40; ++index)
+    for (uint32_t index = 0; index < 160; ++index)
     {
         images.push_back(allocator.CreateImage(Texture(512)));
     }
-    Require(driver.memory.size() <= 2, "a discrete GPU keeps VMA's default block size");
+    const uint64_t live = driver.HeldBytes();
+    uint64_t largest = 0;
+    for (const std::pair<const uint64_t, MemoryObject> & object : driver.memory)
+    {
+        largest = std::max(largest, object.second.size);
+    }
+    Require(largest == 32_MiB, "textures share blocks of 32 MiB on a discrete GPU");
+    Require(driver.memory.size() <= 10, "and do not take one memory object each");
+    // A few textures stay, in blocks apart from each other
+    for (uint32_t index = 0; index < 160; ++index)
+    {
+        if (index % 64 != 0)
+        {
+            images[index] = Vulkan::vk::Image{};
+        }
+    }
+    Require(driver.HeldBytes() <= live / 2 + 32_MiB, "blocks go back to the card when a scene ends");
 }
 
 void DiscreteGpusFillBlocksBeforeDedicatedMemory()
 {
     Vulkan::Device device{false};
     const MemoryAllocator allocator{device};
-    const Vulkan::vk::Image texture = allocator.CreateImage(Texture(512));
+    // The first blocks are smaller: these textures leave a full size one behind
+    std::vector<Vulkan::vk::Image> images;
+    for (uint32_t index = 0; index < 40; ++index)
+    {
+        images.push_back(allocator.CreateImage(Texture(512)));
+    }
+    // Oldest first: clear() frees in the order of the standard library, and that decides which
+    // empty block stays
+    for (Vulkan::vk::Image & image : images)
+    {
+        image = Vulkan::vk::Image{};
+    }
+    Require(driver.HeldBytes() == 32_MiB, "one empty block stays for the next images");
     const Vulkan::vk::Image target = allocator.CreateImage(RenderTarget(1280, 720));
     Require(!AllocationInfo(device, target.allocation).dedicatedMemory,
             "a discrete GPU places a render target in free block space before dedicated memory");
@@ -784,7 +812,7 @@ int main()
     KeepsGuestBuffersInDeviceMemory();
     GivesFreedSceneMemoryBack();
     KeepsImagesOutOfStagingMemory();
-    DiscreteGpusKeepLargeBlocks();
+    DiscreteGpusUseMediumBlocks();
     DiscreteGpusFillBlocksBeforeDedicatedMemory();
     WhatTheGpuWritesKeepsItsMemoryLongest();
     NoPriorityWithoutTheExtension();

@@ -19,6 +19,7 @@ add_library(common STATIC
     stb.cpp
     std_string.cpp
     steady_clock.cpp
+    system_memory.cpp
     thread.cpp
     uuid.cpp
     virtual_buffer.cpp

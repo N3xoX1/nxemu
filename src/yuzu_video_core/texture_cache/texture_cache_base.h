@@ -296,6 +296,10 @@ public:
 
     void TickFrame();
 
+    /// Frees every image not used in the last frames, for a system that asks for memory back: a few
+    /// at each frame, or all of them now, with a wait for the GPU, when no frame is to come.
+    void TrimMemory(bool now);
+
     /// Return a constant reference to the given image view id
     [[nodiscard]] const ImageView& GetImageView(ImageViewId id) const noexcept;
 
@@ -870,9 +874,9 @@ private:
     void OnChannelErase(size_t storage_id) final override;
 
     /// Runs the Garbage Collector.
-    uint64_t RunGarbageCollector();
+    uint64_t RunGarbageCollector(bool now = false);
     /// Evicts the images whose readback is done, and nothing else
-    uint64_t FinishGCReadbacks();
+    uint64_t FinishGCReadbacks(bool now = false);
     void InvalidateCollectedImages();
 
     void PrepareRenderTargets(bool is_clear, const VideoCommon::IR::ClearCommand* clear);
@@ -1159,7 +1163,7 @@ private:
     bool QueueGCReadback(ImageId id);
     /// Images the GPU wrote later cover all the guest memory of the image
     [[nodiscard]] bool IsCoveredByNewerWrites(ImageId id, const ImageBase& image);
-    uint64_t PollGCReadbacks();
+    uint64_t PollGCReadbacks(bool now);
     [[nodiscard]] uint64_t ImageBaseBytes(const ImageBase& image) noexcept;
     /// With the scaled copy
     [[nodiscard]] uint64_t ImageTrackedBytes(const ImageBase& image) noexcept;
@@ -1253,6 +1257,9 @@ private:
     uint32_t current_visit_pass = 0;
     uint64_t total_used_memory = 0;
     uint64_t dimensions_memory = 0;
+    MemoryTrim memory_trim;
+    /// RAM the system lacks, counted as used when the driver does not report the usage
+    uint64_t system_shortage = 0;
     MemoryBudget memory_levels;
 
     bool PublishObservedReadback(const ImageBase& image, std::span<const BufferImageCopy> copies,

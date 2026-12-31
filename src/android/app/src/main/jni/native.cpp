@@ -235,9 +235,15 @@ Java_org_nxemu_NativeLibrary_emulationSurfaceDestroyed(JNIEnv * /*env*/, jclass 
 extern "C" JNIEXPORT void JNICALL
 Java_org_nxemu_NativeLibrary_trimMemory(JNIEnv * /*env*/, jclass /*clazz*/, jint level)
 {
-    // ComponentCallbacks2: TRIM_MEMORY_RUNNING_LOW (10) and above, or the app in the background.
-    // Bionic keeps freed heap pages (shader/pipeline evictions, boot builds) resident until a
-    // purge; this is Android's malloc_trim (Lichii #1271 on Linux).
+    // ComponentCallbacks2: TRIM_MEMORY_RUNNING_CRITICAL (15), or the app in the background (40 and
+    // above). Not TRIM_MEMORY_UI_HIDDEN (20): it comes each time the player looks at another app.
+    if (level == 15 || level >= 40)
+    {
+        EmulationSession::GetInstance().TrimMemory();
+    }
+    // TRIM_MEMORY_RUNNING_LOW (10) and above, or the app in the background. Bionic keeps freed heap
+    // pages (shader/pipeline evictions, boot builds) resident until a purge; this is Android's
+    // malloc_trim (Lichii #1271 on Linux).
     if (level < 10)
     {
         return;

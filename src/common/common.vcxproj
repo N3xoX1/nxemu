@@ -84,6 +84,7 @@
     <ClInclude Include="state_file.h" />
     <ClInclude Include="steady_clock.h" />
     <ClInclude Include="swap.h" />
+    <ClInclude Include="system_memory.h" />
     <ClInclude Include="thread.h" />
     <ClInclude Include="thread_worker.h" />
     <ClInclude Include="tiny_mt.h" />
@@ -120,6 +121,7 @@
     </ClCompile>
     <ClCompile Include="std_string.cpp" />
     <ClCompile Include="steady_clock.cpp" />
+    <ClCompile Include="system_memory.cpp" />
     <ClCompile Include="thread.cpp" />
     <ClCompile Include="uuid.cpp" />
     <ClCompile Include="virtual_buffer.cpp" />

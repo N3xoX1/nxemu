@@ -890,8 +890,9 @@ public:
         return supported_extensions;
     }
 
+    /// Memory the caches may fill. On a card, as of the last GetDeviceMemoryUsage.
     uint64_t GetDeviceLocalMemory() const {
-        return device_access_memory;
+        return device_access_memory.load(std::memory_order_relaxed);
     }
 
     bool ReadsBuffersInPlace() const {
@@ -1135,7 +1136,9 @@ private:
     bool dynamic_state3_blending{};            ///< Has all blending features of dynamic_state3.
     bool dynamic_state3_enables{};             ///< Has all enables features of dynamic_state3.
     bool supports_conditional_barriers{};      ///< Allows barriers in conditional control flow.
-    uint64_t device_access_memory{};                ///< Total size of device local memory in bytes.
+    mutable std::atomic<uint64_t> device_access_memory{}; ///< Memory the caches may fill, in bytes.
+    uint64_t resolution_scale{1};                   ///< Resolution scale the limit of a card is for
+    bool fills_memory{};                            ///< The caches of a card may fill all of it
     uint32_t sets_per_pool{};                       ///< Sets per Description Pool
     NvidiaArchitecture nvidia_arch{NvidiaArchitecture::Arch_AmpereOrNewer};
 

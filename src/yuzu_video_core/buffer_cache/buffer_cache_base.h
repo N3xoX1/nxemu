@@ -295,6 +295,10 @@ public:
 
     void TickFrame();
 
+    /// Frees every buffer not used in the last frames, for a system that asks for memory back: a
+    /// few at each frame, or all of them now, with a wait for the GPU, when no frame is to come.
+    void TrimMemory(bool now);
+
     void WriteMemory(DAddr device_addr, uint64_t size);
 
     /// Cache-only invalidation (preventive ahead invalidation, unmap, or already-recorded
@@ -905,7 +909,7 @@ private:
         }
     }
 
-    uint64_t RunGarbageCollector();
+    uint64_t RunGarbageCollector(bool now = false);
 
     /// A buffer the collector evicts once the GPU has copied its data to the host
     struct EvictionReadback {
@@ -924,13 +928,13 @@ private:
     [[nodiscard]] bool IsEvictionQueued(BufferId buffer_id) const;
 
     /// Starts the readback of a buffer to evict. False when it can be evicted right now.
-    [[nodiscard]] bool QueueEvictionReadback(BufferId buffer_id);
+    [[nodiscard]] bool QueueEvictionReadback(BufferId buffer_id, bool now = false);
 
     /// The buffer is going away: its slot can be used again, the copy must not be written back
     void CancelEvictionReadback(BufferId buffer_id);
 
     /// Evicts the buffers whose readback is done and that nothing used since. Never waits.
-    uint64_t FinishEvictionReadbacks();
+    uint64_t FinishEvictionReadbacks(bool now = false);
 
     /// False when the buffer is in use again and has to stay
     [[nodiscard]] bool WriteEvictedData(const EvictionReadback& readback);
@@ -1371,6 +1375,8 @@ private:
     std::deque<Async_Buffer> async_buffers_death_ring;
 
     static constexpr uint64_t MAX_EVICTION_READBACK_BYTES = 64_MiB;
+    /// What one frame writes back to guest memory while there is time
+    static constexpr uint64_t EVICTION_WRITE_BACK_PER_FRAME = 8_MiB;
     std::deque<EvictionReadback> eviction_readbacks;
     uint64_t eviction_readback_bytes = 0;
 
@@ -1388,6 +1394,7 @@ private:
     std::vector<BufferId> frame_created_buffers;
     uint64_t total_used_memory = 0;
     MemoryBudget memory_levels{};
+    MemoryTrim memory_trim;
     BufferId inline_buffer_id;
 
     struct FindMemo {
