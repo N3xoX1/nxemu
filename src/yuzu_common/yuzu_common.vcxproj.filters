@@ -66,9 +66,6 @@
     <ClInclude Include="param_package.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="thread_worker.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="typed_address.h">
       <Filter>Header Files</Filter>
     </ClInclude>

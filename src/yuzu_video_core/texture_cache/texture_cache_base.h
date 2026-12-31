@@ -18,6 +18,7 @@
 #include <boost/container/small_vector.hpp>
 #include <queue>
 
+#include "common/thread_worker.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include "yuzu_video_core/texture_cache/hash.h"
@@ -29,7 +30,6 @@
 #include "yuzu_video_core/recursive_mutex.h"
 #include "common/scratch_buffer.h"
 #include "yuzu_video_core/slot_vector.h"
-#include "yuzu_common/thread_worker.h"
 #include "yuzu_video_core/bindings/draw_bindings.h"
 #include "yuzu_video_core/compatible_formats.h"
 #include "yuzu_video_core/control/channel_state_cache.h"
