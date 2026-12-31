@@ -67,8 +67,15 @@ struct TileGpu {
     /// Run before the others
     std::vector<std::function<void()>> uploads;
     std::vector<std::function<void()>> commands;
+    /// The host has no memory for so many of the next tiles
+    uint32_t missing_pages{};
 
+    /// NO_PAGE when there is no memory
     uint32_t Allocate(uint32_t size) {
+        if (missing_pages != 0) {
+            --missing_pages;
+            return NO_PAGE;
+        }
         ++pages_in_use;
         if (free_pages.empty()) {
             pages.emplace_back(size, GARBAGE);
@@ -80,7 +87,8 @@ struct TileGpu {
     }
 
     void Submit(uint64_t tick) {
-        for (const auto& change : changes.Take(tick)) {
+        for (const VideoCommon::TileChanges<Storage*, uint32_t>::Change& change :
+             changes.Take(tick)) {
             uint32_t& page = change.image->pages[change.index];
             if ((page == NO_PAGE) != change.is_mapped) {
                 std::fprintf(stderr, "FAIL: a tile is mapped or unmapped twice\n");
@@ -88,10 +96,10 @@ struct TileGpu {
             }
             page = change.is_mapped ? change.memory : NO_PAGE;
         }
-        for (const auto& command : std::exchange(uploads, {})) {
+        for (const std::function<void()>& command : std::exchange(uploads, {})) {
             command();
         }
-        for (const auto& command : std::exchange(commands, {})) {
+        for (const std::function<void()>& command : std::exchange(commands, {})) {
             command();
         }
         changes.Reclaim([tick](uint64_t used) { return used + SUBMISSIONS_IN_FLIGHT <= tick; },
@@ -365,7 +373,7 @@ struct Image : VideoCommon::ImageBase {
     }
 
     void BindTiles(std::span<const uint32_t> indices) {
-        std::vector<uint32_t> cleared;
+        std::vector<uint32_t> added;
         for (const uint32_t index : indices) {
             const std::optional<uint32_t> kept =
                 runtime->tile_gpu.changes.TakeBack(storage.get(), index);
@@ -374,12 +382,24 @@ struct Image : VideoCommon::ImageBase {
                 continue;
             }
             pages[index] = runtime->tile_gpu.Allocate(tiles->Layout().tile_bytes);
-            runtime->tile_gpu.changes.Map(storage.get(), index, tiles->At(index), pages[index]);
-            cleared.push_back(index);
+            if (pages[index] == TileGpu::NO_PAGE) {
+                tiles->Remove(index);
+            } else {
+                added.push_back(index);
+            }
         }
-        runtime->tile_gpu.uploads.push_back(
-            CopyCommand(runtime->ZeroStagingBuffer(tiles->Layout().tile_bytes),
-                        tiles->ClearCopies(cleared)));
+        // It can submit what is recorded: the tiles get their memory with their zeros
+        const AsyncBuffer zeros = runtime->UploadStagingBuffer(tiles->Layout().tile_bytes);
+        std::ranges::fill(zeros.mapped_span, uint8_t{0});
+        for (const uint32_t index : added) {
+            runtime->tile_gpu.changes.Map(storage.get(), index, tiles->At(index), pages[index]);
+        }
+        runtime->tile_gpu.uploads.push_back(CopyCommand(zeros, tiles->ClearCopies(added)));
+    }
+
+    void KeepTiles() {
+        runtime->tile_gpu.changes.TakeBackAll(
+            storage.get(), [this](uint32_t index, uint32_t page) { pages[index] = page; });
     }
 
     void UnbindTiles(std::span<const uint32_t> indices) {

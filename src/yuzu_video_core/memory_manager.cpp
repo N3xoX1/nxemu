@@ -425,9 +425,10 @@ MappingEffect MemoryManager::EffectOf(const MappingChange& change) const
             {
                 return MappingEffect::RemovesMemory;
             }
+            // The device address of a big page is only aligned to a CPU page
             if (is_big != change.is_big_pages || GetPageKind(addr) != change.kind ||
                 (is_big && IsBigPageContinuous(PageEntryIndex<true>(addr)) !=
-                               IsHostContinuous(dev_addr & ~big_page_mask)))
+                               IsHostContinuous(dev_addr - (addr & big_page_mask))))
             {
                 effect = MappingEffect::KeepsMemory;
             }

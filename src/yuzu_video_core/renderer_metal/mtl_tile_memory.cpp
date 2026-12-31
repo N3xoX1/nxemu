@@ -52,7 +52,7 @@ std::unique_ptr<TiledTexture> TileMemory::CreateTexture(MTL::TextureDescriptor* 
     if (first_tail_level == 0) {
         return nullptr;
     }
-    auto tiled = std::make_unique<TiledTexture>();
+    std::unique_ptr<TiledTexture> tiled = std::make_unique<TiledTexture>();
     tiled->texture = texture.get();
     tiled->layout = {
         .tile{static_cast<uint32_t>(tile.width), static_cast<uint32_t>(tile.height),
@@ -83,7 +83,7 @@ std::unique_ptr<TiledTexture> TileMemory::CreateTexture(MTL::TextureDescriptor* 
 
 TileMemory::Run TileMemory::Allocate(uint32_t count) {
     std::scoped_lock lock{mutex};
-    if (const auto run = blocks.Allocate(count)) {
+    if (const std::optional<Run> run = blocks.Allocate(count)) {
         return *run;
     }
     if (count == 0 || count > TILES_PER_BLOCK) {
@@ -97,7 +97,10 @@ TileMemory::Run TileMemory::Allocate(uint32_t count) {
     Owned<MTL::Heap> heap = Adopt(device.GetDevice()->newHeap(descriptor));
     descriptor->release();
     if (!heap) {
-        LOG_ERROR(Render_Metal, "No memory for a part of a sparse texture");
+        static uint32_t logged{};
+        if (logged++ < 32) {
+            LOG_ERROR(Render_Metal, "No memory for a part of a sparse texture");
+        }
         return {};
     }
     device.AddResidentAllocation(heap.get());
@@ -119,22 +122,38 @@ void TileMemory::Free(const Run& run) {
     }
 }
 
-bool TileMemory::Map(TiledTexture& texture, uint32_t index, const VideoCommon::ImageTile& tile) {
-    if (const auto kept = changes.TakeBack(texture.texture, index)) {
-        texture.pages[index] = *kept;
+bool TileMemory::TakeBack(TiledTexture& texture, uint32_t index) {
+    const std::optional<Run> kept = changes.TakeBack(texture.texture, index);
+    if (!kept) {
         return false;
     }
-    texture.pages[index] = Allocate(1);
-    if (!texture.pages[index]) {
-        return false;
-    }
-    changes.Map(texture.texture, index, tile, texture.pages[index]);
+    texture.pages[index] = *kept;
     return true;
+}
+
+bool TileMemory::AllocateTile(TiledTexture& texture, uint32_t index) {
+    texture.pages[index] = Allocate(1);
+    return static_cast<bool>(texture.pages[index]);
+}
+
+void TileMemory::FreeTile(TiledTexture& texture, uint32_t index) {
+    Free(std::exchange(texture.pages[index], Run{}));
+}
+
+void TileMemory::Map(const TiledTexture& texture, uint32_t index,
+                     const VideoCommon::ImageTile& tile) {
+    changes.Map(texture.texture, index, tile, texture.pages[index]);
 }
 
 void TileMemory::Unmap(TiledTexture& texture, uint32_t index, const VideoCommon::ImageTile& tile,
                        uint64_t tick) {
     changes.Unmap(texture.texture, index, tile, std::exchange(texture.pages[index], Run{}), tick);
+}
+
+void TileMemory::KeepTiles(TiledTexture& texture) {
+    changes.TakeBackAll(texture.texture, [&texture](uint32_t index, const Run& memory) {
+        texture.pages[index] = memory;
+    });
 }
 
 void TileMemory::Release(TiledTexture& texture, uint64_t tick) {
@@ -146,8 +165,20 @@ void TileMemory::Release(TiledTexture& texture, uint64_t tick) {
     std::erase_if(tails, [&](const Tail& tail) { return tail.texture == texture.texture; });
 }
 
-void TileMemory::UpdateMappings(MTL4::CommandQueue* queue,
-                                std::span<const Changes::Change> tiles) {
+void TileMemory::Defer(Binds&& binds) {
+    deferred.tiles.insert(deferred.tiles.end(), binds.tiles.begin(), binds.tiles.end());
+    deferred.tails.insert(deferred.tails.end(), binds.tails.begin(), binds.tails.end());
+}
+
+void TileMemory::Submit(MTL4::CommandQueue* queue, Binds&& taken) {
+    if (!deferred.Empty()) [[unlikely]] {
+        Defer(std::move(taken));
+        taken = std::exchange(deferred, {});
+    }
+    const Binds& binds = taken;
+    if (binds.Empty()) {
+        return;
+    }
     using Operation = MTL4::UpdateSparseTextureMappingOperation;
     // A call takes the operations of one texture with one heap, or none for tiles to unmap. The
     // changes come in order, tiles to unmap first.
@@ -159,7 +190,7 @@ void TileMemory::UpdateMappings(MTL4::CommandQueue* queue,
     std::vector<Update> updates;
     const auto add = [&](MTL::Texture* texture, const Owned<MTL::Heap>& heap,
                          const Operation& operation) {
-        auto it = std::ranges::find_if(updates, [&](const Update& update) {
+        std::vector<Update>::iterator it = std::ranges::find_if(updates, [&](const Update& update) {
             return update.texture == texture && update.heap.get() == heap.get();
         });
         if (it == updates.end()) {
@@ -169,7 +200,7 @@ void TileMemory::UpdateMappings(MTL4::CommandQueue* queue,
     };
     {
         std::scoped_lock lock{mutex};
-        for (const Changes::Change& change : tiles) {
+        for (const Changes::Change& change : binds.tiles) {
             const VideoCommon::ImageTile& tile = change.tile;
             add(change.image, change.is_mapped ? heaps[change.memory.block] : Owned<MTL::Heap>{},
                 {
@@ -182,7 +213,7 @@ void TileMemory::UpdateMappings(MTL4::CommandQueue* queue,
                     .heapOffset = change.is_mapped ? change.memory.first : 0,
                 });
         }
-        for (const Tail& tail : tails) {
+        for (const Tail& tail : binds.tails) {
             add(tail.texture, heaps[tail.run.block],
                 {
                     .mode = MTL::SparseTextureMappingModeMap,
@@ -192,10 +223,6 @@ void TileMemory::UpdateMappings(MTL4::CommandQueue* queue,
                     .heapOffset = tail.run.first,
                 });
         }
-        tails.clear();
-    }
-    if (updates.empty()) {
-        return;
     }
     // The submissions before still read the tiles to unmap, and this one needs the new ones
     queue->signalEvent(event.get(), ++last_value);

@@ -51,7 +51,8 @@ public:
 
     /// The callers of these two exclude the decode thread and the GPU thread
     void ApplyQueued(uint64_t submission);
-    /// Also applies all the queued changes, which come first
+    /// Also applies the queued changes of the same addresses, which come first. The others still
+    /// wait: commands submitted before them may not have run.
     void ApplyNow(const MappingChange& change);
 
 private:
@@ -59,8 +60,6 @@ private:
         MappingChange change;
         uint64_t submission;
     };
-
-    void ApplyQueuedLocked(uint64_t submission);
 
     /// Also protects the page tables between their writers and TryQueue
     mutable std::mutex mutex;

@@ -247,6 +247,8 @@ public:
     void BindTiles(std::span<const uint32_t> indices);
 
     void UnbindTiles(std::span<const uint32_t> indices);
+    /// The image will not be used any more: its tiles keep their memory until it is destroyed
+    void KeepTiles();
 
     /// The texture the rest of the backend should use. That's the scaled copy
     /// while this image is rescaled.

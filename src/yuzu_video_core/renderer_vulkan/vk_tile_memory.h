@@ -48,19 +48,29 @@ public:
         }
     };
 
-    explicit TileMemory(const Device& device, const MasterSemaphore& master_semaphore);
+    explicit TileMemory(const Device& device, MasterSemaphore& master_semaphore);
     ~TileMemory();
 
     /// Creates `image`. Null when the host does not cut this kind of image into tiles.
     [[nodiscard]] std::unique_ptr<TiledImage> CreateImage(VkImageCreateInfo ci, vk::Image& image);
 
-    /// Gives memory to a tile. Returns true when it is new: it then holds anything.
-    /// Null memory is left in the page when there is none.
-    bool Map(TiledImage& image, uint32_t index, const VideoCommon::ImageTile& tile);
+    /// Gives a tile the memory it was about to lose. False when it has none any more.
+    [[nodiscard]] bool TakeBack(TiledImage& image, uint32_t index);
+
+    /// Finds memory for a tile. False when there is none. The tile gets it with Map.
+    [[nodiscard]] bool AllocateTile(TiledImage& image, uint32_t index);
+
+    /// The tile gets its new memory before the submission being recorded. It holds anything: the
+    /// commands that clear it must be in the same submission.
+    void Map(const TiledImage& image, uint32_t index, const VideoCommon::ImageTile& tile);
 
     /// The commands of the tick being recorded can still read the tile
     void Unmap(TiledImage& image, uint32_t index, const VideoCommon::ImageTile& tile,
                uint64_t tick);
+
+    /// The image will not be used any more, and is destroyed after the tick being recorded: no
+    /// tile can lose its memory after it
+    void KeepTiles(TiledImage& image);
 
     /// The image is about to be destroyed
     void Release(TiledImage& image, uint64_t tick);
@@ -76,7 +86,7 @@ private:
     [[nodiscard]] VmaAllocation Allocate(const VkMemoryRequirements& requirements) const;
 
     const Device& device;
-    const MasterSemaphore& master_semaphore;
+    MasterSemaphore& master_semaphore;
     vk::Semaphore semaphore;
     /// Only used by the thread that submits
     uint64_t last_value = 0;

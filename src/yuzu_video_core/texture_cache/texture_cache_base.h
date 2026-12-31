@@ -853,6 +853,10 @@ private:
     void WriteBackImage(Tegra::MemoryManager& image_memory, const ImageBase& image,
                         std::span<const BufferImageCopy> copies, std::span<const uint8_t> memory);
 
+    /// Writes what the GPU put in the image to guest memory, when it has not been yet: another
+    /// image is about to take its place without a copy between them.
+    void SaveContents(Image& image);
+
     /// Uploads a large image in 32 MiB chunks instead of one staging buffer of its size.
     bool UploadInChunks(Image& image);
 
@@ -869,8 +873,9 @@ private:
     /// Whether a new sparse image is worth memory for its tiles in use only
     bool WantsTiles(const ImageInfo& info, GPUVAddr gpu_addr) const;
 
-    /// Gives memory to the tiles of the image that these sorted guest ranges touch
-    void UpdateTiles(Image& image, std::span<const DirtyByteSpan> mapped);
+    /// Gives memory to the tiles of the image that these sorted guest ranges touch. Returns true
+    /// when some that lacked it can have it now: their contents must be uploaded again.
+    [[nodiscard]] bool UpdateTiles(Image& image, std::span<const DirtyByteSpan> mapped);
 
     /// Whether UploadSparseImage handles the image
     bool CanUploadSparsePages(const Image& image) const;

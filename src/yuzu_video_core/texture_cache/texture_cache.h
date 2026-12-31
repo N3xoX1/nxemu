@@ -4602,12 +4602,19 @@ bool TextureCache<P>::UploadSparseImage(Image& image, const DirtySpanTracker& di
         }
     }
     if (image.tiles) {
-        UpdateTiles(image, mapped);
+        if (UpdateTiles(image, mapped)) {
+            changed.MarkFull();
+        }
         if (!image.uploaded_spans) {
             // New tiles are full of zeros: nothing to clear
             image.uploaded_spans.emplace();
             changed.MarkFull();
         }
+    }
+    if (changed.IsFull() && image.modification_tick != image.cleared_tick) {
+        // Everything the GPU wrote goes away, in the parts without memory too
+        image.uploaded_spans.reset();
+        image.cleared_tick = image.modification_tick;
     }
     const SparseUploadPlan plan = PlanSparseUpload(image.info, image.guest_size_bytes, changed,
                                                    mapped, image.uploaded_spans);
@@ -4636,9 +4643,11 @@ bool TextureCache<P>::WantsTiles(const ImageInfo& info, GPUVAddr gpu_addr) const
 }
 
 template <class P>
-void TextureCache<P>::UpdateTiles(Image& image, std::span<const DirtyByteSpan> mapped) {
-    if (image.uploaded_spans && std::ranges::equal(*image.uploaded_spans, mapped)) {
-        return;
+bool TextureCache<P>::UpdateTiles(Image& image, std::span<const DirtyByteSpan> mapped) {
+    const bool lacked_memory = image.tiles->LacksMemory();
+    if (!lacked_memory && image.uploaded_spans &&
+        std::ranges::equal(*image.uploaded_spans, mapped)) {
+        return false;
     }
     const uint64_t old_bytes = ImageBaseBytes(image);
     const UnswizzlePlan plan = PlanUnswizzleImageSpans(image.gpu_addr, image.info, mapped);
@@ -4650,6 +4659,9 @@ void TextureCache<P>::UpdateTiles(Image& image, std::span<const DirtyByteSpan> m
         tracked_texture_bytes += added_bytes;
         total_used_memory += added_bytes;
     }
+    return lacked_memory && std::ranges::any_of(change.added, [&image](uint32_t index) {
+               return image.tiles->IsBound(index);
+           });
 }
 
 template <class P>
@@ -4692,6 +4704,20 @@ void TextureCache<P>::UploadSpansInChunks(Image& image, std::span<const DirtyByt
     if (!chunk.empty()) {
         upload_chunk();
     }
+}
+
+template <class P>
+void TextureCache<P>::SaveContents(Image& image) {
+    // A remapped image no longer has any guest memory of its own
+    if (True(image.flags & ImageFlagBits::Remapped) || !image.IsSafeDownload()) {
+        return;
+    }
+    AsyncBuffer map = runtime.DownloadStagingBuffer(image.unswizzled_size_bytes);
+    const boost::container::small_vector<BufferImageCopy, 16> copies =
+        FullDownloadCopies(image.info);
+    image.DownloadMemory(map, copies);
+    runtime.FinishMidDraw();
+    WriteBackImage(*gpu_memory, image, copies, map.mapped_span);
 }
 
 template <class P>
@@ -4825,6 +4851,7 @@ ImageViewId TextureCache<P>::CreateImageView(const TICEntry & config)
         [[unlikely]]
     {
         // Not every host can read a slice of a 3D image with tiles as a 2D one
+        SaveContents(slot_images[image_id]);
         images_without_tiles.insert(slot_images[image_id].gpu_addr);
         if (True(slot_images[image_id].flags & ImageFlagBits::Tracked))
         {
@@ -5405,17 +5432,9 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
     for (const ImageId overlap_id : join_ignore_textures)
     {
         Image & overlap = slot_images[overlap_id];
-        // The new image takes this one's place without a copy between them: what the GPU wrote goes
-        // through guest memory. A remapped image no longer has any there.
-        if (!discard_contents && False(overlap.flags & ImageFlagBits::Remapped) &&
-            overlap.IsSafeDownload())
+        if (!discard_contents)
         {
-            AsyncBuffer map = runtime.DownloadStagingBuffer(overlap.unswizzled_size_bytes);
-            const boost::container::small_vector<BufferImageCopy, 16> copies =
-                FullDownloadCopies(overlap.info);
-            overlap.DownloadMemory(map, copies);
-            runtime.FinishMidDraw();
-            WriteBackImage(*gpu_memory, overlap, copies, map.mapped_span);
+            SaveContents(overlap);
         }
         if (True(overlap.flags & ImageFlagBits::Tracked))
         {
@@ -6626,6 +6645,10 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
     }
     if (!immediate_delete)
     {
+        if (image.tiles)
+        {
+            slot_images[image_id].KeepTiles();
+        }
         const uint64_t retired_bytes = slot_images[image_id].guest_size_bytes;
         sentenced_images.Push(std::move(slot_images[image_id]), retired_bytes);
     }

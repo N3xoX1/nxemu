@@ -265,6 +265,8 @@ public:
     void BindTiles(std::span<const uint32_t> indices);
 
     void UnbindTiles(std::span<const uint32_t> indices);
+    /// The image will not be used any more: its tiles keep their memory until it is destroyed
+    void KeepTiles();
 
     [[nodiscard]] VkImage Handle() const noexcept {
         return current_image;
@@ -310,6 +312,8 @@ private:
     vk::Image original_image;
     /// Of original_image, when it has tiles
     std::unique_ptr<TiledImage> tiled_image;
+    /// The GPU was waited for once to find memory for its tiles
+    bool waited_for_tile_memory = false;
     std::vector<vk::ImageView> storage_image_views;
     VkImageAspectFlags aspect_mask = 0;
     bool initialized = false;

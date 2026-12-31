@@ -12,6 +12,7 @@
 #include "yuzu_video_core/engines/kepler_memory.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/texture_cache/tile_blocks.h"
+#include "yuzu_video_core/texture_cache/tile_changes.h"
 #include "yuzu_video_core/textures/decoders.h"
 
 #include <array>
@@ -974,6 +975,8 @@ void ChangeSparsePages(const TICEntry& sparse, VideoCommon::Extent3D num_blocks,
             std::memset(f.memory.physical.bytes.data() + written, static_cast<int>(round), 512);
         }
         f.memory.physical.unprotected.clear();
+        // Then any request for a staging buffer submits what is recorded so far
+        f.runtime.out_of_staging = round % 4 == 3;
         f.cache->UpdateSparseImages();
         const auto holds = [&](const std::array<uint32_t, pages>& all, uint64_t written) {
             const uint32_t slot = static_cast<uint32_t>((written - SHARED_ADDRESS) / page_size);
@@ -1111,23 +1114,90 @@ void ImageTilesOfLevels() {
           "the last tile stops at the end of its level");
     std::vector<uint32_t> all(tiles.Count());
     std::iota(all.begin(), all.end(), 0U);
-    const auto copies = tiles.ClearCopies(all);
-    const auto change = tiles.Update(copies);
+    const boost::container::small_vector<VideoCommon::BufferImageCopy, 16> copies =
+        tiles.ClearCopies(all);
+    const VideoCommon::ImageTiles::Change change = tiles.Update(copies);
     Check(change.added == all && change.removed.empty() && tiles.BoundBytes() == all.size() * 65536,
           "the copies over all the tiles need all of them");
     const std::array kept{copies[5], copies[per_layer + 13]};
-    const auto fewer = tiles.Update(kept);
+    const VideoCommon::ImageTiles::Change fewer = tiles.Update(kept);
     Check(fewer.added.empty() && fewer.removed.size() == all.size() - 2 && tiles.IsBound(5) &&
               tiles.IsBound(per_layer + 13),
           "the others lose their memory");
+    Check(!tiles.LacksMemory(), "all the tiles have their memory");
     tiles.Remove(5);
     tiles.Remove(5);
     Check(!tiles.IsBound(5) && tiles.BoundBytes() == 65536, "a tile without memory left");
-    const auto tail = tiles.ClearTailCopies();
+    Check(tiles.LacksMemory(), "a tile lacks its memory");
+    const VideoCommon::ImageTiles::Change again = tiles.Update(kept);
+    Check(again.added == std::vector<uint32_t>{5} && again.removed.empty() && !tiles.LacksMemory(),
+          "it is added again");
+    const boost::container::small_vector<VideoCommon::BufferImageCopy, 16> tail =
+        tiles.ClearTailCopies();
     Check(tail.size() == 8 * 3 && tail[0].image_extent == VideoCommon::Extent3D{250, 150, 1} &&
               tail[0].buffer_row_length == 252 && tail[7].image_extent.width == 1 &&
               tail[8].image_subresource.base_layer == 1,
           "the small levels are cleared whole");
+}
+
+void ChangesOfTileMemory() {
+    using Changes = VideoCommon::TileChanges<int, uint32_t>;
+    constexpr int image = 1;
+    constexpr int other = 2;
+    std::vector<uint32_t> freed;
+    const auto free = [&freed](uint32_t memory) { freed.push_back(memory); };
+    const auto all_done = [](uint64_t) { return true; };
+    Changes changes;
+    // A deleted image keeps its tiles: no submission can change it after its last one
+    changes.Unmap(image, 3, {}, 30, 5);
+    changes.Unmap(other, 4, {}, 40, 5);
+    changes.TakeBackAll(image, [](uint32_t index, uint32_t memory) {
+        Check(index == 3 && memory == 30, "the tile that still has its memory");
+    });
+    Check(changes.Take(5).empty(), "the commands of the submission can read the tiles");
+    const std::vector<Changes::Change> taken = changes.Take(6);
+    Check(taken.size() == 1 && taken[0].image == other && !taken[0].is_mapped,
+          "only the other image changes");
+    // The host could not unmap it: its memory stays
+    changes.KeepMemory(taken);
+    changes.Forget(image, std::array<uint32_t, 1>{30}, 7);
+    changes.Reclaim(all_done, free);
+    Check(freed == std::vector<uint32_t>{30}, "the memory of a tile that has it is not freed");
+    changes.ReclaimAll(free);
+    changes.ReclaimAll(free);
+    Check(freed == std::vector<uint32_t>{30, 40}, "all the memory is freed once at the end");
+}
+
+/// The host has no memory for a tile: it gets some, and its contents, once the game writes to the
+/// texture again
+void SparseTileWithoutMemory() {
+    constexpr uint64_t page_size = 0x10000;
+    Fixture f;
+    videoSettings.resolution_info = {};
+    VideoCommon::Coherence::Manager coherence;
+    f.cache->SetCoherenceManager(&coherence);
+    TestBackend::Image::keeps_texels = true;
+    TestBackend::Image::tile_layout = VideoCommon::TileLayout{{256, 256, 1}, 0x10000, 1};
+    std::memset(f.memory.physical.bytes.data() + SHARED_ADDRESS, 0x11, page_size);
+    f.memory.gpu.Map(SPARSE_ADDRESS, SHARED_ADDRESS, page_size);
+    f.WriteTexture(0, MakeCompressedTexture());
+
+    const auto count_written = [&f] {
+        const TestBackend::ImageView& view = f.LookUpTexture(0);
+        std::vector<uint8_t> contents;
+        (*view.images)[view.image_id].Read(contents);
+        f.runtime.Flush();
+        const size_t written = std::ranges::count(contents, uint8_t{0x11});
+        Check(written + std::ranges::count(contents, uint8_t{0}) == contents.size(),
+              "zeros elsewhere");
+        return written;
+    };
+    f.runtime.tile_gpu.missing_pages = 1;
+    Check(count_written() < page_size, "a tile has no memory");
+    f.cache->WriteMemory(SHARED_ADDRESS, 512, true);
+    Check(count_written() == page_size, "the whole tile is uploaded");
+    TestBackend::Image::keeps_texels = false;
+    TestBackend::Image::tile_layout.reset();
 }
 
 void MemoryBlocksOfTiles() {
@@ -1336,12 +1406,47 @@ void WrittenDepthAlias() {
     Check(!written() && f.runtime.depth_alias_copies == copies + 1, "once");
 }
 
+/// Once all the memory of a sparse image is written again, nothing the GPU wrote stays: pages
+/// without memory read as zero
+void SparseHolesWrittenByTheGpu() {
+    constexpr GPUVAddr address = 0x4000000;
+    constexpr size_t page_size = 0x10000;
+    Fixture f;
+    videoSettings.resolution_info = {};
+    VideoCommon::Coherence::Manager coherence;
+    f.cache->SetCoherenceManager(&coherence);
+    TestBackend::Image::keeps_texels = true;
+    std::memset(f.memory.physical.bytes.data() + SHARED_ADDRESS, 0x11, page_size);
+    f.memory.gpu.Map(address, SHARED_ADDRESS, page_size);
+    TICEntry sparse = MakeTexture(address, 1024);
+    sparse.width_minus_one.Assign(2047);
+    f.WriteTexture(0, sparse);
+
+    const TestBackend::ImageView& view = f.LookUpTexture(0);
+    const VideoCommon::ImageId image_id = view.image_id;
+    TestBackend::Image& image = const_cast<TestBackend::Image&>((*view.images)[image_id]);
+    const size_t size = image.texels.size() * sizeof(image.texels[0]);
+    const auto count = [&image, size](uint8_t value) {
+        const uint8_t* const bytes = reinterpret_cast<const uint8_t*>(image.texels.data());
+        return static_cast<size_t>(std::count(bytes, bytes + size, value));
+    };
+    Check(count(0x11) == page_size && count(0) == size - page_size, "one page has memory");
+
+    std::memset(image.texels.data(), 0xAA, size);
+    f.cache->MarkModification(image_id);
+    f.cache->WriteMemory(SHARED_ADDRESS, page_size, false);
+    Check(f.LookUpTexture(0).image_id == image_id, "the texture keeps its image");
+    Check(count(0x11) == page_size && count(0) == size - page_size,
+          "the parts without memory are cleared again");
+    TestBackend::Image::keeps_texels = false;
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 36> SCENARIOS{{
+constexpr std::array<Scenario, 39> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -1373,7 +1478,10 @@ constexpr std::array<Scenario, 36> SCENARIOS{{
     {"sparse_volume", SparseVolume},
     {"sparse_volume_aligned_pages", SparseVolumeAlignedPages},
     {"image_tiles_of_levels", ImageTilesOfLevels},
+    {"changes_of_tile_memory", ChangesOfTileMemory},
+    {"sparse_tile_without_memory", SparseTileWithoutMemory},
     {"memory_blocks_of_tiles", MemoryBlocksOfTiles},
+    {"sparse_holes_written_by_the_gpu", SparseHolesWrittenByTheGpu},
     {"pass_kept_at_barrier", PassKeptAtBarrier},
     {"written_in_submission", WrittenInSubmission},
     {"written_after_submit", WrittenAfterSubmit},
