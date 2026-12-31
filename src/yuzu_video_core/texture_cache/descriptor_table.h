@@ -74,9 +74,11 @@ public:
 
     // Compare the actual guest bytes even when no CPU/GPU write notification was received.
     [[nodiscard]] bool UpdateSnapshot(size_t count, std::vector<Descriptor>& snapshot,
-                                      std::vector<Descriptor>& scratch) const {
+                                      std::vector<Descriptor>& scratch,
+                                      std::vector<uint32_t>* changed = nullptr) const {
         count = std::min(count, static_cast<size_t>(current_limit) + 1);
-        return RefreshDescriptorSnapshot(gpu_memory, current_gpu_addr, count, snapshot, scratch);
+        return RefreshDescriptorSnapshot(gpu_memory, current_gpu_addr, count, snapshot, scratch,
+                                         changed);
     }
 
     [[nodiscard]] uint32_t Limit() const noexcept {

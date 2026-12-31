@@ -11,14 +11,20 @@
 
 namespace VideoCommon {
 
+/// Copies `count` descriptors at `address` into `snapshot`, returning whether they differ. With
+/// `changed`, it also receives the indices that differ when the count is the same as before.
 template <typename Descriptor, typename Memory>
 bool RefreshDescriptorSnapshot(const Memory& memory, GPUVAddr address, size_t count,
                                std::vector<Descriptor>& snapshot,
-                               std::vector<Descriptor>& scratch) {
+                               std::vector<Descriptor>& scratch,
+                               std::vector<uint32_t>* changed = nullptr) {
+    if (changed) {
+        changed->clear();
+    }
     if (count == 0) {
-        const bool changed = !snapshot.empty();
+        const bool was_empty = snapshot.empty();
         snapshot.clear();
-        return changed;
+        return !was_empty;
     }
     const size_t bytes = count * sizeof(Descriptor);
     const uint8_t* guest = memory.GetSpan(address, bytes);
@@ -34,6 +40,14 @@ bool RefreshDescriptorSnapshot(const Memory& memory, GPUVAddr address, size_t co
     }
     if (snapshot.size() == count && std::memcmp(snapshot.data(), guest, bytes) == 0) {
         return false;
+    }
+    if (changed && snapshot.size() == count) {
+        for (size_t index = 0; index < count; ++index) {
+            if (std::memcmp(&snapshot[index], guest + index * sizeof(Descriptor),
+                            sizeof(Descriptor)) != 0) {
+                changed->push_back(static_cast<uint32_t>(index));
+            }
+        }
     }
     snapshot.resize(count);
     std::memcpy(snapshot.data(), guest, bytes);

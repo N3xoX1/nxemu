@@ -705,9 +705,10 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
                                sampler_count != runtime_tscs.size();
     bool tics_changed = false;
     bool tscs_changed = false;
+    const size_t previous_tic_count = runtime_tics.size();
     if (need_snapshot) {
         tics_changed = channel_state->graphics_image_table.UpdateSnapshot(
-            image_count, runtime_tics, runtime_tic_scratch);
+            image_count, runtime_tics, runtime_tic_scratch, &runtime_changed_tics);
         tscs_changed = channel_state->graphics_sampler_table.UpdateSnapshot(
             sampler_count, runtime_tscs, runtime_tsc_scratch);
         runtime_snapshot_epoch = runtime_table_epoch;
@@ -724,8 +725,23 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
         }
     }
 
-    const uint64_t previous_view_epoch = runtime_view_epoch;
-    bool resolve = mapping_changed || tics_changed || runtime_view_epoch != image_view_epoch;
+    const bool view_epoch_changed = runtime_view_epoch != image_view_epoch;
+    if (!need_snapshot) {
+        // Those of the last snapshot were visited by then
+        runtime_changed_tics.clear();
+    }
+    // Entries naming a retired view are visited like changed ones
+    const bool views_listed =
+        !view_epoch_changed ||
+        TakeRetiredViewEntries(runtime_view_epoch, table.images, runtime_changed_tics);
+    bool resolve = mapping_changed || tics_changed || view_epoch_changed;
+    // When only some entries changed, the others keep their views: visit the changed ones and
+    // those waiting for an image. Many changes are cheaper to resolve as a whole.
+    const auto is_few = [&] {
+        return runtime_changed_tics.size() + runtime_retry_tics.size() <= runtime_tics.size() / 8;
+    };
+    bool partial = resolve && !mapping_changed && views_listed &&
+                   previous_tic_count == runtime_tics.size() && is_few();
     const bool targets_dirty = render_targets_changed ||
                                maxwell3d->dirty.flags[VideoCommon::Dirty::RenderTargets];
     const bool structure_changed = runtime_structure_epoch != image_structure_epoch;
@@ -763,18 +779,19 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
             runtime_cpu_modified_epoch = cpu_modified_epoch;
             runtime_structure_epoch = image_structure_epoch;
             runtime_alias_dirty_epoch = alias_dirty_epoch;
-            if (resolve) {
+            if (resolve && !partial) {
                 resolved = true;
                 runtime_resolved_images.clear();
                 runtime_prepare_images.clear();
                 runtime_aliased_prepare_images.clear();
+                runtime_retry_tics.clear();
                 for (uint32_t index = 0; index < runtime_tics.size(); ++index) {
                     const ImageViewId id = VisitImageView(channel_state->graphics_image_table,
                                                    channel_state->graphics_image_view_ids, index,
                                                    &runtime_tics[index], mapping_changed);
                     if (id != NULL_IMAGE_VIEW_ID) {
-                        runtime_resolved_images.push_back({index, id, slot_image_views[id].serial});
                         const ImageView& view = slot_image_views[id];
+                        runtime_resolved_images.push_back({index, id, view.serial});
                         if (!view.IsBuffer()) {
                             runtime_prepare_images.push_back(view.image_id);
                             const Image& image = slot_images[view.image_id];
@@ -782,53 +799,70 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
                                 runtime_aliased_prepare_images.push_back(view.image_id);
                             }
                         }
-                    }
-                }
-            } else if (need_full_prepare) {
-                if (rebuild_aliased) {
-                    runtime_aliased_prepare_images.clear();
-                }
-                for (const ImageId id : runtime_prepare_images) {
-                    const Image& image = slot_images[id];
-                    if (rebuild_aliased &&
-                        (!image.aliased_images.empty() || !image.overlapping_images.empty())) {
-                        runtime_aliased_prepare_images.push_back(id);
-                    }
-                    // Preparation already touches the LRU for the whole frame. CPU writes,
-                    // newer aliases and the special MSAA overlap path can still need work.
-                    if (image.last_eager_use_frame == frame_tick && !image.aliases_dirty &&
-                        False(image.flags & ImageFlagBits::CpuModified) &&
-                        (image.info.num_samples == 1 || image.overlapping_images.empty())) {
-                        continue;
-                    }
-                    if (HideOverwrittenImage(slot_images[id])) {
-                        continue;
-                    }
-                    PrepareImage(id, false, false);
-                    if (has_deleted_images) {
-                        break;
+                    } else if (channel_state->graphics_image_view_ids[index] != NULL_IMAGE_VIEW_ID) {
+                        runtime_retry_tics.push_back(index);
                     }
                 }
             } else {
-                for (const ImageId id : runtime_aliased_prepare_images) {
-                    const Image& image = slot_images[id];
-                    if (image.last_eager_use_frame == frame_tick && !image.aliases_dirty &&
-                        False(image.flags & ImageFlagBits::CpuModified) &&
-                        (image.info.num_samples == 1 || image.overlapping_images.empty())) {
-                        continue;
+                if (resolve) {
+                    ResolveChangedTableEntries(resolved ? runtime_resolved_images : table.images);
+                    resolved = true;
+                }
+                if (has_deleted_images || runtime_view_epoch != image_view_epoch) {
+                    // The next pass visits the entries naming the views retired by this one
+                } else if (need_full_prepare) {
+                    if (rebuild_aliased) {
+                        runtime_aliased_prepare_images.clear();
                     }
-                    PrepareImage(id, false, false);
-                    if (has_deleted_images) {
-                        break;
+                    for (const ImageId id : runtime_prepare_images) {
+                        const Image& image = slot_images[id];
+                        if (rebuild_aliased &&
+                            (!image.aliased_images.empty() || !image.overlapping_images.empty())) {
+                            runtime_aliased_prepare_images.push_back(id);
+                        }
+                        // Preparation already touches the LRU for the whole frame. CPU writes,
+                        // newer aliases and the special MSAA overlap path can still need work.
+                        if (image.last_eager_use_frame == frame_tick && !image.aliases_dirty &&
+                            False(image.flags & ImageFlagBits::CpuModified) &&
+                            (image.info.num_samples == 1 || image.overlapping_images.empty())) {
+                            continue;
+                        }
+                        if (HideOverwrittenImage(slot_images[id])) {
+                            continue;
+                        }
+                        PrepareImage(id, false, false);
+                        if (has_deleted_images) {
+                            break;
+                        }
+                    }
+                } else {
+                    for (const ImageId id : runtime_aliased_prepare_images) {
+                        const Image& image = slot_images[id];
+                        if (image.last_eager_use_frame == frame_tick && !image.aliases_dirty &&
+                            False(image.flags & ImageFlagBits::CpuModified) &&
+                            (image.info.num_samples == 1 || image.overlapping_images.empty())) {
+                            continue;
+                        }
+                        PrepareImage(id, false, false);
+                        if (has_deleted_images) {
+                            break;
+                        }
                     }
                 }
             }
             resolve = has_deleted_images || runtime_view_epoch != image_view_epoch;
+            if (resolve) {
+                // Views retired during this pass: visit the entries naming them
+                runtime_changed_tics.clear();
+                partial = TakeRetiredViewEntries(runtime_view_epoch,
+                                                 resolved ? runtime_resolved_images : table.images,
+                                                 runtime_changed_tics) &&
+                          is_few();
+            }
         } while (resolve);
         if (resolved) {
-            // A recycled view slot can have the same ID while holding a different Vulkan view.
-            changed |= previous_view_epoch != runtime_view_epoch ||
-                       table.images != runtime_resolved_images;
+            // A recycled view slot has a new serial, so an entry naming it differs
+            changed |= table.images != runtime_resolved_images;
             table.images.swap(runtime_resolved_images);
         }
         runtime_mapping_generation = mapping_generation;
@@ -837,6 +871,104 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
         ++table.version;
     }
     return table;
+}
+
+template <class P>
+void TextureCache<P>::ResolveChangedTableEntries(
+    const std::vector<RuntimeTextureTable::Entry>& current) {
+    using Entry = RuntimeTextureTable::Entry;
+    runtime_resolved_images = current;
+    std::vector<uint32_t>& visits = runtime_changed_tics;
+    visits.insert(visits.end(), runtime_retry_tics.begin(), runtime_retry_tics.end());
+    std::ranges::sort(visits);
+    visits.erase(std::ranges::unique(visits).begin(), visits.end());
+    runtime_retry_tics.clear();
+    for (const uint32_t index : visits) {
+        if (index >= runtime_tics.size()) {
+            continue;
+        }
+        const ImageViewId id = VisitImageView(channel_state->graphics_image_table,
+                                              channel_state->graphics_image_view_ids, index,
+                                              &runtime_tics[index], false);
+        const auto it =
+            std::ranges::lower_bound(runtime_resolved_images, index, {}, &Entry::index);
+        const bool listed = it != runtime_resolved_images.end() && it->index == index;
+        if (id != NULL_IMAGE_VIEW_ID) {
+            const Entry entry{index, id, slot_image_views[id].serial};
+            if (listed) {
+                *it = entry;
+            } else {
+                runtime_resolved_images.insert(it, entry);
+            }
+            continue;
+        }
+        if (listed) {
+            runtime_resolved_images.erase(it);
+        }
+        if (channel_state->graphics_image_view_ids[index] != NULL_IMAGE_VIEW_ID) {
+            // A retired or hidden image: look again on the next update
+            runtime_retry_tics.push_back(index);
+        }
+    }
+    if (has_deleted_images || runtime_view_epoch != image_view_epoch) {
+        // Listed views may be gone: the caller visits their entries again
+        return;
+    }
+    runtime_prepare_images.clear();
+    runtime_aliased_prepare_images.clear();
+    for (const Entry& entry : runtime_resolved_images) {
+        const ImageView& view = slot_image_views[entry.view];
+        if (view.IsBuffer()) {
+            continue;
+        }
+        runtime_prepare_images.push_back(view.image_id);
+        const Image& image = slot_images[view.image_id];
+        if (!image.aliased_images.empty() || !image.overlapping_images.empty()) {
+            runtime_aliased_prepare_images.push_back(view.image_id);
+        }
+    }
+}
+
+template <class P>
+void TextureCache<P>::RetireImageViews(std::span<const ImageViewId> views) {
+    // Only the graphics table reads the list. Unread, it would grow without end.
+    static constexpr size_t MAX_RETIRED_VIEWS = 4096;
+    ++image_view_epoch;
+    if (retired_views.size() + views.size() > MAX_RETIRED_VIEWS) {
+        retired_views.clear();
+        unlisted_view_epoch = image_view_epoch;
+        return;
+    }
+    for (const ImageViewId view : views) {
+        retired_views.emplace_back(image_view_epoch, view);
+    }
+}
+
+template <class P>
+bool TextureCache<P>::TakeRetiredViewEntries(uint64_t seen_epoch,
+                                             std::span<const RuntimeTextureTable::Entry> entries,
+                                             std::vector<uint32_t>& indices) {
+    std::vector<ImageViewId>& views = retired_view_scratch;
+    views.clear();
+    for (const auto& [epoch, view] : retired_views) {
+        if (epoch > seen_epoch) {
+            views.push_back(view);
+        }
+    }
+    retired_views.clear();
+    if (unlisted_view_epoch > seen_epoch) {
+        return false;
+    }
+    if (views.empty()) {
+        return true;
+    }
+    std::ranges::sort(views);
+    for (const RuntimeTextureTable::Entry& entry : entries) {
+        if (std::ranges::binary_search(views, entry.view)) {
+            indices.push_back(entry.index);
+        }
+    }
+    return true;
 }
 
 template <class P>
@@ -4375,7 +4507,7 @@ bool TextureCache<P>::HideOverwrittenImage(ImageBase & image)
     if (is_overwritten)
     {
         image.hidden_from_tables = true;
-        ++image_view_epoch;
+        RetireImageViews(image.image_view_ids);
     }
     return is_overwritten;
 }
@@ -4596,7 +4728,8 @@ void TextureCache<P>::InvalidateScale(Image & image)
 template <class P>
 void TextureCache<P>::InvalidateImageTables()
 {
-    ++image_view_epoch;
+    // Callers retire the views of the deleted images on their own
+    RetireImageViews({});
     view_binding_signal.Raise();
     for (size_t c : active_channel_ids)
     {
@@ -6299,7 +6432,7 @@ void TextureCache<P>::RemoveImageViewReferences(std::span<const ImageViewId> rem
     {
         return;
     }
-    ++image_view_epoch;
+    RetireImageViews(removed_views);
     size_t total_entries = 0;
     for (size_t channel : active_channel_ids)
     {
@@ -6535,7 +6668,8 @@ void TextureCache<P>::MarkModification(ImageBase & image, ImageId image_id,
     if (image.hidden_from_tables)
     {
         image.hidden_from_tables = false;
-        ++image_view_epoch;
+        // Entries naming it are visited on every update while it is hidden
+        RetireImageViews({});
     }
     if constexpr (requires { runtime.GetReadbackTick(); })
     {

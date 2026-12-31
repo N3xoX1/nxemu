@@ -233,6 +233,19 @@ public:
     const RuntimeTextureTable& PrepareComputeTextureTable(
         const VideoCommon::IR::ComputeCommand& command, uint32_t images, uint32_t samplers);
 
+    /// Visits the table entries in runtime_changed_tics and runtime_retry_tics, starting from the
+    /// resolved entries `current`
+    void ResolveChangedTableEntries(const std::vector<RuntimeTextureTable::Entry>& current);
+
+    /// Makes the tables look up the entries naming these views again
+    void RetireImageViews(std::span<const ImageViewId> views);
+
+    /// Adds the indices of the entries naming a view retired after `seen_epoch` and forgets the
+    /// retired views. False when some were retired without being listed.
+    bool TakeRetiredViewEntries(uint64_t seen_epoch,
+                                std::span<const RuntimeTextureTable::Entry> entries,
+                                std::vector<uint32_t>& indices);
+
     [[nodiscard]] uint64_t ImageViewEpoch() const noexcept {
         return image_view_epoch;
     }
@@ -1239,6 +1252,15 @@ private:
     std::vector<ImageId> runtime_prepare_images;
     std::vector<ImageId> runtime_aliased_prepare_images;
     std::vector<TICEntry> runtime_tics, runtime_tic_scratch;
+    /// The entries of the last snapshot that differ from the one before, when it kept its size
+    std::vector<uint32_t> runtime_changed_tics;
+    /// Entries resolved to no view for now (retired or hidden images): visited on every update
+    std::vector<uint32_t> runtime_retry_tics;
+    /// Views retired since the graphics table was last updated, with the epoch retiring them
+    std::vector<std::pair<uint64_t, ImageViewId>> retired_views;
+    std::vector<ImageViewId> retired_view_scratch;
+    /// The last epoch that retired views without listing them
+    uint64_t unlisted_view_epoch{};
     std::vector<TSCEntry> runtime_tscs, runtime_tsc_scratch;
     uint64_t runtime_view_epoch{};
     uint64_t runtime_snapshot_epoch{};
