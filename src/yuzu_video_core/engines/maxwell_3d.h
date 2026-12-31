@@ -501,8 +501,14 @@ public:
             static_assert(sizeof(Buffer) == 0x20);
 
             struct Control {
-                uint32_t stream;
-                uint32_t varying_count;
+                union {
+                    uint32_t raw_stream;
+                    BitField<0, 2, uint32_t> stream;
+                };
+                union {
+                    uint32_t raw_varying_count;
+                    BitField<0, 8, uint32_t> varying_count;
+                };
                 uint32_t stride;
                 INSERT_PADDING_BYTES_NOINIT(0x4);
             };

@@ -1068,6 +1068,11 @@ bool BufferCacheRuntime::ClearNewBuffer(Buffer& buffer, uint32_t offset, size_t 
     return true;
 }
 
+static constexpr uint32_t MaxIndex(VideoCommon::IR::IndexFormat format) {
+    using VideoCommon::IR::IndexFormat;
+    return format == IndexFormat::U8 ? 0xFFU : format == IndexFormat::U16 ? 0xFFFFU : 0xFFFFFFFFU;
+}
+
 void BufferCacheRuntime::BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format,
                                          uint32_t first_index, uint32_t num_indices, VkBuffer buffer,
                                          uint32_t offset, uint32_t size) {
@@ -1103,6 +1108,18 @@ void BufferCacheRuntime::BindIndexBuffer(PrimitiveTopology topology, IndexFormat
         // Vulkan doesn't support null index buffers. Replace it with our own null buffer.
         ReserveNullBuffer();
         vk_buffer = *null_buffer;
+    }
+    // Without a command Vulkan restarts at the index with all bits set. The driver keeps another
+    // one until the next bind, so such a bind is never skipped, nor taken for a plain one.
+    if (vk_buffer == buffer && restart_index && device.IsExtPrimitiveRestartIndexSupported() &&
+        *restart_index < MaxIndex(index_format)) {
+        scheduler.InvalidateIndexBinding();
+        scheduler.Record([vk_buffer, vk_offset, vk_index_type,
+                          marker = *restart_index](vk::CommandBuffer cmdbuf) {
+            cmdbuf.BindIndexBuffer(vk_buffer, vk_offset, vk_index_type);
+            cmdbuf.SetPrimitiveRestartIndexEXT(marker);
+        });
+        return;
     }
     // A converted range is new memory each time; a guest range bound again needs no command
     if (vk_buffer != buffer) {

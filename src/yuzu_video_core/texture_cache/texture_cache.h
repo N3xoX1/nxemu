@@ -5401,7 +5401,7 @@ bool TextureCache<P>::CanDiscardOnClear(const ImageInfo & info, bool is_color, s
     else
     {
         // A partial stencil write mask keeps the other stencil bits.
-        const bool full_stencil = clear.stencil && (ir_draw->depth_stencil->front.write_mask & 0xFF) == 0xFF;
+        const bool full_stencil = clear.stencil_mask == 0xFF;
         switch (GetFormatType(info.format))
         {
         case SurfaceType::Depth:

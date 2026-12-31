@@ -70,10 +70,24 @@ uint32_t GetElementSize(IR::Type& used_type, Shader::IR::Opcode opcode) {
 }
 
 void GetPatch(Info& info, IR::Patch patch) {
-    if (!IR::IsGeneric(patch)) {
-        throw NotImplementedException("Reading non-generic patch {}", patch);
+    if (IR::IsGeneric(patch)) {
+        info.uses_patches.at(IR::GenericPatchIndex(patch)) = true;
+        return;
     }
-    info.uses_patches.at(IR::GenericPatchIndex(patch)) = true;
+    switch (patch) {
+    case IR::Patch::TessellationLodLeft:
+    case IR::Patch::TessellationLodTop:
+    case IR::Patch::TessellationLodRight:
+    case IR::Patch::TessellationLodBottom:
+        info.loads_tess_level_outer = true;
+        break;
+    case IR::Patch::TessellationLodInteriorU:
+    case IR::Patch::TessellationLodInteriorV:
+        info.loads_tess_level_inner = true;
+        break;
+    default:
+        throw NotImplementedException("Get patch {}", patch);
+    }
 }
 
 void SetPatch(Info& info, IR::Patch patch) {

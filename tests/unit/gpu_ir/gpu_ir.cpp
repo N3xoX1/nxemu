@@ -28,6 +28,7 @@
 #include "yuzu_video_core/ir/maxwell_lowering.h"
 #include "yuzu_video_core/ir/program_table.h"
 #include "yuzu_video_core/ir/state_changes.h"
+#include "yuzu_video_core/transform_feedback.h"
 
 VideoSettings videoSettings{}; // surface.cpp reads it
 
@@ -295,6 +296,56 @@ void TestClearCommand() {
               clear.target == 6 && clear.layer == 17 && clear.layer_count == 9 &&
               std::memcmp(clear.color.data(), &bits, sizeof(bits)) == 0,
           "clear preserves raw integer color and subresource selection");
+
+    // The write mask of the draws counts only when the clear asks for it
+    regs->clear_surface.raw = 0;
+    regs->clear_surface.S.Assign(1);
+    regs->stencil_front_mask = 0x0F;
+    regs->clear_control.respect_stencil_mask.Assign(0);
+    const ClearCommand whole = LowerClear(*regs, 1);
+    Check(whole.stencil && whole.stencil_mask == 0xFF, "a clear ignores the draws' stencil mask");
+    regs->clear_control.respect_stencil_mask.Assign(1);
+    const ClearCommand masked = LowerClear(*regs, 1);
+    Check(masked.stencil && masked.stencil_mask == 0x0F, "a clear can keep some stencil bits");
+    regs->stencil_front_mask = 0xFFFFFF00;
+    Check(!LowerClear(*regs, 1).stencil, "a clear that writes no stencil bit does nothing");
+    regs->clear_surface.S.Assign(0);
+    regs->clear_control.respect_stencil_mask.Assign(0);
+    const ClearCommand none = LowerClear(*regs, 1);
+    Check(!none.stencil && none.stencil_mask == 0, "a clear without stencil has no mask");
+}
+
+void TestDrawTextureState() {
+    using VideoCore::Surface::PixelFormat;
+    TargetsBlock targets = ZeroBlock<TargetsBlock>();
+    targets.output_formats[0] = PixelFormat::A8B8G8R8_UNORM;
+    BlendBlock blend = ZeroBlock<BlendBlock>();
+    blend.targets[0].write_mask = 0x7;
+    blend.targets[0].src_color = BlendFactor::SrcAlpha;
+    blend.targets[0].dst_color = BlendFactor::OneMinusConstantColor;
+    blend.constants = {0.25f, 0.5f, 0.75f, 1.0f};
+    blend.alpha_compare = CompareOp::Greater;
+    blend.alpha_reference = 0.5f;
+    DrawBlocks draw{};
+    draw.targets = &targets;
+    draw.blend = &blend;
+
+    DrawTextureState state = StateOfDrawTexture(draw);
+    Check(state.blend.enable == 0 && state.blend.write_mask == 0x7 &&
+              state.blend.src_color == BlendFactor::Zero,
+          "a textured rectangle keeps its write mask without blending");
+    Check(state.alpha_compare == CompareOp::Greater && state.alpha_reference == 0.5f,
+          "a textured rectangle has an alpha test");
+    blend.targets[0].enable = 1;
+    state = StateOfDrawTexture(draw);
+    Check(std::memcmp(&state.blend, &blend.targets[0], sizeof(state.blend)) == 0 &&
+              state.blend_constants == blend.constants,
+          "a textured rectangle blends as the other draws");
+    targets.output_formats[0] = PixelFormat::A8B8G8R8_UINT;
+    Check(StateOfDrawTexture(draw).blend.enable == 0, "integer targets do not blend");
+    targets.output_formats[0] = PixelFormat::A8B8G8R8_UNORM;
+    blend.targets[0].src_alpha = BlendFactor::Src1Alpha;
+    Check(StateOfDrawTexture(draw).blend.enable == 0, "a copy has no second color output");
 }
 
 void TestComputeLaunch() {
@@ -687,8 +738,9 @@ void TestTransformFeedback() {
     buffer.address_low = 0x1000;
     buffer.size = -1;
     buffer.start_offset = -0x100;
-    regs->transform_feedback.controls[1].stream = 2;
-    regs->transform_feedback.controls[1].varying_count = 5;
+    // Only the low bits of these registers count
+    regs->transform_feedback.controls[1].raw_stream = 0xABCD'0002;
+    regs->transform_feedback.controls[1].raw_varying_count = 0xABCD'0005;
     regs->transform_feedback.controls[1].stride = 20;
     regs->stream_out_layout[1][0].attribute0.Assign(0x1C);
     regs->stream_out_layout[1][0].attribute3.Assign(0x1F);
@@ -713,6 +765,30 @@ void TestTransformFeedback() {
     Check(ChangesBetween(block, Lowered<TransformFeedbackBlock>(*regs)).groups ==
               GroupBit(StateGroup::CaptureBuffers),
           "a moved capture buffer");
+
+    regs->transform_feedback.controls[1].varying_count.Assign(200);
+    Check(Lowered<TransformFeedbackBlock>(*regs).buffers[1].output_count ==
+              TransformFeedbackBlock::MaxOutputs,
+          "a capture has at most the outputs its layout can name");
+}
+
+void TestTransformFeedbackVaryings() {
+    VideoCommon::TransformFeedbackState state{};
+    // The position, then its first two words again
+    state.layouts[0] = {.stream = 0, .varying_count = 6, .stride = 24};
+    state.varyings[0] = {28, 29, 30, 31, 28, 29};
+    // More outputs than a layout can name
+    state.layouts[1] = {.stream = 0, .varying_count = 255, .stride = 128 * 4};
+    for (std::size_t i = 0; i < state.varyings[1].size(); ++i) {
+        state.varyings[1][i] = static_cast<std::uint8_t>(32 + i);
+    }
+    const auto [varyings, count] = VideoCommon::MakeTransformFeedbackVaryings(state);
+    Check(std::ranges::all_of(varyings, [](const Shader::TransformFeedbackVarying& varying) {
+              return varying.components <= 4;
+          }), "a captured vector has at most four components");
+    Check(varyings[32].components == 4 && varyings[32].buffer == 1 && varyings[32].offset == 0 &&
+              varyings[156].offset == 124 * 4 && count == 157,
+          "a capture stops at the end of its layout");
 }
 
 /// Other values for a register. Formats and sample modes are ones that exist: converting others
@@ -1518,6 +1594,7 @@ int main() {
     TestWholeRenderArea();
     TestPhysicalDependencies();
     TestClearCommand();
+    TestDrawTextureState();
     TestComputeLaunch();
     TestTargets();
     TestVertexBuffers();
@@ -1530,6 +1607,7 @@ int main() {
     TestVertexInput();
     TestResourceTables();
     TestTransformFeedback();
+    TestTransformFeedbackVaryings();
     TestRegisterKinds();
     TestProgramTable();
     TestFrontendFuzz();

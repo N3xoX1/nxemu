@@ -202,6 +202,9 @@
     <CustomBuild Include="..\yuzu_video_core\host_shaders\vulkan_color_clear_sint.frag">
       <Filter>vulkan.frag</Filter>
     </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\vulkan_draw_texture_alpha.frag">
+      <Filter>vulkan.frag</Filter>
+    </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\vulkan_color_clear_uint.frag">
       <Filter>vulkan.frag</Filter>
     </CustomBuild>
