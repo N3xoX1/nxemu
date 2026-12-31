@@ -535,4 +535,11 @@ std::pair<uint32_t, uint32_t> GetASTCBlockSize(PixelFormat format);
 
 uint64_t TranscodedAstcSize(uint64_t base_size, PixelFormat format);
 
+/// Stores ASTC textures as BC3 where the setting asks for them decoded, for hosts whose device
+/// memory cannot hold them decoded.
+void SetAstcMemorySaving(bool enabled);
+
+/// How ASTC textures are stored on hosts that cannot sample them.
+AstcRecompression AstcRecompressionMode();
+
 } // namespace VideoCore::Surface

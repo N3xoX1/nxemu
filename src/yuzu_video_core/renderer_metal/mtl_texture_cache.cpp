@@ -2161,7 +2161,7 @@ struct StagingLayout {
                 DefaultBlockHeight(info.format)};
     }
 
-    const AstcRecompression recompression = videoSettings.astc_recompression;
+    const AstcRecompression recompression = VideoCore::Surface::AstcRecompressionMode();
     if (VideoCore::Surface::IsPixelFormatASTC(info.format) &&
         recompression != AstcRecompression::Uncompressed) {
         // Recompressed instead of decoded, so real BC blocks come out.

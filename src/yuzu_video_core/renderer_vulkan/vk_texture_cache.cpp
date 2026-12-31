@@ -14,12 +14,15 @@
 #include "common/alignment.h"
 #include "common/bit_cast.h"
 #include "common/bit_util.h"
+#include "common/literals.h"
+#include "common/virtual_buffer.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include "yuzu_common/assert_format.h"
 #include "video_settings.h"
 
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
+#include "yuzu_video_core/switch2.h"
 #include "yuzu_video_core/renderer_vulkan/null_image.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_trace.h"
 
@@ -50,6 +53,7 @@ using VideoCommon::ImageFlagBits;
 using VideoCommon::ImageInfo;
 using VideoCommon::ImageType;
 using VideoCommon::SubresourceRange;
+using VideoCore::Surface::AstcRecompressionMode;
 using VideoCore::Surface::BytesPerBlock;
 using VideoCore::Surface::IsPixelFormatASTC;
 using VideoCore::Surface::IsPixelFormatInteger;
@@ -210,7 +214,7 @@ constexpr VkBorderColor ConvertIntegerBorderColor(const std::array<uint32_t, 4>&
     };
     const bool needs_astc_views = IsPixelFormatASTC(info.format) &&
                                   !device.IsOptimalAstcSupported() &&
-                                  videoSettings.astc_recompression == AstcRecompression::Uncompressed;
+                                  AstcRecompressionMode() == AstcRecompression::Uncompressed;
     if (view_formats.size() > 1 || needs_astc_views) {
         image_ci.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
         if (device.IsKhrImageFormatListSupported() && !view_formats.empty()) {
@@ -1020,7 +1024,20 @@ TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& sched
                         exception.what());
         }
     }
-    if (videoSettings.accelerate_astc == AstcDecodeMode::Gpu && !device.IsOptimalAstcSupported()) {
+    // A Switch 2 game can keep gigabytes of ASTC textures, 4 to 16 times as large decoded to
+    // RGBA8. On a card with less memory than the console's 12 GiB they fill the device and the
+    // driver stalls the queue, so such cards keep them as BC3.
+    using namespace Common::Literals;
+    static constexpr uint64_t ASTC_DECODED_MEMORY = 12_GiB;
+    const bool astc_memory_saving = Tegra::IsSwitch2Gpu() && !device.IsOptimalAstcSupported() &&
+                                    device.GetDeviceLocalMemory() < ASTC_DECODED_MEMORY;
+    VideoCore::Surface::SetAstcMemorySaving(astc_memory_saving);
+    if (astc_memory_saving) {
+        LOG_INFO(Render_Vulkan, "ASTC textures are kept as BC3: {} MiB of device memory",
+                 device.GetDeviceLocalMemory() >> 20);
+    }
+    if (videoSettings.accelerate_astc == AstcDecodeMode::Gpu && !device.IsOptimalAstcSupported() &&
+        AstcRecompressionMode() == AstcRecompression::Uncompressed) {
         astc_decoder_pass.emplace(device, scheduler, descriptor_pool, staging_buffer_pool,
                                   compute_pass_descriptor_queue, memory_allocator);
     }
@@ -1038,7 +1055,7 @@ TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& sched
     for (size_t index_a = 0; index_a < VideoCore::Surface::MaxPixelFormat; index_a++) {
         const VideoCore::Surface::PixelFormat image_format = static_cast<PixelFormat>(index_a);
         if (IsPixelFormatASTC(image_format) && !device.IsOptimalAstcSupported() &&
-            videoSettings.astc_recompression == AstcRecompression::Uncompressed) {
+            AstcRecompressionMode() == AstcRecompression::Uncompressed) {
             view_formats[index_a].push_back(VK_FORMAT_R8G8B8A8_UNORM);
         }
         for (size_t index_b = 0; index_b < VideoCore::Surface::MaxPixelFormat; index_b++) {
@@ -2044,7 +2061,7 @@ Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu
     if (IsPixelFormatASTC(info.format) && !runtime->device.IsOptimalAstcSupported()) {
         switch (videoSettings.accelerate_astc) {
         case AstcDecodeMode::Gpu:
-            if (videoSettings.astc_recompression ==
+            if (AstcRecompressionMode() ==
                     AstcRecompression::Uncompressed &&
                 info.size.depth == 1) {
                 flags |= VideoCommon::ImageFlagBits::AcceleratedUpload;
@@ -2069,7 +2086,7 @@ Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu
     current_image = *original_image;
     storage_image_views.resize(info.resources.levels);
     if (IsPixelFormatASTC(info.format) && !runtime->device.IsOptimalAstcSupported() &&
-        videoSettings.astc_recompression == AstcRecompression::Uncompressed) {
+        AstcRecompressionMode() == AstcRecompression::Uncompressed) {
         const vk::Device& device = runtime->device.GetLogical();
         for (int32_t level = 0; level < info.resources.levels; ++level) {
             storage_image_views[level] =

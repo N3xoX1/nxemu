@@ -784,12 +784,10 @@ uint32_t CalculateConvertedSizeBytes(const ImageInfo & info) noexcept
         return info.size.width * BytesPerBlock(info.format);
     }
     static constexpr Extent2D TILE_SIZE{1, 1};
-    if (IsPixelFormatASTC(info.format) && videoSettings.astc_recompression !=
-                                              AstcRecompression::Uncompressed)
+    const AstcRecompression astc_recompression = VideoCore::Surface::AstcRecompressionMode();
+    if (IsPixelFormatASTC(info.format) && astc_recompression != AstcRecompression::Uncompressed)
     {
-        const uint32_t bpp_div =
-            videoSettings.astc_recompression == AstcRecompression::Bc1 ? 2
-                                                                       : 1;
+        const uint32_t bpp_div = astc_recompression == AstcRecompression::Bc1 ? 2 : 1;
         // NumBlocksPerLayer doesn't account for this correctly, so we have to do it manually.
         uint32_t output_size = 0;
         for (int32_t i = 0; i < info.resources.levels; i++)
@@ -1356,7 +1354,7 @@ void ConvertImage(std::span<const uint8_t> input, const ImageInfo & info, std::s
         const std::span<const uint8_t> input_offset = input.subspan(copy.buffer_offset);
         copy.buffer_offset = output_offset;
 
-        const AstcRecompression recompression_setting = videoSettings.astc_recompression;
+        const AstcRecompression recompression_setting = VideoCore::Surface::AstcRecompressionMode();
         const bool astc = IsPixelFormatASTC(info.format);
 
         if (astc && recompression_setting == AstcRecompression::Uncompressed)

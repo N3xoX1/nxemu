@@ -245,7 +245,7 @@ FormatInfo SurfaceFormat(const Device& device, FormatType format_type, bool with
     if (!device.IsOptimalAstcSupported() && VideoCore::Surface::IsPixelFormatASTC(pixel_format)) {
         const bool is_srgb = with_srgb && VideoCore::Surface::IsPixelFormatSRGB(pixel_format);
 
-        switch (videoSettings.astc_recompression) {
+        switch (VideoCore::Surface::AstcRecompressionMode()) {
         case AstcRecompression::Uncompressed:
             if (is_srgb) {
                 tuple.format = VK_FORMAT_R8G8B8A8_SRGB;
