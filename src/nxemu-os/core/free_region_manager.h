@@ -52,10 +52,10 @@ public:
     void ForEachAllocated(void* block_ptr, size_t size, Func&& func) {
         std::scoped_lock lk(m_mutex);
 
-        const auto end = reinterpret_cast<uintptr_t>(block_ptr) + size;
-        auto address = reinterpret_cast<uintptr_t>(block_ptr);
+        const uintptr_t end = reinterpret_cast<uintptr_t>(block_ptr) + size;
+        uintptr_t address = reinterpret_cast<uintptr_t>(block_ptr);
         const auto [first, last] = m_free_regions.equal_range({address, end});
-        for (auto it = first; it != last && address < end; ++it) {
+        for (boost::icl::interval_set<uintptr_t>::const_iterator it = first; it != last && address < end; ++it) {
             if (it->lower() > address) {
                 func(reinterpret_cast<void*>(address), it->lower() - address);
             }

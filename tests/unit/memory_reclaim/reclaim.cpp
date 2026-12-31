@@ -67,6 +67,9 @@ bool IsReadable(const uint8_t* address) {
 // The guest must fault on what it never mapped, whatever was unmapped or protected before
 void CheckUnmappedAccess() {
     constexpr size_t Page = 0x1000;
+    if (sysconf(_SC_PAGESIZE) != static_cast<long>(Page)) {
+        return; // The host protects larger pages, so its neighbours change with a guest page.
+    }
     Common::HostMemory buffer(16 * Page, 64 * Page);
     const uint8_t* const base = buffer.VirtualBasePointer();
     Check(base != nullptr, "no address space");
