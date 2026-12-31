@@ -56,6 +56,7 @@ def integer():
             op(f'szext_{mode}_{s}32', 'us', 'u', f'szext.{mode}.{s}32 %o0,%i0,%i1;', g)
     op('mad.lo_s32', 'uuu', 'u', 'mad.lo.s32 %o0,%i0,%i1,%i2;', g)
     op('mad.lo_const', 'uu', 'u', 'mad.lo.s32 %o0,%i0,%k1,%i1;', g)
+    op('mad.lo_uniform_imm', 'u', 'u', 'mad.lo.s32 %t0,%k0,%k1,15360; add.s32 %o0,%i0,%t0;', g)
     op('abs_s32', 'u', 'u', 'abs.s32 %o0,%i0;', g)
     op('neg_s32', 'u', 'u', 'neg.s32 %o0,%i0;', g)
     op('carry_add', 'uuuu', 'uuu',
@@ -254,6 +255,8 @@ def float16():
     op('fma_f16', 'hhh', 'u', halves(3) + 'fma.rn.f16 %h9,%h1,%h2,%h4;' + out, g, half=True)
     op('fma_f16x2', 'hhh', 'h', 'fma.rn.f16x2 %o0,%i0,%i1,%i2;', g)
     op('fma_sat_f16x2', 'hhh', 'h', 'fma.rn.sat.f16x2 %o0,%i0,%i1,%i2;', g)
+    op('fma_relu_f16x2', 'hhh', 'h', 'fma.rn.relu.f16x2 %o0,%i0,%i1,%i2;', g)
+    op('fma_relu_one_f16x2', 'hh', 'h', 'mov.b32 %t0,0x3c003c00; fma.rn.relu.f16x2 %o0,%i0,%t0,%i1;', g)
     op('fma_f16x2_swap', 'hhh', 'h',
        halves(1) + 'mov.b32 %t0,{%h1,%h0}; fma.rn.f16x2 %o0,%t0,%i1,%i2;', g)
     for kind in ('min', 'max'):

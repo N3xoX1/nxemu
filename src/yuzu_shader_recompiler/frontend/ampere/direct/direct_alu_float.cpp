@@ -433,8 +433,11 @@ void Visitor::HFMA2() {
     // and C the register at 64, or the other way around in forms 2 and 3. Bits: 76 .FMZ, 77 .SAT,
     // 78 a float result, 79 .RELU, 80 .FTZ, 86 the B swizzle H0_NH1. The product of two halves is
     // exact in float; the sum is rounded to odd (an inexact float sum gets an odd last bit), which
-    // then rounds to half as the exact sum would, since float has 24 >= 11 + 2 bits.
-    Require((insn.words[2] & 0x0fe0d000u) == 0, "HFMA2 mode"); // 76, 78-79, 85-91
+    // then rounds to half as the exact sum would, since float has 24 >= 11 + 2 bits. .RELU has
+    // its own form (nvdisasm opclass hfma2_relu) with a predicate at 87-90 that ptxas sets to PT.
+    const bool relu = Bit(79);
+    Require((insn.words[2] & (relu ? 0x08605000u : 0x0fe05000u)) == 0, "HFMA2 mode"); // 76, 78, 85-91
+    Require(!relu || (Bits(87, 4) == 7 && !Bit(77)), "HFMA2.RELU predicate");
     const bool ftz = Bit(80);
     const bool b_at_32 = SecondInB(Form());
     const HalfPair a = HalfA();
@@ -466,6 +469,10 @@ void Visitor::HFMA2() {
         IR::F32 value = RoundResultToHalf(ir, odd_sum, ftz);
         if (Bit(77)) {
             value = ir.FPSaturate(value);
+        }
+        if (relu) {
+            // A negative result or -0 becomes +0; NaN is kept (ordered compare; RTX bench)
+            value = IR::F32{ir.Select(ir.FPLessThanEqual(value, ir.Imm32(0.0f), {}, true), ir.Imm32(0.0f), value)};
         }
         result[lane] = value;
     }

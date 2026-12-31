@@ -312,7 +312,7 @@ void Visitor::Translate() {
     case 0x290: case 0x890:                                                             // UIADD3
         return IADD3();
     case 0x224: case 0x424: case 0x624: case 0x824: case 0xa24: case 0xc24: case 0xe24: // IMAD
-    case 0x2a4: case 0x8a4:                                                             // UIMAD
+    case 0x2a4: case 0x4a4: case 0x8a4:                                                 // UIMAD
         return IMAD();
     case 0x225: case 0x425: case 0x625: case 0x825: case 0xa25: case 0xc25: case 0xe25: // IMAD.WIDE
     case 0x2a5: case 0x8a5:                                                             // UIMAD.WIDE

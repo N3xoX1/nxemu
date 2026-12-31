@@ -24,7 +24,8 @@ class RasterizerInterface;
 namespace Vulkan {
 
 /// The Legend of Zelda: Ocarina of Time (Switch 2) sends its movies and its tonemapped scene through tensor
-/// networks whose instructions have no host equivalent. Their output passes are replaced by scaled copies.
+/// networks. The direct Ampere translation (NXEMU_AMPERE_DIRECT) runs them as the game does; replacing
+/// their output passes with scaled copies skips that work.
 class OotNetwork {
 public:
     using RenderTarget = VideoCommon::IR::TargetsBlock::Surface;

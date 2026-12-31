@@ -17,7 +17,7 @@
 //   (the third and fourth), 72-75 component mask, 24-31 Ra and 32-39 Rb (the values)
 //   59 .B, 60 packed values, 61-63 dimension (0 1D, 1 2D, 2 3D, 3 CUBE, 4 ARRAY_1D, 5 ARRAY_2D,
 //   7 ARRAY_CUBE), 76 offsets, 77 .NDV, 78 depth compare (TEX, TLD4) or multisample (TLD),
-//   79 half float results, 81-83 a fault predicate, 87-89 level mode (0 implicit, 1 zero,
+//   79-80 results (0 float, 1 half rounded to nearest, 2 half rounded toward zero), 81-83 a fault predicate, 87-89 level mode (0 implicit, 1 zero,
 //   2 bias, 3 level), 90 .NODEP
 //
 // The values form one list: [array index] coordinates [handle] [level or bias] [offsets]
@@ -137,28 +137,37 @@ static std::optional<IR::Value> FixedHandle(Visitor& v) {
 }
 
 /// Writes the returned components: the first two enabled ones to the first destination and the
-/// one after it, the others to the second destination
+/// one after it, the others to the second destination. With half results (bits 79-80 = 1, .F16.RN)
+/// each pair goes into one register instead, the first of the pair in the low half and +0 in the
+/// high half when the pair is incomplete, as Maxwell's TEXS.F16 packs them.
 static void WriteResults(Visitor& v, const IR::Value& sample, uint32_t mask, bool scalar_result) {
     const IR::Reg dst = v.Dst();
     const IR::Reg dst2 = v.VReg(64);
-    uint32_t written = 0;
+    std::vector<IR::F32> values;
     for (uint32_t element = 0; element < 4; ++element) {
-        if (((mask >> element) & 1) == 0) {
-            continue;
+        if (((mask >> element) & 1) != 0) {
+            values.push_back(scalar_result ? IR::F32{sample} : IR::F32{v.ir.CompositeExtract(sample, element)});
         }
-        const IR::F32 value = scalar_result ? IR::F32{sample}
-                                            : IR::F32{v.ir.CompositeExtract(sample, element)};
+    }
+    if (v.Bits(79, 2) == 1) {
+        for (size_t pair = 0; pair * 2 < values.size(); ++pair) {
+            const IR::F32 high = pair * 2 + 1 < values.size() ? values[pair * 2 + 1] : v.ir.Imm32(0.0f);
+            v.X(pair == 0 ? dst : dst2, v.ir.PackHalf2x16(v.ir.CompositeConstruct(values[pair * 2], high)));
+        }
+        return;
+    }
+    for (size_t written = 0; written < values.size(); ++written) {
         const IR::Reg target = written < 2 ? Visitor::Next(dst, static_cast<int>(written))
                                            : Visitor::Next(dst2, static_cast<int>(written - 2));
-        v.F(target, value);
-        ++written;
+        v.F(target, values[written]);
     }
 }
 
 static void CheckCommon(Visitor& v, bool has_fault = true) {
     // TMML has no fault predicate field
     v.Require(!has_fault || v.Bits(81, 3) == 7, "texture fault predicate");
-    v.Require(!v.Bit(79), "texture half float results");
+    // Half results rounded toward zero (2) are not done; TMML has no half form
+    v.Require(v.Bits(79, 2) == 0 || (v.Bits(79, 2) == 1 && has_fault), "texture half float results");
     const uint32_t mask = v.Bits(72, 4);
     v.Require(mask != 0, "texture empty mask");
     // With no second destination, a third component's register is unclear: leave it to the
@@ -214,6 +223,7 @@ void Visitor::TEX() {
     }
     const uint32_t mask = Bits(72, 4);
     if (depth) {
+        Require(Bits(79, 2) == 0, "TEX depth compare half results");
         // One result, then 1.0 for the other components
         uint32_t written = 0;
         for (uint32_t element = 0; element < 4; ++element) {
@@ -268,12 +278,18 @@ void Visitor::TLD() {
 }
 
 void Visitor::TLD4() {
-    // The gathered component at 87-88; offsets at 76-77 (1: one packed word, 8 bits each)
+    // The gathered component at 87-88; offsets at 76-77: 1 one packed word, 8 bits each (.AOFFI);
+    // 2 an offset per gathered texel (.PTP), two words of four bytes x0 y0 x1 y1 and x2 y2 x3 y3,
+    // each a signed 6-bit value in its byte as Maxwell's TLD4.PTP takes them. The result's
+    // component i is the texel at offset i.
     CheckCommon(*this);
     const auto dim = DimensionOf(Bits(61, 3));
     Require(dim.has_value(), "TLD4 dimension");
     const uint32_t offset_mode = Bits(76, 2);
-    Require(offset_mode <= 1, "TLD4 per pixel offsets");
+    Require(offset_mode <= 2, "TLD4 offset mode");
+    Require(offset_mode != 2 || dim->type == Shader::TextureType::Color2D ||
+                dim->type == Shader::TextureType::ColorArray2D,
+            "TLD4 per pixel offsets dimension");
     const bool depth = Bit(78);
     std::optional<IR::Value> handle = FixedHandle(*this);
     const uint32_t first_part = dim->coordinates + (dim->array ? 1 : 0);
@@ -288,6 +304,15 @@ void Visitor::TLD4() {
     IR::Value offset2;
     if (offset_mode == 1) {
         offset = Offsets(*this, values.U32(next++), dim->coordinates, 8);
+    } else if (offset_mode == 2) {
+        const auto taps = [&](const IR::U32& word) {
+            const auto part = [&](uint32_t i) {
+                return ir.BitFieldExtract(word, ir.Imm32(i * 8), ir.Imm32(6), true);
+            };
+            return ir.CompositeConstruct(part(0), part(1), part(2), part(3));
+        };
+        offset = taps(values.U32(next++));
+        offset2 = taps(values.U32(next++));
     }
     IR::F32 dref;
     if (depth) {
