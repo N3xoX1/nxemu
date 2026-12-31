@@ -4312,8 +4312,9 @@ ImageViewId TextureCache<P>::FindImageView(const TICEntry & config)
 }
 
 template <class P>
-ImageViewId TextureCache<P>::CreateImageView(const TICEntry & config)
+ImageViewId TextureCache<P>::CreateImageView(const TICEntry & raw_config)
 {
+    const TICEntry config = TextureViewHeader(raw_config);
     const ImageInfo info(config);
     if (info.type == ImageType::Buffer)
     {

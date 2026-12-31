@@ -6,6 +6,7 @@
 #include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/surface.h"
+#include "yuzu_video_core/switch2.h"
 #include "yuzu_video_core/texture_cache/types.h"
 #include "yuzu_video_core/ir/ir_types.h"
 
@@ -13,6 +14,16 @@ namespace VideoCommon {
 
 using Tegra::Texture::TICEntry;
 using VideoCore::Surface::PixelFormat;
+
+/// Switch 2 descriptors address the layer they view: their layer base is not a layer to skip.
+inline TICEntry TextureViewHeader(TICEntry entry) {
+    if (Tegra::IsSwitch2Gpu()) {
+        entry.layer_base_0_2.Assign(0);
+        entry.layer_base_3_7.Assign(0);
+        entry.layer_base_8_10.Assign(0);
+    }
+    return entry;
+}
 
 struct ImageInfo {
     ImageInfo() = default;
