@@ -1276,9 +1276,6 @@ private:
     std::deque<boost::container::small_vector<BufferCopy, 4>> pending_downloads;
     /// Separate flags keep data staging allocations at their original sizes.
     std::deque<std::optional<Async_Buffer>> pending_readback_flags;
-    /// Harvested CPU stores on pages that awaited a readback, uploaded once it publishes the
-    /// pages the GPU left unwritten
-    Common::RangeSet<DAddr> deferred_coarse_writes;
     std::deque<std::vector<uint64_t>> pending_readback_flag_offsets;
     /// First page flag of each pending copy limited to the pages compute shaders marked
     std::deque<std::vector<uint64_t>> pending_tracked_flag_offsets;
