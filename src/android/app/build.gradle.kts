@@ -168,6 +168,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            applicationIdSuffix = ".oot" // OoT test build, installed beside org.nxemu
+            isDebuggable = true // run-as for logs and driver files
             signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }

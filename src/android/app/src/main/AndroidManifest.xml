@@ -42,7 +42,7 @@
         <activity
             android:name="org.nxemu.ui.emulation.EmulationActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|density|touchscreen|colorMode|keyboard|navigation|uiMode"
-            android:exported="false"
+            android:exported="true"
             android:launchMode="singleTop"
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.NxEmu" />
