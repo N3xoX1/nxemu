@@ -27,6 +27,12 @@ constexpr std::size_t GetMaximumOverheadSize(std::size_t size) {
 
 constexpr std::size_t MainMemorySize = 4_GiB;
 constexpr std::size_t MainMemorySizeMax = 8_GiB;
+// The Switch 2 has 12 GB of DRAM, so its heap can pass 8 GiB (Donkey Kong Bananza asks for
+// 0x261c00000). The application pool limit decides how much a process gets; this only rejects
+// sizes no board could hold. The value is assumed (the largest Switch 2 board memory), not
+// read from the Switch 2 kernel: SetHeapSize of 12 GiB would answer InvalidSize below it and
+// OutOfMemory (from the pool) above it.
+constexpr std::size_t Switch2MainMemorySizeMax = 16_GiB;
 
 constexpr std::size_t ReservedEarlyDramSize = 384_KiB;
 constexpr std::size_t DramPhysicalAddress = 0x80000000;

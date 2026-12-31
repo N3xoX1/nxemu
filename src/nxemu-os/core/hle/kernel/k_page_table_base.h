@@ -260,7 +260,7 @@ public:
                                 KMemoryManager::Pool pool, KProcessAddress code_address,
                                 size_t code_size, KSystemResource* system_resource,
                                 KResourceLimit* resource_limit, Core::Memory::Memory& memory,
-                                KProcessAddress aslr_space_start);
+                                KProcessAddress aslr_space_start, bool switch2);
 
     Result FinalizeProcess();
     void Finalize();

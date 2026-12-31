@@ -14,13 +14,12 @@ Result SetHeapSize(Core::System& system, uint64_t* out_address, uint64_t size) {
 
     // Validate size.
     R_UNLESS(Common::IsAligned(size, HeapSizeAlignment), ResultInvalidSize);
-    R_UNLESS(size < MainMemorySizeMax, ResultInvalidSize);
+    KProcess& process = GetCurrentProcess(system.Kernel());
+    R_UNLESS(size < (process.IsSwitch2() ? Switch2MainMemorySizeMax : MainMemorySizeMax), ResultInvalidSize);
 
     // Set the heap size.
     KProcessAddress address{};
-    R_TRY(GetCurrentProcess(system.Kernel())
-              .GetKPageTable()
-              .SetHeapSize(std::addressof(address), size));
+    R_TRY(process.GetKPageTable().SetHeapSize(std::addressof(address), size));
 
     // We succeeded.
     *out_address = address.GetValue();
