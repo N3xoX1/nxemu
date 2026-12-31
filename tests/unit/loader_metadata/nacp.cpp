@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "core/file_sys/control_metadata.h"
 #include "core/file_sys/vfs/vfs_vector.h"
-#include "yuzu_common/string_util.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -22,11 +21,6 @@ bool Valid(std::vector<uint8_t> bytes) {
     return nacp.IsValid();
 }
 int main(int argc, char** argv) {
-    for (const auto* text : {"", "ASCII", "Édition française", "ゼルダの伝説", "🌍"})
-        Check(Common::IsValidUTF8(text), "valid UTF-8");
-    for (const auto* text : {"\x80", "\xc0\xaf", "\xe0\x80\x80", "\xed\xa0\x80",
-                            "\xf4\x90\x80\x80", "\xf5\x80\x80\x80", "\xe2\x82"})
-        Check(!Common::IsValidUTF8(text), "malformed UTF-8 rejected");
     std::vector<uint8_t> bytes(sizeof(FileSys::RawNACP));
     std::memcpy(bytes.data(), "Édition française", sizeof("Édition française"));
     Check(Valid(bytes), "localized NACP accepted");

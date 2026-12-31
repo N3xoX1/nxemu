@@ -48,7 +48,6 @@
     <ClInclude Include="page_table.h" />
     <ClInclude Include="param_package.h" />
     <ClInclude Include="socket_types.h" />
-    <ClInclude Include="string_util.h" />
     <ClInclude Include="typed_address.h" />
   </ItemGroup>
   <ItemGroup>
@@ -61,7 +60,6 @@
     <ClCompile Include="fs\path_util.cpp" />
     <ClCompile Include="page_table.cpp" />
     <ClCompile Include="param_package.cpp" />
-    <ClCompile Include="string_util.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

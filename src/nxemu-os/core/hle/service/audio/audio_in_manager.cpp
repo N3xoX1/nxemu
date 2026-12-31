@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "common/std_string.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include "core/hle/service/audio/audio_in.h"
 #include "core/hle/service/audio/audio_in_manager.h"
 #include "core/hle/service/cmif_serialization.h"
@@ -97,7 +97,7 @@ Result IAudioInManager::OpenAudioInProtocolSpecified(
     LOG_DEBUG(Service_Audio, "Opening new AudioIn, session_id={}, free sessions={}", new_session_id,
               impl->num_free_sessions);
 
-    const auto device_name = Common::StringFromBuffer(name[0].name);
+    const std::string device_name = stdstr().FromNulTerminated(name[0].name);
     *out_audio_in = std::make_shared<IAudioIn>(system, impl, new_session_id, device_name,
                                                parameter, process_handle.Get(), aruid.pid);
     impl->sessions[new_session_id] = (*out_audio_in)->GetImpl();

@@ -30,9 +30,6 @@
     <ClInclude Include="simd_x64.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="string_util.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="fs\file.h">
       <Filter>Header Files\fs</Filter>
     </ClInclude>
@@ -83,9 +80,6 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="string_util.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="address_space.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
