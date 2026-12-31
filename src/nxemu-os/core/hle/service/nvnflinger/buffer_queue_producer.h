@@ -10,8 +10,8 @@
 #include <memory>
 #include <mutex>
 
+#include "core/hle/service/nvdrv/nvdata.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/nvdata.h"
 #include "core/hle/service/nvnflinger/binder.h"
 #include "core/hle/service/nvnflinger/buffer_queue_defs.h"
 #include "core/hle/service/nvnflinger/buffer_slot.h"

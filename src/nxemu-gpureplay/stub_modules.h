@@ -94,6 +94,9 @@ struct StubSystemLoader : public ISystemloader
     bool GetActiveProgramContent(uint64_t program_id, ActiveProgramContent & out) override { return {}; }
     bool ReloadCheats() override { return {}; }
     bool SetCheatEnabled(uint32_t id, bool enabled) override { return {}; }
+    uint32_t GetSaveBackups(uint64_t programId, const uint8_t * userId, SaveBackupInfo * backups, uint32_t maxCount) override { return {}; }
+    bool RestoreSaveBackup(const SaveBackupInfo & backup) override { return {}; }
+    bool ExportSaveData(const char * saveDirectory, const char * zipPath) override { return {}; }
     void OnHookedCall(uint32_t index, uint64_t * arguments) override {}
 };
 

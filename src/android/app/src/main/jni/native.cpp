@@ -318,6 +318,12 @@ Java_org_nxemu_NativeLibrary_installFirmware(JNIEnv * env, jclass /*clazz*/, jst
     return static_cast<jint>(EmulationSession::GetInstance().InstallFirmware(path, listener));
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_org_nxemu_NativeLibrary_exportSaveData(JNIEnv * env, jclass /*clazz*/, jstring j_directory, jstring j_zip)
+{
+    return EmulationSession::GetInstance().ExportSaveData(JStringToUtf8(env, j_directory), JStringToUtf8(env, j_zip)) ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_org_nxemu_NativeLibrary_getAppVersion(JNIEnv * env, jclass /*clazz*/)
 {

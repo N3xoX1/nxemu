@@ -8,9 +8,9 @@
 
 #include <memory>
 
+#include "core/hle/service/nvdrv/nvdata.h"
 #include "yuzu_common/common_funcs.h"
 #include <cstdint>
-#include "yuzu_common/nvdata.h"
 
 namespace Service::Nvidia::NvCore {
 class NvMap;

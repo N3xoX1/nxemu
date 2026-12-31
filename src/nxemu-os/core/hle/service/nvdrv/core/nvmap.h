@@ -14,8 +14,8 @@
 
 #include "common/bit_field.h"
 #include <cstdint>
-#include "yuzu_common/nvdata.h"
 #include "core/hle/service/nvdrv/core/container.h"
+#include "core/hle/service/nvdrv/nvdata.h"
 
 namespace SaveState {
 class Archive;

@@ -4977,6 +4977,21 @@ msgstr "Carregar estado"
 msgid "Loading the state..."
 msgstr "Carregando o estado..."
 
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr "Restaurar uma cópia"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
+msgstr "Substituir os dados guardados de %1 pela cópia de %2?\n\nOs dados atuais são copiados primeiro, para poder voltar atrás."
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
+msgstr "Não foi possível restaurar a cópia. Os dados guardados não foram alterados."
+
 msgid "Ctrl + Shift + G · GPU capture"
 msgstr "Ctrl + Shift + G · Captura da GPU"
 

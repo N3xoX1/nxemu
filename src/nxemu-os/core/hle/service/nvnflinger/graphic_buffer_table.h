@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "common/state_archive.h"
-#include "yuzu_common/fence.h"
+#include "core/hle/service/nvnflinger/ui/fence.h"
 
 template <>
 inline constexpr bool Common::IsStatePlain<Service::android::Fence> = true;

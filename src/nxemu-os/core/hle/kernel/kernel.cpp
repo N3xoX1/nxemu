@@ -14,10 +14,10 @@
 #include "common/scope_exit.h"
 #include "common/state_archive.h"
 #include <cstdint>
+#include "common/thread_worker.h"
 #include "module_common/log.h"
 #include "yuzu_common/common_funcs.h"
 #include "common/thread.h"
-#include "yuzu_common/thread_worker.h"
 #include "yuzu_common/hardware_properties.h"
 #include "core/core.h"
 #include "core/core_timing.h"

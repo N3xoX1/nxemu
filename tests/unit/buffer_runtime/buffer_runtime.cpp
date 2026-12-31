@@ -126,14 +126,16 @@ void TestMoveAhead() {
 }
 
 /// The conversion as the shaders of both backends write it, one output index at a time.
-uint32_t Reference(IndexExpansion expansion, uint32_t at, uint32_t count) {
+uint32_t Reference(IndexExpansion expansion, uint32_t at, uint32_t count, bool last) {
     static constexpr uint32_t quads[]{0, 1, 2, 0, 2, 3};
     static constexpr uint32_t strips[]{0, 1, 3, 0, 3, 2};
+    static constexpr uint32_t last_quads[]{0, 1, 3, 1, 2, 3};
+    static constexpr uint32_t last_strips[]{0, 1, 3, 2, 0, 3};
     switch (expansion) {
     case IndexExpansion::Quads:
-        return at / 6 * 4 + quads[at % 6];
+        return at / 6 * 4 + (last ? last_quads : quads)[at % 6];
     case IndexExpansion::QuadStrip:
-        return at / 6 * 2 + strips[at % 6];
+        return at / 6 * 2 + (last ? last_strips : strips)[at % 6];
     case IndexExpansion::TriangleFan:
         return at % 3 == 0 ? 0 : at / 3 + at % 3;
     case IndexExpansion::LineLoop:
@@ -153,13 +155,15 @@ void TestExpansion(IndexExpansion expansion, uint32_t count) {
     }
     std::memcpy(bytes.data() + 1, indices.data(), count * sizeof(T)); // Unaligned on purpose
     const uint32_t total = static_cast<uint32_t>(ExpandedIndexCount(expansion, count));
-    std::vector<uint32_t> out(total + 1, 0xDEADBEEF);
-    ExpandGuestIndices(expansion, false, bytes.data() + 1, sizeof(T), count, 5, out.data());
-    for (uint32_t i = 0; i < total; ++i) {
-        const uint32_t from = Reference(expansion, i, count);
-        CHECK(from < count && out[i] == indices[from] + 5u);
+    for (bool last : {false, true}) {
+        std::vector<uint32_t> out(total + 1, 0xDEADBEEF);
+        ExpandGuestIndices(expansion, last, bytes.data() + 1, sizeof(T), count, 5, out.data());
+        for (uint32_t i = 0; i < total; ++i) {
+            const uint32_t from = Reference(expansion, i, count, last);
+            CHECK(from < count && out[i] == indices[from] + 5u);
+        }
+        CHECK(out[total] == 0xDEADBEEF);
     }
-    CHECK(out[total] == 0xDEADBEEF);
 }
 
 void TestIndices() {

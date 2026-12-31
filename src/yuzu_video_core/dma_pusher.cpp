@@ -512,13 +512,10 @@ void DmaPusher::ProcessCommands(std::span<const CommandHeader> commands)
                     const uint32_t first_method = dma_state.method;
                     const size_t available = dma_increment_once ? 1 :
                         std::min<size_t>(dma_state.method_count, commands.size() - index);
-                    do
-                    {
-                        ++dma_state.method;
-                        ++index;
-                    } while (index - begin < available &&
-                             !subchannel->execution_mask[dma_state.method]);
-                    const uint32_t count = static_cast<uint32_t>(index - begin);
+                    const uint32_t count = available == 1 ? 1 : static_cast<uint32_t>(
+                        subchannel->execution_mask.PlainCount(first_method, available));
+                    dma_state.method += count;
+                    index += count;
                     subchannel->PushMethodRun(first_method, commands.subspan(begin, count));
                     dma_state.is_last_call = dma_state.method_count <= count;
                     dma_state.method_count -= count;

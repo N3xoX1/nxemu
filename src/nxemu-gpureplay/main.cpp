@@ -36,7 +36,6 @@
 #include <nxemu-video/gpu_sync_level.h>
 #include <nxemu-video/video_settings_identifiers.h>
 #include <yuzu_common/fs/path_util.h>
-#include <yuzu_common/nvdata.h>
 #include <zstd.h>
 #include <yuzu_video_core/capture/gpu_capture_format.h>
 
@@ -1170,7 +1169,7 @@ int main(int argc, char** argv) {
             if (in.Failed()) {
                 return fail("truncated record");
             }
-            if (id >= Service::Nvidia::MaxSyncPoints) {
+            if (id >= VIDEO_MAX_SYNC_POINTS) {
                 return fail("invalid syncpoint id");
             }
             video->HostSyncpointIncrement(id);

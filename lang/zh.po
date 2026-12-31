@@ -4960,6 +4960,21 @@ msgstr "读取状态"
 msgid "Loading the state..."
 msgstr "正在读取状态..."
 
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr "恢复副本"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
+msgstr "将 %1 的存档替换为 %2 的副本吗？\n\n当前存档会先被复制，以便您可以恢复。"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
+msgstr "无法恢复副本。存档未更改。"
+
 msgid "Ctrl + Shift + G · GPU capture"
 msgstr "Ctrl + Shift + G · GPU 捕获"
 

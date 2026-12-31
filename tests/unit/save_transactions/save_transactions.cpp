@@ -33,6 +33,8 @@
 #endif
 
 #include "common/state_archive.h"
+#include "core/file_sys/save_backup.h"
+#include "core/file_sys/save_file.h"
 #include "core/file_sys/save_journal.h"
 #include "core/file_sys/save_transaction.h"
 #include "core/file_sys/vfs/vfs_real.h"
@@ -92,6 +94,38 @@ void StopByExit()
 const std::string SaveA = "user/save/A";
 const std::string SaveB = "user/save/B";
 
+// What the guest wrote to a host file.
+Bytes Decoded(const fs::path & path)
+{
+    FileSys::SaveFileReader reader(path, true);
+    Bytes bytes(reader.Size());
+    Check(reader.Read(bytes, 0), "read " + path.string());
+    return bytes;
+}
+
+Bytes Raw(const fs::path & path)
+{
+    std::ifstream file(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+
+void WriteRaw(const fs::path & path, const Bytes & bytes)
+{
+    fs::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+Bytes Noise(size_t size, uint32_t seed)
+{
+    std::mt19937 random(seed);
+    Bytes bytes(size);
+    for (uint8_t & byte : bytes)
+    {
+        byte = static_cast<uint8_t>(random());
+    }
+    return bytes;
+}
+
 class Nand
 {
 public:
@@ -128,12 +162,16 @@ public:
         Contents contents;
         for (const fs::directory_entry & entry : fs::recursive_directory_iterator(root / save))
         {
+            // Left by a stop, and never shown to the guest.
+            if (entry.path().filename() == FileSys::SaveStagingName)
+            {
+                continue;
+            }
             Entry & out = contents[entry.path().lexically_relative(root / save).generic_string()];
             out.is_directory = entry.is_directory();
             if (!out.is_directory)
             {
-                std::ifstream file(entry.path(), std::ios::binary);
-                out.bytes.assign(std::istreambuf_iterator<char>(file), {});
+                out.bytes = Decoded(entry.path());
             }
         }
         return contents;
@@ -876,6 +914,427 @@ void DamagedJournals(const fs::path & path)
     Check(nand.OnDisk(SaveA) == old_a && nand.OnDisk(SaveB) == old_b && !fs::exists(nand.root / "user/save/BB"), "nothing outside of the save");
 }
 
+// The compressed form of a file against its bytes.
+void CompressedFiles(const fs::path & path)
+{
+    g_context = "compressed files";
+    fs::create_directories(path);
+    const fs::path file = path / "file";
+    std::mt19937 random(9);
+    const uint64_t sizes[]{0, 1, 100, 0xFFFF, 0x10000, 0x10001, 0x30000, 300000};
+    Bytes now;
+    for (int round = 0; round < 400; ++round)
+    {
+        const uint64_t size = random() % 3 == 0 ? sizes[random() % std::size(sizes)] : random() % 300000;
+        const uint64_t keep = std::min<uint64_t>({size, now.size(), random() % 2 == 0 ? UINT64_MAX : random() % 300000});
+        Bytes next(now.begin(), now.begin() + static_cast<std::ptrdiff_t>(keep));
+        next.resize(size);
+        FileSys::SaveFileWriter writer(file, keep, size);
+        for (uint64_t offset = random() % 100000; offset < size && random() % 4 != 0; offset += random() % 100000)
+        {
+            const Bytes part = random() % 2 == 0 ? Pattern(1 + random() % 90000, static_cast<uint8_t>(random())) : Noise(1 + random() % 5000, random());
+            const size_t count = std::min<size_t>(part.size(), size - offset);
+            writer.Write(offset, std::span{part}.first(count));
+            std::copy_n(part.begin(), count, next.begin() + static_cast<std::ptrdiff_t>(offset));
+            offset += count;
+        }
+        fs::rename(writer.Finish(), file);
+        now = std::move(next);
+        Check(Decoded(file) == now, "contents in round " + std::to_string(round));
+        FileSys::SaveFileReader reader(file, true);
+        Check(reader.IsCompressed() == !now.empty() && reader.Size() == now.size(), "size");
+        for (int read = 0; read < 5 && !now.empty(); ++read)
+        {
+            const uint64_t offset = random() % now.size();
+            Bytes part(random() % (now.size() - offset) + 1);
+            Check(reader.Read(part, offset) && std::equal(part.begin(), part.end(), now.begin() + static_cast<std::ptrdiff_t>(offset)), "a part");
+        }
+        Bytes beyond(2);
+        Check(!reader.Read(beyond, now.size() - (now.empty() ? 0 : 1)), "past the end");
+    }
+
+    // A changed byte or a missing end is never taken for what was saved.
+    FileSys::SaveFileWriter writer(file, 0, 150000);
+    writer.Write(0, Noise(150000, 1));
+    fs::rename(writer.Finish(), file);
+    const Bytes contents = Noise(150000, 1);
+    const Bytes good = Raw(file);
+    int unnoticed = 0;
+    for (int i = 0; i < 400; ++i)
+    {
+        Bytes bad = good;
+        if (i % 4 == 0)
+        {
+            // Below the size of an index it is a small file of another emulator.
+            bad.resize(40 + random() % (bad.size() - 40));
+        }
+        else
+        {
+            // Past the first 16 bytes, which tell that it is one of ours.
+            const size_t end = i % 4 == 1 ? 60 : bad.size();
+            bad[16 + random() % (end - 16)] ^= static_cast<uint8_t>(1 + random() % 255);
+        }
+        WriteRaw(file, bad);
+        try
+        {
+            FileSys::SaveFileReader reader(file, true);
+            Bytes bytes(reader.Size());
+            unnoticed += reader.Read(bytes, 0) && bytes != contents;
+        }
+        catch (const FileSys::DamagedSaveFile &)
+        {
+        }
+    }
+    Check(unnoticed == 0, std::to_string(unnoticed) + " damaged files were not noticed");
+}
+
+// Saves of an older version or another emulator.
+void Existing(const fs::path & path)
+{
+    g_context = "existing save";
+    Nand nand(path);
+    Contents old;
+    old["slot.sav"].bytes = Pattern(200000, 1);
+    old["dir"].is_directory = true;
+    old["dir/noise"].bytes = Noise(70000, 2);
+    old["dir/empty"] = {};
+    old["empty_dir"].is_directory = true;
+    old["\xe3\x82\xbb.sav"].bytes = Pattern(10, 3);
+    const fs::path save = nand.root / SaveA;
+    for (const auto & [name, entry] : old)
+    {
+        const fs::path host = save / fs::path{std::u8string(name.begin(), name.end())};
+        entry.is_directory ? static_cast<void>(fs::create_directories(host)) : WriteRaw(host, entry.bytes);
+    }
+    WriteRaw(save / ".nxemu_save_size", Pattern(16, 4));
+    const fs::file_time_type modified = fs::file_time_type::clock::now() - std::chrono::hours(1000);
+    fs::last_write_time(save / "slot.sav", modified);
+    // Of a stopped run.
+    WriteRaw(save / FileSys::SaveStagingName, Pattern(100, 5));
+
+    nand.Restart();
+    {
+        const VirtualDir a = nand.Open(SaveA);
+        Check(AsGuest(a) == old, "it is read as it is");
+        const Bytes small = Pattern(10, 6);
+        a->GetFile("slot.sav")->Write(small.data(), small.size(), 100000);
+        std::copy(small.begin(), small.end(), old["slot.sav"].bytes.begin() + 100000);
+        nand.store->Prepare(SaveA);
+        Check(nand.store->Backups(SaveA).empty(), "an open save is left alone");
+        Check(nand.Commit({a}) && AsGuest(a) == old, "a commit on top of it");
+        Check(FileSys::SaveFileReader(save / "slot.sav", true).IsCompressed(), "which compresses the file");
+    }
+    WriteRaw(save / "slot.sav", old["slot.sav"].bytes);
+    fs::last_write_time(save / "slot.sav", modified);
+    nand.Restart();
+    nand.store->Prepare(SaveA);
+    Check(AsGuest(nand.Open(SaveA)) == old, "the guest sees the same after it was compressed");
+    Check(FileSys::SaveFileReader(save / "slot.sav", true).IsCompressed() && FileSys::SaveFileReader(save / "dir/noise", true).IsCompressed(),
+          "every file is compressed");
+    Check(fs::file_size(save / "slot.sav") < 20000, "and smaller");
+    Check(Raw(save / ".nxemu_save_size") == Pattern(16, 4), "our own file stays as it is");
+    Check(std::chrono::abs(fs::last_write_time(save / "slot.sav") - modified) < std::chrono::seconds(2), "the time it was saved");
+    const Bytes compressed = Raw(save / "slot.sav");
+    nand.Restart();
+    nand.store->Prepare(SaveA);
+    Check(Raw(save / "slot.sav") == compressed && nand.store->Backups(SaveA).size() == 1, "once is enough");
+
+    // Not a save of a game.
+    WriteRaw(nand.root / "user/save/cache/C/data", Pattern(100000, 7));
+    nand.store->Prepare("user/save/cache/C");
+    {
+        const VirtualDir cache =
+            nand.store->Open("user/save/cache/C", nand.vfs->OpenDirectory((nand.root / "user/save/cache/C").string(), VirtualFileOpenMode::ReadWrite));
+        // The beginning of a compressed file, as data.
+        cache->GetFile("data")->Write(compressed.data(), compressed.size(), 0);
+        Check(nand.Commit({cache}), "commit");
+        Bytes expected = Pattern(100000, 7);
+        std::copy(compressed.begin(), compressed.end(), expected.begin());
+        Check(Raw(nand.root / "user/save/cache/C/data") == expected && cache->GetFile("data")->ReadAllBytes() == expected, "cache storage is not compressed");
+    }
+    {
+        const VirtualDir b = nand.Open(SaveB);
+        Put(b, "like_ours", compressed);
+        Check(nand.Commit({b}), "commit");
+        nand.Restart();
+        Check(nand.Open(SaveB)->GetFile("like_ours")->ReadAllBytes() == compressed, "a game may write the bytes of a compressed file");
+    }
+}
+
+void Backups(const fs::path & path)
+{
+    g_context = "backups";
+    Nand nand(path);
+    nand.Restart();
+    nand.store->Prepare(SaveA);
+    Check(nand.store->Backups(SaveA).empty(), "no copy of an empty save");
+    MakeBase(nand);
+    nand.Open(SaveA)->CreateSubdirectory("empty/dir");
+    nand.Commit({nand.Open(SaveA)});
+    WriteRaw(nand.root / SaveA / ".nxemu_save_size", Pattern(16, 4));
+    std::vector<Contents> versions;
+    const auto prepare = [&] {
+        nand.Restart();
+        nand.store->Prepare(SaveA);
+        return nand.store->Backups(SaveA);
+    };
+    versions.push_back(nand.OnDisk(SaveA));
+    Check(prepare().size() == 1 && prepare().size() == 1, "one copy as long as nothing changes");
+    for (uint8_t version = 0; version < 11; ++version)
+    {
+        {
+            const VirtualDir a = nand.Open(SaveA);
+            Put(a, "slot0.sav", Pattern(100000, static_cast<uint8_t>(100 + version)));
+            a->DeleteFile("extra" + std::to_string(version - 1));
+            Put(a, "extra" + std::to_string(version), Pattern(5, version));
+            Check(nand.Commit({a}), "commit");
+        }
+        versions.push_back(nand.OnDisk(SaveA));
+        prepare();
+    }
+    std::vector<FileSys::SaveBackup> backups = nand.store->Backups(SaveA);
+    Check(backups.size() == FileSys::MaxSaveBackups && backups[0].size != 0, "the last ones are kept");
+    Check(nand.store->Backups(SaveB).empty(), "each save has its own");
+
+    {
+        const VirtualDir a = nand.Open(SaveA);
+        Check(!nand.store->Restore(SaveA, backups[3].name), "not while it is open");
+        Put(a, "not_copied", Pattern(500, 1));
+        Check(nand.Commit({a}), "commit");
+    }
+    const Contents replaced = nand.OnDisk(SaveA);
+    nand.Restart();
+    Check(nand.store->Restore(SaveA, backups[3].name) && nand.OnDisk(SaveA) == versions[versions.size() - 4], "an older version");
+    Check(AsGuest(nand.Open(SaveA)).size() == versions[0].size() && nand.JournalFiles() == 0, "as the guest sees it");
+    Check(Raw(nand.root / SaveA / ".nxemu_save_size") == Pattern(16, 4), "our own file stays");
+    nand.Restart();
+    backups = nand.store->Backups(SaveA);
+    Check(backups.size() == FileSys::MaxSaveBackups && nand.store->Restore(SaveA, backups[0].name) && nand.OnDisk(SaveA) == replaced,
+          "what it replaced can be restored as well");
+    fs::remove_all(nand.root / SaveA);
+    const std::string oldest = nand.store->Backups(SaveA).back().name;
+    Check(nand.store->Restore(SaveA, oldest) && !nand.OnDisk(SaveA).empty(), "a save that was deleted");
+
+    // Stopped anywhere: the old save or the restored one.
+    const Contents before = nand.OnDisk(SaveA);
+    const fs::path directory = nand.root / "nxemu_save_backups" / SaveA;
+    const Bytes good = Raw(directory / nand.store->Backups(SaveA).front().name);
+    const Bytes good_before = Raw(directory / oldest);
+    // Each restore makes copies, which would take the place of these.
+    const auto restore = [&](const Bytes & zip) {
+        WriteRaw(directory / "0.zip", zip);
+        return nand.store->Restore(SaveA, "0.zip");
+    };
+    Check(restore(good), "restore");
+    const Contents restored = nand.OnDisk(SaveA);
+    Check(restore(good_before) && nand.OnDisk(SaveA) == before && before != restored, "and back");
+    bool finished = false;
+    int stops = 0;
+    for (int stop = 0; !finished && stop < 200; ++stop)
+    {
+        g_steps_left = stop;
+        FileSys::save_journal_step = &StopByThrow;
+        try
+        {
+            finished = restore(good);
+        }
+        catch (const Stopped &)
+        {
+            ++stops;
+        }
+        FileSys::save_journal_step = nullptr;
+        nand.Restart();
+        nand.store->Recover();
+        const Contents now = nand.OnDisk(SaveA);
+        Check(now == restored || (now == before && !finished), "whole after a stop at " + std::to_string(stop));
+        if (now != before)
+        {
+            Check(restore(good_before) && nand.OnDisk(SaveA) == before, "back again");
+        }
+    }
+    Check(finished && stops > 20, "stops in many places");
+
+    // Zip files that are not whole or name files outside.
+    const Contents kept = nand.OnDisk(SaveA);
+    std::mt19937 random(11);
+    for (int i = 0; i < 60; ++i)
+    {
+        Bytes bad = good;
+        bad.resize(random() % bad.size());
+        WriteRaw(directory / "0.zip", bad);
+        Check(!nand.store->Restore(SaveA, "0.zip"), "a cut zip file");
+    }
+    const Contents other = nand.OnDisk(SaveB);
+    const std::string from = "extra";
+    for (const std::string to : {"../B/", "..\\B\\", "sub\\f"})
+    {
+        Bytes outside = good;
+        for (Bytes::iterator it = outside.begin(); (it = std::search(it, outside.end(), from.begin(), from.end())) != outside.end();)
+        {
+            it = std::copy(to.begin(), to.end(), it);
+        }
+        WriteRaw(directory / "0.zip", outside);
+        Check(outside != good && !nand.store->Restore(SaveA, "0.zip") && nand.OnDisk(SaveB) == other, "no way out of the save");
+        Check(nand.OnDisk(SaveA) == kept && nand.JournalFiles() == 0, "nor into a directory that is not there");
+    }
+    Check(!nand.store->Restore(SaveA, "missing.zip") && nand.OnDisk(SaveA) == kept && nand.JournalFiles() == 0, "the save stays as it was");
+
+    // A damaged save can be restored.
+    WriteRaw(directory / "0.zip", good);
+    Bytes damaged = Raw(nand.root / SaveA / "slot0.sav");
+    damaged[20] ^= 1;
+    WriteRaw(nand.root / SaveA / "slot0.sav", damaged);
+    nand.Restart();
+    Check(!nand.Open(SaveA), "a damaged save is not opened");
+    Check(nand.store->Restore(SaveA, "0.zip") && nand.OnDisk(SaveA) == restored, "but it can be restored");
+
+    const fs::path exported = nand.root / "exported.zip";
+    Check(nand.store->Export(SaveA, exported), "export");
+    std::map<std::string, uint64_t> sizes;
+    FileSys::SaveZipReader(exported).Read([&](const std::string & name, bool, uint64_t size) { sizes[name] = size; }, [](uint64_t, std::span<const uint8_t>) {});
+    Check(sizes.size() == restored.size() && sizes.at("slot0.sav") == 100000, "it has the files as the guest wrote them");
+    if (const char * const copy = std::getenv("NXEMU_TEST_EXPORT"))
+    {
+        fs::copy_file(exported, copy, fs::copy_options::overwrite_existing);
+        fs::copy_file(nand.root / SaveA / "slot0.sav", std::string(copy) + ".zst", fs::copy_options::overwrite_existing);
+    }
+}
+
+// Its first bytes, then the CRC-32 of these: the CRC of the whole file is always the same.
+Bytes WithOwnCrc(Bytes bytes)
+{
+    uint32_t crc = UINT32_MAX;
+    for (const uint8_t byte : bytes)
+    {
+        crc ^= byte;
+        for (int bit = 0; bit < 8; ++bit)
+        {
+            crc = (crc >> 1) ^ (crc % 2 != 0 ? 0xEDB88320 : 0);
+        }
+    }
+    crc = ~crc;
+    for (int i = 0; i < 4; ++i)
+    {
+        bytes.push_back(static_cast<uint8_t>(crc >> (8 * i)));
+    }
+    return bytes;
+}
+
+// Which copies are made, found and kept.
+void BackupRules(const fs::path & path)
+{
+    g_context = "backup rules";
+    Nand nand(path);
+    const std::string crc_save = "user/save/crc";
+    std::vector<Bytes> written;
+    for (uint8_t progress = 1; progress <= 3; ++progress)
+    {
+        written.push_back(WithOwnCrc(Pattern(5000, progress)));
+        WriteRaw(nand.root / crc_save / "slot", written.back());
+        for (int start = 0; start < 2; ++start)
+        {
+            nand.Restart();
+            nand.store->Prepare(crc_save);
+            Check(nand.store->Backups(crc_save).size() == progress, "a file that ends with its own CRC, version " + std::to_string(progress));
+        }
+    }
+    Check(nand.store->Restore(crc_save, nand.store->Backups(crc_save).back().name) && Decoded(nand.root / crc_save / "slot") == written[0] &&
+              nand.store->Backups(crc_save).size() == 3,
+          "restored, and what it replaced was there already");
+    // The same bytes in other places are another save.
+    fs::rename(nand.root / crc_save / "slot", nand.root / crc_save / "tols");
+    nand.store->Prepare(crc_save);
+    Check(nand.store->Backups(crc_save).size() == 4, "a file with a new name");
+
+    // The copies of a game, wherever it saved, without the saves.
+    constexpr uint64_t Game = 0x0100ABCD12345000;
+    std::array<uint8_t, 16> user;
+    for (uint8_t i = 0; i < user.size(); ++i)
+    {
+        user[i] = static_cast<uint8_t>(0xA0 + i);
+    }
+    const std::string mine[]{"user/save/account/a0a1a2a3a4a5a6a7a8a9aaabacadaeaf/0100ABCD12345000/0",
+                             "user/save/0000000000000000/AFAEADACABAAA9A8A7A6A5A4A3A2A1A0/0100ABCD12345000",
+                             "user/save/device/0100ABCD12345000/0",
+                             "user/save/0000000000000000/00000000000000000000000000000000/0100ABCD12345000"};
+    const std::string others[]{"user/save/0000000000000000/11111111111111111111111111111111/0100ABCD12345000",
+                               "user/save/account/11111111111111111111111111111111/0100ABCD12345000/0"};
+    const std::string other_game = "user/save/device/0100ABCD99999000/0";
+    std::vector<std::string> newest_first;
+    fs::file_time_type time = fs::file_time_type::clock::now() - std::chrono::hours(100);
+    const auto add = [&](const std::string & save) {
+        WriteRaw(nand.root / save / "slot", Pattern(1000, static_cast<uint8_t>(newest_first.size())));
+        nand.store->Prepare(save);
+        fs::last_write_time(nand.root / "nxemu_save_backups" / save / nand.store->Backups(save).at(0).name, time += std::chrono::hours(1));
+        newest_first.insert(newest_first.begin(), save);
+    };
+    const auto found = [&](const uint8_t * id) {
+        std::vector<std::string> saves;
+        for (const FileSys::SaveBackup & backup : nand.store->GameBackups(Game, id))
+        {
+            saves.push_back(backup.save);
+        }
+        return saves;
+    };
+    std::for_each(std::begin(mine), std::end(mine), add);
+    Check(found(user.data()) == newest_first && found(nullptr) == newest_first, "the copies of a game");
+    std::for_each(std::begin(others), std::end(others), add);
+    add(other_game);
+    newest_first.erase(newest_first.begin());
+    fs::remove_all(nand.root / "user");
+    Check(found(nullptr) == newest_first, "those of all users, after the saves were deleted");
+    Check(found(user.data()) == std::vector<std::string>(newest_first.end() - std::ssize(mine), newest_first.end()), "those of one user");
+    for (const std::string & save : mine)
+    {
+        Check(nand.store->Restore(save, nand.store->Backups(save).at(0).name) && fs::exists(nand.root / save / "slot"), "restored to where it was");
+    }
+
+    // Damaged: its files are kept as they are, though they are no copy that can be listed.
+    const fs::path slot = nand.root / mine[0] / "slot";
+    const fs::path copies = nand.root / "nxemu_save_backups" / mine[0];
+    const std::string name = nand.store->Backups(mine[0]).at(0).name;
+    Bytes damaged = Raw(slot);
+    damaged.back() ^= 1;
+    WriteRaw(slot, damaged);
+    Check(nand.store->Restore(mine[0], name) && Decoded(slot) == Pattern(1000, 0) && nand.store->Backups(mine[0]).size() == 1, "a damaged save");
+    int kept = 0;
+    for (const fs::directory_entry & entry : fs::directory_iterator(copies))
+    {
+        kept += entry.is_directory() && Raw(entry.path() / "slot") == damaged;
+    }
+    Check(kept == 1, "what was left of it is kept");
+#ifdef _WIN32
+    // A file that cannot be read now is not a damaged one.
+    {
+        const std::unique_ptr<std::FILE, int (*)(std::FILE *)> locked(_wfsopen(slot.c_str(), L"rb+", _SH_DENYRW), &std::fclose);
+        Check(locked && !nand.store->Restore(mine[0], name), "not without a copy of the save");
+    }
+#endif
+    Check(Decoded(slot) == Pattern(1000, 0) && nand.JournalFiles() == 0, "which stays as it is");
+}
+
+// Two processes with the same NAND. In one of them a store holds the lock of the journals.
+void TwoProcesses(const fs::path & path)
+{
+    g_context = "two processes";
+    Nand nand(path);
+    WriteRaw(nand.root / SaveA / "slot", Pattern(1000, 1));
+    const fs::path journals = nand.root / "nxemu_save_journal";
+    fs::create_directories(journals);
+    nand.Restart();
+    std::shared_ptr<void> other = FileSys::LockSaveJournals(journals);
+    std::atomic<bool> done = false;
+    std::thread prepare([&] {
+        nand.store->Prepare(SaveA);
+        done = true;
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    Check(!done && Raw(nand.root / SaveA / "slot") == Pattern(1000, 1), "nothing is compressed while the other one may write");
+    other.reset();
+    prepare.join();
+    Check(FileSys::SaveFileReader(nand.root / SaveA / "slot", true).IsCompressed(), "but after it");
+}
+
 class Random
 {
 public:
@@ -1281,6 +1740,11 @@ int main(int argc, char ** argv)
         EndedWithThread(fs::absolute(argv[0]).string(), path / "process_thread");
         HostFileBusy(path / "busy");
         DamagedJournals(path / "damaged");
+        CompressedFiles(path / "compressed");
+        Existing(path / "existing");
+        Backups(path / "backups");
+        BackupRules(path / "rules");
+        TwoProcesses(path / "two");
         g_context = "random, seed " + std::to_string(seed);
         Random(path / "random", seed).Run(3000);
     }

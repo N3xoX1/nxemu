@@ -8,6 +8,7 @@
 #include "aot_fault_site.h"
 #include "aot_cache_store.h"
 #include "aot_profiler.h"
+#include "aot_resume_filter.h"
 
 #include <array>
 #include <atomic>
@@ -307,6 +308,7 @@ public:
     bool InstallTrampoline(const uint8_t* code, size_t size, std::span<const uint8_t> checked_access = {});
     const void* CheckedAccessThunk() const noexcept { return m_checked_access; }
     bool HasTrampoline() const noexcept { return m_trampoline != nullptr; }
+    uint64_t Generation() const noexcept { return m_generation.load(std::memory_order_acquire); }
 
     // Invokes a compiled AOT host entry via the installed trampoline. Returns next guest PC (or 0 on exit).
     uint64_t ExecuteRaw(void* guest_state, uint8_t* membase, const uint8_t* host_entry);
@@ -401,6 +403,7 @@ private:
     void QueueForSummaryLocked(uint64_t guest_pc);
     // Then the caller is compiled without relying on anything: functions calling each other could go on
     static constexpr uint8_t kMaxSummaryRecompiles = 4;
+    ResumeFilter m_resume_filter;
     std::unordered_map<uint64_t, ResumeCandidate> m_resumes;
     mutable std::mutex m_summary_mutex;
     std::unordered_map<uint64_t, AotCalleeSummary> m_summaries;

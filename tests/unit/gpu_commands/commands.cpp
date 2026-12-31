@@ -12,6 +12,7 @@
 #include "yuzu_video_core/engines/maxwell_3d.h"
 #include "yuzu_video_core/engines/maxwell_dma.h"
 #include "yuzu_video_core/engines/puller.h"
+#include "yuzu_video_core/engines/register_changes.h"
 #include "yuzu_video_core/gpu_write_history.h"
 #include "yuzu_video_core/ir/control_command.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
@@ -1291,6 +1292,35 @@ void UnpublishedWritesTests() {
   Check(may(0x900200, 4), "a write after a clear was missed");
 }
 
+void RegisterRunTests() {
+  std::mt19937 rng{512};
+  for (uint32_t control = 0; control < 4; ++control) {
+    Fixture run, scalar;
+    run.shadow_state.shadow_ram_control = scalar.shadow_state.shadow_ram_control =
+        static_cast<Regs::ShadowRamControl>(control);
+    for (uint32_t i = 0; i < 128; ++i) {
+      run.shadow_state.reg_array[0x700 + i] = scalar.shadow_state.reg_array[0x700 + i] = rng();
+    }
+    for (size_t pass = 0; pass < 256; ++pass) {
+      std::vector<CommandHeader> words(1 + rng() % 96);
+      const uint32_t first = 0x700 + (rng() & 15);
+      for (size_t i = 0; i < words.size(); ++i) {
+        const bool same = pass % 3 == 0 || (pass % 3 == 1 && (rng() & 1));
+        words[i].argument = same ? scalar.front_regs.reg_array[first + i] : rng();
+      }
+      run.PushMethodRun(first, words);
+      for (size_t i = 0; i < words.size(); ++i)
+        scalar.PushMethod(first + static_cast<uint32_t>(i), words[i].argument);
+      Check(run.ir_dirty == scalar.ir_dirty && run.stream.Size() == scalar.stream.Size() &&
+                std::equal(run.stream.Data(), run.stream.Data() + run.stream.Size(), scalar.stream.Data()),
+            "SIMD packet differs from ordered register writes");
+      Check(run.front_regs.reg_array == scalar.front_regs.reg_array &&
+                run.shadow_state.reg_array == scalar.shadow_state.reg_array,
+            "front or shadow register mismatch");
+    }
+  }
+}
+
 void Tests() {
   size_t cases = 0;
   for (uint32_t control = 0; control < 4; ++control) {
@@ -1530,6 +1560,7 @@ void TestCommandStream();
 void QueueTests();
 int main(int argc, char **) try {
   Tests();
+  RegisterRunTests();
   MacroStreamTests();
   IrBlockTests();
   UniformPrefetchStopTests();

@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/file_sys/save_backup.h"
 #include "core/file_sys/save_journal.h"
 #include "core/file_sys/vfs/vfs_types.h"
 
@@ -48,6 +49,8 @@ struct SaveChange
 
     void Serialize(Common::StateArchive & ar);
 };
+// Whether the host can have this file or directory in the save. Its parent is not checked.
+bool IsSavePath(const std::filesystem::path & save, std::string_view relative, bool is_directory);
 
 // A save data directory as the guest sees it, shared by everyone who has it open. What the guest
 // changes stays in memory, and is read back from there, until a commit has put it in the host files.
@@ -133,6 +136,7 @@ private:
 
     SaveStore & m_store;
     const std::string m_path;
+    const bool m_compressed;
     const VirtualDir m_host_directory;
     const std::filesystem::path m_host;
 
@@ -190,7 +194,25 @@ public:
     // Puts the commits made so far in the host files.
     void ApplyCommits();
 
+    // For a game that starts: copies the save if it changed since the last copy, then compresses the files
+    // that are not yet.
+    void Prepare(std::string_view path);
+
+    // Newest first.
+    std::vector<SaveBackup> Backups(std::string_view path) const;
+    // Of all the saves of a game, those that were deleted too, newest first. user: its 16 bytes, or null for
+    // those of every user. The saves that all users share are always there.
+    std::vector<SaveBackup> GameBackups(uint64_t program_id, const uint8_t * user) const;
+    // Puts a copy in the place of the save, all of it or nothing. The save as it is now is copied first.
+    // False if it cannot, or if the save is open.
+    bool Restore(std::string_view path, std::string_view backup);
+    // The save as a zip file that NXEmu and other emulators can import.
+    bool Export(std::string_view path, const std::filesystem::path & zip);
+
 private:
+    // Keeps other processes from changing the host files, for as long as it is there.
+    class HostFilesLock;
+
     // Needs m_apply_mutex. Empty if a journal could not be read.
     std::optional<SaveReplayResult> Apply();
     // These need m_mutex.
@@ -198,9 +220,14 @@ private:
     VirtualDir Root(const std::shared_ptr<SaveTransaction> & save);
     std::shared_ptr<void> LockJournals();
     void Work();
+    bool IsOpen(std::string_view path);
+    void ReplaceHostFile(const std::string & save, const std::filesystem::path & staging, const std::filesystem::path & target);
+    std::filesystem::path HostPath(std::string_view path) const;
+    std::filesystem::path BackupDirectory(std::string_view path) const;
 
     const std::filesystem::path m_root;
     const std::filesystem::path m_journals;
+    const std::filesystem::path m_backups;
     const bool m_background;
 
     // Order: m_apply_mutex, m_mutex, SaveTransaction::m_mutex.

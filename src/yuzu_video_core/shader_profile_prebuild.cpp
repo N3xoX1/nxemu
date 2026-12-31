@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "yuzu_video_core/shader_profile_prebuild.h"
+#include "common/thread_worker.h"
 #include "module_common/log.h"
 #include "common/thread.h"
-#include "yuzu_common/thread_worker.h"
 #include "yuzu_video_core/shader_notify.h"
 #include "yuzu_video_core/shader_profile_provenance.h"
 #include "yuzu_video_core/shader_profile_static.h"

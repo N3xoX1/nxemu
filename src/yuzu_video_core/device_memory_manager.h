@@ -15,7 +15,6 @@
 #include <utility>
 #include <vector>
 
-#include "yuzu_common/nvdata.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
 #include "yuzu_video_core/range_mutex.h"
@@ -33,6 +32,10 @@ class Manager;
 }
 
 namespace Core {
+
+struct Asid {
+    uint64_t id;
+};
 
 constexpr size_t DEVICE_PAGEBITS = 12ULL;
 constexpr size_t DEVICE_PAGESIZE = 1ULL << DEVICE_PAGEBITS;

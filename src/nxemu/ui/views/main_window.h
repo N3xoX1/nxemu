@@ -26,6 +26,7 @@
 #include <optional>
 #include <nxemu/ui/applets/applet_message.h>
 #include <nxemu/ui/applets/mii_editor.h>
+#include <nxemu-module-spec/system_loader.h>
 #include <nxemu/ui/applets/software_keyboard.h>
 #include <nxemu/ui/applets/system_browser.h>
 #include <nxemu/ui/emulation/emulator_session.h>
@@ -126,6 +127,7 @@ private:
         CopyMenuGamePath,
         ConfigureMenuGame,
         OpenMenuGameSaves,
+        ExportMenuGameSaves,
         ClearMenuGameCache,
         ResetVolumeOverrides,
         SetDockedMode,
@@ -159,6 +161,7 @@ private:
         QuickSave,
         QuickLoad,
         OpenStatesDirectory,
+        SaveBackupFirst = 840,      // one per copy of the saves of the menu's game, to restore it
         AntiAliasingFirst = 860,    // one per AntiAliasing value
         ProfileFirst = 880,         // one per profile, to play as it
         ResolutionScaleFirst = 900, // one per ResolutionSetup value
@@ -263,6 +266,9 @@ private:
     void RenderDetails();
     void ToggleAddOn(size_t index);
     void OpenGameFolder(Action action, uint64_t programId);
+    std::string SaveDirectory(uint64_t programId) const;
+    const uint8_t * ActiveUser() const;
+    void RestoreSaves(size_t backup);
     void SyncPhase();
     void SyncInterfaceLanguage();
     void UpdateDiscord();
@@ -373,6 +379,7 @@ private:
     Rml::Element * m_pendingGameMenu = nullptr;
     std::optional<Rml::Vector2f> m_gameMenuPoint;
     std::string m_menuGame;
+    std::vector<SaveBackupInfo> m_menuSaveBackups;
     Rml::Element * m_pendingSelectMenu = nullptr;
     std::string m_pendingGame;
     int32_t m_pendingProgramIndex = 0;

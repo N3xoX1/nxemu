@@ -424,6 +424,16 @@ enum : uint32_t
     APPLICATION_CONTROL_DATA_MAX_SIZE = APPLICATION_CONTROL_DATA_NACP_SIZE + APPLICATION_CONTROL_DATA_MAX_ICON_SIZE,
 };
 
+// A copy of a game's save data, made when the game starts.
+struct SaveBackupInfo
+{
+    char save[128]; // which save data of the game it is of
+    char name[128];
+    char time[128]; // to show
+    uint64_t size;
+    bool shared; // of the save data that all users share
+};
+
 nxinterface ISystemloader
 {
     virtual bool Initialize() = 0;
@@ -461,6 +471,12 @@ nxinterface ISystemloader
     virtual bool ReloadCheats() = 0;
     // Switches one cheat of the running game and saves the choice for its build
     virtual bool SetCheatEnabled(uint32_t id, bool enabled) = 0;
+    // Newest first, also of save data that was deleted. userId: 16 bytes, or null for the copies of every user
+    virtual uint32_t GetSaveBackups(uint64_t programId, const uint8_t * userId, SaveBackupInfo * backups, uint32_t maxCount) = 0;
+    // To where it was copied from. Not while the game runs. The save data it has now is copied first.
+    virtual bool RestoreSaveBackup(const SaveBackupInfo & backup) = 0;
+    // The directory of a game's save data in the NAND, UTF-8, as a zip file. The files in the directory are compressed, those in the zip are as the game wrote them.
+    virtual bool ExportSaveData(const char * saveDirectory, const char * zipPath) = 0;
     virtual void OnHookedCall(uint32_t index, uint64_t * arguments) = 0;
 };
 

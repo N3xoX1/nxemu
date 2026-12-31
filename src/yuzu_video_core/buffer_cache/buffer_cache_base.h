@@ -477,6 +477,10 @@ public:
     /// Binds the texture buffers of a stage
     void BindHostStageTextureBuffers(size_t stage);
 
+    /// Whether the bound texture buffers of a stage hold writes of the submission being recorded.
+    /// Commands moved ahead of that submission would read what they held before.
+    [[nodiscard]] bool TextureBuffersWrittenInSubmission(size_t stage) const;
+
     /// Returns the host buffer with the offset and size of a vertex stream of the draw
     [[nodiscard]] std::tuple<Buffer*, uint32_t, uint32_t> VertexBufferBinding(uint32_t index);
 

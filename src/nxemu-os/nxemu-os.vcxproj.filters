@@ -2106,6 +2106,9 @@
     <ClInclude Include="core\perf_stats.h">
       <Filter>Header Files\core</Filter>
     </ClInclude>
+    <ClInclude Include="core\hle\service\nvdrv\nvdata.h">
+      <Filter>Header Files\core\hle\service\nvdrv</Filter>
+    </ClInclude>
     <ClInclude Include="core\hle\service\nvdrv\nvdrv.h">
       <Filter>Header Files\core\hle\service\nvdrv</Filter>
     </ClInclude>

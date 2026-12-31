@@ -107,6 +107,7 @@ object NativeLibrary {
         fun confirmReplace(packageVersion: String, installedVersion: String): Boolean
     }
 
+    external fun exportSaveData(directory: String, zip: String): Boolean
     external fun getAppVersion(): String
 
     external fun emulationSurfaceReady(surface: android.view.Surface, pixelRatio: Float, romPath: String, programId: Long): Boolean

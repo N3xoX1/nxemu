@@ -6,9 +6,9 @@
 #include <map>
 
 #include "core/hle/service/nvdrv/core/container.h"
-#include "yuzu_common/fence.h"
 #include "common/math_util.h"
-#include "yuzu_common/nvdata.h"
+#include "core/hle/service/nvdrv/nvdata.h"
+#include "core/hle/service/nvnflinger/ui/fence.h"
 
 namespace Kernel
 {

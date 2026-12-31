@@ -64,6 +64,7 @@ public:
         std::string saveDirectory;
         std::string saveImportDirectory;
         uint64_t saveSize = 0;
+        std::vector<SaveBackupInfo> saveBackups;
         std::string shaderDirectory;
         uint64_t shaderSize = 0;
     };
@@ -77,6 +78,8 @@ public:
     uint32_t GetShadersBuilding();
     std::string GetFirmwareVersion();
     std::string GetGameCardFirmwareUpdate(const std::string & path);
+    bool RestoreSaveBackup(const SaveBackupInfo & backup);
+    bool ExportSaveData(const std::string & save_directory, const std::string & zip_path);
     FirmwareInstallStatus InstallFirmware(const std::string & path, IFirmwareInstallObserver & observer);
 
     void SetOverlayButton(int port, int button_id, bool pressed);
@@ -157,6 +160,8 @@ private:
     mutable std::mutex m_mutex;
     // m_mutex can be held for a whole library scan, so saving settings only waits on module load and unload.
     std::mutex m_modules_mutex;
+    // The modules stay while save data is exported: that can be long, and the UI needs m_mutex. Taken after m_mutex.
+    std::mutex m_export_mutex;
     std::atomic<bool> m_owns_game_title = false;
     AndroidRenderWindow m_render_window;
     std::unique_ptr<SystemModules> m_system_modules;

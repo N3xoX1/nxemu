@@ -742,9 +742,9 @@ void Lower(const MaxwellRegs& regs, RasterBlock& block) {
     const bool clamps_pixels = regs.viewport_clip_control.pixel_min_z != 0 ||
                                regs.viewport_clip_control.pixel_max_z != 0;
     block.clip_depth = block.depth_clamp == 0 || !clamps_pixels ? 1 : 0;
-    // With depth_0_to_1 they are clamped to that range instead of the viewport's
-    block.clamp_pixel_depth =
-        clamps_pixels && regs.viewport_clip_control.depth_0_to_1 == 0 ? 1 : 0;
+    // Also with depth_0_to_1: Vulkan leaves a depth outside the viewport's range undefined when it
+    // is not clamped, and some AMD drivers keep it
+    block.clamp_pixel_depth = clamps_pixels ? 1 : 0;
     block.discard = regs.rasterize_enable == 0 ? 1 : 0;
     block.primitive_restart = ToFlag(regs.primitive_restart.enabled);
     block.restart_index = block.primitive_restart != 0 ? regs.primitive_restart.index : 0;

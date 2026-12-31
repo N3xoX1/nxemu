@@ -4960,6 +4960,21 @@ msgstr "상태 불러오기"
 msgid "Loading the state..."
 msgstr "상태를 불러오는 중..."
 
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Restore a copy"
+msgstr "사본 복원"
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Replace the save data of %1 with the copy of %2?\n\nThe save data it has now is copied first, so you can go back."
+msgstr "%1의 저장 데이터를 %2의 사본으로 바꿀까요?\n\n되돌릴 수 있도록 현재 저장 데이터를 먼저 복사합니다."
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "The copy could not be restored. The save data was not changed."
+msgstr "사본을 복원할 수 없습니다. 저장 데이터는 변경되지 않았습니다."
+
 msgid "Ctrl + Shift + G · GPU capture"
 msgstr "Ctrl + Shift + G · GPU 캡처"
 

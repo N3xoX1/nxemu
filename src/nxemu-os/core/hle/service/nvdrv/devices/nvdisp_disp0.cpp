@@ -5,13 +5,13 @@
 
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
-#include "yuzu_common/nvdata.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/frame_step.h"
 #include "core/hle/service/nvdrv/core/container.h"
 #include "core/hle/service/nvdrv/core/nvmap.h"
 #include "core/hle/service/nvdrv/devices/nvdisp_disp0.h"
+#include "core/hle/service/nvdrv/nvdata.h"
 #include "core/perf_stats.h"
 #include <nxemu-module-spec/video.h>
 #ifdef __ANDROID__
@@ -27,15 +27,15 @@ namespace Service::Nvidia::Devices {
 
 namespace {
 
-Tegra::BlendMode ConvertBlending(Service::Nvnflinger::LayerBlending blending) {
+VideoBlendMode ConvertBlending(Service::Nvnflinger::LayerBlending blending) {
     switch (blending) {
     case Service::Nvnflinger::LayerBlending::None:
     default:
-        return Tegra::BlendMode::Opaque;
+        return VideoBlendMode::Opaque;
     case Service::Nvnflinger::LayerBlending::Premultiplied:
-        return Tegra::BlendMode::Premultiplied;
+        return VideoBlendMode::Premultiplied;
     case Service::Nvnflinger::LayerBlending::Coverage:
-        return Tegra::BlendMode::Coverage;
+        return VideoBlendMode::Coverage;
     }
 }
 
@@ -92,13 +92,13 @@ void nvdisp_disp0::Composite(std::span<const Nvnflinger::HwcLayer> sorted_layers
             .width = layer.width,
             .height = layer.height,
             .stride = layer.stride,
-            .pixelFormat = (uint32_t)layer.format,
-            .transformFlags = (uint32_t)layer.transform,
+            .pixelFormat = static_cast<VideoPixelFormat>(layer.format),
+            .transformFlags = static_cast<VideoTransformFlags>(layer.transform),
             .cropLeft = layer.crop_rect.left,
             .cropTop = layer.crop_rect.top,
             .cropRight = layer.crop_rect.right,
             .cropBottom = layer.crop_rect.bottom,
-            .blending = (uint32_t)ConvertBlending(layer.blending),
+            .blending = ConvertBlending(layer.blending),
             .frameIntervalNs = frame_interval_ns,
         });
 

@@ -1627,7 +1627,11 @@ private:
         switch (static_cast<Op>(i.opcode)) {
         case Op::Sub32: case Op::Sub64: return i.args[2].kind == 2 && i.args[2].imm == 1;
         case Op::Add32: case Op::Add64: return i.args[2].kind == 2 && i.args[2].imm == 0;
-        case Op::And32: case Op::And64: return true;
+        case Op::And32: case Op::And64:
+        case Op::Or32: case Op::Or64:
+        case Op::Eor32: case Op::Eor64:
+        case Op::AndNot32: case Op::AndNot64:
+            return true;
         case Op::FPCompare32: case Op::FPCompare64: return true;
         default: return false;
         }
@@ -1741,16 +1745,28 @@ private:
             return a;
         };
         const bool wide = (compare.type & kU64) || compare.opcode == O(Op::FPCompare64);
-        const auto read = [&](const ArgRec& from) -> std::optional<ArgRec> {
+        const auto read = [&](const ArgRec& from_raw) -> std::optional<ArgRec> {
+            ArgRec from = from_raw;
             if (from.kind != 1) return from;
-            for (int r = 0; r < 32; ++r) {
-                if (gpr[r] != from.ref || (r == 31 && !wide)) continue;
-                if (wide && (gpr_by[r] == O(Op::A64SetW) || gpr_by[r] == O(Op::A64GetW))) continue;
-                if (r == 31) return add(Op::A64GetSP, kU64, {});
-                return add(wide ? Op::A64GetX : Op::A64GetW, wide ? kU64 : kU32, {imm(static_cast<u64>(r))});
+            const auto match_gpr = [&](u32 ref, bool allow_zext_w) -> std::optional<ArgRec> {
+                for (int r = 0; r < 32; ++r) {
+                    if (gpr[r] != ref || (r == 31 && !wide)) continue;
+                    if (wide && (gpr_by[r] == O(Op::A64SetW) || gpr_by[r] == O(Op::A64GetW))) {
+                        if (!allow_zext_w || gpr_by[r] != O(Op::A64SetW)) continue;
+                    }
+                    if (r == 31) return add(Op::A64GetSP, kU64, {});
+                    return add(wide ? Op::A64GetX : Op::A64GetW, wide ? kU64 : kU32, {imm(static_cast<u64>(r))});
+                }
+                return std::nullopt;
+            };
+            if (const std::optional<ArgRec> direct = match_gpr(from.ref, false)) return direct;
+            const InstRec& v = fn.insts[from.ref];
+            if (!wide && v.opcode == O(Op::LeastSignificantWord) && v.args[0].kind == 1) {
+                if (const std::optional<ArgRec> unwrapped = match_gpr(v.args[0].ref, false)) return unwrapped;
+            } else if (wide && v.opcode == O(Op::ZeroExtendWordToLong) && v.args[0].kind == 1) {
+                if (const std::optional<ArgRec> unwrapped = match_gpr(v.args[0].ref, true)) return unwrapped;
             }
             // A scalar: the low element of a vector register, or the value written to it as one
-            const InstRec& v = fn.insts[from.ref];
             const bool element = (v.opcode == O(Op::VectorGetElement32) || v.opcode == O(Op::VectorGetElement64)) &&
                                  v.args[0].kind == 1 && v.args[1].imm == 0;
             for (int q = 0; q < 32; ++q) {

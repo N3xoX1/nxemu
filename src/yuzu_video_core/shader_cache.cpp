@@ -87,7 +87,7 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
     stage_sources = sources;
     for (size_t index = 0; index < NUM_PROGRAMS; ++index) {
         if ((enabled_mask & (1U << index)) == 0) {
-            shader_infos[index] = nullptr;
+            shader_infos[index].reset();
             unique_hashes[index] = 0;
             continue;
         }
@@ -98,7 +98,7 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
         const std::optional<DAddr> cpu_shader_addr{gpu_memory->GpuToCpuAddress(shader_addr)};
         if (!cpu_shader_addr) {
             LOG_ERROR(HW_GPU, "Invalid GPU address for shader 0x{:016x}", shader_addr);
-            shader_infos[index] = nullptr;
+            shader_infos[index].reset();
             unique_hashes[index] = 0;
             last_shaders_valid = false;
             return false;
@@ -108,7 +108,7 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
             GraphicsEnvironment env{*graphics, *gpu_memory, program, *ir_draw, base_addr, start_address};
             shader_info = MakeShaderInfo(env, *cpu_shader_addr);
             if (!shader_info) {
-                shader_infos[index] = nullptr;
+                shader_infos[index].reset();
                 unique_hashes[index] = 0;
                 last_shaders_valid = false;
                 return false;
@@ -120,7 +120,7 @@ bool ShaderCache::RefreshStages(std::array<uint64_t, 6>& unique_hashes) {
     geometry_stages_write_memory = false;
     for (size_t index = 0; index < static_cast<size_t>(VideoCommon::IR::ProgramSlot::Fragment); ++index) {
         geometry_stages_write_memory |=
-            shader_infos[index] != nullptr && shader_infos[index]->writes_memory;
+            shader_infos[index] && shader_infos[index]->writes_memory;
     }
     last_shaders_valid = true;
     return true;
@@ -162,17 +162,15 @@ void ShaderCache::GetGraphicsEnvironments(GraphicsEnvironments& result,
 
 std::shared_ptr<const ShaderInfo> ShaderCache::TryGet(DAddr addr) const {
     std::scoped_lock lock{lookup_mutex};
-
-    const std::unordered_map<uint64_t, std::unique_ptr<Entry>>::const_iterator it = lookup_cache.find(addr);
-    if (it == lookup_cache.end()) {
-        return nullptr;
-    }
-    return it->second->data;
+    return shader_index.Snapshot(addr);
 }
 
-void ShaderCache::Register(std::shared_ptr<const ShaderInfo> data, DAddr addr, size_t size) {
+std::shared_ptr<const ShaderInfo> ShaderCache::Register(ShaderInfo data, DAddr addr) {
     std::scoped_lock lock{invalidation_mutex, lookup_mutex};
-
+    if (std::shared_ptr<const ShaderInfo> existing = shader_index.Snapshot(addr)) {
+        return existing;
+    }
+    const size_t size = data.size_bytes;
     const DAddr addr_end = addr + size;
     // Publish coarse region bits before registering the range with device_memory so any
     // concurrent invalidation observes MayContainShaders() == true and waits on invalidation_mutex.
@@ -187,131 +185,56 @@ void ShaderCache::Register(std::shared_ptr<const ShaderInfo> data, DAddr addr, s
     }
     // Before the entry is visible, so an invalidation never skips its pages
     device_memory.RegisterFlushCacheRegion(addr, size, VideoCommon::CacheType::ShaderCache);
-    Entry* const entry = NewEntry(addr, addr_end, std::move(data));
-
-    const uint64_t page_end = (addr_end + YUZU_PAGESIZE - 1) >> YUZU_PAGEBITS;
-    for (uint64_t page = addr >> YUZU_PAGEBITS; page < page_end; ++page) {
-        invalidation_cache[page].push_back(entry);
-    }
-
+    const bool inserted = shader_index.Insert(addr, std::move(data)).second;
+    ASSERT(inserted);
     device_memory.UpdatePagesCachedCount(addr, size, 1);
+    return shader_index.Snapshot(addr);
 }
 
 void ShaderCache::InvalidatePagesInRegion(DAddr addr, size_t size) {
-    const DAddr addr_end = addr + size;
-    const uint64_t page_end = (addr_end + YUZU_PAGESIZE - 1) >> YUZU_PAGEBITS;
-    for (uint64_t page = addr >> YUZU_PAGEBITS; page < page_end; ++page) {
-        std::unordered_map<uint64_t, std::vector<Entry*>>::iterator it = invalidation_cache.find(page);
-        if (it == invalidation_cache.end()) {
-            continue;
-        }
-        InvalidatePageEntries(it->second, addr, addr_end);
-    }
+    shader_index.Invalidate(addr, size, [this](DAddr start, size_t length) {
+        device_memory.UpdatePagesCachedCount(start, length, -1);
+    });
 }
 
 void ShaderCache::RemovePendingShaders() {
-    if (marked_for_removal.empty()) {
+    if (!shader_index.HasPending()) {
         return;
     }
-    // Remove duplicates
-    std::ranges::sort(marked_for_removal);
-    marked_for_removal.erase(std::unique(marked_for_removal.begin(), marked_for_removal.end()),
-                             marked_for_removal.end());
-
-    boost::container::small_vector<std::shared_ptr<const ShaderInfo>, 16> removed_shaders;
-    {
-        std::scoped_lock lock{lookup_mutex};
-        for (Entry* const entry : marked_for_removal) {
-            removed_shaders.push_back(std::move(entry->data));
-
-            const std::unordered_map<uint64_t, std::unique_ptr<Entry>>::iterator it = lookup_cache.find(entry->addr_start);
-            ASSERT(it != lookup_cache.end());
-            lookup_cache.erase(it);
-        }
-        marked_for_removal.clear();
-        if (!removed_shaders.empty()) {
-            shader_infos_stale.store(true, std::memory_order_release);
-        }
-    }
-}
-
-void ShaderCache::InvalidatePageEntries(std::vector<Entry*>& entries, DAddr addr, DAddr addr_end) {
-    size_t index = 0;
-    while (index < entries.size()) {
-        Entry* const entry = entries[index];
-        if (!entry->Overlaps(addr, addr_end)) {
-            ++index;
-            continue;
-        }
-
-        UnmarkMemory(entry);
-        RemoveEntryFromInvalidationCache(entry);
-        marked_for_removal.push_back(entry);
-    }
-}
-
-void ShaderCache::RemoveEntryFromInvalidationCache(const Entry* entry) {
-    const uint64_t page_end = (entry->addr_end + YUZU_PAGESIZE - 1) >> YUZU_PAGEBITS;
-    for (uint64_t page = entry->addr_start >> YUZU_PAGEBITS; page < page_end; ++page) {
-        const std::unordered_map<uint64_t, std::vector<Entry*>>::iterator entries_it = invalidation_cache.find(page);
-        ASSERT(entries_it != invalidation_cache.end());
-        std::vector<Entry*>& entries = entries_it->second;
-
-        const std::vector<Entry*>::iterator entry_it = std::ranges::find(entries, entry);
-        ASSERT(entry_it != entries.end());
-        entries.erase(entry_it);
-    }
-}
-
-void ShaderCache::UnmarkMemory(Entry* entry) {
-    if (!entry->is_memory_marked) {
-        return;
-    }
-    entry->is_memory_marked = false;
-
-    const DAddr addr = entry->addr_start;
-    const size_t size = entry->addr_end - addr;
-    device_memory.UpdatePagesCachedCount(addr, size, -1);
-}
-
-ShaderCache::Entry* ShaderCache::NewEntry(DAddr addr, DAddr addr_end,
-                                          std::shared_ptr<const ShaderInfo> data) {
-    std::unique_ptr<Entry> entry = std::make_unique<Entry>(Entry{addr, addr_end, std::move(data)});
-    Entry* const entry_pointer = entry.get();
-
-    lookup_cache.emplace(addr, std::move(entry));
-    return entry_pointer;
+    // Freed after the lock
+    std::vector<std::shared_ptr<const ShaderInfo>> removed;
+    std::scoped_lock lock{lookup_mutex};
+    removed = shader_index.RemovePending();
+    shader_infos_stale.store(true, std::memory_order_release);
 }
 
 std::shared_ptr<const ShaderInfo> ShaderCache::MakeShaderInfo(GenericEnvironment& env, DAddr cpu_addr) try {
-    std::shared_ptr<ShaderInfo> info = std::make_shared<ShaderInfo>();
+    ShaderInfo info{};
     if (const std::optional<uint64_t> cached_hash{env.Analyze()}) {
-        info->unique_hash = *cached_hash;
-        info->size_bytes = env.CachedSizeBytes();
-        info->code = env.ShareAnalyzedCode();
+        info.unique_hash = *cached_hash;
+        info.size_bytes = env.CachedSizeBytes();
+        info.code = env.ShareAnalyzedCode();
     } else {
         // Slow path, not really hit on commercial games
         // Build a control flow graph to get the real shader size
         ShaderPools pools;
         ReadProgramCode(pools, env, env.StartAddress());
-        info->unique_hash = env.CalculateHash();
-        info->size_bytes = env.ReadSizeBytes();
-        info->code = env.ShareCachedCode(info->size_bytes);
+        info.unique_hash = env.CalculateHash();
+        info.size_bytes = env.ReadSizeBytes();
+        info.code = env.ShareCachedCode(info.size_bytes);
     }
-    const size_t size_bytes{info->size_bytes};
     if (env.ShaderStage() == Shader::Stage::VertexB) {
-        info->vertex_input_type_mask = DeclaredInputTypeMask(env.SPH());
+        info.vertex_input_type_mask = DeclaredInputTypeMask(env.SPH());
     }
     if (env.ShaderStage() != Shader::Stage::Compute) {
         constexpr size_t HEADER_WORDS{sizeof(Shader::ProgramHeader) / sizeof(uint64_t)};
-        const std::span<const uint64_t> code{*info->code};
-        info->writes_memory =
+        const std::span<const uint64_t> code{*info.code};
+        info.writes_memory =
             code.size() > HEADER_WORDS &&
             WritesGuestMemory(code.subspan(HEADER_WORDS),
                               env.StartAddress() + static_cast<uint32_t>(sizeof(Shader::ProgramHeader)));
     }
-    Register(info, cpu_addr, size_bytes);
-    return info;
+    return Register(std::move(info), cpu_addr);
 } catch (const Shader::Exception& exception) {
     LOG_DEBUG(HW_GPU, "Could not analyze shader at 0x{:x}: {}", cpu_addr, exception.what());
     return nullptr;
