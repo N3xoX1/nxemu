@@ -95,6 +95,13 @@ public:
         uncommitted_operations.emplace_back(std::move(func));
     }
 
+    /// Run func when the work recorded so far completes. The next fence of any kind takes it, and the end of
+    /// the command list or a wait submits one if none comes before.
+    void SignalFenceAtListEnd(std::function<void()>&& func) {
+        uncommitted_operations.emplace_back(std::move(func));
+        has_unfenced_operations = true;
+    }
+
     void SignalFence(std::function<void()>&& func, bool force_delay = false) {
         (void)SubmitFence(std::move(func), force_delay, false, nullptr);
     }
@@ -149,7 +156,8 @@ public:
     void WaitPendingFences(bool force) {
         // A guest may poll a query before submitting its next command list.
         // The forced asynchronous path already submits a fence in WaitForFence().
-        if ((!force || !can_async_check) && query_cache.HasUnfencedReports()) {
+        if ((!force || !can_async_check) &&
+            (query_cache.HasUnfencedReports() || has_unfenced_operations)) {
             SignalReference();
         }
         if constexpr (!can_async_check) {
@@ -216,6 +224,8 @@ private:
         if constexpr (!can_async_check) {
             TryReleasePendingFences<false>();
         }
+        // This fence takes every uncommitted operation
+        has_unfenced_operations = false;
 
         // Preparing query writes can checkpoint an active counter and enqueue a
         // readback even when no guest report was pending. Decide whether a real
@@ -429,6 +439,7 @@ private:
 
     std::queue<TFence> fences;
     std::deque<std::function<void()>> uncommitted_operations;
+    bool has_unfenced_operations{};
     std::deque<std::deque<std::function<void()>>> pending_operations;
     std::deque<std::atomic<bool>*> pending_waiters;
     bool fence_in_flight{};

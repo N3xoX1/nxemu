@@ -485,6 +485,9 @@
     <ClInclude Include="rasterizer_download_area.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="queued_releases.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="rasterizer_interface.h">
       <Filter>Header Files</Filter>
     </ClInclude>

@@ -1488,6 +1488,10 @@ void RasterizerVulkan::SyncOperation(std::function<void()>&& func) {
     fence_manager.SyncOperation(std::move(func));
 }
 
+void RasterizerVulkan::SignalFenceAtListEnd(std::function<void()>&& func) {
+    fence_manager.SignalFenceAtListEnd(std::move(func));
+}
+
 void RasterizerVulkan::SignalSyncPoint(uint32_t value) {
     fence_manager.SignalSyncPoint(value);
 }

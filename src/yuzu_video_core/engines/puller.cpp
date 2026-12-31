@@ -258,7 +258,14 @@ void Puller::SuspendOnAcquire(GPUVAddr address, uint32_t value, uint32_t operati
 
 bool Puller::IsAcquireMet(const PendingAcquire & acquire) const
 {
-    return acquire.Matches(ReadSemaphoreWord(acquire.address));
+    if (acquire.Matches(ReadSemaphoreWord(acquire.address)))
+    {
+        return true;
+    }
+    // A release recorded before reaches the host GPU before anything this channel records after
+    const std::optional<DAddr> cpu_address = memory_manager.GpuToCpuAddress(acquire.address);
+    const std::optional<uint32_t> queued = cpu_address ? rasterizer->GetQueuedReleases().Latest(*cpu_address) : std::nullopt;
+    return queued && acquire.Matches(*queued);
 }
 
 bool Puller::CanResumeAcquire()

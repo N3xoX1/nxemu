@@ -324,10 +324,22 @@ void KeplerCompute::ReleaseReportSemaphore(uint32_t control) {
 }
 
 void KeplerCompute::CombineSemaphore(GPUVAddr address, uint32_t payload, uint32_t operation, bool is_signed) {
-    // The reduction reads the word once the work before it has written it
-    rasterizer->SignalFence([this, address, payload, operation, is_signed] {
+    VideoCore::QueuedReleases& releases = rasterizer->GetQueuedReleases();
+    const std::optional<DAddr> cpu_address = memory_manager.GpuToCpuAddress(address);
+    if (cpu_address) {
+        const std::optional<uint32_t> queued = releases.Latest(*cpu_address);
+        releases.Add(*cpu_address, ReduceSemaphore(operation, is_signed,
+                                                   queued ? *queued : memory_manager.Read<uint32_t>(address),
+                                                   payload));
+    }
+    // Acquires read the queued value. Memory gets it once the work before it completes, which a
+    // fence for this release alone would only report sooner to a CPU that polls the word.
+    rasterizer->SignalFenceAtListEnd([this, &releases, cpu_address, address, payload, operation, is_signed] {
         const uint32_t value = ReduceSemaphore(operation, is_signed, memory_manager.Read<uint32_t>(address), payload);
         memory_manager.Write<uint32_t>(address, value);
+        if (cpu_address) {
+            releases.Complete(*cpu_address);
+        }
     });
 }
 

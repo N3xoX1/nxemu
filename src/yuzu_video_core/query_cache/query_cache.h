@@ -437,6 +437,11 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     if (track_unprotected_occlusion) {
         impl->pending_unprotected_occlusion_reports.fetch_add(1, std::memory_order_relaxed);
     }
+    const bool is_payload = counter_type == QueryType::Payload;
+    if (is_payload) {
+        // Acquires on other channels can pass before the host GPU writes it
+        impl->rasterizer.GetQueuedReleases().Add(cpu_addr, payload);
+    }
     // Register in cached_queries (and pending_results) before queueing the operation so a
     // concurrent InvalidateRegion / DeviceMemoryManager::Unmap cannot miss this query.
     const auto [cont_addr, base] = CachingIndex(cpu_addr);
@@ -469,10 +474,13 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     std::function<void()> operation([this, streamer, query_base = query, query_location, cpu_addr,
                                      pointer, pointer_timestamp, result_size, behind_readback,
                                      order_visibility, protect, track_unprotected_occlusion,
-                                     dependency_tick,
+                                     dependency_tick, is_payload,
                                      pending = tracking ? coherence_manager->Dependencies().BeginHostPublication()
                                                           : Coherence::PhysicalDependencyTracker::Publication{}] {
         SCOPE_EXIT {
+            if (is_payload) {
+                impl->rasterizer.GetQueuedReleases().Complete(cpu_addr);
+            }
             if (behind_readback && order_visibility) {
                 impl->pending_visibility_payloads.fetch_sub(1, std::memory_order_release);
             }

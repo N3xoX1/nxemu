@@ -164,6 +164,7 @@ public:
     void SignalMemoryOperationFence(std::function<void()>&& func) override;
     void WaitForFence() override;
     void SyncOperation(std::function<void()>&& func) override;
+    void SignalFenceAtListEnd(std::function<void()>&& func) override;
     void SignalSyncPoint(uint32_t value) override;
     void SignalSyncPointPassedAtDecode(uint32_t value) override;
     void SignalReference() override;

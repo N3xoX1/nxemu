@@ -21,6 +21,8 @@
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/ir/control_command.h"
 #include "yuzu_video_core/ir/ir_types.h"
+#include "yuzu_video_core/query_cache/types.h"
+#include "yuzu_video_core/queued_releases.h"
 
 namespace Tegra {
 class MemoryManager;
@@ -142,6 +144,11 @@ public:
 
     /// Signal a GPU based semaphore as a fence
     virtual void SignalFence(std::function<void()>&& func) = 0;
+
+    /// Signal a fence that can complete with later ones, at the latest with the end of the command list
+    virtual void SignalFenceAtListEnd(std::function<void()>&& func) {
+        SignalFence(std::move(func));
+    }
 
     /// Arm an explicit memory-operation synchronization fence without blocking the DMA pusher.
     virtual void SignalMemoryOperationFence(std::function<void()>&& func) = 0;
@@ -349,5 +356,12 @@ public:
     virtual bool HasDrawTransformFeedback() {
         return false;
     }
+
+    [[nodiscard]] QueuedReleases& GetQueuedReleases() noexcept {
+        return queued_releases;
+    }
+
+private:
+    QueuedReleases queued_releases;
 };
 } // namespace VideoCore
