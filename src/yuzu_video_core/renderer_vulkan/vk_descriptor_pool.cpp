@@ -28,7 +28,8 @@ struct DescriptorBank {
 };
 
 bool DescriptorBankInfo::IsSuperset(const DescriptorBankInfo& subset) const noexcept {
-    return uniform_buffers >= subset.uniform_buffers && storage_buffers >= subset.storage_buffers &&
+    return sets_per_pool == subset.sets_per_pool &&
+           uniform_buffers >= subset.uniform_buffers && storage_buffers >= subset.storage_buffers &&
            texture_buffers >= subset.texture_buffers && image_buffers >= subset.image_buffers &&
            textures >= subset.textures && sampled_images >= subset.sampled_images &&
            samplers >= subset.samplers && images >= subset.images &&
@@ -70,7 +71,8 @@ static DescriptorBankInfo MakeBankInfo(std::span<const Shader::Info> infos,
 static void AllocatePool(const Device& device, DescriptorBank& bank) {
     std::array<VkDescriptorPoolSize, 9> pool_sizes;
     size_t pool_cursor{};
-    const uint32_t sets_per_pool = device.GetSetsPerPool();
+    const uint32_t sets_per_pool =
+        bank.info.sets_per_pool != 0 ? bank.info.sets_per_pool : device.GetSetsPerPool();
     const auto add = [&](VkDescriptorType type, uint32_t count) {
         if (count > 0) {
             pool_sizes[pool_cursor++] = {
@@ -101,10 +103,14 @@ static void AllocatePool(const Device& device, DescriptorBank& bank) {
     }));
 }
 
+static size_t GrowRate(const DescriptorBank& bank) {
+    return bank.info.sets_per_pool != 0 ? bank.info.sets_per_pool : SETS_GROW_RATE;
+}
+
 DescriptorAllocator::DescriptorAllocator(const Device& device_, MasterSemaphore& master_semaphore_,
                                          DescriptorBank& bank_, VkDescriptorSetLayout layout_)
-    : ResourcePool(master_semaphore_, SETS_GROW_RATE), device{&device_}, bank{&bank_},
-      layout{layout_} {}
+    : ResourcePool(master_semaphore_, GrowRate(bank_)), device{&device_}, bank{&bank_},
+      layout{layout_}, grow_rate{GrowRate(bank_)} {}
 
 VkDescriptorSet DescriptorAllocator::Commit() {
     size_t index;
@@ -113,7 +119,7 @@ VkDescriptorSet DescriptorAllocator::Commit() {
 
 VkDescriptorSet DescriptorAllocator::Commit(size_t& index) {
     index = CommitResource();
-    return sets[index / SETS_GROW_RATE][index % SETS_GROW_RATE];
+    return sets[index / grow_rate][index % grow_rate];
 }
 
 void DescriptorAllocator::Allocate(size_t begin, size_t end) {

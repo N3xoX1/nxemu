@@ -771,7 +771,7 @@ const RuntimeTextureTable& TextureCache<P>::PrepareGraphicsTextureTable(
                                                    channel_state->graphics_image_view_ids, index,
                                                    &runtime_tics[index], mapping_changed);
                     if (id != NULL_IMAGE_VIEW_ID) {
-                        runtime_resolved_images.push_back({index, id});
+                        runtime_resolved_images.push_back({index, id, slot_image_views[id].serial});
                         const ImageView& view = slot_image_views[id];
                         if (!view.IsBuffer()) {
                             runtime_prepare_images.push_back(view.image_id);
@@ -902,7 +902,7 @@ const RuntimeTextureTable& TextureCache<P>::PrepareComputeTextureTable(
                 const ImageViewId id = VisitImageView(tic_table, channel_state->compute_image_view_ids,
                                                index, &compute_tics[index], mapping_changed);
                 if (id != NULL_IMAGE_VIEW_ID) {
-                    compute_resolved_images.push_back({index, id});
+                    compute_resolved_images.push_back({index, id, slot_image_views[id].serial});
                 }
                 if (has_deleted_images) {
                     break;

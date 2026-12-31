@@ -623,6 +623,9 @@
     <ClInclude Include="renderer_vulkan\upload_order_tracker.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="renderer_vulkan\vk_runtime_texture_set.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_scheduler.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
@@ -1127,6 +1130,9 @@
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_resource_pool.cpp">
+      <Filter>Source Files\renderer_vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="renderer_vulkan\vk_runtime_texture_set.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_scheduler.cpp">

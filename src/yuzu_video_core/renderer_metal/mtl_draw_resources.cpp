@@ -723,7 +723,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 if (is_vertex_stage && !out[metal_index].reads_gpu_texture &&
                     runtime_table != nullptr) {
                     // GPU writes can change the vertex barrier without replacing any view.
-                    for (const auto& [index, id] : runtime_table->images) {
+                    for (const auto& [index, id, serial] : runtime_table->images) {
                         if (index >= desc.count) {
                             break;
                         }

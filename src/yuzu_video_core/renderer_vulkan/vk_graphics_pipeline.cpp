@@ -652,6 +652,7 @@ GraphicsPipeline::GraphicsPipeline(
     Scheduler& scheduler_, BufferCache& buffer_cache_, TextureCache& texture_cache_,
     vk::PipelineCache& pipeline_cache_, VideoCore::ShaderNotify* shader_notify,
     const Device& device_, DescriptorPool& descriptor_pool,
+    RuntimeTextureSets& runtime_texture_sets,
     GuestDescriptorQueue& guest_descriptor_queue_, NativePipelineBuildQueue* worker_thread,
     PipelineStatistics* pipeline_statistics, RenderPassCache& render_pass_cache,
     const GraphicsPipelineCacheKey& key_, std::array<vk::ShaderModule, NUM_STAGES> stages,
@@ -813,6 +814,18 @@ GraphicsPipeline::GraphicsPipeline(
                 }
             }
         }
+        if (runtime_image_count != 0) {
+            // Pipelines that declare the tables the same way share one set: the tables have tens
+            // of thousands of entries and only a few change between draws
+            std::vector<RuntimeTextureSet::Binding> bindings;
+            for (size_t stage = 0; stage < NUM_STAGES; ++stage) {
+                if (infos[stage]) {
+                    AddRuntimeTextureBindings(bindings, *infos[stage],
+                                              StageFlag(*infos[stage], stage));
+                }
+            }
+            runtime_texture_set = runtime_texture_sets.Get(std::move(bindings));
+        }
     }
     dynamic_topology = !vtg && UsesDynamicTopology(key);
     captures_outputs = key.state.xfb_enabled != 0;
@@ -904,7 +917,7 @@ GraphicsPipeline::GraphicsPipeline(
                     descriptor_pool.Allocator(*descriptor_set_layout, *build_stage_infos);
             }
             const VkDescriptorSetLayout set_layout{*descriptor_set_layout};
-            if (builder.HasTextureTable()) {
+            if (builder.HasTextureTable() && !runtime_texture_set) {
                 const std::span<const VkDescriptorSetLayoutBinding> table_bindings{builder.TextureTableBindings()};
                 texture_table_bindings.assign(table_bindings.begin(), table_bindings.end());
                 DescriptorBankInfo bank{};
@@ -927,7 +940,8 @@ GraphicsPipeline::GraphicsPipeline(
                     descriptor_pool.Allocator(*texture_table_set_layout, bank);
             }
             pipeline_layout = builder.CreatePipelineLayout(
-                set_layout, *texture_table_set_layout,
+                set_layout,
+                runtime_texture_set ? runtime_texture_set->Layout() : *texture_table_set_layout,
                 descriptor_set_index ? texture_cache.GetRuntime().Bindless()->SetLayout()
                                      : VK_NULL_HANDLE);
             descriptor_update_template =
@@ -2082,7 +2096,8 @@ bool GraphicsPipeline::ConfigurePublished(bool is_indexed, bool is_indirect) {
         const uint64_t view_epoch = texture_cache.ImageViewEpoch();
         const VideoCommon::RuntimeTextureTable& table =
             texture_cache.PrepareGraphicsTextureTable(runtime_image_count, runtime_sampler_count);
-        if (!texture_table_data || table.version != runtime_table_version ||
+        if ((!runtime_texture_set && !texture_table_data) ||
+            table.version != runtime_table_version ||
             view_epoch != texture_cache.ImageViewEpoch()) {
             return false;
         }
@@ -3453,6 +3468,16 @@ void GraphicsPipeline::RequestRenderPass() {
 }
 
 void GraphicsPipeline::UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextureTable& table) {
+    if (runtime_texture_set) {
+        if (runtime_table_version == table.version && !runtime_table_scales.empty()) {
+            return;
+        }
+        runtime_texture_set->Update(texture_cache, table);
+        const std::span<const uint8_t> scales = runtime_texture_set->Scales();
+        runtime_table_scales.assign(scales.begin(), scales.end());
+        runtime_table_version = table.version;
+        return;
+    }
     if (texture_table_data && runtime_table_version == table.version) {
         return;
     }
@@ -3472,7 +3497,7 @@ void GraphicsPipeline::UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextu
                 .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
             });
             bool is_rescaled = false;
-            for (const auto& [index, id] : table.images) {
+            for (const auto& [index, id, serial] : table.images) {
                 if (index >= desc.count) {
                     break;
                 }
@@ -3707,7 +3732,10 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
                                      RENDERAREA_LAYOUT_OFFSET, sizeof(render_area_data),
                                      &render_area_data);
             }
-            if (table_data) {
+            if (runtime_texture_set) {
+                // Holds the entries of the last update recorded before this draw
+                texture_table_set = runtime_texture_set->Commit(descriptor_tick);
+            } else if (table_data) {
                 if (texture_table_set_version != table_version) {
                     texture_table_set = texture_table_allocator.Commit(texture_table_set_index);
                     boost::container::small_vector<VkWriteDescriptorSet, 4> writes;
@@ -3733,6 +3761,8 @@ void GraphicsPipeline::ConfigureDraw(const RescalingPushConstant& rescaling,
                 if (runtime_image_count != 0) {
                     texture_table_allocator.MarkUsed(texture_table_set_index, descriptor_tick);
                 }
+            }
+            if (runtime_texture_set || table_data) {
                 // Binding the draw set leaves the table set bound. Rebinding it would make
                 // MoltenVK walk every resource of the tables again.
                 if (bind_pipeline || texture_table_bound_set != texture_table_set) {

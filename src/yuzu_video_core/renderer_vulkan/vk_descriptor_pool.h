@@ -31,6 +31,7 @@ struct DescriptorBankInfo {
     uint32_t images{};          ///< Number of image descriptors
     uint32_t input_attachments{}; ///< Number of input attachment descriptors
     int32_t score{};           ///< Number of descriptors in total
+    uint32_t sets_per_pool{};   ///< Sets to allocate at a time, zero for the default
 };
 
 class DescriptorAllocator final : public ResourcePool {
@@ -65,6 +66,7 @@ private:
     const Device* device{};
     DescriptorBank* bank{};
     VkDescriptorSetLayout layout{};
+    size_t grow_rate{};
 
     std::vector<vk::DescriptorSets> sets;
 };

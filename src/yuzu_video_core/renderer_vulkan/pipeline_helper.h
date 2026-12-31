@@ -19,6 +19,7 @@
 #include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/renderer_vulkan/descriptor_limits.h"
+#include "yuzu_video_core/renderer_vulkan/vk_runtime_texture_set.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
 #include "yuzu_video_core/texture_cache/samples_helper.h"
@@ -75,6 +76,24 @@ inline uint32_t NumCombinedSamplers(const StageInfo& info) {
         num += desc.is_direct ? 0U : desc.count;
     }
     return num;
+}
+
+/// Adds the texture and sampler tables a stage indexes itself, in the order
+/// DescriptorLayoutBuilder::Add gives them bindings.
+inline void AddRuntimeTextureBindings(std::vector<RuntimeTextureSet::Binding>& bindings,
+                                      const Shader::Info& info, VkShaderStageFlags stage) {
+    for (const Shader::TextureDescriptor& desc : info.texture_descriptors) {
+        if (desc.is_direct && !desc.is_bindless) {
+            bindings.push_back({
+                .stage = stage, .is_sampler = false, .type = desc.type, .count = desc.count});
+        }
+    }
+    if (info.runtime_sampler_count != 0) {
+        bindings.push_back({.stage = stage,
+                            .is_sampler = true,
+                            .type = Shader::TextureType::Color2D,
+                            .count = info.runtime_sampler_count});
+    }
 }
 
 /// Number of combined samplers bound in descriptor set 1 instead of set 0

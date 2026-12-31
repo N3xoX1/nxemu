@@ -551,7 +551,7 @@ RasterizerMetal::DirectTable RasterizerMetal::BuildDirectTextureTable(
         const uint64_t null_texture = null_view.ResourceId(type, is_multisample);
         const std::span<uint64_t> slots = m_argument_buffer.AppendSlots(count, null_texture);
         bool is_rescaled = false;
-        for (const auto& [index, id] : table.images) {
+        for (const auto& [index, id, serial] : table.images) {
             if (index >= count) {
                 break;
             }

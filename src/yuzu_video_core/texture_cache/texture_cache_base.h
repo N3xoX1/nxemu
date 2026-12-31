@@ -84,6 +84,7 @@ struct RuntimeTextureTable {
     struct Entry {
         uint32_t index;
         ImageViewId view;
+        uint64_t serial; ///< ImageViewBase::serial of the view
 
         bool operator==(const Entry&) const = default;
     };

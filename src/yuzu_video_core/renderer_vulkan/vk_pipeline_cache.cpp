@@ -874,6 +874,7 @@ PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
     : VideoCommon::ShaderCache{device_memory_}, device{device_}, scheduler{scheduler_},
       staging_pool{staging_pool_}, vtg_scratch{device_, scheduler_, staging_pool_},
       descriptor_pool{descriptor_pool_},
+      runtime_texture_sets{device_, scheduler_, descriptor_pool_},
       guest_descriptor_queue{guest_descriptor_queue_},
       render_pass_cache{render_pass_cache_}, buffer_cache{buffer_cache_},
       texture_cache{texture_cache_}, shader_notify{shader_notify_},
@@ -3494,7 +3495,8 @@ std::unique_ptr<GraphicsPipeline> PipelineCache::CreateGraphicsPipeline(
     LOG_DEBUG(Render_Vulkan, "Queued graphics pipeline {:016x}", key.Hash());
     std::unique_ptr<GraphicsPipeline> pipeline{std::make_unique<GraphicsPipeline>(
         scheduler, buffer_cache, texture_cache, vulkan_pipeline_cache, &shader_notify, device,
-        descriptor_pool, guest_descriptor_queue, thread_worker, statistics, render_pass_cache, key,
+        descriptor_pool, runtime_texture_sets, guest_descriptor_queue, thread_worker, statistics,
+        render_pass_cache, key,
         std::move(modules), infos, rasterizes_lines, std::move(vtg_info),
         build_in_parallel && urgent_graphics_build)};
     if (pipeline && pipeline->HasNumericTypeBindings()) {
@@ -3690,8 +3692,8 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
     NativePipelineBuildQueue* const thread_worker{build_in_parallel ? &runtime_builds : nullptr};
     LOG_DEBUG(Render_Vulkan, "Queued compute pipeline {:016x}", key.Hash());
     std::unique_ptr<ComputePipeline> pipeline{std::make_unique<ComputePipeline>(
-        device, vulkan_pipeline_cache, descriptor_pool, guest_descriptor_queue, thread_worker,
-        statistics, &shader_notify, program.info, std::move(spv_module), staging_pool)};
+        device, vulkan_pipeline_cache, descriptor_pool, runtime_texture_sets, guest_descriptor_queue,
+        thread_worker, statistics, &shader_notify, program.info, std::move(spv_module), staging_pool)};
     if (pipeline && pipeline->HasNumericTypeBindings()) {
         if (is_numeric_variant) {
             pipeline->MarkNumericVariant();

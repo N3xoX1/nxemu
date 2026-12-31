@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "yuzu_common/common_funcs.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/surface.h"
@@ -47,6 +49,14 @@ struct ImageViewBase {
 
     uint64_t invalidation_tick = 0;
     uint64_t modification_tick = 0;
+    /// Number no other view has. A new view can get the ID and the host handle of a deleted one.
+    uint64_t serial = NextSerial();
+
+private:
+    static uint64_t NextSerial() noexcept {
+        static std::atomic<uint64_t> last_serial{};
+        return last_serial.fetch_add(1, std::memory_order_relaxed) + 1;
+    }
 };
 
 } // namespace VideoCommon

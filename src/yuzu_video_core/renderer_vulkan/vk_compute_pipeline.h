@@ -22,6 +22,7 @@
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
+#include "yuzu_video_core/renderer_vulkan/vk_runtime_texture_set.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -88,6 +89,7 @@ class ComputePipeline {
 public:
     explicit ComputePipeline(const Device& device, vk::PipelineCache& pipeline_cache,
                              DescriptorPool& descriptor_pool,
+                             RuntimeTextureSets& runtime_texture_sets,
                              GuestDescriptorQueue& guest_descriptor_queue,
                              NativePipelineBuildQueue* thread_worker,
                              PipelineStatistics* pipeline_statistics,
@@ -188,6 +190,8 @@ private:
     uint64_t runtime_table_version{};
     /// Rescaling flag of each direct texture descriptor
     std::vector<uint8_t> runtime_table_scales;
+    /// Set 1 shared with the pipelines that declare the same tables, when there is one
+    RuntimeTextureSet* runtime_texture_set{};
     // Only used by the worker thread
     VkDescriptorSet texture_table_set{};
     size_t texture_table_set_index{};

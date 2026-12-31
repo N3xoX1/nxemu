@@ -33,6 +33,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/pointer_windows.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
+#include "yuzu_video_core/renderer_vulkan/vk_runtime_texture_set.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
@@ -160,6 +161,7 @@ public:
         Scheduler& scheduler, BufferCache& buffer_cache, TextureCache& texture_cache,
         vk::PipelineCache& pipeline_cache, VideoCore::ShaderNotify* shader_notify,
         const Device& device, DescriptorPool& descriptor_pool,
+        RuntimeTextureSets& runtime_texture_sets,
         GuestDescriptorQueue& guest_descriptor_queue, NativePipelineBuildQueue* worker_thread,
         PipelineStatistics* pipeline_statistics, RenderPassCache& render_pass_cache,
         const GraphicsPipelineCacheKey& key, std::array<vk::ShaderModule, NUM_STAGES> stages,
@@ -655,6 +657,8 @@ private:
     uint32_t num_runtime_image_elements{};
     std::vector<uint8_t> runtime_table_scales;
     uint64_t runtime_table_version{};
+    /// Set 1 shared with the pipelines that declare the same runtime tables, when there is one
+    RuntimeTextureSet* runtime_texture_set{};
     vk::DescriptorSetLayout texture_table_set_layout;
     DescriptorAllocator texture_table_allocator;
     boost::container::small_vector<VkDescriptorSetLayoutBinding, 4> texture_table_bindings;

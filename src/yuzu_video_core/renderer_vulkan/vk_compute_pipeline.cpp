@@ -29,6 +29,7 @@ using Tegra::Texture::TexturePair;
 
 ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipeline_cache_,
                                  DescriptorPool& descriptor_pool,
+                                 RuntimeTextureSets& runtime_texture_sets,
                                  GuestDescriptorQueue& guest_descriptor_queue_,
                                  NativePipelineBuildQueue* thread_worker,
                                  PipelineStatistics* pipeline_statistics,
@@ -65,6 +66,12 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
             numeric_variants->bindings = std::move(bindings);
         }
     }
+    if (num_direct_textures != 0) {
+        // Pipelines that declare the tables the same way share one set
+        std::vector<RuntimeTextureSet::Binding> bindings;
+        AddRuntimeTextureBindings(bindings, *build_info, VK_SHADER_STAGE_COMPUTE_BIT);
+        runtime_texture_set = runtime_texture_sets.Get(std::move(bindings));
+    }
     if (shader_notify) {
         shader_notify->MarkShaderBuilding();
     }
@@ -79,7 +86,7 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
             builder.Add(stage_info, VK_SHADER_STAGE_COMPUTE_BIT);
 
             descriptor_set_layout = builder.CreateDescriptorSetLayout(false);
-            if (builder.HasTextureTable()) {
+            if (builder.HasTextureTable() && !runtime_texture_set) {
                 const std::span<const VkDescriptorSetLayoutBinding> table_bindings{builder.TextureTableBindings()};
                 texture_table_bindings.assign(table_bindings.begin(), table_bindings.end());
                 DescriptorBankInfo bank{};
@@ -101,8 +108,9 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
                 texture_table_allocator =
                     descriptor_pool.Allocator(*texture_table_set_layout, bank);
             }
-            pipeline_layout =
-                builder.CreatePipelineLayout(*descriptor_set_layout, *texture_table_set_layout);
+            pipeline_layout = builder.CreatePipelineLayout(
+                *descriptor_set_layout,
+                runtime_texture_set ? runtime_texture_set->Layout() : *texture_table_set_layout);
             descriptor_update_template =
                 builder.CreateTemplate(*descriptor_set_layout, *pipeline_layout, false);
             descriptor_allocator = descriptor_pool.Allocator(*descriptor_set_layout, stage_info);
@@ -541,7 +549,10 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
         dev.UpdateDescriptorSet(descriptor_set, *descriptor_update_template, descriptor_data);
         cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, *pipeline_layout, 0,
                                   descriptor_set, nullptr);
-        if (table_data) {
+        if (runtime_texture_set) {
+            cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, *pipeline_layout, 1,
+                                      runtime_texture_set->Commit(descriptor_tick), nullptr);
+        } else if (table_data) {
             if (texture_table_set_version != table_version) {
                 texture_table_set = texture_table_allocator.Commit(texture_table_set_index);
                 boost::container::small_vector<VkWriteDescriptorSet, 4> writes;
@@ -575,6 +586,16 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
 
 void ComputePipeline::UpdateRuntimeTextureTable(TextureCache& texture_cache,
                                                 const VideoCommon::RuntimeTextureTable& table) {
+    if (runtime_texture_set) {
+        if (runtime_table_version == table.version && !runtime_table_scales.empty()) {
+            return;
+        }
+        runtime_texture_set->Update(texture_cache, table);
+        const std::span<const uint8_t> scales = runtime_texture_set->Scales();
+        runtime_table_scales.assign(scales.begin(), scales.end());
+        runtime_table_version = table.version;
+        return;
+    }
     if (texture_table_data && runtime_table_version == table.version) {
         return;
     }
@@ -593,7 +614,7 @@ void ComputePipeline::UpdateRuntimeTextureTable(TextureCache& texture_cache,
                                                 .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
                                             });
         bool is_rescaled = false;
-        for (const auto& [index, id] : table.images) {
+        for (const auto& [index, id, serial] : table.images) {
             if (index >= desc.count) {
                 break;
             }

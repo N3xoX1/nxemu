@@ -348,6 +348,8 @@ add_library(video_core STATIC
     renderer_vulkan/vk_resource_pool.cpp
     renderer_vulkan/vk_resource_pool.h
     renderer_vulkan/upload_order_tracker.h
+    renderer_vulkan/vk_runtime_texture_set.cpp
+    renderer_vulkan/vk_runtime_texture_set.h
     renderer_vulkan/vk_bindless_heap.cpp
     renderer_vulkan/vk_bindless_heap.h
     renderer_vulkan/vk_scheduler.cpp
