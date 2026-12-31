@@ -350,6 +350,13 @@ def warp():
            f'and.b32 %t0,%i1,31; shfl.sync.{mode}.b32 %t1|%p0,%i0,5,31,0xffffffff; mov.b32 %o0,%t1;'
            'selp.b32 %o1,1,0,%p0;', g)
     op('shfl.idx_dynamic', 'us', 'u', 'and.b32 %t0,%i1,31; shfl.sync.idx.b32 %o0,%i0,%t0,31,0xffffffff;', g)
+    for kind in ('add.u32', 'min.u32', 'min.s32', 'max.u32', 'max.s32', 'and.b32', 'or.b32', 'xor.b32'):
+        op(f'redux.{kind}', 'u', 'u', f'redux.sync.{kind} %o0,%i0,0xffffffff;', g)
+    for kind in ('add.u32', 'min.s32', 'and.b32'):
+        # Only the lanes whose input is odd take part; the others give 7
+        op(f'redux.{kind}_divergent', 'u', 'u',
+           f'and.b32 %t0,%i0,1; setp.eq.u32 %p0,%t0,0; @%p0 bra L1; activemask.b32 %t1; '
+           f'redux.sync.{kind} %o0,%i0,%t1; bra L2; L1: mov.b32 %o0,7; L2:', g)
     op('match.any', 'u', 'u', 'and.b32 %t0,%i0,3; match.any.sync.b32 %o0,%t0,0xffffffff;', g)
     op('lane_masks', 'u', 'uuuu',
        'mov.u32 %o0,%laneid; mov.u32 %o1,%lanemask_lt; mov.u32 %o2,%lanemask_ge; mov.u32 %o3,%lanemask_eq;', g)

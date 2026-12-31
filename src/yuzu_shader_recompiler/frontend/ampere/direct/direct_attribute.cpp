@@ -176,6 +176,50 @@ void Visitor::VOTE() {
     X(uniform ? UReg(16) : VReg(16), ir.SubgroupBallot(pred));
 }
 
+void Visitor::REDUX() {
+    // REDUX URd, Ra: Ra combined over the active lanes of the warp, into a uniform register. The
+    // operation at 78-80 (0 AND, 1 OR, 2 XOR, 3 SUM modulo 2^32, 4 MIN, 5 MAX; nvdisasm), 73 .S32
+    // for MIN and MAX. Done as the ballot of the active lanes and a read of each lane: inactive
+    // lanes are skipped, as the host has no defined value for them.
+    Require(insn.words[1] == 0 && (insn.words[2] & ~0x1c200u) == 0, "REDUX mode");
+    const uint32_t operation = Bits(78, 3);
+    Require(operation <= 5, "REDUX operation");
+    const bool is_signed = Bit(73);
+    const IR::U32 value = X(VReg(24));
+    const IR::U32 active = ir.SubgroupBallot(ir.Imm1(true));
+    static constexpr std::array<uint32_t, 6> identities{~0u, 0u, 0u, 0u, ~0u, 0u};
+    IR::U32 result = ir.Imm32(operation == 4 && is_signed ? 0x7fffffffu
+                              : operation == 5 && is_signed ? 0x80000000u
+                                                            : identities[operation]);
+    for (uint32_t lane = 0; lane < 32; ++lane) {
+        const IR::U32 other = ir.ShuffleIndex(value, ir.Imm32(lane), ir.Imm32(31), ir.Imm32(0));
+        IR::U32 combined;
+        switch (operation) {
+        case 0:
+            combined = ir.BitwiseAnd(result, other);
+            break;
+        case 1:
+            combined = ir.BitwiseOr(result, other);
+            break;
+        case 2:
+            combined = ir.BitwiseXor(result, other);
+            break;
+        case 3:
+            combined = ir.IAdd(result, other);
+            break;
+        case 4:
+            combined = ir.IMin(result, other, is_signed);
+            break;
+        default:
+            combined = ir.IMax(result, other, is_signed);
+            break;
+        }
+        const IR::U1 lane_active = ir.INotEqual(ir.BitwiseAnd(active, ir.Imm32(1u << lane)), ir.Imm32(0));
+        result = IR::U32{ir.Select(lane_active, combined, result)};
+    }
+    X(UReg(16), result);
+}
+
 void Visitor::SHFL() {
     // Value at 24; lane: register at 32 or immediate at 53-57; c (clamp in bits 0-4, segment mask
     // in 8-12): register at 64 or immediate at 40-52; mode at 58-59; in-bounds predicate at 81
@@ -206,10 +250,6 @@ void Visitor::SHFL() {
         SetPred(81, ir.GetInBoundsFromOp(result), false);
     }
     X(Dst(), result);
-}
-
-void Visitor::REDUX() {
-    Unsupported("REDUX");
 }
 
 } // namespace Shader::Ampere
