@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "common/asserts.h"
+#include "common/cityhash.h"
 #include "nxemu-video/video_settings.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
 #include "yuzu_shader_recompiler/environment.h"
@@ -751,6 +752,10 @@ int ForEachProgram(const std::filesystem::path& path, Func&& func) {
         test.code.resize(size / sizeof(Instruction));
         std::memcpy(test.code.data(), data.data() + offset, size);
         offset += size;
+        if (std::getenv("RUNNER_HASH")) { // the CityHash64 of each program, to match programs between files
+            std::printf("%u\thash\t%016llx %u\n", number,
+                        static_cast<unsigned long long>(Common::CityHash64(reinterpret_cast<const char*>(test.code.data()), size)), size);
+        }
         try {
             func(test, number);
         } catch (const StageError& error) {

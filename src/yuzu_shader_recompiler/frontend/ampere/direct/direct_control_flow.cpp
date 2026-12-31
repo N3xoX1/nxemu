@@ -92,9 +92,11 @@ struct BranchTable {
 };
 
 /// Finds the constant buffer table an indirect branch reads its target from:
-///   IMNMX.U32 Rs, Rx, bound, PT (or LOP3.LUT Rs, Rx, 2^n - 1, RZ, 0xc0) ;
+///   IMNMX.U32 Rs, Rx, bound, PT (or LOP3.LUT Rs, Rx, 2^n - 1, RZ, 0xc0,
+///     or ISETP.LT.U32.AND P, PT, Rx, bound, PT ; SEL Rs, Rx, bound, P) ;
 ///   SHF.L.U32 Ri, Rs, 2 (or IMAD.SHL Ri, Rs, 4) ;
 ///   LDC Rt, c[bank][Ri + offset] ; ... BRX Rt
+/// or the same on uniform registers (UISETP, USEL, USHF, ULDC, BRXU).
 /// The search walks back through the code that falls through to the branch, past the ends of
 /// the blocks that predicated instructions open, and stops at an unconditional flow instruction.
 /// A writer found under a predicate fails the search: the value would depend on the path.
@@ -141,25 +143,47 @@ std::optional<BranchTable> TrackBranchTable(Environment& env, uint32_t brx, uint
     }
     const Instruction shl = Ampere::ReadAmpereInstruction(env, *shift);
     const uint32_t shl_op = shl.Bits(0, 12);
+    const uint32_t zero_reg = index_uniform ? 0x3f : 0xff;
+    const uint32_t reg_bits = index_uniform ? 6 : 8;
     uint32_t source{};
-    if (shl_op == 0x819 && shl.Bits(32, 32) == 2 && shl.Bits(64, 8) == 0xff && shl.Bits(76, 1) == 0) {
-        source = shl.Bits(24, 8); // SHF.L.U32 Ri, Rs, 0x2, RZ
-    } else if (shl_op == 0x824 && shl.Bits(32, 32) == 4 && shl.Bits(64, 8) == 0xff) {
+    // SHF.L.U32 Ri, Rs, 0x2, RZ (or USHF): bit 76 clear is a left shift, bit 80 clear the low word
+    if (shl_op == (index_uniform ? 0x899 : 0x819) && shl.Bits(32, 32) == 2 &&
+        shl.Bits(64, reg_bits) == zero_reg && shl.Bits(76, 1) == 0 && shl.Bits(80, 1) == 0) {
+        source = shl.Bits(24, reg_bits);
+    } else if (!index_uniform && shl_op == 0x824 && shl.Bits(32, 32) == 4 && shl.Bits(64, 8) == 0xff) {
         source = shl.Bits(24, 8); // IMAD.SHL.U32 Ri, Rs, 0x4, RZ
     } else {
         return std::nullopt;
     }
-    const std::optional<uint32_t> clamp = find_writer(*shift, source, false);
+    const std::optional<uint32_t> clamp = find_writer(*shift, source, index_uniform);
     if (!clamp) {
         return std::nullopt;
     }
     const Instruction mnmx = Ampere::ReadAmpereInstruction(env, *clamp);
+    const uint32_t clamp_op = mnmx.Bits(0, 12);
     uint32_t bound{};
-    if (mnmx.Bits(0, 12) == 0x817 && mnmx.Bits(73, 1) == 0 && mnmx.Bits(87, 4) == 7) {
+    if (!index_uniform && clamp_op == 0x817 && mnmx.Bits(73, 1) == 0 && mnmx.Bits(87, 4) == 7) {
         bound = mnmx.Bits(32, 32); // IMNMX.U32 Rs, Rx, bound, PT (unsigned minimum)
-    } else if (mnmx.Bits(0, 12) == 0x812 && mnmx.Bits(72, 8) == 0xc0 && mnmx.Bits(64, 8) == 0xff &&
+    } else if (!index_uniform && clamp_op == 0x812 && mnmx.Bits(72, 8) == 0xc0 && mnmx.Bits(64, 8) == 0xff &&
                std::has_single_bit(mnmx.Bits(32, 32) + 1)) {
         bound = mnmx.Bits(32, 32); // LOP3.LUT Rs, Rx, 2^n - 1, RZ, 0xc0 (A & B)
+    } else if (clamp_op == (index_uniform ? 0x887 : 0x807) && mnmx.Bits(90, 1) == 0 && *clamp > begin) {
+        // SEL Rs, Rx, bound, P right after ISETP.LT.U32.AND P, PT, Rx, bound, PT: an unsigned
+        // minimum. The compare has to be the instruction before, so nothing can change P or Rx
+        // in between.
+        const Instruction setp = Ampere::ReadAmpereInstruction(env, *clamp - 1);
+        const bool compare_matches =
+            setp.Bits(0, 12) == (index_uniform ? 0x88c : 0x80c) && Ampere::Guard(setp).IsAlways() &&
+            setp.Bits(81, 3) == mnmx.Bits(87, 3) &&                  // writes the predicate SEL reads
+            setp.Bits(24, reg_bits) == mnmx.Bits(24, reg_bits) &&    // compares the value SEL picks
+            setp.Bits(32, 32) == mnmx.Bits(32, 32) &&                // with the same bound
+            setp.Bits(76, 3) == 1 && setp.Bits(73, 1) == 0 &&        // LT, unsigned
+            setp.Bits(72, 1) == 0 && setp.Bits(74, 2) == 0 &&        // no .EX, AND
+            setp.Bits(87, 4) == 7;                                   // with PT
+        if (!compare_matches) {
+            return std::nullopt;
+        }
+        bound = mnmx.Bits(32, 32);
     } else {
         return std::nullopt;
     }
