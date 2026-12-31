@@ -1191,7 +1191,7 @@ private:
         using ObjectType = ImageId;
         using TickType = uint64_t;
     };
-    Common::LeastRecentlyUsedCache<LRUItemParams> lru_cache;
+    Common::LeastRecentlyUsedCache<LRUItemParams, 2> lru_cache;
 
     static constexpr size_t TICKS_TO_DESTROY = 8;
     TimelineDestructionQueue<Image, TICKS_TO_DESTROY> sentenced_images;

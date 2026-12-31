@@ -136,6 +136,10 @@ public:
                                                       uint32_t* unscaled_width = nullptr,
                                                       uint32_t* unscaled_height = nullptr);
 
+    void SetWaitingForScene(bool waiting) {
+        m_pipeline_cache.SetWaitingForScene(waiting);
+    }
+
 private:
     friend class VideoCommon::RasterizerCore<RasterizerMetal>;
 

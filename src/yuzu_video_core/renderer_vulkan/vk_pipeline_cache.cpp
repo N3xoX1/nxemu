@@ -502,15 +502,6 @@ GraphicsPipelineCacheKey NonHleTwin(GraphicsPipelineCacheKey key) {
 
 } // Anonymous namespace
 
-size_t ComputePipelineCacheKey::Hash() const noexcept {
-    const uint64_t hash = Common::CityHash64(reinterpret_cast<const char*>(this), sizeof *this);
-    return static_cast<size_t>(hash);
-}
-
-bool ComputePipelineCacheKey::operator==(const ComputePipelineCacheKey& rhs) const noexcept {
-    return std::memcmp(&rhs, this, sizeof *this) == 0;
-}
-
 // P2: Only the admission state outlives LoadDiskResources. No disk-loader stack
 // references, Vulkan cache maps or imported cache budgets are shared with workers.
 // Native creations execute through the existing prioritized runtime queue.
@@ -525,6 +516,7 @@ struct PipelineCache::ProgressiveWarmup {
     };
     struct Job {
         std::variant<Graphics, Compute> input;
+        std::optional<size_t> next_variant;
         std::shared_ptr<GraphicsPipeline> graphics;
         std::unique_ptr<ComputePipeline> compute;
         std::string record_id;
@@ -549,13 +541,27 @@ struct PipelineCache::ProgressiveWarmup {
             plain.state.app_stage.Assign(VideoCommon::IR::DrawParameterSource::Guest);
             aliases[plain].push_back(alias);
         }
+        const bool predict = std::getenv("NXEMU_FIFO_WARMUP") == nullptr;
+        std::unordered_map<size_t, size_t> last_variant;
         for (size_t index = 0; index < jobs.size(); ++index) {
             // Foreign keys are usable only after live dependency validation.
             if (!jobs[index].record_id.empty()) continue;
-            if (Graphics* g = std::get_if<Graphics>(&jobs[index].input))
+            if (Graphics* g = std::get_if<Graphics>(&jobs[index].input)) {
                 graphics_index[g->key.Hash()].push_back(index);
-            else
+                if (!predict) continue;
+                // A draw often uses the same shaders with multiple render states. Link
+                // only the next matching entry, without retaining a second cache index.
+                auto [it, inserted] = last_variant.try_emplace(Common::CityHash64(reinterpret_cast<const char*>(g->key.unique_hashes.data()), sizeof(g->key.unique_hashes)), index);
+                if (!inserted) {
+                    Job& previous = jobs[std::exchange(it->second, index)];
+                    const GraphicsPipelineCacheKey& key = std::get<Graphics>(previous.input).key;
+                    if (key.unique_hashes == g->key.unique_hashes && key != g->key) {
+                        previous.next_variant = index;
+                    }
+                }
+            } else {
                 compute_index[std::get<Compute>(jobs[index].input).key.Hash()].push_back(index);
+            }
         }
         scheduler = std::make_unique<ProgressivePipelineWarmup>(
             cache.runtime_builds, jobs.size(), [this](size_t index) { return Build(index); },
@@ -609,16 +615,18 @@ struct PipelineCache::ProgressiveWarmup {
                     }
                     if (it->second) {
                         if (std::unordered_map<GraphicsPipelineCacheKey, std::vector<GraphicsPipelineCacheKey>>::iterator found = aliases.find(g->key); found != aliases.end()) {
+                            // Inserting aliases can rehash graphics_cache and invalidate it.
+                            const std::shared_ptr<GraphicsPipeline> pipeline = it->second;
                             for (const GraphicsPipelineCacheKey& alias : found->second) {
-                                it->second->SetSharedKey(alias);
-                                cache.graphics_cache.try_emplace(alias, it->second);
+                                pipeline->SetSharedKey(alias);
+                                cache.graphics_cache.try_emplace(alias, pipeline);
                             }
                         }
                     }
                 }
             } else {
                 const Compute& c = std::get<Compute>(job.input);
-                if (job.compute && cache.compute_cache.try_emplace(c.key, std::move(job.compute)).second &&
+                if (job.compute && cache.compute_cache.Insert(c.key, std::move(job.compute)).second &&
                     job.generated && job.questions.size() == 1 && job.synthetic_inputs.size() == 1)
                     cache.synthetic_compute.insert_or_assign(c.key,
                         SyntheticCompute{std::move(job.synthetic_inputs.front()), std::move(job.questions.front())});
@@ -682,7 +690,7 @@ private:
             std::get<Compute>(jobs[index].input).environment = StoredEnvironment{};
     }
     bool DemandIndex(size_t index, bool allow_skip) {
-        const ProgressivePipelineWarmup::DemandResult result = scheduler->Demand(index, allow_skip);
+        const ProgressivePipelineWarmup::DemandResult result = scheduler->Demand(index, allow_skip, jobs[index].next_variant);
         if (result == ProgressivePipelineWarmup::DemandResult::Pending) return true;
         if (result == ProgressivePipelineWarmup::DemandResult::Runtime) ReleaseInputs(index);
         PublishReady();
@@ -745,15 +753,6 @@ private:
     // Destroyed first: stop admission and drain callbacks before job inputs/results.
     std::unique_ptr<ProgressivePipelineWarmup> scheduler;
 };
-
-size_t GraphicsPipelineCacheKey::Hash() const noexcept {
-    const uint64_t hash = Common::CityHash64(reinterpret_cast<const char*>(this), Size());
-    return static_cast<size_t>(hash);
-}
-
-bool GraphicsPipelineCacheKey::operator==(const GraphicsPipelineCacheKey& rhs) const noexcept {
-    return std::memcmp(&rhs, this, Size()) == 0;
-}
 
 PipelineCache::PipelineCache(Tegra::MaxwellDeviceMemoryManager& device_memory_,
                              const Device& device_, Scheduler& scheduler_,
@@ -1183,15 +1182,19 @@ ComputePipeline* PipelineCache::CurrentComputePipeline(const VideoCommon::IR::Co
     const auto checked = [&] {
         return synthetic_compute.empty() || CheckSyntheticCompute(command, key, shader.get());
     };
-    if(const ComputeCache::iterator found=compute_cache.find(key);found!=compute_cache.end() && checked())return recorded(found->second.get());
+    if (const std::unique_ptr<ComputePipeline>* found = compute_cache.Find(key); found && checked()) {
+        return recorded(found->get());
+    }
     if (progressive_warmup) {
         progressive_warmup->DemandCompute(key);
-        if (const ComputeCache::iterator found = compute_cache.find(key); found != compute_cache.end() && checked())
-            return recorded(found->second.get());
+        if (const std::unique_ptr<ComputePipeline>* found = compute_cache.Find(key); found && checked()) {
+            return recorded(found->get());
+        }
     }
-    if(ComputePipeline* reused=TryReuseCompute(command, key, shader.get()))return recorded(reused);
-    const auto [pair, is_new]{compute_cache.try_emplace(key)};
-    std::unique_ptr<ComputePipeline>& pipeline{pair->second};
+    if (ComputePipeline* reused = TryReuseCompute(command, key, shader.get())) {
+        return recorded(reused);
+    }
+    auto [pipeline, is_new] = compute_cache.Insert(key);
     if (!is_new) {
         return recorded(pipeline.get());
     }
@@ -1432,7 +1435,7 @@ void PipelineCache::LoadDiskResources(uint64_t title_id, std::stop_token stop_lo
                 } else {
                     if(generated)if(std::optional<VideoCommon::ShaderProfile::AskedQuestions> questions=env_.TakeQuestions())
                         synthetic_compute.insert_or_assign(key,SyntheticCompute{stored,std::move(*questions)});
-                    compute_cache.emplace(key, std::move(pipeline));
+                    compute_cache.Insert(key, std::move(pipeline));
                 }
             } else ++state.failures;
             ++state.built;
@@ -2707,10 +2710,15 @@ ComputePipeline* PipelineCache::TryReuseCompute(const VideoCommon::IR::ComputeCo
         }
         cbuf_size_dependencies.Observe(key.unique_hash,candidate->environment.CbufSizeMask());
         CbufSizeDependencies::Normalize(key.cbuf_sizes,cbuf_size_dependencies.Mask(key.unique_hash));
-        ComputePipeline* result=candidate->pipeline.get();
-        compute_cache.emplace(key,std::move(candidate->pipeline));
-        AssociateForeignRecord(candidate->record_id);
-        ++cross_version_accepted;foreign_compute.erase(found);return result;
+        // Normalization can collide with a live entry. Never return the rejected
+        // candidate, whose owner is released when the foreign list is erased.
+        auto [result, inserted] = compute_cache.Insert(key, std::move(candidate->pipeline));
+        if (inserted) {
+            AssociateForeignRecord(candidate->record_id);
+            ++cross_version_accepted;
+        }
+        foreign_compute.erase(found);
+        return result.get();
     }
     foreign_compute.erase(found);return nullptr;
 }
@@ -2803,9 +2811,8 @@ bool PipelineCache::CheckSyntheticCompute(const VideoCommon::IR::ComputeCommand&
         StoreObservedRecord(std::string(reinterpret_cast<const char*>(&key), sizeof(key)), {bytes.str()});
         return true;
     }
-    if (const ComputeCache::iterator cached = compute_cache.find(key); cached != compute_cache.end()) {
-        retired_compute.push_back(std::move(cached->second));
-        compute_cache.erase(cached);
+    if (std::unique_ptr<ComputePipeline> retired = compute_cache.Retire(key)) {
+        retired_compute.push_back(std::move(retired));
     }
     return false;
 }
@@ -2846,8 +2853,17 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
             break;
         }
     }
-    if (use_asynchronous_shaders && !pending_unknown_sizes.empty() &&
-        !graphics_cache.contains(graphics_key)) {
+    // Keep an existing slot across the checks below. A cached failure is
+    // also a hit. On a miss, demand/normalization may publish new entries,
+    // so only then use try_emplace after the work has completed.
+    const bool check_sizes = use_asynchronous_shaders && !pending_unknown_sizes.empty();
+    std::shared_ptr<GraphicsPipeline>* cached = nullptr;
+    if (check_sizes || progressive_warmup) {
+        if (const GraphicsCache::iterator it = graphics_cache.find(graphics_key); it != graphics_cache.end()) {
+            cached = &it->second;
+        }
+    }
+    if (check_sizes && !cached) {
         // Until the first build of these shaders is translated, every draw specializes on all
         // constant buffer sizes, so draws that differ only in unused sizes would each queue a build
         // of the same pipeline. They wait for that first build instead. So do draws whose key
@@ -2876,7 +2892,7 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
             }
         }
     }
-    if (progressive_warmup && !graphics_cache.contains(graphics_key) &&
+    if (progressive_warmup && !cached &&
         progressive_warmup->DemandGraphics(graphics_key,
             use_asynchronous_shaders && !ShouldWaitForAsyncPipeline())) {
         skipped_unfinished = true;
@@ -2884,9 +2900,17 @@ GraphicsPipeline* PipelineCache::CurrentGraphicsPipelineSlowPath() {
     }
 
     if(runtime_report)quarantined_graphics.Requested(graphics_key);
-    auto [pair, is_new]=graphics_cache.try_emplace(graphics_key);
-    if(is_new && TryReuseGraphics()) {pair=graphics_cache.find(graphics_key);is_new=false;}
-    std::shared_ptr<GraphicsPipeline>& pipeline{pair->second};
+    bool is_new = false;
+    if (!cached) {
+        auto [it, inserted] = graphics_cache.try_emplace(graphics_key);
+        cached = &it->second;
+        is_new = inserted;
+        if (is_new && TryReuseGraphics()) {
+            cached = &graphics_cache.at(graphics_key);
+            is_new = false;
+        }
+    }
+    std::shared_ptr<GraphicsPipeline>& pipeline = *cached;
     if (is_new) {
         // Check a proven replacement-free HLE twin before queuing a plain
         // asynchronous build. The synchronous constructor already did this,

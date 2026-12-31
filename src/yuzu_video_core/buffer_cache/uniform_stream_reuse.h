@@ -83,10 +83,15 @@ public:
                 return true;
             }
             ++slot.misses;
-            // Upload the snapshot: the next compare must see what the GPU reads
-            std::memcpy(slot.bytes.data(), current, size);
             const std::span<uint8_t> mapped = runtime.BindMappedUniformBuffer(size);
-            std::memcpy(mapped.data(), slot.bytes.data(), size);
+            if (slot.misses < MaxConsecutiveMisses) {
+                // Upload the snapshot: the next compare must see what the GPU reads
+                std::memcpy(slot.bytes.data(), current, size);
+                std::memcpy(mapped.data(), slot.bytes.data(), size);
+            } else {
+                // Subsequent draws in this tick skip reuse; avoid dead snapshot copy
+                std::memcpy(mapped.data(), current, size);
+            }
         } else {
             // A new tick can never reuse the old allocation. Prime the next comparison.
             if (slot.tick != tick || slot.size != size) {

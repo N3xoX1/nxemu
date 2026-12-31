@@ -140,7 +140,7 @@ void LayoutTests(CopyFixture& fixture) {
     Check(!Fast2DCopySize(src, dst, config), "identical pitch padding rejected");
     src = Surface(0x40000000, 16, 8, false, 0);
     dst = src;
-    Check(!Fast2DCopySize(src, dst, Config(src.width, src.height)), "u32 byte overflow rejected");
+    Check(!Fast2DCopySize(src, dst, Config(src.width, src.height)), "uint32_t byte overflow rejected");
     src = Surface(64, 64, 4, false, 15);
     dst = src;
     Check(!Fast2DCopySize(src, dst, config), "unsupported block height rejected");
@@ -226,7 +226,7 @@ void DmaEngineTests(CopyFixture& f) {
     Tegra::Engines::Blitter::SoftwareBlitEngine reference{f.gpu};
     for (uint32_t bpp : {1U, 2U, 4U, 8U}) {
         for (uint32_t width : {17U, 64U, 128U}) {
-            for (uint32_t height : {7U, 64U, 256U}) {
+            for (uint32_t height : {7U, 8U, 64U, 72U, 256U}) {
                 for (uint32_t bh : {0U, 2U, 5U}) {
                     auto src = Surface(width, height, bpp, false, bh), dst = src;
                     dst.addr_lower = CopyFixture::Destination;
@@ -265,6 +265,24 @@ void DmaEngineTests(CopyFixture& f) {
                 }
             }
         }
+    }
+    // A shifted destination would overwrite the next source column without a snapshot.
+    for (uint32_t height : {64U, 72U}) {
+        Fermi2D::Surface src = Surface(128, height, 4, false, 3), dst = src;
+        dst.addr_lower = CopyFixture::Source + 4096;
+        const size_t size = Tegra::Texture::CalculateSize(true, 4, 128, height, 1, 3, 0);
+        uint8_t* input = f.physical.bytes.data() + CopyFixture::Source;
+        for (size_t i = 0; i < size + 4096; ++i)
+            input[i] = static_cast<uint8_t>(i * 13 + i / 113);
+        const std::vector<uint8_t> snapshot(input, input + size + 4096);
+        Fermi2D::Config config = Config(128, height);
+        reference.Blit(src, dst, config);
+        f.gpu.FlushCaching();
+        const std::vector<uint8_t> expected(input, input + size + 4096);
+        std::copy(snapshot.begin(), snapshot.end(), input);
+        LaunchDMA(engine, src, dst, 4);
+        f.gpu.FlushCaching();
+        Check(std::equal(expected.begin(), expected.end(), input), "overlapping DMA GOBs");
     }
 }
 void DmaTests() {
@@ -765,8 +783,8 @@ void Benchmark(CopyFixture& f) {
             auto src = Surface(dims[0], dims[1], bpp, false, 3), dst = src;
             dst.addr_lower = CopyFixture::Destination;
             for (unsigned repeat = 0; repeat < 3; ++repeat) {
-                // A dirty report disables the direct memory copy, exercising the
-                // real previous deswizzle/reswizzle route with no actual GPU work.
+                // A dirty report forces the synchronized guest-memory path.
+                // The fixture only models cache notifications.
                 f.rasterizer.dirty = true;
                 const auto before = Time([&] {
                     LaunchDMA(dma, src, dst, bpp);

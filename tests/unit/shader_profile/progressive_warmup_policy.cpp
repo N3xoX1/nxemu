@@ -47,6 +47,37 @@ int main() try {
         Check(max_active==1 && order==published && order.size()==4096);
         for(size_t i=0;i<order.size();++i)Check(order[i]==i);
     }
+    // A matching shader variant jumps the queue, then a FIFO slot is mandatory.
+    // The runtime can still withdraw a prediction before the admission thread takes it.
+    for (bool withdraw : {false, true}) {
+        Vulkan::NativePipelineBuildQueue queue(2);
+        std::binary_semaphore entered{0}, resume{0}, done{0};
+        std::vector<size_t> order;
+        ProgressivePipelineWarmup warmup(queue, 7, [&](size_t i) {
+            order.push_back(i);
+            if (i == 0 || (i == 5 && !withdraw)) {
+                entered.release();
+                resume.acquire();
+            }
+            if ((withdraw && i == 6) || (!withdraw && i == 3)) done.release();
+            return true;
+        });
+        entered.acquire();
+        Check(warmup.Demand(4, false, 5) == Result::Runtime);
+        if (withdraw) Check(warmup.Demand(5, false) == Result::Runtime);
+        resume.release();
+        if (!withdraw) {
+            entered.acquire();
+            Check(warmup.Demand(5, true, 6) == Result::Pending);
+            resume.release();
+        }
+        done.acquire();
+        warmup.Stop();
+        queue.WaitForRequests();
+        const std::vector<size_t> expected = withdraw ? std::vector<size_t>{0, 1, 2, 3, 6}
+                                                     : std::vector<size_t>{0, 5, 1, 6, 2, 3};
+        Check(order == expected);
+    }
     // A requested queued entry is withdrawn before admission; a running entry
     // is promoted/skipped for async draws and waited for urgent/compute use.
     {
@@ -129,6 +160,44 @@ int main() try {
         std::binary_semaphore urgent{0};queue.QueueWork([&]{urgent.release();},true);
         urgent.acquire();warmup.Stop();queue.WaitForRequests();
         Check(!second.try_acquire());
+    }
+    // While the GPU thread publishes job 0, job 1 can finish and admission
+    // can start job 2. New completions are left for the next snapshot.
+    {
+        Vulkan::NativePipelineBuildQueue queue(2);
+        std::binary_semaphore entered{0}, resume{0}, third{0};
+        ProgressivePipelineWarmup warmup(queue, 3, [&](size_t i) {
+            if (i == 1) {
+                entered.release();
+                resume.acquire();
+            }
+            if (i == 2) third.release();
+            return true;
+        });
+        entered.acquire();
+        std::vector<size_t> seen;
+        bool progressed = false;
+        warmup.PublishReady([&](size_t i) {
+            seen.push_back(i);
+            resume.release();
+            progressed = third.try_acquire_for(2s);
+        });
+        Check(progressed && seen == std::vector<size_t>{0});
+        Check(warmup.Demand(2, false) == Result::Complete);
+        warmup.Stop();
+        queue.WaitForRequests();
+        bool caught = false;
+        try {
+            warmup.PublishReady([&](size_t i) {
+                if (i == 2) throw std::runtime_error("retry last publication");
+                seen.push_back(i);
+            });
+        } catch (const std::runtime_error&) {
+            caught = true;
+        }
+        warmup.PublishReady([&](size_t i) { seen.push_back(i); });
+        Check(caught && seen == std::vector<size_t>{0, 1, 2});
+        Check(warmup.Demand(1, false) == Result::Complete);
     }
     // Ready-result publication can recover after the owner's callback throws.
     {

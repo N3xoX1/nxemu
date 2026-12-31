@@ -73,7 +73,7 @@ class CommandPage {
     static size_t Invoke(std::byte* base, size_t position, const Context* context) {
         const size_t operand = Operand<T>(position);
         T* const command = std::launder(reinterpret_cast<T*>(base + operand));
-        if (context) {
+        if (context) [[likely]] {
             context->Invoke(*command);
         }
         if constexpr (!std::is_trivially_destructible_v<T>) {
@@ -88,16 +88,29 @@ class CommandPage {
         const size_t count = header->count;
         const Item* const items =
             std::launder(reinterpret_cast<const Item*>(base + operand + sizeof(Header)));
-        if (context) {
+        if (context) [[likely]] {
             context->InvokeBatch(*header, items, count);
         }
         return Align(operand + sizeof(Header) + count * sizeof(Item), alignof(Opcode));
     }
     void Drain(const Context* context) {
+        std::byte* const base = data;
+        const size_t end = used;
         size_t position{};
-        while (position < used) {
-            const Opcode invoke = *std::launder(reinterpret_cast<Opcode*>(data + position));
-            position = invoke(data, position, context);
+        const auto drain = [base, end, &position](const Context* args) {
+            while (position < end) {
+                const Opcode invoke = *std::launder(reinterpret_cast<Opcode*>(base + position));
+                position = invoke(base, position, args);
+            }
+        };
+        try {
+            drain(context);
+        } catch (...) {
+            // The throwing command still owns its captures. Destroy it and the
+            // remaining operands without replaying the already executed prefix.
+            drain(nullptr);
+            used = batch_end = 0;
+            throw;
         }
         used = 0;
         batch_end = 0;
