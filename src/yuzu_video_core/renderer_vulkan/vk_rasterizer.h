@@ -266,6 +266,9 @@ private:
     bool in_place_waits_stopped{};
     std::atomic<bool> in_place_submit_requested{};
 
+    /// Lets the open pass go on after a guest barrier when the next draws can tell whether they
+    /// need it to end. False when it has to end now.
+    [[nodiscard]] bool KeepPassAtBarrier();
     /// Source stages ordered by a guest wait for idle.
     [[nodiscard]] VkPipelineStageFlags IdleBarrierStages() const noexcept;
     /// Records the barrier of a guest wait for idle.

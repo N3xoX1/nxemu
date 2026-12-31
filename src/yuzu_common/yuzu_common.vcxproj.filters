@@ -66,19 +66,10 @@
     <ClInclude Include="param_package.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="thread_worker.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="typed_address.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="socket_types.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="fence.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="nvdata.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="hardware_properties.h">

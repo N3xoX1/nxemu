@@ -13,9 +13,9 @@
 #include <span>
 #include <unordered_map>
 
+#include "common/thread_worker.h"
 #include "yuzu_common/common_funcs.h"
 #include <cstdint>
-#include "yuzu_common/thread_worker.h"
 #include "yuzu_shader_recompiler/runtime_info.h"
 #include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_shader_recompiler/vtg_as_compute.h"

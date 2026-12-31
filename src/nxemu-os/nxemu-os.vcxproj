@@ -1048,6 +1048,7 @@
     <ClInclude Include="core\hle\service\nvdrv\devices\nvhost_nvjpg.h" />
     <ClInclude Include="core\hle\service\nvdrv\devices\nvhost_vic.h" />
     <ClInclude Include="core\hle\service\nvdrv\devices\nvmap.h" />
+    <ClInclude Include="core\hle\service\nvdrv\nvdata.h" />
     <ClInclude Include="core\hle\service\nvdrv\nvdrv.h" />
     <ClInclude Include="core\hle\service\nvdrv\nvdrv_interface.h" />
     <ClInclude Include="core\hle\service\nvdrv\nvmemp.h" />

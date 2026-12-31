@@ -613,6 +613,7 @@ bool Scheduler::EndRenderPass(VkPipelineStageFlags extra_src_stages,
     if (query_cache) {
         query_cache->NotifyRenderPass(false);
     }
+    extra_src_stages |= std::exchange(pass_end_stages, 0);
     const bool has_memory_barrier = extra_memory_barrier != nullptr;
     const VkMemoryBarrier memory_barrier =
         has_memory_barrier ? *extra_memory_barrier : VkMemoryBarrier{};

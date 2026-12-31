@@ -21,7 +21,6 @@ add_library(yuzu_common STATIC
     socket_types.h
     string_util.cpp
     string_util.h
-    thread_worker.h
     typed_address.h
 )
 

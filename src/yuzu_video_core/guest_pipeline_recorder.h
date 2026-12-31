@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
-#include "yuzu_common/thread_worker.h"
 #include "common/cityhash.h"
+#include "common/thread_worker.h"
 #include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/ir/state_changes.h"
 #include "yuzu_video_core/guest_pipeline_state.h"
