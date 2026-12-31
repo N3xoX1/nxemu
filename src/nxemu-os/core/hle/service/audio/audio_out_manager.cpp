@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "common/std_string.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include "core/hle/service/audio/audio_out.h"
 #include "core/hle/service/audio/audio_out_manager.h"
 #include "core/hle/service/cmif_serialization.h"
@@ -78,7 +78,7 @@ Result IAudioOutManager::OpenAudioOutAuto(
     R_TRY(impl->LinkToManager());
     R_TRY(impl->AcquireSessionId(new_session_id));
 
-    const auto device_name = Common::StringFromBuffer(name[0].name);
+    const std::string device_name = stdstr().FromNulTerminated(name[0].name);
     LOG_DEBUG(Service_Audio, "Opening new AudioOut, sessionid={}, free sessions={}", new_session_id,
               impl->num_free_sessions);
 

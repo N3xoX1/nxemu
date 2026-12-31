@@ -4,8 +4,8 @@
 #include <thread>
 
 #include "applets/software_keyboard.h"
+#include "common/std_string.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 
 void DefaultSoftwareKeyboardApplet::Close() {}
 
@@ -36,7 +36,7 @@ void DefaultSoftwareKeyboardApplet::InitializeKeyboard(
             return std::u16string(reinterpret_cast<const char16_t *>(p), n);
         };
 
-        LOG_INFO(Service_AM, "\nKeyboardInitializeHostParameters:\nok_text={}\nheader_text={}\nsub_text={}\nguide_text={}\ninitial_text={}\nmax_text_length={}\nmin_text_length={}\ninitial_cursor_position={}\ntype={}\npassword_mode={}\ntext_draw_type={}\nkey_disable_flags={}\nuse_blur_background={}\nenable_backspace_button={}\nenable_return_button={}\ndisable_cancel_button={}", Common::UTF16ToUTF8(u16view(initialize_parameters->ok_text, initialize_parameters->ok_text_unit_count)), Common::UTF16ToUTF8(u16view(initialize_parameters->header_text, initialize_parameters->header_text_unit_count)), Common::UTF16ToUTF8(u16view(initialize_parameters->sub_text, initialize_parameters->sub_text_unit_count)), Common::UTF16ToUTF8(u16view(initialize_parameters->guide_text, initialize_parameters->guide_text_unit_count)), Common::UTF16ToUTF8(u16view(initialize_parameters->initial_text, initialize_parameters->initial_text_unit_count)), initialize_parameters->max_text_length, initialize_parameters->min_text_length, initialize_parameters->initial_cursor_position, static_cast<int>(initialize_parameters->type), static_cast<int>(initialize_parameters->password_mode), static_cast<int>(initialize_parameters->text_draw_type), initialize_parameters->key_disable_flags_raw, initialize_parameters->use_blur_background, initialize_parameters->enable_backspace_button, initialize_parameters->enable_return_button, initialize_parameters->disable_cancel_button);
+        LOG_INFO(Service_AM, "\nKeyboardInitializeHostParameters:\nok_text={}\nheader_text={}\nsub_text={}\nguide_text={}\ninitial_text={}\nmax_text_length={}\nmin_text_length={}\ninitial_cursor_position={}\ntype={}\npassword_mode={}\ntext_draw_type={}\nkey_disable_flags={}\nuse_blur_background={}\nenable_backspace_button={}\nenable_return_button={}\ndisable_cancel_button={}", stdstr().FromUTF16(u16view(initialize_parameters->ok_text, initialize_parameters->ok_text_unit_count)), stdstr().FromUTF16(u16view(initialize_parameters->header_text, initialize_parameters->header_text_unit_count)), stdstr().FromUTF16(u16view(initialize_parameters->sub_text, initialize_parameters->sub_text_unit_count)), stdstr().FromUTF16(u16view(initialize_parameters->guide_text, initialize_parameters->guide_text_unit_count)), stdstr().FromUTF16(u16view(initialize_parameters->initial_text, initialize_parameters->initial_text_unit_count)), initialize_parameters->max_text_length, initialize_parameters->min_text_length, initialize_parameters->initial_cursor_position, static_cast<int>(initialize_parameters->type), static_cast<int>(initialize_parameters->password_mode), static_cast<int>(initialize_parameters->text_draw_type), initialize_parameters->key_disable_flags_raw, initialize_parameters->use_blur_background, initialize_parameters->enable_backspace_button, initialize_parameters->enable_return_button, initialize_parameters->disable_cancel_button);
     }
 }
 
@@ -82,7 +82,7 @@ void DefaultSoftwareKeyboardApplet::InlineTextChanged(const InlineTextHostParame
         return;
     }
 
-    LOG_INFO(Service_AM, "\nInlineTextHostParameters:\ninput_text={}\ncursor_position={}", Common::UTF16ToUTF8(std::u16string(reinterpret_cast<const char16_t *>(text_parameters->input_text), text_parameters->input_text_unit_count)), text_parameters->cursor_position);
+    LOG_INFO(Service_AM, "\nInlineTextHostParameters:\ninput_text={}\ncursor_position={}", stdstr().FromUTF16(std::u16string(reinterpret_cast<const char16_t *>(text_parameters->input_text), text_parameters->input_text_unit_count)), text_parameters->cursor_position);
 
     submit_inline_(user_data_inline_, static_cast<uint32_t>(Service::AM::Frontend::SwkbdReplyType::ChangedString), text_parameters->input_text, text_parameters->input_text_unit_count, text_parameters->cursor_position);
 }

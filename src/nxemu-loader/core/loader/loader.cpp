@@ -3,9 +3,9 @@
 
 #include <memory>
 #include "common/concepts.h"
+#include "common/std_string.h"
 #include "module_common/log.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/string_util.h"
 #include "common/asserts.h"
 #include "loader.h"
 #include "core/file_sys/content_archive.h"
@@ -78,7 +78,7 @@ LoaderFileType IdentifyFile(FileSys::VirtualFile file)
 
 LoaderFileType GuessFromFilename(const std::string & name)
 {
-    const std::string extension = Common::ToLower(std::string(Common::FS::GetExtensionFromFilename(name)));
+    const std::string extension = stdstr(std::string(Common::FS::GetExtensionFromFilename(name))).ToLower();
 
     if (extension == "nx") return LoaderFileType::NX;
     if (extension == "nro")

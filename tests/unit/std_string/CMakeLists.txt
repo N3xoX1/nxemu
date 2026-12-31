@@ -1,0 +1,5 @@
+add_executable(test_std_string std_string.cpp)
+target_include_directories(test_std_string PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_features(test_std_string PRIVATE cxx_std_20)
+target_link_libraries(test_std_string PRIVATE common)
+nxemu_unit_test(test_std_string LINUX)

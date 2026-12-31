@@ -5,7 +5,7 @@
 #include <optional>
 #include <vector>
 
-#include "yuzu_common/string_util.h"
+#include "common/std_string.h"
 
 #include "core/core.h"
 #include "core/hle/result.h"
@@ -341,7 +341,7 @@ private:
     }
 
     void SetHostName(HLERequestContext& ctx) {
-        const std::string hostname = Common::StringFromBuffer(ctx.ReadBuffer());
+        const std::string hostname = stdstr().FromNulTerminated(ctx.ReadBuffer());
         const Result res = SetHostNameImpl(hostname);
         IPC::ResponseBuilder rb{ctx, 2};
         rb.Push(res);
