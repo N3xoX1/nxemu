@@ -875,12 +875,188 @@ void EvictedReuploadAndAccount() {
           "re-uploading an evicted texture increments the re-upload counter");
 }
 
+/// A barrier of the game ends the pass at the first draw that reads what the pass wrote, and only
+/// there. The setting that skips the loops a game does not ask for changes nothing to it.
+void PassKeptAtBarrier() {
+    for (const bool every_loop : {true, false}) {
+        videoSettings.barrier_feedback_loops = every_loop;
+        Fixture f;
+        f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+        f.WriteTexture(1, MakeTexture(OTHER_ADDRESS, TARGET_HEIGHT));
+        f.WriteTexture(2, MakeTexture(SHARED_ADDRESS, TEXTURE_HEIGHT));
+        f.targets.colors[0] =
+            Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+        f.BindTargets();
+        // Whether a draw that samples the texture ends the pass
+        const auto ends_pass = [&](uint32_t index, bool dimensions_only = false) {
+            std::array<ImageViewInOut, 1> views{
+                {{.index = index, .dimensions_only = dimensions_only}}};
+            f.cache->SynchronizeGraphicsDescriptors();
+            f.cache->FillGraphicsImageViews<true>(views);
+            const uint64_t before = f.runtime.passes;
+            f.cache->CheckFeedbackLoop(views);
+            return f.runtime.passes != before;
+        };
+        Check(!f.cache->DeferReadBarrier(), "a pass with writes the cache does not know has to end");
+        Check(!ends_pass(0), "nothing was written yet");
+
+        f.cache->MarkRenderTargetsWritten(1, false);
+        Check(f.cache->DeferReadBarrier() && f.runtime.passes == 0, "the barrier keeps the pass");
+        Check(!ends_pass(1), "a draw reading another texture keeps it");
+        Check(!ends_pass(0, true), "so does a draw reading only the size of the target");
+        f.cache->MarkRenderTargetsWritten(1, false);
+        Check(ends_pass(0), "a draw reading the target ends it");
+        Check(!ends_pass(0), "the next one reads what is in memory");
+
+        f.cache->MarkRenderTargetsWritten(1, false);
+        Check(f.cache->DeferReadBarrier() && ends_pass(2), "so does one reading an alias of it");
+        f.cache->MarkRenderTargetsWritten(1, false);
+        Check(ends_pass(0) == every_loop, "without a barrier the setting decides");
+    }
+    videoSettings.barrier_feedback_loops = true;
+}
+
+/// Work moved ahead of the submission being recorded must not read a texture this submission fills,
+/// whatever fills it: a draw, an upload, a copy or a change of scale.
+void WrittenInSubmission() {
+    Fixture f;
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TEXTURE_HEIGHT));
+    f.WriteTexture(1, MakeTexture(OTHER_ADDRESS, TARGET_HEIGHT));
+    // Binds the texture as a draw does, then asks about it
+    const auto written = [&](uint32_t index) {
+        std::array<ImageViewInOut, 1> views{{{.index = index}}};
+        f.cache->SynchronizeGraphicsDescriptors();
+        f.cache->FillGraphicsImageViews<false>(views);
+        return f.cache->AreViewsWrittenInSubmission(views);
+    };
+    Check(written(0) && written(1), "a new texture is filled by this submission");
+    f.runtime.Flush();
+    Check(!written(0) && !written(1), "the next one finds it filled");
+
+    f.cache->WriteMemory(f.memory.gpu.GpuToCpuAddress(SHARED_ADDRESS).value(), 0x1000);
+    Check(written(0), "the game changed it: it is uploaded again");
+    Check(!written(1), "not the others");
+    f.runtime.Flush();
+    Check(!written(0), "the upload is over");
+
+    f.targets.colors[0] =
+        Fixture::MakeSurface(OTHER_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+    f.BindTargets();
+    f.runtime.Flush();
+    Check(!written(1), "a target that nothing was drawn to keeps its contents");
+    f.cache->MarkRenderTargetsWritten(1, false);
+    f.BindTargets();
+    Check(written(1), "a draw writes its target");
+    Check(!written(0), "and only it");
+    f.UnbindTargets();
+    f.runtime.Flush();
+
+    f.DrawScaledTarget(SHARED_ADDRESS);
+    Check(written(0), "an alias of a target is copied from it, or rescaled like it");
+    f.runtime.Flush();
+    Check(!written(0), "once");
+
+    std::array<ImageViewInOut, 1> none{{{.id = VideoCommon::NULL_IMAGE_VIEW_ID}}};
+    Check(!f.cache->AreViewsWrittenInSubmission(none), "the null texture is never written");
+}
+
+/// Taking memory for an upload or a copy can submit the work recorded before it. What fills the
+/// texture is then in the submission that follows.
+void WrittenAfterSubmit() {
+    const auto written = [](Fixture& f, uint32_t index) {
+        std::array<ImageViewInOut, 1> views{{{.index = index}}};
+        f.cache->SynchronizeGraphicsDescriptors();
+        f.cache->FillGraphicsImageViews<false>(views);
+        return f.cache->AreViewsWrittenInSubmission(views);
+    };
+    {
+        Fixture f;
+        f.runtime.out_of_staging = true;
+        f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TEXTURE_HEIGHT));
+        Check(written(f, 0) && f.runtime.finishes != 0, "a new texture, after its staging buffer");
+        f.runtime.Flush();
+        f.cache->WriteMemory(f.memory.gpu.GpuToCpuAddress(SHARED_ADDRESS).value(), 0x1000);
+        Check(written(f, 0), "a changed texture, after its staging buffer");
+        f.runtime.Flush();
+        Check(!written(f, 0), "the next submission finds it filled");
+    }
+    {
+        // A target of one layer is copied to the array that replaces it
+        Fixture f;
+        f.targets.colors[0] =
+            Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+        f.targets.colors[0].height = NATIVE_HEIGHT;
+        f.BindTargets();
+        f.cache->MarkRenderTargetsWritten(1, false);
+        f.UnbindTargets();
+        f.runtime.Flush();
+        TICEntry layers = MakeTexture(SHARED_ADDRESS, NATIVE_HEIGHT);
+        layers.texture_type.Assign(Tegra::Texture::TextureType::Texture2DArray);
+        layers.depth_minus_1.Assign(1);
+        f.WriteTexture(0, layers);
+        f.runtime.out_of_staging = true;
+        const uint32_t copies = f.runtime.copies;
+        Check(written(f, 0) && f.runtime.copies != copies, "an image that replaces others");
+    }
+    {
+        // An alias of a target is copied from it
+        Fixture f;
+        videoSettings.resolution_info = {};
+        f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TEXTURE_HEIGHT));
+        Check(written(f, 0), "a new texture");
+        f.targets.colors[0] =
+            Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+        f.BindTargets();
+        f.cache->MarkRenderTargetsWritten(1, false);
+        f.UnbindTargets();
+        f.runtime.Flush();
+        f.runtime.out_of_staging = true;
+        const uint32_t copies = f.runtime.copies;
+        Check(written(f, 0) && f.runtime.copies != copies, "an alias, after its staging buffer");
+    }
+}
+
+/// One depth buffer mapped at two GPU addresses, as 1x and as MSAA: the MSAA texture is filled from
+/// the 1x target
+void WrittenDepthAlias() {
+    constexpr GPUVAddr msaa_address = 0x80000000;
+    Fixture f;
+    videoSettings.resolution_info = {};
+    f.memory.gpu.Map(msaa_address, f.memory.gpu.GpuToCpuAddress(SHARED_ADDRESS).value(), 0x200000);
+    TICEntry depth = MakeTexture(msaa_address, TARGET_HEIGHT / 2);
+    depth.format.Assign(Tegra::Texture::TextureFormat::Z32);
+    depth.r_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+    depth.g_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+    depth.b_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+    depth.a_type.Assign(Tegra::Texture::ComponentType::FLOAT);
+    depth.width_minus_one.Assign(WIDTH / 2 - 1);
+    depth.msaa_mode.Assign(Tegra::Texture::MsaaMode::Msaa2x2);
+    f.WriteTexture(0, depth);
+    const auto written = [&] {
+        std::array<ImageViewInOut, 1> views{{{.index = 0}}};
+        f.cache->SynchronizeGraphicsDescriptors();
+        f.cache->FillGraphicsImageViews<false>(views);
+        return f.cache->AreViewsWrittenInSubmission(views);
+    };
+    Check(written(), "a new texture");
+    f.targets.depth = Fixture::MakeSurface(SHARED_ADDRESS, VideoCore::Surface::PixelFormat::D32_FLOAT);
+    f.BindTargets();
+    f.cache->MarkRenderTargetsWritten(0, true);
+    f.UnbindTargets();
+    f.runtime.Flush();
+    const uint32_t copies = f.runtime.depth_alias_copies;
+    Check(written(), "the MSAA texture is filled from the target");
+    Check(f.runtime.depth_alias_copies == copies + 1, "by one copy");
+    f.runtime.Flush();
+    Check(!written() && f.runtime.depth_alias_copies == copies + 1, "once");
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 25> SCENARIOS{{
+constexpr std::array<Scenario, 29> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -906,6 +1082,10 @@ constexpr std::array<Scenario, 25> SCENARIOS{{
     {"evicted_overlaps_stay_under_the_limit", EvictedOverlapsStayUnderTheLimit},
     {"evicted_overlaps_are_spread", EvictedOverlapsAreSpread},
     {"evicted_reupload_and_account", EvictedReuploadAndAccount},
+    {"pass_kept_at_barrier", PassKeptAtBarrier},
+    {"written_in_submission", WrittenInSubmission},
+    {"written_after_submit", WrittenAfterSubmit},
+    {"written_depth_alias", WrittenDepthAlias},
 }};
 
 } // namespace

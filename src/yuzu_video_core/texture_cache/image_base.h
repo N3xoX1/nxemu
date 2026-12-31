@@ -155,6 +155,8 @@ struct ImageBase {
     uint64_t modification_tick = 0;
     /// Host command buffer tick of the last GPU write
     uint64_t host_write_tick = 0;
+    /// Host command buffer tick of the last command filling the image, uploads and copies included
+    uint64_t host_content_tick = 0;
     /// Host command buffer tick of the last attachment clear
     uint64_t host_clear_tick = 0;
     /// Modification tick of the contents last written back to guest memory

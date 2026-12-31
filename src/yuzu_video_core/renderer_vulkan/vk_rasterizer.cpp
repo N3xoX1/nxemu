@@ -236,6 +236,12 @@ void RasterizerVulkan::PrepareDraw(DrawArguments arguments, Func&& draw_func) {
     if (pipeline->WritesStorage() || blocks.transform_feedback->enable != 0) {
         has_storage_writes = true;
     }
+    // What this draw reads through a table is unknown, and what it writes may have been read
+    // before the guest's barrier.
+    if (texture_cache_runtime.IsReadBarrierPending() &&
+        (has_storage_writes || pipeline->ImageWriteStages() != 0 || pipeline->UsesTextureTable())) {
+        scheduler.RequestOutsideRenderPassOperationContext();
+    }
     buffer_cache_runtime.BeginIndexBinding(is_indexed && !is_indirect_draw &&
                                            !pipeline->IsVtgAsCompute() &&
                                            !pipeline->IsTransformFeedbackEmulated());
@@ -1097,6 +1103,8 @@ void RasterizerVulkan::WaitForIdle() {
             IdleBarrier(true);
         }
         scheduler.MarkExecutionIdle();
+    } else if (KeepPassAtBarrier()) {
+        // Nothing to order before the pass ends
     } else if (scheduler.RequestOutsideRenderPassOperationContext(IdleBarrierStages())) {
         scheduler.MarkExecutionIdle();
     } else if (!scheduler.IsExecutionIdle()) {
@@ -1104,6 +1112,17 @@ void RasterizerVulkan::WaitForIdle() {
         scheduler.MarkExecutionIdle();
     }
     fence_manager.SignalOrdering();
+}
+
+bool RasterizerVulkan::KeepPassAtBarrier() {
+    // Most draws after a barrier read none of the targets, and ending the pass stores and loads
+    // all of them on a tile GPU.
+    if (!scheduler.IsInsideRenderPass() || has_storage_writes || image_write_stages != 0 ||
+        !texture_cache.DeferReadBarrier()) {
+        return false;
+    }
+    scheduler.WaitAtPassEnd(IdleBarrierStages());
+    return true;
 }
 
 VkPipelineStageFlags RasterizerVulkan::IdleBarrierStages() const noexcept {
@@ -1173,6 +1192,9 @@ void RasterizerVulkan::FragmentBarrier() {
     // barrier so an immediately following WaitForIdle / invalidate_texture_data_cache does not
     // emit a second full-pipeline barrier.
     // The idle stages include every shader stage that can have written an image.
+    if (KeepPassAtBarrier()) {
+        return;
+    }
     if (scheduler.IsInsideRenderPass()) {
         const VkMemoryBarrier* const extra_barrier =
             has_storage_writes ? &WRITE_BARRIER
@@ -1209,7 +1231,7 @@ void RasterizerVulkan::TiledCacheBarrier() {
         coherence_manager.Dependencies().RecordBarrier(scheduler.CurrentTick());
     }
     // EndRenderPass publishes previous attachment writes before subsequent guest reads.
-    if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
+    if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK && !KeepPassAtBarrier()) {
         scheduler.RequestOutsideRenderPassOperationContext();
     }
     // As in Ryubing, apply the texture barrier when shaders wrote to images. Ending the render
