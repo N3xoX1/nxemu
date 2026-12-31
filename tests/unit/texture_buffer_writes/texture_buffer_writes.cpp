@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <cstdio>
 
-#include "yuzu_video_core/written_buffers.h"
+#include "yuzu_video_core/buffer_writes.h"
 
 namespace {
 
@@ -28,7 +28,7 @@ struct Runtime {
     bool IsHostWritten(const Buffer& buffer) const {
         return written.Contains(buffer.Handle());
     }
-    VideoCommon::WrittenBuffers<int> written;
+    VideoCommon::BufferWrites<int> written;
 };
 
 struct Binding {
