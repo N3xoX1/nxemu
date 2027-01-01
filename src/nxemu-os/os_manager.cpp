@@ -1,4 +1,5 @@
 #include "os_manager.h"
+#include "common/std_string.h"
 #include "module_common/log.h"
 #include "profile_image_writer.h"
 #include "core/core_timing.h"
@@ -24,7 +25,6 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
-#include "yuzu_common/string_util.h"
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
 #ifdef ANDROID
@@ -59,7 +59,7 @@ namespace
         }
 
         std::memcpy(out_profile->uuid, profile.user_uuid.uuid.data(), HOST_PROFILE_UUID_SIZE);
-        const std::string username = Common::StringFromFixedZeroTerminatedBuffer((const char *)profile.username.data(), profile.username.size());
+        const std::string username = stdstr().FromNulTerminated(profile.username);
         std::memset(out_profile->username, 0, sizeof(out_profile->username));
         std::strncpy(out_profile->username, username.c_str(), HOST_PROFILE_USERNAME_SIZE);
         return true;

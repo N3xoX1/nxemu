@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "common/std_string.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include "core/core.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/ngc/ngc.h"
@@ -28,8 +28,7 @@ public:
 private:
     void Match(HLERequestContext& ctx) {
         const auto buffer = ctx.ReadBuffer();
-        const auto text = Common::StringFromFixedZeroTerminatedBuffer(
-            reinterpret_cast<const char*>(buffer.data()), buffer.size());
+        const std::string text = stdstr().FromNulTerminated(buffer);
 
         LOG_WARNING(Service_NGC, "(STUBBED) called, text={}", text);
 
@@ -41,8 +40,7 @@ private:
 
     void Filter(HLERequestContext& ctx) {
         const auto buffer = ctx.ReadBuffer();
-        const auto text = Common::StringFromFixedZeroTerminatedBuffer(
-            reinterpret_cast<const char*>(buffer.data()), buffer.size());
+        const std::string text = stdstr().FromNulTerminated(buffer);
 
         LOG_WARNING(Service_NGC, "(STUBBED) called, text={}", text);
 

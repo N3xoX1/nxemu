@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 
+#include "common/std_string.h"
 #include "core/constants.h"
 #include "core/core.h"
 #include "core/core_timing.h"
@@ -25,7 +26,6 @@
 #include "yuzu_common/fs/path_util.h"
 #include "common/polyfill_ranges.h"
 #include "common/stb.h"
-#include "yuzu_common/string_util.h"
 #include "common/swap.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
@@ -526,7 +526,7 @@ protected:
 
         const auto user_data = ctx.ReadBuffer();
 
-        LOG_DEBUG(Service_ACC, "called, username='{}', timestamp={:016X}, uuid=0x{}",Common::StringFromFixedZeroTerminatedBuffer(reinterpret_cast<const char *>(base.username.data()), base.username.size()),  base.timestamp, base.user_uuid.RawString());
+        LOG_DEBUG(Service_ACC, "called, username='{}', timestamp={:016X}, uuid=0x{}",stdstr().FromNulTerminated(base.username),  base.timestamp, base.user_uuid.RawString());
 
         if (user_data.size() < sizeof(UserData))
         {
@@ -559,7 +559,7 @@ protected:
         const auto image_data = ctx.ReadBufferA(0);
         const auto user_data = ctx.ReadBufferX(0);
 
-        LOG_INFO(Service_ACC, "called, username='{}', timestamp={:016X}, uuid=0x{}", Common::StringFromFixedZeroTerminatedBuffer(reinterpret_cast<const char *>(base.username.data()), base.username.size()), base.timestamp, base.user_uuid.RawString());
+        LOG_INFO(Service_ACC, "called, username='{}', timestamp={:016X}, uuid=0x{}", stdstr().FromNulTerminated(base.username), base.timestamp, base.user_uuid.RawString());
 
         if (user_data.size() < sizeof(UserData))
         {

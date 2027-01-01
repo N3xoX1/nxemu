@@ -20,6 +20,7 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include "common/std_string.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/ipc_helpers.h"
@@ -34,7 +35,6 @@
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/string_util.h"
 #include "common/tiny_mt.h"
 #include <array>
 #include <cstdint>
@@ -1581,8 +1581,7 @@ NFP::AmiiboName NfcDevice::GetAmiiboName(const NFP::AmiiboSettings & settings) c
     }
 
     // Convert from utf16 to utf8
-    const auto amiibo_name_utf8 = Common::UTF16ToUTF8(Common::UTF16StringFromFixedZeroTerminatedBuffer(
-        std::u16string_view{settings_amiibo_name.data(), settings_amiibo_name.size()}, settings_amiibo_name.size()));
+    const std::string amiibo_name_utf8 = stdstr().FromUTF16(stdstr::U16FromNulTerminated(settings_amiibo_name));
     memcpy(amiibo_name.data(), amiibo_name_utf8.data(), (std::min)(amiibo_name_utf8.size(), amiibo_name.size() - 1));
 
     return amiibo_name;
@@ -1593,8 +1592,7 @@ void NfcDevice::SetAmiiboName(NFP::AmiiboSettings & settings, const NFP::AmiiboN
     std::array<char16_t, NFP::amiibo_name_length> settings_amiibo_name{};
 
     // Convert from utf8 to utf16
-    const auto amiibo_name_utf16 = Common::UTF8ToUTF16(Common::StringFromFixedZeroTerminatedBuffer(
-        std::string_view{amiibo_name.data(), amiibo_name.size()}, amiibo_name.size()));
+    const std::u16string amiibo_name_utf16 = stdstr().FromNulTerminated(amiibo_name).ToU16String();
     memcpy(settings_amiibo_name.data(), amiibo_name_utf16.data(),
            (std::min)(amiibo_name_utf16.size(), settings_amiibo_name.size()) * sizeof(char16_t));
 

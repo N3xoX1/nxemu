@@ -4,6 +4,7 @@
 #include "core/hle/kernel/svc_results.h"
 #include <fstream>
 
+#include "common/std_string.h"
 #include "core/core.h"
 #include "core/file_sys/errors.h"
 #include "core/hle/service/cmif_serialization.h"
@@ -18,7 +19,6 @@
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <yuzu_common/fs/fs.h>
 #include <yuzu_common/fs/path_util.h>
-#include <yuzu_common/string_util.h>
 #include <common/asserts.h>
 
 namespace Service::Set
@@ -747,8 +747,8 @@ static Settings GetSettings()
 
 Result ISystemSettingsServer::GetSettingsItemValueSize(Out<uint64_t> out_size, InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_category_buffer, InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_name_buffer)
 {
-    const std::string setting_category{Common::StringFromBuffer(*setting_category_buffer)};
-    const std::string setting_name{Common::StringFromBuffer(*setting_name_buffer)};
+    const std::string setting_category{stdstr().FromNulTerminated(*setting_category_buffer)};
+    const std::string setting_name{stdstr().FromNulTerminated(*setting_name_buffer)};
 
     LOG_DEBUG(Service_SET, "called, category={}, name={}", setting_category, setting_name);
 
@@ -766,8 +766,8 @@ Result ISystemSettingsServer::GetSettingsItemValueSize(Out<uint64_t> out_size, I
 
 Result ISystemSettingsServer::GetSettingsItemValue(Out<uint64_t> out_size, OutBuffer<BufferAttr_HipcMapAlias> out_data, InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_category_buffer, InLargeData<SettingItemName, BufferAttr_HipcPointer> setting_name_buffer)
 {
-    const std::string setting_category{Common::StringFromBuffer(*setting_category_buffer)};
-    const std::string setting_name{Common::StringFromBuffer(*setting_name_buffer)};
+    const std::string setting_category{stdstr().FromNulTerminated(*setting_category_buffer)};
+    const std::string setting_name{stdstr().FromNulTerminated(*setting_name_buffer)};
 
     LOG_INFO(Service_SET, "called, category={}, name={}", setting_category, setting_name);
 
@@ -1132,7 +1132,7 @@ Result ISystemSettingsServer::GetDeviceNickName(OutLargeData<std::array<uint8_t,
 
 Result ISystemSettingsServer::SetDeviceNickName(InLargeData<std::array<uint8_t, 0x80>, BufferAttr_HipcMapAlias> device_name_buffer)
 {
-    const std::string device_name = Common::StringFromBuffer(*device_name_buffer);
+    const std::string device_name = stdstr().FromNulTerminated(*device_name_buffer);
 
     LOG_INFO(Service_SET, "called, device_name={}", device_name);
 

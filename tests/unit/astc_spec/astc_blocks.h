@@ -261,6 +261,49 @@ inline std::vector<Case> BuildCases() {
         c.expected.assign(16, Pack(rgba[0] >> 8, rgba[1] >> 8, rgba[2] >> 8, rgba[3] >> 8));
         cases.push_back(c);
     }
+    for (const bool empty : {false, true}) {
+        // A void extent of a part of the texture: s from 16 to 32 and t from 8 to 9 (C.2.23), or
+        // t from 9 to 9, which is an error
+        Case c{std::string("void extent of a ") + (empty ? "empty" : "small") + " area"};
+        Put(c.block, 0, 9, 0x1FC);
+        Put(c.block, 10, 2, 3);
+        Put(c.block, 12, 13, 16);
+        Put(c.block, 25, 13, 32);
+        Put(c.block, 38, 13, empty ? 9 : 8);
+        Put(c.block, 51, 13, 9);
+        Put(c.block, 64, 32, 0x80C0'12FF);
+        Put(c.block, 96, 32, 0x0180'FE7F);
+        c.expected.assign(16, empty ? MAGENTA : Pack(0x12, 0x80, 0xFE, 0x01));
+        cases.push_back(c);
+    }
+    {
+        // CEM 4 with 31 color bits: four values of range 0..191, one trit and 6 bits each. They are
+        // an incomplete group of five, whose missing highest trit bit is zero (C.2.12). The weight
+        // bit that follows is one here and would change the trit of the last value.
+        Case c{"incomplete trit group"};
+        Put(c.block, 0, 11, Mode4x4(5));
+        Put(c.block, 11, 2, 0);
+        Put(c.block, 13, 4, 4);
+        const uint32_t trits = 0x60; // trits 0, 0, 0, 0 (and 2)
+        Put(c.block, 17, 6, 0b000000);
+        Put(c.block, 23, 2, trits & 3);
+        Put(c.block, 25, 6, 0b111110);
+        Put(c.block, 31, 2, (trits >> 2) & 3);
+        Put(c.block, 33, 6, 0b100000);
+        Put(c.block, 39, 1, (trits >> 4) & 1);
+        Put(c.block, 40, 6, 0b010000);
+        Put(c.block, 46, 2, (trits >> 5) & 3);
+        for (uint32_t i = 0; i < 16; ++i) {
+            const uint32_t q = i * 2 + 1;
+            PutWeight(c.block, i * 5, 5, q);
+            // Bits fedcb0 with trit 0 unquantize to fedcb000f >> 2 (C.2.13)
+            const uint32_t w = UnquantizeWeight(q, 5);
+            const uint32_t l = Interpolate(0, 0b111110001 >> 2, w, false);
+            c.expected.push_back(
+                Pack(l, l, l, Interpolate(0b100000001 >> 2, 0b010000000 >> 2, w, false)));
+        }
+        cases.push_back(c);
+    }
     return cases;
 }
 

@@ -6,12 +6,12 @@
 
 #include <fmt/format.h>
 
+#include "common/std_string.h"
 #include "module_common/log.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
 #include "common/polyfill_ranges.h"
-#include "yuzu_common/string_util.h"
 #include <nxemu-module-spec/base.h>
 #include "os_settings.h"
 #include "os_settings_identifiers.h"
@@ -185,8 +185,7 @@ std::optional<std::size_t> ProfileManager::GetUserIndex(const ProfileInfo& user)
 std::optional<std::size_t> ProfileManager::GetUserIndex(const std::string& username) const {
     const auto iter =
         std::find_if(profiles.begin(), profiles.end(), [&username](const ProfileInfo& p) {
-            const std::string profile_username = Common::StringFromFixedZeroTerminatedBuffer(
-                reinterpret_cast<const char*>(p.username.data()), p.username.size());
+            const std::string profile_username = stdstr().FromNulTerminated(p.username);
 
             return username.compare(profile_username) == 0;
         });

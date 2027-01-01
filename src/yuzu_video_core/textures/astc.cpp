@@ -551,6 +551,16 @@ static TexelWeightParams DecodeBlockInfo(InputBitStream& strm) {
             params.m_bError = true;
         }
 
+        // The extent is all ones or not empty (ASTC spec C.2.23)
+        const uint32_t minS = strm.ReadBits<13>();
+        const uint32_t maxS = strm.ReadBits<13>();
+        const uint32_t minT = strm.ReadBits<13>();
+        const uint32_t maxT = strm.ReadBits<13>();
+        const bool allOnes = (minS & maxS & minT & maxT) == 0x1FFF;
+        if (!allOnes && (minS >= maxS || minT >= maxT)) {
+            params.m_bError = true;
+        }
+
         return params;
     }
 
@@ -989,6 +999,14 @@ static void DecodeColorValues(uint32_t* out, std::span<uint8_t> data, const uint
             range++;
             break;
         }
+    }
+
+    // The bits missing from an incomplete last trit or quint group read as zero, not as the bits
+    // that follow the sequence (ASTC spec C.2.12)
+    const uint32_t sequenceBits = ASTC_ENCODINGS_VALUES[range].GetBitLength(nValues);
+    for (size_t i = sequenceBits / 8; i < data.size(); ++i) {
+        const uint32_t keptBits = i == sequenceBits / 8 ? sequenceBits % 8 : 0;
+        data[i] &= static_cast<uint8_t>((1U << keptBits) - 1);
     }
 
     // We now have enough to decode our integer sequence.
@@ -1537,11 +1555,6 @@ static void ComputeEndpoints(Pixel& ep1, Pixel& ep2, const uint32_t*& colorValue
 
 static void FillVoidExtentLDR(InputBitStream& strm, std::span<uint32_t> outBuf, uint32_t blockWidth,
                               uint32_t blockHeight) {
-    // Don't actually care about the void extent, just read the bits...
-    for (int32_t i = 0; i < 4; ++i) {
-        strm.ReadBits<13>();
-    }
-
     // Decode the RGBA components and renormalize them to the range [0, 255]
     uint16_t r = static_cast<uint16_t>(strm.ReadBits<16>());
     uint16_t g = static_cast<uint16_t>(strm.ReadBits<16>());
@@ -1972,7 +1985,7 @@ static const std::array<Mode, 2048> MODES = MakeModes();
 #endif
 // Fast path for LDR blocks. It returns false for every block it does not cover (void extents,
 // HDR endpoints, reserved or malformed encodings), which then takes DecompressBlock. Both give
-// the same bytes: whole trit and quint groups are read as there, including unused bits.
+// the same bytes.
 namespace FastLDR {
 
 // Five trits (two bits each) for every 8-bit group, ASTC C.2.12.
@@ -2407,9 +2420,10 @@ static bool Decode(std::span<const uint8_t, 16> in, uint32_t bw, uint32_t bh,
     {
         Bits128 bits = block;
         bits.Skip(start);
-        bits.Keep(static_cast<uint32_t>(color_bits));
         const uint32_t id = COLOR_ENCODINGS[count][color_bits];
-        DecodeValues(bits, static_cast<IntegerEncoding>(id / 9), id % 9, count,
+        const IntegerEncoding encoding = static_cast<IntegerEncoding>(id / 9);
+        bits.Keep(IntegerEncodedValue{encoding, id % 9}.GetBitLength(count));
+        DecodeValues(bits, encoding, id % 9, count,
                      COLOR_VALUES[id].data(), colors.data());
     }
     // R0 R1 G0 G1 B0 B1 A0 A1
@@ -2536,8 +2550,10 @@ static bool Decode(std::span<const uint8_t, 16> in, uint32_t bw, uint32_t bh,
 // The same bytes as DecompressBlock.
 static void DecompressBlockFast(std::span<const uint8_t, 16> in, uint32_t bw, uint32_t bh,
                                 std::span<uint32_t, 12 * 12> out, bool is_srgb) {
-    // A valid LDR void extent holds one color, the top byte of each 16-bit channel
-    if ((in[0] | (in[1] & 0xF) << 8) == 0xDFC) {
+    // An LDR void extent of a whole texture holds one color, the top byte of each 16-bit channel
+    uint64_t low;
+    std::memcpy(&low, in.data(), sizeof(low));
+    if (low == 0xFFFFFFFFFFFFFDFC) {
         std::fill_n(out.data(), size_t{bw} * bh,
                     in[9] | uint32_t{in[11]} << 8 | uint32_t{in[13]} << 16 |
                         uint32_t{in[15]} << 24);
