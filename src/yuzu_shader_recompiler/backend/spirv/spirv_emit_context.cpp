@@ -1421,18 +1421,32 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
             return !is_write || info.storage_buffers_descriptors[index].is_written;
         }};
         if (storage_buffer_array) {
+            bool has_candidate{};
+            for (uint32_t index = 0; index < num_buffers; ++index) {
+                has_candidate |= is_candidate(index);
+            }
+            if (!has_candidate) {
+                // No buffer is written: the array is read-only, and a store to it is not valid
+                return;
+            }
             // Find the buffer first, then access it once. The first one that matches is kept. This
             // is inlined at every access: one comparison per buffer, as an address below a buffer
             // is a large offset, and a buffer smaller than the access holds no offset.
-            const Id access_size{Const(1U << shift)};
+            // The limit, computed once, covers the two cases where this would wrap around: a buffer
+            // above the address that ends past 2^64, as its offset is more than the address, and an
+            // offset in the descriptor, which starts up to one alignment lower, past 32 bits.
+            const uint64_t last_offset{0x1'0000'0000ULL - (1ULL << shift) -
+                                       (profile.min_ssbo_alignment - 1ULL)};
+            const Id limit{OpIAdd(
+                U32[1], OpUConvert(U32[1], OpUMin(U64, addr, Constant(U64, last_offset))), Const(1U))};
+            const Id access_end{Const((1U << shift) - 1U)};
             Id found{Const(num_buffers)};
             Id found_base{zero};
             for (uint32_t index = num_buffers; index-- > 0;) {
                 if (is_candidate(index)) {
                     const auto [base, size]{load_range(info.storage_buffers_descriptors[index])};
-                    const Id num_offsets{
-                        OpSelect(U32[1], OpUGreaterThanEqual(U1, size, access_size),
-                                 OpISub(U32[1], size, Const((1U << shift) - 1U)), zero)};
+                    const Id num_offsets{OpUMin(
+                        U32[1], OpISub(U32[1], size, OpUMin(U32[1], size, access_end)), limit)};
                     const Id cond{OpULessThan(U1, OpISub(U64, addr, OpBitcast(U64, base)),
                                               OpUConvert(U64, num_offsets))};
                     found = OpSelect(U32[1], cond, Const(index), found);

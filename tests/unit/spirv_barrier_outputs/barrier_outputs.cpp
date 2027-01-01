@@ -6,13 +6,15 @@
 //   the Invocation memory scope and no semantics, as glslang emits barrier(); MEMBAR.CTA in a
 //   graphics stage orders at the Device scope.
 // - Global memory helpers can index one descriptor array of the storage buffers, with one access
-//   whatever the number of buffers.
+//   whatever the number of buffers. Their search is run here on ranges at the limits.
 // - A program that stores attributes by index keeps the attributes it also stores directly as
 //   outputs, even when the header's output map leaves them out, and the indexed store function
 //   only switches over the outputs the map lists.
 // If NXEMU_SPIRV_VAL names spirv-val, each module is also validated with it. An optional argument
 // runs only the section of that name.
 
+#include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -181,10 +183,108 @@ const char* StageName(Shader::Stage stage) {
     }
 }
 
+struct FoundElement {
+    uint64_t buffer{};
+    uint64_t element{};
+    bool operator==(const FoundElement&) const = default;
+};
+
+// Runs the helper that loads 32 bits of global memory from an array of buffers, and returns the
+// element it reads, or nothing when no buffer holds the address.
+std::optional<FoundElement> FindElement(const Module& module, const std::map<uint64_t, uint32_t>& cbuf,
+                                        uint64_t address) {
+    std::map<uint32_t, uint32_t> bits, pointees;
+    std::map<uint32_t, uint64_t> values, uniforms, buffers;
+    uint32_t uint_type{};
+    uint32_t return_type{};
+    bool is_running{}, is_done{}, is_found{};
+    std::optional<FoundElement> result;
+    ForEach(module, [&](spv::Op op, const uint32_t* w) {
+        const auto set{[&](uint64_t value) {
+            values[w[2]] = bits.at(w[1]) == 32 ? value & 0xffff'ffff : value;
+        }};
+        const auto get{[&](uint32_t word) { return values.at(w[word]); }};
+        switch (op) {
+        case spv::Op::OpTypeBool: bits[w[1]] = 1; return;
+        case spv::Op::OpTypeInt:
+            bits[w[1]] = w[2];
+            uint_type = w[2] == 32 && w[3] == 0 ? w[1] : uint_type;
+            return;
+        case spv::Op::OpTypeVector: bits[w[1]] = bits.contains(w[2]) ? bits[w[2]] * w[3] : 0; return;
+        case spv::Op::OpTypePointer: pointees[w[1]] = w[3]; return;
+        case spv::Op::OpConstant:
+            values[w[2]] = w[3] | (w[0] >> 16 == 5 ? uint64_t{w[4]} << 32 : 0);
+            return;
+        case spv::Op::OpConstantNull: values[w[2]] = 0; return;
+        case spv::Op::OpFunction: return_type = w[1]; return;
+        case spv::Op::OpFunctionParameter:
+            is_running = !is_done && return_type == uint_type && bits[w[1]] == 64;
+            values[w[2]] = address;
+            return;
+        case spv::Op::OpFunctionEnd:
+            is_done |= is_running;
+            is_running = false;
+            return;
+        default: break;
+        }
+        if (!is_running || result) {
+            return;
+        }
+        switch (op) {
+        case spv::Op::OpAccessChain:
+            if (const uint32_t count{w[0] >> 16}; count == 5) {
+                buffers[w[2]] = get(4);
+            } else if (buffers.contains(w[3])) {
+                if (is_found) {
+                    result = FoundElement{buffers.at(w[3]), get(5)};
+                }
+            } else {
+                uniforms[w[2]] = get(5) * (bits.at(pointees.at(w[1])) / 8);
+            }
+            break;
+        case spv::Op::OpLoad: {
+            if (!uniforms.contains(w[3])) {
+                break;
+            }
+            const uint64_t offset{uniforms.at(w[3])};
+            set(cbuf.at(offset) |
+                (bits.at(w[1]) == 64 ? uint64_t{cbuf.at(offset + 4)} << 32 : 0));
+            break;
+        }
+        case spv::Op::OpBitcast:
+        case spv::Op::OpUConvert: set(get(3)); break;
+        case spv::Op::OpCompositeExtract: set(get(3) >> (32 * w[4])); break;
+        case spv::Op::OpIAdd: set(get(3) + get(4)); break;
+        case spv::Op::OpISub: set(get(3) - get(4)); break;
+        case spv::Op::OpIMul: set(get(3) * get(4)); break;
+        case spv::Op::OpBitwiseAnd: set(get(3) & get(4)); break;
+        case spv::Op::OpShiftRightLogical: set(get(3) >> get(4)); break;
+        case spv::Op::OpULessThan: set(get(3) < get(4)); break;
+        case spv::Op::OpSelect: set(get(3) ? get(4) : get(5)); break;
+        case spv::Op::OpExtInst:
+            Check(w[4] == 38, "the search only uses UMin");
+            set(std::min(get(5), get(6)));
+            break;
+        case spv::Op::OpBranchConditional:
+            is_found = values.at(w[1]) != 0;
+            is_done |= !is_found;
+            is_running = is_found;
+            break;
+        case spv::Op::OpLabel:
+        case spv::Op::OpSelectionMerge:
+        case spv::Op::OpReturnValue: break;
+        default: throw std::runtime_error("unexpected instruction in the search");
+        }
+    });
+    Check(is_done, "the module has a helper that loads 32 bits");
+    return result;
+}
+
 // Four storage buffers after a constant buffer, the third one written. The program copies a value
 // between two addresses and adds to a third one.
 void StorageBufferArray() {
-    const auto emit{[](bool index_array, bool cas_loop, const char* name, uint32_t stride = 16) {
+    const auto emit{[](bool index_array, bool cas_loop, const char* name, uint32_t stride = 16,
+                       bool has_written = true) {
         HeaderEnvironment env{Shader::Stage::Compute};
         Program source{Shader::Stage::Compute};
         IR::IREmitter ir{*source.block};
@@ -202,7 +302,7 @@ void StorageBufferArray() {
         info.used_constant_buffer_types |= IR::Type::U32 | IR::Type::U32x2;
         for (uint32_t i = 0; i < 4; ++i) {
             info.storage_buffers_descriptors.push_back(
-                {.cbuf_index = 0, .cbuf_offset = 0x200 + i * stride, .count = 1, .is_written = i == 2});
+                {.cbuf_index = 0, .cbuf_offset = 0x200 + i * stride, .count = 1, .is_written = has_written && i == 2});
         }
         Shader::Profile profile{};
         profile.support_int64 = true;
@@ -248,7 +348,7 @@ void StorageBufferArray() {
         });
         result.buffers = static_cast<int>(buffers.size());
         for (const auto& [type, id] : buffers) {
-            const auto length{lengths.find(pointers.at(type))};
+            const std::map<uint32_t, uint32_t>::iterator length{lengths.find(pointers.at(type))};
             result.arrays_of_four &= length != lengths.end() && length->second == 4;
             result.first_binding += bindings.at(id) == 1;
         }
@@ -268,6 +368,39 @@ void StorageBufferArray() {
     const Counts scattered{count(emit(true, false, "buffers_scattered", 32))};
     Check(scattered.buffers == array.buffers && scattered.stores == array.stores,
           "buffers that are not in a table are an array too");
+    const Counts read_only{count(emit(true, false, "buffers_read_only", 16, false))};
+    Check(read_only.buffers == array.buffers && read_only.stores == 0 && read_only.atomics == 0,
+          "buffers that are only read are never written");
+    for (const uint32_t stride : {16U, 32U}) {
+        const Module module{emit(true, false, "buffers_search", stride)};
+        struct Range {
+            uint64_t base;
+            uint32_t size;
+        };
+        static constexpr std::array<Range, 4> ranges{{
+            {0xffff'ffff'ffff'ffff, 0xffff'ffff}, // Never set by the game
+            {0x1'0000'0008, 0xffff'ffff},
+            {0x3'0000'0010, 64},
+            {0x1000, 6},
+        }};
+        std::map<uint64_t, uint32_t> cbuf;
+        for (uint32_t i = 0; i < ranges.size(); ++i) {
+            cbuf[0x200 + i * stride] = static_cast<uint32_t>(ranges[i].base);
+            cbuf[0x204 + i * stride] = static_cast<uint32_t>(ranges[i].base >> 32);
+            cbuf[0x208 + i * stride] = ranges[i].size;
+        }
+        const auto finds{[&](uint64_t address, std::optional<FoundElement> expected) {
+            return FindElement(module, cbuf, address) == expected;
+        }};
+        Check(finds(0x1000, FoundElement{3, 0}), "a range that ends past 2^64 hides no buffer");
+        Check(finds(0x1'0000'0018, FoundElement{1, 6}), "the offset starts at the aligned address");
+        Check(finds(0x2'0000'0000, std::nullopt), "an offset past 32 bits does not wrap around");
+        Check(finds(0x3'0000'0010, FoundElement{2, 0}) && finds(0x3'0000'004c, FoundElement{2, 15}),
+              "both ends of a buffer are found");
+        Check(finds(0x3'0000'000c, std::nullopt) && finds(0x3'0000'0050, std::nullopt),
+              "addresses next to a buffer are in no buffer");
+        Check(finds(0x1004, std::nullopt), "an access must fit in its buffer");
+    }
     const Counts loop{count(emit(true, true, "buffers_cas_loop"))};
     Check(!loop.capability && loop.buffers == separate.buffers,
           "compare-exchange loops keep separate buffers");
