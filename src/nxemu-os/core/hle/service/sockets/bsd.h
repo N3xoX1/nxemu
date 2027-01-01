@@ -14,10 +14,9 @@
 
 #include <cstdint>
 #include "common/expected.h"
-#include "yuzu_common/socket_types.h"
 #include "core/hle/service/service.h"
 #include "core/hle/service/sockets/sockets.h"
-#include "network/network.h"
+#include "core/internal_network/socket_types.h"
 
 namespace Core {
 class System;
@@ -53,8 +52,6 @@ private:
         std::shared_ptr<EventFdEntry> event_fd;
         int32_t flags = 0;
         bool is_connection_based = false;
-        /// Socket of a multiplayer room (LAN emulation), not a host socket.
-        bool is_room_proxy = false;
     };
 
     struct PollWork {
@@ -167,7 +164,7 @@ private:
                                    int32_t nfds, int32_t timeout);
     std::pair<int32_t, Errno> PollEventFdImpl(std::vector<uint8_t>& write_buffer,
                                           std::span<const uint8_t> read_buffer, int32_t nfds);
-    static bool IsBlockedByAirplaneMode(const FileDescriptor& descriptor, const SockAddrIn& addr);
+    static bool IsBlockedByAirplaneMode(const SockAddrIn& addr);
     bool PollSetContainsEventFd(std::span<const uint8_t> read_buffer, int32_t nfds) const;
     bool PollSetContainsHostSocket(std::span<const uint8_t> read_buffer, int32_t nfds) const;
     std::pair<int32_t, Errno> SelectImpl(std::array<std::vector<uint8_t>, 3>& sets, int32_t nfds, int32_t timeout,
@@ -213,14 +210,6 @@ private:
 
     std::mutex file_descriptors_mutex;
     std::array<std::optional<FileDescriptor>, MAX_FD> file_descriptors;
-
-    Network::RoomNetwork& room_network;
-
-    /// Callback to parse and handle a received wifi packet.
-    void OnProxyPacketReceived(const Network::ProxyPacket& packet);
-
-    // Callback identifier for the OnProxyPacketReceived event.
-    Network::RoomMember::CallbackHandle<Network::ProxyPacket> proxy_packet_received;
 
 protected:
     virtual std::unique_lock<std::mutex> LockService() override;

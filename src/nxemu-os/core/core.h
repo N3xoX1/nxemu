@@ -104,10 +104,6 @@ namespace Core::HID {
 class HIDCore;
 }
 
-namespace Network {
-class RoomNetwork;
-}
-
 namespace Tools {
 class RenderdocAPI;
 }
@@ -353,12 +349,6 @@ public:
 
     [[nodiscard]] Core::Debugger & GetDebugger();
     [[nodiscard]] const Core::Debugger & GetDebugger() const;
-
-    /// Gets a mutable reference to the Room Network.
-    [[nodiscard]] Network::RoomNetwork & GetRoomNetwork();
-
-    /// Gets an immutable reference to the Room Network.
-    [[nodiscard]] const Network::RoomNetwork & GetRoomNetwork() const;
 
     [[nodiscard]] Tools::RenderdocAPI & GetRenderdocAPI();
 

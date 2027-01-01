@@ -13,10 +13,6 @@ namespace Core {
 class System;
 }
 
-namespace Network {
-class RoomNetwork;
-}
-
 namespace Service::LDN {
 
 class IUserLocalCommunicationService final
@@ -89,17 +85,11 @@ private:
     Result Initialize2(uint32_t version, ClientProcessId aruid);
 
 private:
-    /// Callback to parse and handle a received LDN packet.
-    void OnLDNPacketReceived(const Network::LDNPacket& packet);
     void OnEventFired();
 
     KernelHelpers::ServiceContext service_context;
     Kernel::KEvent* state_change_event;
-    Network::RoomNetwork& room_network;
     LANDiscovery lan_discovery;
-
-    // Callback identifier for the OnLDNPacketReceived event.
-    Network::RoomMember::CallbackHandle<Network::LDNPacket> ldn_packet_received;
 
     bool is_initialized{};
 };

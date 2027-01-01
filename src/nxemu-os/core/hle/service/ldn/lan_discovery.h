@@ -13,15 +13,32 @@
 #include <span>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 #include "module_common/log.h"
-#include "yuzu_common/socket_types.h"
 #include "core/hle/result.h"
 #include "core/hle/service/ldn/ldn_results.h"
 #include "core/hle/service/ldn/ldn_types.h"
-#include "network/network.h"
+#include "core/internal_network/socket_types.h"
 
 namespace Service::LDN {
+
+enum class LDNPacketType : uint8_t {
+    Scan,
+    ScanResp,
+    Connect,
+    SyncNetwork,
+    Disconnect,
+    DestroyNetwork,
+};
+
+struct LDNPacket {
+    LDNPacketType type;
+    Network::IPv4Address local_ip;
+    Network::IPv4Address remote_ip;
+    bool broadcast;
+    std::vector<uint8_t> data;
+};
 
 class LANDiscovery;
 
@@ -47,7 +64,7 @@ class LANDiscovery {
 public:
     using LanEventFunc = std::function<void()>;
 
-    LANDiscovery(Network::RoomNetwork& room_network_);
+    LANDiscovery();
     ~LANDiscovery();
 
     State GetState() const;
@@ -77,8 +94,6 @@ public:
     Result Initialize(LanEventFunc lan_event_ = empty_func, bool listening = true);
     Result Finalize();
 
-    void ReceivePacket(const Network::LDNPacket& packet);
-
 protected:
     friend class LanStation;
 
@@ -88,8 +103,6 @@ protected:
     void ResetStations();
     void UpdateNodes();
 
-    void OnSyncNetwork(const NetworkInfo& info);
-    void OnDisconnectFromHost();
     void OnNetworkInfoChanged();
 
     bool IsNodeStateChanged();
@@ -101,12 +114,10 @@ protected:
 
     Network::IPv4Address GetLocalIp() const;
     template <typename Data>
-    void SendPacket(Network::LDNPacketType type, const Data& data, Ipv4Address remote_ip);
-    void SendPacket(Network::LDNPacketType type, Ipv4Address remote_ip);
-    template <typename Data>
-    void SendBroadcast(Network::LDNPacketType type, const Data& data);
-    void SendBroadcast(Network::LDNPacketType type);
-    void SendPacket(const Network::LDNPacket& packet);
+    void SendPacket(LDNPacketType type, const Data& data, Ipv4Address remote_ip);
+    void SendPacket(LDNPacketType type, Ipv4Address remote_ip);
+    void SendBroadcast(LDNPacketType type);
+    void SendPacket(const LDNPacket& packet);
 
     static const LanEventFunc empty_func;
     static constexpr Ssid fake_ssid{"YuzuFakeSsidForLdn"};
@@ -127,7 +138,5 @@ protected:
     std::optional<Ipv4Address> host_ip;
 
     LanEventFunc lan_event;
-
-    Network::RoomNetwork& room_network;
 };
 } // namespace Service::LDN

@@ -16,16 +16,15 @@
 #include <fmt/format.h>
 
 #include "module_common/assert_format.h"
-#include "yuzu_common/socket_types.h"
+#include "module_common/log.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_thread.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/sockets/bsd.h"
 #include "core/hle/service/sockets/sockets_translate.h"
 #include "core/internal_network/network.h"
-#include "core/internal_network/socket_proxy.h"
+#include "core/internal_network/socket_types.h"
 #include "core/internal_network/sockets.h"
-#include "network/network.h"
 
 using Common::Expected;
 using Common::Unexpected;
@@ -989,13 +988,7 @@ std::pair<int32_t, Errno> BSD::SocketImpl(Domain domain, Type type, Protocol pro
 
     LOG_INFO(Service, "New socket fd={}", fd);
 
-    auto room_member = room_network.GetRoomMember().lock();
-    if (room_member && room_member->IsConnected()) {
-        descriptor.socket = std::make_shared<Network::ProxySocket>(room_network);
-        descriptor.is_room_proxy = true;
-    } else {
-        descriptor.socket = std::make_shared<Network::Socket>();
-    }
+    descriptor.socket = std::make_shared<Network::Socket>();
 
     const Network::Errno init_errno =
         descriptor.socket->Initialize(Translate(domain), Translate(type), Translate(protocol));
@@ -1011,11 +1004,10 @@ std::pair<int32_t, Errno> BSD::SocketImpl(Domain domain, Type type, Protocol pro
     return {fd, Errno::SUCCESS};
 }
 
-bool BSD::IsBlockedByAirplaneMode(const FileDescriptor& descriptor, const SockAddrIn& addr) {
+bool BSD::IsBlockedByAirplaneMode(const SockAddrIn& addr) {
     // Airplane mode hides the internet, so a guest that kept an IP address from an earlier DNS
-    // answer must not reach it either. Loopback stays open, and so do room (LAN) proxy sockets:
-    // joining a room is an explicit user choice.
-    if (IsInternetAccessEnabled() || addr.ip[0] == 127 || descriptor.is_room_proxy) {
+    // answer must not reach it either. Loopback stays open.
+    if (IsInternetAccessEnabled() || addr.ip[0] == 127) {
         return false;
     }
     LOG_DEBUG(Service, "Airplane mode: refusing connection to {}.{}.{}.{}", addr.ip[0], addr.ip[1],
@@ -1188,7 +1180,6 @@ std::pair<int32_t, Errno> BSD::AcceptImpl(int32_t fd, std::vector<uint8_t>& writ
     FileDescriptor& new_descriptor = *file_descriptors[new_fd];
     new_descriptor.socket = std::move(result.socket);
     new_descriptor.is_connection_based = descriptor.is_connection_based;
-    new_descriptor.is_room_proxy = descriptor.is_room_proxy;
 
     const SockAddrIn guest_addr_in = Translate(result.sockaddr_in);
     PutValue(write_buffer, guest_addr_in);
@@ -1213,7 +1204,7 @@ Errno BSD::ConnectImpl(int32_t fd, std::span<const uint8_t> addr) {
 
     UNIMPLEMENTED_IF(addr.size() != sizeof(SockAddrIn));
     auto addr_in = GetValue<SockAddrIn>(addr);
-    if (IsBlockedByAirplaneMode(*file_descriptors[fd], addr_in)) {
+    if (IsBlockedByAirplaneMode(addr_in)) {
         return Errno::NETUNREACH;
     }
 
@@ -1496,7 +1487,7 @@ std::pair<int32_t, Errno> BSD::SendToImpl(int32_t fd, uint32_t flags, std::span<
     if (!addr.empty()) {
         ASSERT(addr.size() == sizeof(SockAddrIn));
         auto guest_addr_in = GetValue<SockAddrIn>(addr);
-        if (IsBlockedByAirplaneMode(*file_descriptors[fd], guest_addr_in)) {
+        if (IsBlockedByAirplaneMode(guest_addr_in)) {
             return {-1, Errno::NETUNREACH};
         }
         addr_in = Translate(guest_addr_in);
@@ -1592,20 +1583,8 @@ void BSD::BuildErrnoResponse(HLERequestContext& ctx, Errno bsd_errno) const noex
     rb.PushEnum(bsd_errno);
 }
 
-void BSD::OnProxyPacketReceived(const Network::ProxyPacket& packet) {
-    for (auto& optional_descriptor : file_descriptors) {
-        if (!optional_descriptor.has_value()) {
-            continue;
-        }
-        FileDescriptor& descriptor = *optional_descriptor;
-        if (descriptor.socket) {
-            descriptor.socket->HandleProxyPacket(packet);
-        }
-    }
-}
-
 BSD::BSD(Core::System& system_, const char* name)
-    : ServiceFramework{system_, name}, room_network{system_.GetRoomNetwork()} {
+    : ServiceFramework{system_, name} {
     // clang-format off
     static const FunctionInfo functions[] = {
         {0, &BSD::RegisterClient, "RegisterClient"},
@@ -1646,20 +1625,9 @@ BSD::BSD(Core::System& system_, const char* name)
     // clang-format on
 
     RegisterHandlers(functions);
-
-    if (auto room_member = room_network.GetRoomMember().lock()) {
-        proxy_packet_received = room_member->BindOnProxyPacketReceived(
-            [this](const Network::ProxyPacket& packet) { OnProxyPacketReceived(packet); });
-    } else {
-        LOG_ERROR(Service, "Network isn't initialized");
-    }
 }
 
-BSD::~BSD() {
-    if (auto room_member = room_network.GetRoomMember().lock()) {
-        room_member->Unbind(proxy_packet_received);
-    }
-}
+BSD::~BSD() = default;
 
 std::unique_lock<std::mutex> BSD::LockService() {
     // Do not lock socket IClient instances.
