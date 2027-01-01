@@ -30,6 +30,10 @@ namespace Service::Set {
 class ISystemSettingsServer;
 }
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::HID {
 class AppletResource;
 class TouchSharedMemoryManager;
@@ -80,6 +84,8 @@ public:
         Core::HID::TouchScreenConfigurationForNx& out_touch_configuration) const;
 
     void OnTouchUpdate(int64_t timestamp);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     Result Finalize();

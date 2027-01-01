@@ -283,7 +283,7 @@ struct AotCompilerOptions {
     AbiId ToAbiId() const { return aapcs_abi ? AbiId::OwnRecompAapcs : AbiId::OwnStrict; }
 
     // Bump when the generated code, AotGuestState or a callback changes: older caches are dropped.
-    static constexpr uint32_t kCodegenVersion = 108;  // reload scalar XMM spills at scalar width
+    static constexpr uint32_t kCodegenVersion = 109;  // write map loaded again after a call
 
     AotCacheConfig ToCacheConfig() const {
         AotCacheConfig config = MakeDefaultHostConfig(CodegenId::OwnSsaV1, kCodegenVersion, ToAbiId(), ToIrOptionFlags());

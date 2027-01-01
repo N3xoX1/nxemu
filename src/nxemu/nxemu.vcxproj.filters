@@ -391,6 +391,9 @@
     <ClCompile Include="ui\library\rom_properties.cpp">
       <Filter>Source Files\ui\library</Filter>
     </ClCompile>
+    <ClCompile Include="ui\library\save_states.cpp">
+      <Filter>Source Files\ui\library</Filter>
+    </ClCompile>
     <ClInclude Include="ui\library\game_directory_notifications.h">
       <Filter>Header Files\ui\library</Filter>
     </ClInclude>
@@ -515,6 +518,9 @@
       <Filter>Header Files\ui\input</Filter>
     </ClInclude>
     <ClInclude Include="ui\library\firmware_avatars.h">
+      <Filter>Header Files\ui\library</Filter>
+    </ClInclude>
+    <ClInclude Include="ui\library\save_states.h">
       <Filter>Header Files\ui\library</Filter>
     </ClInclude>
     <ClInclude Include="ui\views\dialog.h">

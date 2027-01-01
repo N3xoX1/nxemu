@@ -23,6 +23,8 @@ public:
     explicit IBtmUserCore(Core::System& system_);
     ~IBtmUserCore() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result AcquireBleScanEvent(Out<bool> out_is_valid,
                                OutCopyHandle<Kernel::KReadableEvent> out_event);

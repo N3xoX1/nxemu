@@ -13,6 +13,10 @@
 #include <cstdint>
 #include "nxemu-audio/renderer/fixed_point.h"
 
+namespace Common {
+class StateArchive;
+}
+
 struct UpsamplerInfo;
 
 namespace AudioCore::Renderer {
@@ -161,6 +165,8 @@ public:
      * @return Pointer to the parameters, must be cast to the correct type.
      */
     uint8_t* GetParameter();
+
+    void Serialize(Common::StateArchive& ar, std::span<MemoryPoolInfo> pools);
 
 protected:
     /// Type of this sink

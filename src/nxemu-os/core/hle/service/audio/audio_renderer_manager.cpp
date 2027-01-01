@@ -9,6 +9,7 @@
 #include "core/hle/service/audio/audio_renderer.h"
 #include "core/hle/service/audio/audio_renderer_manager.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 
 namespace Service::Audio {
 
@@ -99,6 +100,10 @@ Result IAudioRendererManager::GetAudioDeviceServiceWithRevisionInfo(
     *out_audio_device =
         std::make_shared<IAudioDevice>(system, aruid.pid, revision, num_audio_devices++);
     R_SUCCEED();
+}
+
+void IAudioRendererManager::Serialize(SaveState::Archive& ar) {
+    ar(num_audio_devices);
 }
 
 } // namespace Service::Audio

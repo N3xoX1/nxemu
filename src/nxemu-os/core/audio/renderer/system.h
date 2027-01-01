@@ -23,6 +23,10 @@
 #include <cstdint>
 #include "core/hle/service/audio/errors.h"
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Core {
 namespace Memory {
 class Memory;
@@ -84,6 +88,11 @@ public:
      * Finalize the system.
      */
     void Finalize();
+
+    /**
+     * Free what the effects of this system hold. The DSP must be done with its commands.
+     */
+    void ReleaseEffects();
 
     /**
      * Start the system.
@@ -211,6 +220,10 @@ public:
      * @param The new voice drop.
      */
     void SetVoiceDropParameter(float voice_drop);
+
+    // Whether it plays, its parameters and the position of each voice. The caller keeps the DSP from
+    // running meanwhile.
+    void Serialize(Common::StateArchive& ar);
 
 private:
     /// Core system

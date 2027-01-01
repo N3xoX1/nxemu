@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "common/state_archive.h"
 #include "yuzu_video_core/texture_cache/cpu_read_textures.h"
 #include "yuzu_video_core/texture_cache/readback_schedule.h"
 #include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <nxemu-module-spec/base.h>
+#include <span>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -370,10 +373,46 @@ void SpreadsCopiesOverFrames()
     Check(budget.HasRoom(101), "and does not hold up the next frame");
     std::puts("PASS: copies due together are spread over frames");
 }
+
+void ComesBackWithAState()
+{
+    Game game;
+    game.MakePool();
+    game.MakePool(PoolMemory + PoolSize, PoolObject + 8, PoolSize, CpuCached);
+    game.MakeTexture(0x4000);
+    game.MakeTexture(0x8000);
+    game.MakeTexture(0x4000, PoolObject + 8);
+    game.Flush(0x4000, TextureSize);
+    Common::StateArchive saving;
+    game.textures.Serialize(saving);
+    const std::vector<uint8_t> state = saving.TakeData();
+
+    // A new run, where the game does not make its textures again
+    Game next;
+    next.MakePool();
+    next.MakeTexture(0x4000);
+    uint64_t newest = 0;
+    for (int i = 0; i < 5; i++)
+    {
+        next.Flush(0x4000, TextureSize);
+        newest = next.LastReadHint(0x4000);
+    }
+    Common::StateArchive loading{std::span<const uint8_t>(state)};
+    next.textures.Serialize(loading);
+    Check(loading.IsAtEnd(), "all of the state is read");
+    Check(next.LastReadHint(0x4000) > newest, "a loaded hint is not one that was copied for already");
+    Check(next.LastReadHint(0x8000) == 0, "a texture without cache calls is still only for the GPU");
+    Check(next.LastReadHint(PoolSize + 0x4000) > newest, "a texture that the CPU has access to");
+    const uint64_t loaded = next.LastReadHint(0x4000);
+    next.Flush(0x4000, TextureSize);
+    Check(next.LastReadHint(0x4000) > loaded, "the pools of the state are known");
+    std::puts("PASS: a save state brings back what the game told NVN");
+}
 } // namespace
 
 int main()
 {
+    ComesBackWithAState();
     PicksTexturesWithCacheCalls();
     ExpectsAReadWhereTheCpuHasAccess();
     IgnoresOtherMemory();

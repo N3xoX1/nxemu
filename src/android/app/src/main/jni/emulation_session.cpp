@@ -21,6 +21,7 @@
 #include <nxemu-module-spec/system_loader.h>
 #include <nxemu-module-spec/video.h>
 #include <nxemu/ui/applets/applet_input.h>
+#include <nxemu/ui/library/save_states.h>
 
 namespace
 {
@@ -259,7 +260,7 @@ void EmulationSession::UnloadModules()
         m_applets->Detach();
     }
     {
-        std::scoped_lock lock(m_export_mutex, m_modules_mutex);
+        std::scoped_lock lock(m_state_work_mutex, m_export_mutex, m_modules_mutex);
         m_system_modules.reset();
     }
     if (m_applets != nullptr)
@@ -494,6 +495,16 @@ void EmulationSession::Stop()
 void EmulationSession::SetPaused(bool paused)
 {
     std::lock_guard lock(m_mutex);
+    if (m_state_work)
+    {
+        m_paused_after_state_work = paused;
+        return;
+    }
+    SetPausedLocked(paused);
+}
+
+void EmulationSession::SetPausedLocked(bool paused)
+{
     if (!m_system_modules || !m_system_modules->IsValid())
     {
         return;
@@ -515,7 +526,81 @@ bool EmulationSession::IsPaused()
     {
         return false;
     }
-    return m_system_modules->Modules().OperatingSystem().IsEmulationPaused();
+    return m_state_work ? m_paused_after_state_work : m_system_modules->Modules().OperatingSystem().IsEmulationPaused();
+}
+
+std::vector<int64_t> EmulationSession::SaveStateTimes()
+{
+    std::vector<int64_t> times;
+    std::lock_guard lock(m_mutex);
+    if (m_system_modules && m_system_modules->IsValid())
+    {
+        for (const SaveStates::Entry & state : SaveStates::List(m_system_modules->Modules().OperatingSystem().GetProgramId()))
+        {
+            times.push_back(state.time);
+        }
+    }
+    return times;
+}
+
+std::string EmulationSession::SaveState()
+{
+    return RunStateWork(true, 0);
+}
+
+std::string EmulationSession::LoadState(int64_t time)
+{
+    return RunStateWork(false, time);
+}
+
+std::string EmulationSession::RunStateWork(bool saving, int64_t time)
+{
+    std::unique_lock lock(m_mutex);
+    if (m_state_work || !m_system_modules || !m_system_modules->IsValid() || !m_system_modules->Modules().OperatingSystem().IsPoweredOn())
+    {
+        return "No game is running";
+    }
+    IOperatingSystem & os = m_system_modules->Modules().OperatingSystem();
+    const uint64_t program_id = os.GetProgramId();
+    std::filesystem::path file;
+    if (saving)
+    {
+        file = SaveStates::NewFile(program_id);
+    }
+    else
+    {
+        for (const SaveStates::Entry & state : SaveStates::List(program_id))
+        {
+            if (state.time == time)
+            {
+                file = state.path;
+            }
+        }
+    }
+    const bool was_paused = os.IsEmulationPaused();
+    m_paused_after_state_work = was_paused && saving;
+    m_state_work = true;
+    std::unique_lock work_lock(m_state_work_mutex);
+    lock.unlock();
+
+    char error[256] = {};
+    const std::string path = Common::FS::PathToUTF8String(file);
+    const bool done = saving ? os.SaveState(path.c_str(), error, sizeof(error)) : os.LoadState(path.c_str(), error, sizeof(error));
+    if (done && saving)
+    {
+        SaveStates::RemoveOld(program_id);
+    }
+
+    work_lock.unlock();
+    lock.lock();
+    m_state_work = false;
+    if (!done && was_paused)
+    {
+        // The game that was paused is still there.
+        m_paused_after_state_work = true;
+    }
+    SetPausedLocked(m_paused_after_state_work);
+    return done ? std::string() : std::string(error);
 }
 
 void EmulationSession::SetNativeWindow(ANativeWindow * native_window)

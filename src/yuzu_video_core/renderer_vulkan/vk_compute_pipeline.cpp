@@ -221,7 +221,8 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
                                 qmd.constant_buffer_sizes[bank], count);
     };
     const bool via_header_index{qmd.linked_samplers};
-    const auto add_image{[&](const auto& desc, bool blacklist) {
+    const auto add_image{[&](const auto& desc, bool blacklist,
+                             std::optional<Shader::ImageFormat> storage_format = std::nullopt) {
         if constexpr (requires { desc.is_direct; }) {
             if (desc.is_direct) {
                 for (uint32_t index = 0; index < desc.count; ++index) {
@@ -229,6 +230,7 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
                         .index = texture_cache.IsCompute3DImage(index, desc.is_integer, desc.is_signed)
                                      ? index : UINT32_MAX,
                         .blacklist = blacklist,
+                        .storage_format = storage_format,
                         .id = {},
                     };
                 }
@@ -240,6 +242,7 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
                 views[view_index++] = {
                     .index = handle.first,
                     .blacklist = blacklist,
+                    .storage_format = storage_format,
                     .id = {},
                 };
             });
@@ -265,7 +268,7 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
     }
     for (const Shader::ImageDescriptor & desc : info.image_descriptors)
     {
-        add_image(desc, desc.is_written);
+        add_image(desc, desc.is_written, desc.format);
     }
     ASSERT(view_index == views.size());
     ASSERT(sampler_index == samplers.size());

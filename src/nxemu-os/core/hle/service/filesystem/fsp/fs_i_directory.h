@@ -9,6 +9,10 @@
 #include "core/hle/service/service.h"
 #include <nxemu-module-spec/system_loader.h>
 
+namespace SaveState {
+class Archive;
+}
+
 namespace FileSys
 {
 struct DirectoryEntry;
@@ -21,6 +25,8 @@ class IDirectory final : public ServiceFramework<IDirectory>
 {
 public:
     explicit IDirectory(Core::System & system_, IVirtualDirectoryPtr && directory_, FileSys::OpenDirectoryMode mode);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     std::unique_ptr<FileSys::Fsa::IDirectory> backend;

@@ -79,6 +79,8 @@ nxinterface ICoreTiming
     virtual void AddTicks(uint64_t ticks) = 0;
     virtual int64_t GetDowncount() const = 0;
     virtual uint64_t GetClockTicks() const = 0;
+    // The ticks that native code adds to the counter of the host, since a loaded save state moves the time
+    virtual uint64_t NativeClockOffset() const = 0;
     virtual void BeginCpuRun(uint32_t core) = 0;
     virtual void EndCpuRun(uint32_t core) = 0;
     virtual bool CpuHleSynchronizationEnabled() const = 0;
@@ -179,6 +181,8 @@ nxinterface IKernelProcess
     virtual bool IsApplication() const = 0;
     virtual uint64_t FindPostHandler(uint64_t pc) const = 0;
     virtual void RegisterPostHandler(uint64_t module_text, uint64_t patch_text) = 0;
+    // The code that replaces instructions of the game. While a thread runs it, its registers can hold host addresses.
+    virtual void RegisterNativePatch(uint64_t base, uint64_t size) = 0;
     virtual void LogBacktrace(ICpuCore & cpuCore) = 0;
     // Restart an interrupted native sequence whose temporary state belongs to its host thread.
     virtual uint64_t GetNceRestartPc(uint64_t pc) const = 0;
@@ -200,6 +204,7 @@ struct NativeExecutionParameters
     uint32_t lock{1};
     uint32_t is_running{};
     uint32_t magic{0x4D45584E}; // 'NXEM'
+    uint64_t clock_offset{};
 };
 
 nxinterface IKernelThread

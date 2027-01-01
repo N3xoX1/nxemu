@@ -189,6 +189,7 @@ Choices AstcRecompressions()
         Numbered(Tr("None"), static_cast<int>(AstcRecompression::Uncompressed), Tr("The best picture, and the most memory.")),
         Numbered(Tr("BC1 (low quality)"), static_cast<int>(AstcRecompression::Bc1), Tr("The least memory.")),
         Numbered(Tr("BC3 (medium quality)"), static_cast<int>(AstcRecompression::Bc3), Tr("Less memory.")),
+        Numbered(Tr("BC7 (high quality)"), static_cast<int>(AstcRecompression::Bc7), Tr("As much memory as BC3, with a picture closer to the original.")),
     };
 }
 

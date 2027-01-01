@@ -23,6 +23,8 @@ public:
     explicit INewlyArrivedEventHolder(Core::System& system_);
     ~INewlyArrivedEventHolder() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result Get(OutCopyHandle<Kernel::KReadableEvent> out_event);
 

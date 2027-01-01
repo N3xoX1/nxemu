@@ -9,6 +9,10 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Core {
 class System;
 }
@@ -63,6 +67,9 @@ public:
     Result CalculateStandardUserSystemClockDifferenceByUser(Out<int64_t> out_difference,
                                                             InClockSnapshot a, InClockSnapshot b);
     Result CalculateSpanBetween(Out<int64_t> out_time, InClockSnapshot a, InClockSnapshot b);
+
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     Result GetClockSnapshotImpl(OutClockSnapshot out_snapshot,

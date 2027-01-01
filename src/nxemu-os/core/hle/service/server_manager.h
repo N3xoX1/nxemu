@@ -4,6 +4,8 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
+#include <future>
 #include <list>
 #include <mutex>
 #include <optional>
@@ -54,6 +56,22 @@ public:
 
     static void RunServer(std::unique_ptr<ServerManager>&& server);
 
+    /// No request waits or runs, except those that the service put off. The caller holds the
+    /// scheduler lock and stopped the threads that send requests.
+    bool IsIdle();
+    void LogRequests();
+    /// Leaves the requests that a service put off as they are, until the end of the hold. Some of
+    /// them end with the clock of the host, which goes on while the console is at rest.
+    void HoldDeferrals(bool is_held);
+    /// Drops the requests that a service put off, of sessions that the game has closed.
+    void DropClosedRequests();
+    /// Runs the task on a thread of this server, between two requests, and waits for its end.
+    /// Exceptions of the task reach the caller.
+    void Run(const std::function<void()>& task);
+    void VisitSessions(
+        const std::function<void(Kernel::KServerSession&,
+                                 const std::shared_ptr<SessionRequestManager>&)>& visit);
+
 private:
     void LinkToDeferredList(MultiWaitHolder* holder);
     void LinkDeferred();
@@ -65,7 +83,9 @@ private:
     Result OnPortEvent(Port* port);
     Result OnSessionEvent(Session* session);
     Result OnDeferralEvent();
+    void RunTasks();
     Result CompleteSyncRequest(Session* session);
+    void SetContext(Session& session, std::shared_ptr<HLERequestContext> context);
 
 private:
     void DestroySession(Session* session);
@@ -90,7 +110,12 @@ private:
     Common::IntrusiveListBaseTraits<Port>::ListType m_servers{};
     Common::IntrusiveListBaseTraits<Session>::ListType m_sessions{};
     std::list<Session*> m_deferred_sessions{};
+    std::vector<std::packaged_task<void()>> m_tasks{};
     std::atomic<uint64_t> m_deferral_generation{};
+    bool m_deferrals_held{};
+    bool m_deferral_missed{};
+    // Threads that handle an event, from its selection to the end of its reply
+    std::atomic<int32_t> m_busy_threads{};
     std::optional<MultiWaitHolder> m_wakeup_holder{};
     std::optional<MultiWaitHolder> m_deferral_holder{};
 

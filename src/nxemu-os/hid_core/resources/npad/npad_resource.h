@@ -23,6 +23,10 @@ namespace Kernel {
 class KReadableEvent;
 }
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::HID {
 struct DataStatusFlag;
 
@@ -118,6 +122,8 @@ public:
                                                uint64_t aruid) const;
 
     Result SetNpadSystemExtStateEnabled(uint64_t aruid, bool is_enabled);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     NPadData active_data{};

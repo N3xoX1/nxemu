@@ -16,6 +16,22 @@
 
 namespace Kernel {
 
+KPhysicalAddress KThreadLocalPage::AllocateHostBlock(KernelCore& kernel) {
+    const size_t host_ratio = KMemoryManager::GuestPagesPerHostPage();
+    if (host_ratio == 1) {
+        return 0;
+    }
+    const KPhysicalAddress block = kernel.MemoryManager().AllocateAndOpenContinuous(
+        host_ratio, host_ratio,
+        KMemoryManager::EncodeOption(KMemoryManager::Pool::System,
+                                     KMemoryManager::Direction::FromBack));
+    if (block != 0) {
+        std::memset(kernel.System().DeviceMemory().GetPointer<void>(block), 0,
+                    host_ratio * PageSize);
+    }
+    return block;
+}
+
 Result KThreadLocalPage::Initialize(KernelCore& kernel, KProcess* process) {
     // Set that this process owns us.
     m_owner = process;
@@ -24,23 +40,15 @@ Result KThreadLocalPage::Initialize(KernelCore& kernel, KProcess* process) {
     // On hosts with pages larger than the guest's, give the page a whole host page of its own,
     // aligned like its address, so that it can be mapped directly.
     const size_t host_ratio = KMemoryManager::GuestPagesPerHostPage();
-    if (host_ratio > 1) {
-        const KPhysicalAddress block = kernel.MemoryManager().AllocateAndOpenContinuous(
-            host_ratio, host_ratio,
-            KMemoryManager::EncodeOption(KMemoryManager::Pool::System,
-                                         KMemoryManager::Direction::FromBack));
-        if (block != 0) {
-            std::memset(kernel.System().DeviceMemory().GetPointer<void>(block), 0,
-                        host_ratio * PageSize);
-            const Result result = m_owner->GetKPageTable().MapPages(
-                std::addressof(m_virt_addr), 1, host_ratio * PageSize, block,
-                KMemoryState::ThreadLocal, KMemoryPermission::UserReadWrite);
-            if (R_SUCCEEDED(result)) {
-                m_host_block_pages = host_ratio;
-                return ResultSuccess;
-            }
-            kernel.MemoryManager().Close(block, host_ratio);
+    if (const KPhysicalAddress block = AllocateHostBlock(kernel); block != 0) {
+        const Result result = m_owner->GetKPageTable().MapPages(
+            std::addressof(m_virt_addr), 1, host_ratio * PageSize, block,
+            KMemoryState::ThreadLocal, KMemoryPermission::UserReadWrite);
+        if (R_SUCCEEDED(result)) {
+            m_host_block_pages = host_ratio;
+            return ResultSuccess;
         }
+        kernel.MemoryManager().Close(block, host_ratio);
     }
 
     // Allocate a new page.

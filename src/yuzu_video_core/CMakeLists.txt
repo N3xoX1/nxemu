@@ -270,6 +270,8 @@ add_library(video_core STATIC
     gpu.cpp
     gpu.h
     gpu_ticks.h
+    gpu_state.cpp
+    gpu_state.h
     gpu_thread.cpp
     gpu_thread.h
     guest_memory.h
@@ -278,6 +280,8 @@ add_library(video_core STATIC
     lock_order.h
     lru_cache.h
     memory_budget.h
+    mapping_changes.cpp
+    mapping_changes.h
     memory_manager.cpp
     memory_manager.h
     multi_level_page_table.cpp
@@ -475,6 +479,7 @@ add_library(video_core STATIC
     texture_cache/texture_cache.cpp
     texture_cache/texture_cache.h
     texture_cache/texture_cache_base.h
+    texture_cache/tracked_page_changes.h
     texture_cache/types.h
     texture_cache/reinterpret_copies.cpp
     texture_cache/reinterpret_copies.h

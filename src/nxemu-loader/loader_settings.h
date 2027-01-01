@@ -23,6 +23,7 @@ struct LoaderSettings
     std::string bundledModsDirectory;
     std::string programArguments;
     bool findNvnFunctions;
+    bool nxPlatform2Applications;
 };
 
 extern LoaderSettings loaderSettings;

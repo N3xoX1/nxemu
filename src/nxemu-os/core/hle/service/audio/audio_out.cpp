@@ -10,6 +10,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/service.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::Audio {
@@ -145,6 +146,11 @@ Result IAudioOut::GetAudioOutVolume(Out<float> out_volume) {
     *out_volume = impl->GetVolume();
     LOG_DEBUG(Service_Audio, "called. Volume={}", *out_volume);
     R_SUCCEED();
+}
+
+void IAudioOut::Serialize(SaveState::Archive& ar) {
+    ar.Own(*event);
+    impl->Serialize(ar);
 }
 
 } // namespace Service::Audio

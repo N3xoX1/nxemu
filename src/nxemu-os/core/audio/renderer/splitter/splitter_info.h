@@ -6,6 +6,10 @@
 #include "core/audio/renderer/splitter/splitter_destinations_data.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace AudioCore::Renderer {
 /**
  * Represents a splitter, wraps multiple output destinations to split an input mix into.
@@ -88,6 +92,8 @@ public:
      * @param destinations - The new destination list for this splitter.
      */
     void SetDestinations(SplitterDestinationData* destinations);
+
+    void Serialize(Common::StateArchive& ar, std::span<SplitterDestinationData> all_destinations);
 
 private:
     /// Id of this splitter

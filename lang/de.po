@@ -1685,6 +1685,14 @@ msgid "Less memory."
 msgstr "Weniger Speicher."
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "BC7 (high quality)"
+msgstr "BC7 (hohe Qualität)"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "As much memory as BC3, with a picture closer to the original."
+msgstr "So viel Speicher wie BC3, mit einem Bild, das näher am Original ist."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "Conservative"
 msgstr "Konservativ"
 
@@ -4916,6 +4924,66 @@ msgstr ""
 "Der Bericht bleibt auf diesem Computer. Zusammen mit dem Protokoll gesendet, kann er helfen, das Problem zu beheben. Er kann aber persönliche Daten wie Ihren Benutzernamen enthalten.\n"
 "\n"
 "Seinen Ordner öffnen?"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick save"
+msgstr "Schnellspeichern"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick load"
+msgstr "Schnellladen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be saved."
+msgstr "Der Zustand des Spiels konnte nicht gespeichert werden."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be loaded."
+msgstr "Der Zustand des Spiels konnte nicht geladen werden."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State saved"
+msgstr "Zustand gespeichert"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State loaded"
+msgstr "Zustand geladen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No saved states for this game"
+msgstr "Keine gespeicherten Zustände für dieses Spiel"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open states folder"
+msgstr "Ordner der Zustände öffnen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load recent state"
+msgstr "Letzten Zustand laden"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Saving the state..."
+msgstr "Zustand wird gespeichert..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Load the state of %1?\n"
+"\n"
+"What you did in the game since then will be lost."
+msgstr ""
+"Zustand vom %1 laden?\n"
+"\n"
+"Was du seitdem im Spiel getan hast, geht verloren."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load state"
+msgstr "Zustand laden"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Loading the state..."
+msgstr "Zustand wird geladen..."
 
 #: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp

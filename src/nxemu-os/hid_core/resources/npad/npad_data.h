@@ -11,6 +11,10 @@
 #include "hid_core/hid_types.h"
 #include "hid_core/resources/npad/npad_types.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::HID {
 
 struct NpadStatus {
@@ -73,6 +77,8 @@ public:
                                     std::size_t style_index);
     Core::HID::NpadButton GetCaptureButtonAssignment(std::size_t style_index) const;
     std::size_t GetNpadCaptureButtonAssignmentList(std::span<Core::HID::NpadButton> out_list) const;
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     NpadStatus status{};

@@ -107,6 +107,14 @@ public:
     /// Pauses/Unpauses the execution of the timer thread and waits until paused.
     void SyncPause(bool is_paused);
 
+    /// Moves the guest time, also back, and every pending event with it. Only while paused.
+    void SetTime(std::chrono::nanoseconds time);
+
+    /// Whether the guest reads the clock of the host directly, and adds NativeClockOffset.
+    bool UsesNativeCpuClock() const {
+        return cpu_hle_native_clock.load(std::memory_order_relaxed);
+    }
+
     /// Checks if core timing is running.
     bool IsRunning() const;
 
@@ -150,6 +158,10 @@ public:
 
     /// Returns the current CNTPCT tick value.
     uint64_t GetClockTicks() const override;
+
+    uint64_t NativeClockOffset() const override {
+        return native_clock_offset.load(std::memory_order_relaxed);
+    }
     void BeginCpuRun(uint32_t core) override;
     void EndCpuRun(uint32_t core) override;
     bool CpuHleSynchronizationEnabled() const override;
@@ -206,6 +218,7 @@ private:
     std::atomic<bool> cpu_hle_enabled{};
     std::atomic<bool> cpu_hle_failed{};
     std::atomic<int64_t> fallback_time_offset_ns{};
+    std::atomic<uint64_t> native_clock_offset{};
     std::mutex cpu_hle_transition_guard;
     std::mutex compilation_wait_guard;
     bool waiting_for_compilation{};

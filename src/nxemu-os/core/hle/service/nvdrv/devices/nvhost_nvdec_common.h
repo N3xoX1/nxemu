@@ -122,6 +122,9 @@ protected:
     NvResult UnmapBuffer(IoctlMapBuffer& params, std::span<MapBufferEntry> entries);
     NvResult SetSubmitTimeout(uint32_t timeout);
 
+    /// What the devices of this kind have in common. The decoder itself is in the state of the GPU.
+    void SerializeCommon(SaveState::Archive& ar);
+
     using Mappings = std::vector<std::shared_ptr<NvCore::PinnedHandle>>;
     std::mutex mappings_mutex;
     std::shared_ptr<const Mappings> mappings = std::make_shared<const Mappings>();

@@ -9,9 +9,11 @@
 #include "core/hle/service/nvdrv/devices/nvdisp_disp0.h"
 #include "core/hle/service/nvnflinger/buffer_item.h"
 #include "core/hle/service/nvnflinger/buffer_item_consumer.h"
+#include "core/hle/service/nvnflinger/graphic_buffer_table.h"
 #include "core/hle/service/nvnflinger/hardware_composer.h"
 #include "core/hle/service/nvnflinger/hwc_layer.h"
 #include "core/hle/service/nvnflinger/ui/graphic_buffer.h"
+#include "core/save_state/archive.h"
 
 namespace Service::Nvnflinger {
 
@@ -232,6 +234,24 @@ HardwareComposer::CacheStatus HardwareComposer::CacheFramebufferLocked(
     }
 
     return CacheStatus::NoBufferAvailable;
+}
+
+void HardwareComposer::Serialize(SaveState::Archive& ar, android::GraphicBufferTable& buffers) {
+    std::vector<ConsumerId> consumers;
+    for (const auto& [consumer_id, framebuffer] : m_framebuffers) {
+        consumers.push_back(consumer_id);
+    }
+    ar(m_frame_number, consumers);
+    for (const ConsumerId consumer_id : consumers) {
+        Framebuffer& framebuffer = m_framebuffers[consumer_id];
+        framebuffer.item.Serialize(ar, buffers);
+        ar(framebuffer.release_frame_number, framebuffer.is_acquired,
+           framebuffer.waiting_for_replacement, framebuffer.needs_present);
+        if (ar.IsLoading()) {
+            // Show the image of the state again, although the game has shown it before.
+            framebuffer.needs_present = framebuffer.is_acquired;
+        }
+    }
 }
 
 } // namespace Service::Nvnflinger

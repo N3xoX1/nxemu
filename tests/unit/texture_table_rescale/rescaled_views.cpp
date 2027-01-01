@@ -131,9 +131,13 @@ struct Fixture {
         targets.depth_samples = 1;
         targets.render_width = WIDTH;
         targets.render_height = TARGET_HEIGHT;
+        MarkTargetsDirty();
+        cache->UpdateRenderTargets(false);
+    }
+
+    void MarkTargetsDirty() {
         channel.maxwell_3d->graphics.dirty.flags[VideoCommon::Dirty::RenderTargets] = true;
         channel.maxwell_3d->graphics.dirty.flags[VideoCommon::Dirty::RenderTargetControl] = true;
-        cache->UpdateRenderTargets(false);
     }
 
     const TestBackend::ImageView& LookUpTexture(uint32_t index) {
@@ -875,6 +879,147 @@ void EvictedReuploadAndAccount() {
           "re-uploading an evicted texture increments the re-upload counter");
 }
 
+/// The game adds, removes and moves pages of a large sparse texture between draws, the first one
+/// too: the image stays, holds what its memory has, and knows which images share this memory
+void SparsePages() {
+    constexpr GPUVAddr address = 0x4000000;
+    constexpr uint32_t width = 2048;
+    constexpr uint32_t height = 1024;
+    constexpr uint64_t page_size = 0x10000;
+    constexpr uint32_t pages = width * height * 4 / page_size;
+    constexpr uint32_t slots = pages + 16;
+    constexpr uint32_t shared_slot = 3;
+    constexpr uint32_t unmapped = ~0U;
+    Fixture f;
+    videoSettings.resolution_info = {};
+    VideoCommon::Coherence::Manager coherence;
+    f.cache->SetCoherenceManager(&coherence);
+    TestBackend::Image::keeps_texels = true;
+    for (uint32_t i = 0; i < slots * page_size; i += 4) {
+        const uint32_t value = i * 2654435761U + 1;
+        std::memcpy(f.memory.physical.bytes.data() + SHARED_ADDRESS + i, &value, sizeof(value));
+    }
+    // One page of its own: it shares no layout with the sparse texture
+    TICEntry small = MakeTexture(SHARED_ADDRESS + shared_slot * page_size, 64);
+    small.block_height.Assign(3);
+    small.width_minus_one.Assign(255);
+    f.WriteTexture(1, small);
+    TICEntry sparse = MakeTexture(address, height);
+    sparse.width_minus_one.Assign(width - 1);
+    f.WriteTexture(0, sparse);
+
+    std::array<uint32_t, pages> slot_of;
+    slot_of.fill(unmapped);
+    uint32_t seed = 7;
+    const auto random = [&seed](uint32_t limit) {
+        seed = seed * 1664525 + 1013904223;
+        return (seed >> 8) % limit;
+    };
+    const auto place = [&](uint32_t page, uint32_t slot) {
+        const GPUVAddr page_address = address + page * page_size;
+        f.cache->UnmapGPUMemory(f.gpu_memory->GetID(), page_address, page_size);
+        if (slot == unmapped) {
+            f.memory.gpu.Unmap(page_address, page_size);
+        } else {
+            f.memory.gpu.Map(page_address, SHARED_ADDRESS + slot * page_size, page_size);
+        }
+        slot_of[page] = slot;
+    };
+    const auto is_free = [&slot_of](uint32_t slot) {
+        return std::ranges::find(slot_of, slot) == slot_of.end();
+    };
+    for (uint32_t page = 5; page < pages; page += 9) {
+        place(page, page);
+    }
+    f.cache->UpdateSparseImages();
+    std::vector<uint8_t> guest(pages * page_size);
+    std::vector<uint8_t> expected(guest.size());
+    VideoCommon::ImageId first_image{};
+    uint32_t linked_rounds = 0;
+    uint32_t moved_starts = 0;
+    DAddr last_start = 0;
+    for (uint32_t round = 0; round < 60; ++round) {
+        const std::array<uint32_t, pages> old_slots = slot_of;
+        for (uint32_t change = round == 0 ? 0 : 1 + random(12); change > 0; --change) {
+            const uint32_t page = random(3) == 0 ? random(8) : random(pages);
+            const uint32_t slot = random(4) == 0 ? shared_slot : random(slots);
+            place(page, slot_of[page] != unmapped && random(2) == 0 ? unmapped
+                        : is_free(slot)                             ? slot
+                                                                    : slot_of[page]);
+        }
+        if (const std::array<uint32_t, pages>::iterator shared =
+                std::ranges::find(slot_of, shared_slot);
+             shared != slot_of.end()) {
+            if (random(3) == 0) {
+                place(static_cast<uint32_t>(shared - slot_of.begin()), unmapped);
+            }
+        } else if (random(3) == 0) {
+            place(random(pages), shared_slot);
+        }
+        if (random(2) == 0) {
+            // A CPU write to a page of the texture
+            const uint32_t slot = random(slots);
+            const DAddr written = SHARED_ADDRESS + slot * page_size + random(60) * 1024;
+            f.cache->WriteMemory(written, 512, true);
+            std::memset(f.memory.physical.bytes.data() + written, static_cast<int>(round), 512);
+        }
+        f.memory.physical.unprotected.clear();
+        f.cache->UpdateSparseImages();
+        const auto holds = [&](const std::array<uint32_t, pages>& all, uint64_t written) {
+            const uint32_t slot = static_cast<uint32_t>((written - SHARED_ADDRESS) / page_size);
+            return std::ranges::find(all, slot) != all.end();
+        };
+        Check(std::ranges::none_of(f.memory.physical.unprotected,
+                                   [&](uint64_t page) {
+                                       return holds(old_slots, page) && holds(slot_of, page);
+                                   }),
+              "the CPU cannot write unseen to a page that the texture keeps");
+        const VideoCommon::ImageId small_id = f.LookUpTexture(1).image_id;
+        const TestBackend::ImageView& view = f.LookUpTexture(0);
+        const TestBackend::Image& image = (*view.images)[view.image_id];
+        const TestBackend::Image& small_image = (*view.images)[small_id];
+        if (round == 0) {
+            first_image = view.image_id;
+        }
+        Check(view.image_id == first_image, "the texture keeps its image");
+
+        for (uint32_t slot = 0; slot < slots; ++slot) {
+            for (uint64_t offset = 0; offset < page_size; offset += 4096) {
+                const uint64_t page = SHARED_ADDRESS + slot * page_size + offset;
+                Check(f.memory.physical.write_protected[page / 4096] ==
+                          (slot == shared_slot || !is_free(slot)),
+                      "CPU writes are seen in the pages of the textures, and only there");
+            }
+        }
+
+        f.memory.gpu.ReadBlock(address, guest.data(), guest.size());
+        Tegra::Texture::UnswizzleTexture(expected, guest, 4, width, height, 1, BLOCK_HEIGHT, 0);
+        Check(std::memcmp(image.texels.data(), expected.data(), expected.size()) == 0,
+              "the image holds its memory, and zeros elsewhere");
+
+        const std::array<uint32_t, pages>::iterator start =
+            std::ranges::find_if(slot_of, [](uint32_t s) { return s != unmapped; });
+        const DAddr start_address = SHARED_ADDRESS + *start * page_size;
+        Check(image.cpu_addr == start_address &&
+                  image.cpu_addr_end == start_address + image.guest_size_bytes,
+              "the image starts at its first page");
+        moved_starts += start_address != last_start;
+        last_start = start_address;
+
+        const bool shares = !is_free(shared_slot);
+        linked_rounds += shares;
+        Check(image.overlapping_images.size() == (shares ? 1U : 0U) &&
+                  small_image.overlapping_images.size() == image.overlapping_images.size(),
+              "only images that share memory are linked, both ways");
+        Check(!shares || (image.overlapping_images[0] == small_id &&
+                          small_image.overlapping_images[0] == view.image_id),
+              "they are linked to each other");
+    }
+    Check(linked_rounds > 10 && linked_rounds < 50, "the small texture was shared and not shared");
+    Check(moved_starts > 10, "the first page moved");
+    TestBackend::Image::keeps_texels = false;
+}
+
 /// A barrier of the game ends the pass at the first draw that reads what the pass wrote, and only
 /// there. The setting that skips the loops a game does not ask for changes nothing to it.
 void PassKeptAtBarrier() {
@@ -1051,12 +1196,278 @@ void WrittenDepthAlias() {
     Check(!written() && f.runtime.depth_alias_copies == copies + 1, "once");
 }
 
+/// Once all the memory of a sparse image is written again, nothing the GPU wrote stays: pages
+/// without memory read as zero
+void SparseHolesWrittenByTheGpu() {
+    constexpr GPUVAddr address = 0x4000000;
+    constexpr size_t page_size = 0x10000;
+    Fixture f;
+    videoSettings.resolution_info = {};
+    VideoCommon::Coherence::Manager coherence;
+    f.cache->SetCoherenceManager(&coherence);
+    TestBackend::Image::keeps_texels = true;
+    std::memset(f.memory.physical.bytes.data() + SHARED_ADDRESS, 0x11, page_size);
+    f.memory.gpu.Map(address, SHARED_ADDRESS, page_size);
+    TICEntry sparse = MakeTexture(address, 1024);
+    sparse.width_minus_one.Assign(2047);
+    f.WriteTexture(0, sparse);
+
+    const TestBackend::ImageView& view = f.LookUpTexture(0);
+    const VideoCommon::ImageId image_id = view.image_id;
+    TestBackend::Image& image = const_cast<TestBackend::Image&>((*view.images)[image_id]);
+    const size_t size = image.texels.size() * sizeof(image.texels[0]);
+    const auto count = [&image, size](uint8_t value) {
+        const uint8_t* const bytes = reinterpret_cast<const uint8_t*>(image.texels.data());
+        return static_cast<size_t>(std::count(bytes, bytes + size, value));
+    };
+    Check(count(0x11) == page_size && count(0) == size - page_size, "one page has memory");
+
+    std::memset(image.texels.data(), 0xAA, size);
+    f.cache->MarkModification(image_id);
+    f.cache->WriteMemory(SHARED_ADDRESS, page_size, false);
+    Check(f.LookUpTexture(0).image_id == image_id, "the texture keeps its image");
+    Check(count(0x11) == page_size && count(0) == size - page_size,
+          "the parts without memory are cleared again");
+    TestBackend::Image::keeps_texels = false;
+}
+
+using VideoCore::Surface::PixelFormat;
+
+/// A backend whose images are made for their own format, and the storages they gave up since
+struct LimitedFormats : Fixture {
+    LimitedFormats() {
+        videoSettings.resolution_info = {};
+        runtime.limits_view_formats = true;
+        targets.color_samples = 1;
+        targets.depth_samples = 1;
+        targets.render_width = WIDTH;
+        targets.render_height = TARGET_HEIGHT;
+    }
+
+    void SetTarget(PixelFormat format) {
+        targets.colors[0] = MakeSurface(SHARED_ADDRESS, format);
+    }
+
+    /// The order of a draw: descriptors are written from the views, then the targets are bound
+    template <size_t N>
+    void Draw(std::array<ImageViewInOut, N>& views) {
+        cache->SynchronizeGraphicsDescriptors();
+        cache->FillGraphicsImageViews<true>(views);
+        std::array<uint32_t, N> written{};
+        for (size_t i = 0; i < N; ++i) {
+            const TestBackend::ImageView& view = cache->GetImageView(views[i].id);
+            Check(view.IsCurrent(), "descriptors are written with the current storage");
+            written[i] = view.storage;
+        }
+        cache->UpdateRenderTargets(false);
+        for (size_t i = 0; i < N; ++i) {
+            const TestBackend::ImageView& view = cache->GetImageView(views[i].id);
+            Check(view.IsCurrent() && view.storage == written[i],
+                  "binding the targets leaves the storage in the descriptors");
+        }
+        CheckTargetBound();
+    }
+
+    void CheckTargetBound() {
+        const ImageViewId target = cache->CurrentRenderTargets().color_buffer_ids[0];
+        Check(static_cast<bool>(target), "the target is bound");
+        if (target) {
+            const TestBackend::ImageView& view = cache->GetImageView(target);
+            Check(view.IsCurrent() && view.format == targets.colors[0].format,
+                  "the target is a view of the current storage in its own format");
+        }
+    }
+
+    uint32_t Replaced() const {
+        return TestBackend::Image::replaced_storages - replaced_before;
+    }
+
+    uint32_t replaced_before{TestBackend::Image::replaced_storages};
+};
+
+TICEntry MakeUintTexture(GPUVAddr address, uint32_t height) {
+    TICEntry tic = MakeTexture(address, height);
+    tic.format.Assign(Tegra::Texture::TextureFormat::R32);
+    tic.r_type.Assign(Tegra::Texture::ComponentType::UINT);
+    tic.g_type.Assign(Tegra::Texture::ComponentType::UINT);
+    tic.b_type.Assign(Tegra::Texture::ComponentType::UINT);
+    tic.a_type.Assign(Tegra::Texture::ComponentType::UINT);
+    return tic;
+}
+
+void OwnFormatKeepsStorage() {
+    LimitedFormats f;
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+    std::array<ImageViewInOut, 1> views{
+        {{.index = 0, .storage_format = Shader::ImageFormat::Typeless}}};
+    f.SetTarget(PixelFormat::A8B8G8R8_UNORM);
+    f.MarkTargetsDirty();
+    f.Draw(views);
+    Check(f.Replaced() == 0, "views in the format of the image keep its storage");
+}
+
+void UnlimitedBackendKeepsStorage() {
+    LimitedFormats f;
+    f.runtime.limits_view_formats = false;
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+    std::array<ImageViewInOut, 1> views{
+        {{.index = 0, .storage_format = Shader::ImageFormat::R32_UINT}}};
+    f.SetTarget(PixelFormat::R32_UINT);
+    f.MarkTargetsDirty();
+    f.Draw(views);
+    Check(f.Replaced() == 0, "a backend without limits never replaces storage");
+}
+
+void TargetInAnotherFormat() {
+    LimitedFormats f;
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+    std::array<ImageViewInOut, 1> views{{{.index = 0}}};
+    f.SetTarget(PixelFormat::A8B8G8R8_UNORM);
+    f.MarkTargetsDirty();
+    f.Draw(views);
+    f.SetTarget(PixelFormat::R32_UINT);
+    f.MarkTargetsDirty();
+    f.Draw(views);
+    Check(f.Replaced() == 1, "a target in another format replaces the storage");
+    for (const PixelFormat format : {PixelFormat::A8B8G8R8_UNORM, PixelFormat::R32_UINT}) {
+        f.SetTarget(format);
+        f.MarkTargetsDirty();
+        f.Draw(views);
+    }
+    Check(f.Replaced() == 1, "once");
+}
+
+void NewTargetInAnotherFormat() {
+    LimitedFormats f;
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+    std::array<ImageViewInOut, 1> views{{{.index = 0}}};
+    f.SetTarget(PixelFormat::R32_UINT);
+    f.MarkTargetsDirty();
+    f.Draw(views);
+    Check(f.Replaced() == 1, "the first draw of an image settles both formats");
+}
+
+/// Pipelines with large descriptor arrays and DrawTexture bind the targets before the lookups
+void TextureOfBoundTarget() {
+    LimitedFormats f;
+    f.WriteTexture(0, MakeUintTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+    f.SetTarget(PixelFormat::A8B8G8R8_UNORM);
+    f.BindTargets();
+    const ImageViewId target = f.cache->CurrentRenderTargets().color_buffer_ids[0];
+    f.cache->SynchronizeGraphicsDescriptors();
+    Check(f.cache->GetImageView(uint32_t{0}).IsCurrent(), "the texture reads the new storage");
+    Check(f.Replaced() == 1, "a texture in another format replaces the storage");
+    Check(f.cache->CurrentRenderTargets().color_buffer_ids[0] == target,
+          "the target stays bound with the same view");
+    f.CheckTargetBound();
+}
+
+void StorageImageInAnotherFormat() {
+    LimitedFormats f;
+    f.WriteTexture(0, MakeTexture(OTHER_ADDRESS, TARGET_HEIGHT));
+    std::array<ImageViewInOut, 2> views{
+        {{.index = 0},
+         {.index = 0, .blacklist = true, .storage_format = Shader::ImageFormat::R32_UINT}}};
+    f.SetTarget(PixelFormat::A8B8G8R8_UNORM);
+    f.MarkTargetsDirty();
+    f.Draw(views);
+    Check(f.Replaced() == 1, "the format a shader declares counts");
+    f.Draw(views);
+    Check(f.Replaced() == 1, "once");
+}
+
+void StorageImageWithoutImage() {
+    TICEntry buffer = MakeTexture(OTHER_ADDRESS, 1);
+    buffer.header_version.Assign(Tegra::Texture::TICHeaderVersion::OneDBuffer);
+    buffer.texture_type.Assign(Tegra::Texture::TextureType::Texture1DBuffer);
+    for (const bool limits_view_formats : {false, true}) {
+        LimitedFormats f;
+        f.runtime.limits_view_formats = limits_view_formats;
+        f.WriteTexture(1, buffer);
+        std::array<ImageViewInOut, 2> views{
+            {{.index = 0, .storage_format = Shader::ImageFormat::R32_UINT},
+             {.index = 1, .storage_format = Shader::ImageFormat::R32_UINT}}};
+        f.cache->SynchronizeGraphicsDescriptors();
+        f.cache->FillGraphicsImageViews<true>(views);
+        Check(views[0].id == VideoCommon::NULL_IMAGE_VIEW_ID, "an empty descriptor is a null view");
+        Check(f.cache->GetImageView(views[1].id).IsBuffer(), "a buffer descriptor is a buffer view");
+        Check(f.Replaced() == 0, "views without an image replace nothing");
+    }
+}
+
+/// Converting depth to color draws to an RGBA8 view of the texture being looked up
+void TextureConvertedFromDepth() {
+    LimitedFormats f;
+    f.runtime.converts_depth_by_drawing = true;
+    f.WriteTexture(0, MakeUintTexture(SHARED_ADDRESS, TEXTURE_HEIGHT));
+    std::array<ImageViewInOut, 1> views{{{.index = 0}}};
+    f.cache->SynchronizeGraphicsDescriptors();
+    f.cache->FillGraphicsImageViews<false>(views);
+    f.targets.depth = Fixture::MakeSurface(SHARED_ADDRESS, PixelFormat::S8_UINT_D24_UNORM);
+    f.BindTargets();
+    f.cache->MarkRenderTargetsWritten(0, true);
+    f.UnbindTargets();
+    f.cache->SynchronizeGraphicsDescriptors();
+    f.cache->FillGraphicsImageViews<false>(views);
+    Check(f.Replaced() == 1, "the conversion replaces the storage");
+    Check(views[0].id != VideoCommon::NULL_IMAGE_VIEW_ID &&
+              f.cache->GetImageView(views[0].id).IsCurrent(),
+          "the lookup finds the texture on its new storage");
+}
+
+void MergedImageKeepsFormats() {
+    LimitedFormats f;
+    f.targets.colors[0] = Fixture::MakeSurface(SHARED_ADDRESS, PixelFormat::A8B8G8R8_UNORM);
+    f.targets.colors[0].height = NATIVE_HEIGHT;
+    f.BindTargets();
+    TICEntry array = MakeUintTexture(SHARED_ADDRESS, NATIVE_HEIGHT);
+    array.texture_type.Assign(Tegra::Texture::TextureType::Texture2DArray);
+    array.depth_minus_1.Assign(1);
+    f.WriteTexture(0, array);
+    std::array<ImageViewInOut, 1> views{{{.index = 0}}};
+    f.Draw(views);
+    Check(f.cache->GetImageView(views[0].id).image_id ==
+              f.cache->GetImageView(f.cache->CurrentRenderTargets().color_buffer_ids[0]).image_id,
+          "the texture lookup merged the target into its array");
+    Check(f.Replaced() == 0, "the merged image is made for the formats of both");
+}
+
+/// The first view must survive the lookup of the second
+void BlitWithinImage() {
+    LimitedFormats f;
+    f.SetTarget(PixelFormat::A8B8G8R8_UNORM);
+    f.BindTargets();
+    const VideoCommon::IR::BlitSurface source{
+        .address = SHARED_ADDRESS,
+        .format = PixelFormat::A8B8G8R8_UNORM,
+        .width = WIDTH,
+        .height = TARGET_HEIGHT,
+        .depth = 1,
+        .block_height = BLOCK_HEIGHT,
+    };
+    VideoCommon::IR::BlitSurface destination = source;
+    destination.format = PixelFormat::B8G8R8A8_UNORM;
+    const VideoCommon::IR::BlitConfig config{
+        .operation = VideoCommon::IR::BlitOperation::SrcCopy,
+        .filter = VideoCommon::IR::BlitFilter::Bilinear,
+        .must_accelerate = true,
+        .dst_x1 = WIDTH / 2,
+        .dst_y1 = TARGET_HEIGHT / 2,
+        .src_x1 = WIDTH,
+        .src_y1 = TARGET_HEIGHT,
+    };
+    f.runtime.blit_views_current = false;
+    Check(f.cache->BlitImage(destination, source, config), "the blit runs on the GPU");
+    Check(f.Replaced() == 1, "the second format replaces the storage");
+    Check(f.runtime.blit_views_current, "both views of the blit use the new storage");
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 29> SCENARIOS{{
+constexpr std::array<Scenario, 41> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -1082,10 +1493,22 @@ constexpr std::array<Scenario, 29> SCENARIOS{{
     {"evicted_overlaps_stay_under_the_limit", EvictedOverlapsStayUnderTheLimit},
     {"evicted_overlaps_are_spread", EvictedOverlapsAreSpread},
     {"evicted_reupload_and_account", EvictedReuploadAndAccount},
+    {"sparse_pages", SparsePages},
+    {"sparse_holes_written_by_the_gpu", SparseHolesWrittenByTheGpu},
     {"pass_kept_at_barrier", PassKeptAtBarrier},
     {"written_in_submission", WrittenInSubmission},
     {"written_after_submit", WrittenAfterSubmit},
     {"written_depth_alias", WrittenDepthAlias},
+    {"own_format_keeps_storage", OwnFormatKeepsStorage},
+    {"unlimited_backend_keeps_storage", UnlimitedBackendKeepsStorage},
+    {"target_in_another_format", TargetInAnotherFormat},
+    {"new_target_in_another_format", NewTargetInAnotherFormat},
+    {"texture_of_bound_target", TextureOfBoundTarget},
+    {"storage_image_in_another_format", StorageImageInAnotherFormat},
+    {"storage_image_without_image", StorageImageWithoutImage},
+    {"texture_converted_from_depth", TextureConvertedFromDepth},
+    {"merged_image_keeps_formats", MergedImageKeepsFormats},
+    {"blit_within_image", BlitWithinImage},
 }};
 
 } // namespace

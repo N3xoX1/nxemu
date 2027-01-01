@@ -83,6 +83,8 @@ Shortcut Hotkeys::Default(HotkeyId id)
     case HotkeyId::Stop: return {SDLK_F5};
     case HotkeyId::DockedMode: return {SDLK_F10};
     case HotkeyId::SpeedLimit: return {SDLK_U, true};
+    case HotkeyId::QuickSave: return {SDLK_F6};
+    case HotkeyId::QuickLoad: return {SDLK_F9};
     }
     return {};
 }

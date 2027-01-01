@@ -26,6 +26,8 @@ public:
                              Kernel::KProcess* process);
     ~ISelfController() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result Exit();
     Result LockExit();

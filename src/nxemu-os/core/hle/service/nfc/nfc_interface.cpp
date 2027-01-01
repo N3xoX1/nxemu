@@ -13,6 +13,7 @@
 #include "core/hle/service/nfp/nfp_result.h"
 #include "core/hle/service/set/system_settings_server.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/save_state/archive.h"
 #include "hid_core/hid_types.h"
 #include "module_common/log.h"
 
@@ -411,6 +412,14 @@ Result NfcInterface::TranslateResultToMifare(Result result) const {
     }
     LOG_WARNING(Service_NFC, "Result conversion not handled");
     return result;
+}
+
+void NfcInterface::Serialize(SaveState::Archive& ar) {
+    bool has_manager = device_manager != nullptr;
+    ar(state, has_manager);
+    if (has_manager) {
+        GetManager()->Serialize(ar);
+    }
 }
 
 } // namespace Service::NFC

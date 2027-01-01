@@ -7,6 +7,10 @@
 #include "core/hle/service/nfc/nfc_types.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::Set {
 class ISystemSettingsServer;
 }
@@ -36,6 +40,8 @@ public:
     void SetNfcEnabled(HLERequestContext& ctx);
     void WriteMifare(HLERequestContext& ctx);
     void SendCommandByPassThrough(HLERequestContext& ctx);
+
+    void Serialize(SaveState::Archive& ar);
 
 protected:
     std::shared_ptr<DeviceManager> GetManager();

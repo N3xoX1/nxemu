@@ -62,6 +62,7 @@
     <ClCompile Include="hid_core\irsensor\processor_base.cpp" />
     <ClCompile Include="hid_core\irsensor\tera_plugin_processor.cpp" />
     <ClCompile Include="hid_core\resource_manager.cpp" />
+    <ClCompile Include="hid_core\hid_state.cpp" />
     <ClCompile Include="hid_core\resources\abstracted_pad\abstract_battery_handler.cpp" />
     <ClCompile Include="hid_core\resources\abstracted_pad\abstract_button_handler.cpp" />
     <ClCompile Include="hid_core\resources\abstracted_pad\abstract_ir_sensor_handler.cpp" />
@@ -177,6 +178,7 @@
     <ClCompile Include="core\audio\renderer\splitter\splitter_info.cpp" />
     <ClCompile Include="core\audio\renderer\system.cpp" />
     <ClCompile Include="core\audio\renderer\system_manager.cpp" />
+    <ClCompile Include="core\audio\renderer\renderer_state.cpp" />
     <ClCompile Include="core\audio\renderer\upsampler\upsampler_info.cpp" />
     <ClCompile Include="core\audio\renderer\upsampler\upsampler_manager.cpp" />
     <ClCompile Include="core\audio\renderer\voice\voice_context.cpp" />
@@ -348,6 +350,7 @@
     <ClCompile Include="core\hle\service\nvnflinger\hos_binder_driver_server.cpp" />
     <ClCompile Include="core\hle\service\nvnflinger\nvnflinger.cpp" />
     <ClCompile Include="core\hle\service\nvnflinger\surface_flinger.cpp" />
+    <ClCompile Include="core\hle\service\nvnflinger\graphic_buffer_table.cpp" />
     <ClCompile Include="core\hle\service\nvnflinger\ui\graphic_buffer.cpp" />
     <ClCompile Include="core\hle\service\psc\ovln\receiver.cpp" />
     <ClCompile Include="core\hle\service\psc\ovln\receiver_service.cpp" />
@@ -389,7 +392,6 @@
     <ClCompile Include="core\hle\service\ssl\ssl_backend_schannel.cpp" />
     <ClCompile Include="core\internal_network\network.cpp" />
     <ClCompile Include="core\internal_network\network_interface.cpp" />
-    <ClCompile Include="core\internal_network\socket_proxy.cpp" />
     <ClCompile Include="core\memory\cheat_engine.cpp" />
     <ClCompile Include="core\memory\dmnt_cheat_vm.cpp" />
     <ClCompile Include="core\fiber.cpp" />
@@ -455,6 +457,8 @@
     <ClCompile Include="core\hle\kernel\k_light_condition_variable.cpp" />
     <ClCompile Include="core\hle\kernel\k_page_buffer.cpp" />
     <ClCompile Include="core\hle\kernel\k_process.cpp" />
+    <ClCompile Include="core\hle\kernel\k_memory_state.cpp" />
+    <ClCompile Include="core\hle\kernel\k_process_state.cpp" />
     <ClCompile Include="core\hle\kernel\board\nintendo\nx\k_memory_layout_nx.cpp" />
     <ClCompile Include="core\hle\service\hle_ipc.cpp" />
     <ClCompile Include="core\hle\service\kernel_helpers.cpp" />
@@ -649,6 +653,14 @@
     <ClCompile Include="os_manager.cpp" />
     <ClCompile Include="os_settings.cpp" />
     <ClCompile Include="profile_image_writer.cpp" />
+    <ClCompile Include="core\save_state\archive.cpp" />
+    <ClCompile Include="core\save_state\state_manager.cpp" />
+    <ClCompile Include="core\save_state\memory_image.cpp" />
+    <ClCompile Include="core\save_state\object_graph.cpp" />
+    <ClCompile Include="core\save_state\object_kinds.cpp" />
+    <ClCompile Include="core\save_state\origin.cpp" />
+    <ClCompile Include="core\save_state\quiet_scope.cpp" />
+    <ClCompile Include="core\save_state\stop_point.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="version.h.in" />
@@ -1076,6 +1088,7 @@
     <ClInclude Include="core\hle\service\nvnflinger\ui\fence.h" />
     <ClInclude Include="core\hle\service\nvnflinger\ui\graphic_buffer.h" />
     <ClInclude Include="core\hle\service\nvnflinger\window.h" />
+    <ClInclude Include="core\hle\service\nvnflinger\graphic_buffer_table.h" />
     <ClInclude Include="core\hle\service\psc\ovln\ovln_types.h" />
     <ClInclude Include="core\hle\service\psc\ovln\receiver.h" />
     <ClInclude Include="core\hle\service\psc\ovln\receiver_service.h" />
@@ -1330,7 +1343,7 @@
     <ClInclude Include="core\internal_network\network.h" />
     <ClInclude Include="core\internal_network\network_interface.h" />
     <ClInclude Include="core\internal_network\sockets.h" />
-    <ClInclude Include="core\internal_network\socket_proxy.h" />
+    <ClInclude Include="core\internal_network\socket_types.h" />
     <ClInclude Include="core\loader\loader.h" />
     <ClInclude Include="core\loader\nso.h" />
     <ClInclude Include="core\guest_page_protection.h" />
@@ -1357,11 +1370,16 @@
     <ClInclude Include="profile_image_writer.h" />
     <ClInclude Include="core\spin_then_block_mutex.h" />
     <ClInclude Include="startup_wait.h" />
+    <ClInclude Include="core\save_state\archive.h" />
+    <ClInclude Include="core\save_state\state_manager.h" />
+    <ClInclude Include="core\save_state\memory_image.h" />
+    <ClInclude Include="core\save_state\object_graph.h" />
+    <ClInclude Include="core\save_state\object_kinds.h" />
+    <ClInclude Include="core\save_state\origin.h" />
+    <ClInclude Include="core\save_state\quiet_scope.h" />
+    <ClInclude Include="core\save_state\stop_point.h" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\external\enet.vcxproj">
-      <Project>{acee0671-79f0-43da-ab02-d3d0a52cc22a}</Project>
-    </ProjectReference>
     <ProjectReference Include="..\..\external\fmt.vcxproj">
       <Project>{d58bdfc6-1f1e-4c55-9296-1c2411b0fda7}</Project>
     </ProjectReference>
@@ -1382,9 +1400,6 @@
     </ProjectReference>
     <ProjectReference Include="..\module_common\module_common.vcxproj">
       <Project>{f9c8770c-0a8c-4237-a7d2-1cdf9fd4bc9c}</Project>
-    </ProjectReference>
-    <ProjectReference Include="..\network\network.vcxproj">
-      <Project>{286ff3b0-952d-4193-94ab-c8c300bc85f0}</Project>
     </ProjectReference>
     <ProjectReference Include="..\yuzu_common\yuzu_common.vcxproj">
       <Project>{250224f2-2e89-410e-8bdb-875959daba2c}</Project>

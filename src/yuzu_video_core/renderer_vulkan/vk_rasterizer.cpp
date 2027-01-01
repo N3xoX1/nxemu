@@ -588,6 +588,10 @@ void RasterizerVulkan::DrawTexture(const VideoCommon::IR::DrawTextureCommand& dr
     const VideoCommon::IR::ViewportsBlock& viewports = *ir_draw->viewports;
     const uint32_t up_scale = dst_rescaling ? videoSettings.resolution_info.up_scale : 1U;
     const uint32_t down_shift = dst_rescaling ? videoSettings.resolution_info.down_shift : 0U;
+    const VideoCommon::IR::DrawTextureState state = VideoCommon::IR::StateOfDrawTexture(*ir_draw);
+    if (state.blend.write_mask == 0) {
+        return;
+    }
     std::optional<VkRect2D> scissor;
     if (viewports.whole_render_area != 0) {
         scissor = RenderAreaScissor(viewports, up_scale, down_shift);
@@ -601,7 +605,8 @@ void RasterizerVulkan::DrawTexture(const VideoCommon::IR::DrawTextureCommand& dr
         }
     }
     blit_image.BlitColor(framebuffer, texture.RenderTarget(), texture.ImageHandle(),
-                         sampler->Handle(), regions.dst, regions.src, src_size, scissor);
+                         sampler->Handle(), regions.dst, regions.src, src_size, scissor,
+                         state);
     if (coherence_manager.DependenciesEnabled()) [[unlikely]] {
         texture_cache.RecordDrawTextureAccesses(scheduler.CurrentTick(), texture);
     }
@@ -758,23 +763,21 @@ void RasterizerVulkan::Clear(const VideoCommon::IR::ClearCommand& command) {
         return;
     }
 
-    const VideoCommon::IR::DepthStencilBlock::Face& stencil = ir_draw->depth_stencil->front;
-    if (use_stencil && framebuffer->HasAspectStencilBit() && stencil.write_mask != 0xFF &&
-        stencil.write_mask != 0) {
+    if (use_stencil && framebuffer->HasAspectStencilBit() && command.stencil_mask != 0xFF) {
+        const uint32_t compare_mask = ir_draw->depth_stencil->front.compare_mask;
         const Region2D dst_region = ToRegion(clear_rect.rect);
         if (device.GetDriverID() == VK_DRIVER_ID_MOLTENVK) {
             for (uint32_t layer = 0; layer < clear_rect.layerCount; ++layer) {
                 const Framebuffer* clear_framebuffer = texture_cache.GetClearFramebuffer(
                     VideoCommon::IR::TargetsBlock::MaxColors, clear_rect.baseArrayLayer + layer);
                 blit_image.ClearDepthStencil(clear_framebuffer, use_depth, command.depth_value,
-                                             static_cast<uint8_t>(stencil.write_mask),
-                                             command.stencil_value, stencil.compare_mask,
-                                             dst_region);
+                                             command.stencil_mask, command.stencil_value,
+                                             compare_mask, dst_region);
             }
         } else {
-            blit_image.ClearDepthStencil(
-                framebuffer, use_depth, command.depth_value, static_cast<uint8_t>(stencil.write_mask),
-                command.stencil_value, stencil.compare_mask, dst_region);
+            blit_image.ClearDepthStencil(framebuffer, use_depth, command.depth_value,
+                                         command.stencil_mask, command.stencil_value, compare_mask,
+                                         dst_region);
         }
     } else {
         VkClearValue clear_value{};

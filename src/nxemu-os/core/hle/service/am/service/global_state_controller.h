@@ -17,6 +17,8 @@ public:
     explicit IGlobalStateController(Core::System& system_);
     ~IGlobalStateController() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result LoadAndApplyIdlePolicySettings();
     Result ShouldSleepOnBoot(Out<bool> out_should_sleep_on_boot);

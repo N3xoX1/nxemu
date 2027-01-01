@@ -44,6 +44,7 @@ struct ImageInfo {
     bool forced_flushed = false;
     bool dma_downloaded = false;
     bool is_sparse = false;
+    bool all_view_formats = false;
 };
 
 } // namespace VideoCommon

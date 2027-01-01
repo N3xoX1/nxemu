@@ -38,6 +38,7 @@ public:
     IRomInfo * CachedGameInfo(const char * path);
     void SetProcessID(uint64_t processID);
     void SetTitleID(uint64_t titleID);
+    void SetAddedCodeHash(uint64_t hash);
     void SetCheatTarget(uint64_t title_id, uint64_t process_id, const std::array<uint8_t, 32> & build_id,
                         uint64_t main_address, uint64_t main_size);
     
@@ -82,6 +83,7 @@ public:
     uint32_t GetSaveBackups(uint64_t programId, const uint8_t * userId, SaveBackupInfo * backups, uint32_t maxCount) override;
     bool RestoreSaveBackup(const SaveBackupInfo & backup) override;
     bool ExportSaveData(const char * saveDirectory, const char * zipPath) override;
+    uint64_t AddedCodeHash() const override;
     void OnHookedCall(uint32_t index, uint64_t * arguments) override;
 
 private:

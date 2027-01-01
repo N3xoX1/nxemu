@@ -26,6 +26,8 @@ public:
                              uint64_t applet_resource_user_id);
     ~IAppletResource() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result GetSharedMemoryHandle(OutCopyHandle<Kernel::KSharedMemory> out_shared_memory_handle);
 

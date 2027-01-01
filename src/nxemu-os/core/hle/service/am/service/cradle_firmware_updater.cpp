@@ -3,6 +3,7 @@
 
 #include "core/hle/service/am/service/cradle_firmware_updater.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::AM {
@@ -48,6 +49,10 @@ Result ICradleFirmwareUpdater::GetCradleDeviceInfoChangeEvent(
     LOG_WARNING(Service_AM, "(STUBBED) called");
     *out_event = m_cradle_device_info_event.GetHandle();
     R_SUCCEED();
+}
+
+void ICradleFirmwareUpdater::Serialize(SaveState::Archive& ar) {
+    ar.Own(m_cradle_device_info_event);
 }
 
 } // namespace Service::AM

@@ -146,6 +146,13 @@ struct ImageBase {
     // Page-table storage owning this image; garbage collection can run on another channel.
     size_t gpu_page_table_index = SIZE_MAX;
 
+    // The parts of a sparse image that had memory at the last upload: the others are cleared, as
+    // pages without memory read as zero. Empty when what the others hold is not known.
+    std::optional<std::vector<DirtyByteSpan>> uploaded_spans;
+    // `modification_tick` when the parts without memory were last all cleared: the GPU can have
+    // written to them since.
+    uint64_t cleared_tick = 0;
+
     ImageFlagBits flags = ImageFlagBits::CpuModified;
 
     GPUVAddr gpu_addr = 0;

@@ -10,6 +10,10 @@
 #include "core/audio/renderer/nodes/node_states.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace AudioCore::Renderer {
 class SplitterContext;
 
@@ -103,6 +107,8 @@ public:
      * @return The edge matrix used.
      */
     EdgeMatrix& GetEdgeMatrix();
+
+    void Serialize(Common::StateArchive& ar);
 
 private:
     /// Array of sorted mixes

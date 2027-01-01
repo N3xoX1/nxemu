@@ -5,6 +5,7 @@
 #include "core/file_sys/vfs/vfs.h"
 #include "core/file_sys/save_data_controller.h"
 #include "core/file_sys/savedata_factory.h"
+#include "core/file_sys/save_transaction.h"
 #include "core/file_sys/registered_cache.h"
 #include "core/file_sys/bis_factory.h"
 #include "core/file_sys/sdmc_factory.h"
@@ -12,6 +13,7 @@
 
 #include "loader_settings.h"
 #include "system_loader.h"
+#include "common/state_block.h"
 #include <module_common/log.h>
 #include <unordered_set>
 #include <yuzu_common/fs/fs.h>
@@ -192,6 +194,21 @@ bool FileSystemController::OpenSDMC(IVirtualDirectory ** out_sdmc) const
 
     *out_sdmc = std::make_unique<VirtualDirectoryImpl>(sdmc).release();
     return true;
+}
+
+bool FileSystemController::SaveUncommittedSaveData(void (*write)(const uint8_t * data, uint64_t size, void * userData), void * userData, char * error, uint32_t errorSize)
+{
+    return Common::SaveStateBlock(write, userData, error, errorSize, FileSys::SaveStore::SerializeAllChanges);
+}
+
+bool FileSystemController::LoadUncommittedSaveData(const uint8_t * data, uint64_t size, char * error, uint32_t errorSize)
+{
+    return Common::LoadStateBlock(data, size, error, errorSize, FileSys::SaveStore::SerializeAllChanges);
+}
+
+void FileSystemController::ForgetUncommittedSaveData()
+{
+    FileSys::SaveStore::ForgetAllChanges();
 }
 
 IVirtualDirectory * FileSystemController::OpenBCATDirectory(uint64_t title_id) const

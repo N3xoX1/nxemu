@@ -73,6 +73,8 @@ public:
     Result DeleteAlarmSetting(AlarmSettingId alarm_setting_id);
     Result Initialize(uint64_t aruid);
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     std::vector<AlarmSetting>::iterator GetAlarmFromId(AlarmSettingId alarm_setting_id);
     std::vector<AlarmSetting> alarms{};
@@ -84,6 +86,8 @@ class INotificationServicesForApplication final
 public:
     explicit INotificationServicesForApplication(Core::System& system_);
     ~INotificationServicesForApplication() override;
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     Result RegisterAlarmSetting(Out<AlarmSettingId> out_alarm_setting_id,
@@ -108,6 +112,8 @@ class INotificationServices final : public ServiceFramework<INotificationService
 public:
     explicit INotificationServices(Core::System& system_);
     ~INotificationServices() override;
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     Result RegisterAlarmSetting(Out<AlarmSettingId> out_alarm_setting_id,

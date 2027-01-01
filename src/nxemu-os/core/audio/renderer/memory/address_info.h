@@ -6,6 +6,10 @@
 #include "core/audio/renderer/memory/memory_pool_info.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace AudioCore::Renderer {
 
 /**
@@ -109,6 +113,9 @@ public:
 
         return memory_pool->Translate(cpu_address, size);
     }
+
+    // The pools are those of the renderer: the address points to one of them.
+    void Serialize(Common::StateArchive& ar, std::span<MemoryPoolInfo> pools);
 
 private:
     /// CPU address of this region

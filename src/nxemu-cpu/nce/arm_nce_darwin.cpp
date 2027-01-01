@@ -602,6 +602,7 @@ CpuHaltReason ArmNce::RunThread(IKernelThread * thread)
     thread_params->native_context = &m_guest_ctx;
     thread_params->tpidr_el0 = m_guest_ctx.tpidr_el0;
     thread_params->tpidrro_el0 = m_guest_ctx.tpidrro_el0;
+    thread_params->clock_offset = m_system.Timing().NativeClockOffset();
     thread_params->is_running = true;
     pthread_setspecific(ThreadParametersKey(), thread_params);
 

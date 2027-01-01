@@ -23,6 +23,8 @@ public:
     void HasDone(HLERequestContext& ctx);
     void GetResult(HLERequestContext& ctx);
 
+    void Serialize(SaveState::Archive& ar);
+
 protected:
     virtual bool IsComplete() const = 0;
     virtual void Cancel() = 0;

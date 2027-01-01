@@ -340,6 +340,7 @@ Result KConditionVariable::Wait(KProcessAddress addr, uint64_t key, uint32_t val
     KHardwareTimer* timer{};
     ThreadQueueImplForKConditionVariableWaitConditionVariable wait_queue(m_kernel,
                                                                          std::addressof(m_tree));
+    const KThread::ResumedWait resumed_wait = cur_thread->TakeResumedWait();
 
     {
         KScopedSchedulerLockAndSleep slp(m_kernel, std::addressof(timer), cur_thread, timeout);
@@ -351,7 +352,7 @@ Result KConditionVariable::Wait(KProcessAddress addr, uint64_t key, uint32_t val
         }
 
         // Update the value and process for the next owner.
-        {
+        if (resumed_wait == KThread::ResumedWait::None) {
             // Remove waiter thread.
             bool has_waiters{};
             KThread* next_owner_thread =
@@ -395,6 +396,16 @@ Result KConditionVariable::Wait(KProcessAddress addr, uint64_t key, uint32_t val
         wait_queue.SetHardwareTimer(timer);
         cur_thread->BeginWait(std::addressof(wait_queue));
         cur_thread->SetWaitReasonForDebugging(ThreadWaitReasonForDebugging::ConditionVar);
+
+        // The saved thread was past the condition variable: signal it again to queue for the lock.
+        if (resumed_wait == KThread::ResumedWait::WaitingForLock) {
+            m_tree.erase(m_tree.iterator_to(*cur_thread));
+            cur_thread->ClearConditionVariable();
+            this->SignalImpl(cur_thread);
+            if (cur_thread->GetState() != ThreadState::Waiting) {
+                slp.CancelSleep();
+            }
+        }
     }
 
     // Get the wait result.

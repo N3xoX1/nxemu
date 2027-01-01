@@ -36,6 +36,8 @@ public:
     Result AddToLayerStack(uint32_t stack_id, uint64_t layer_id);
     Result SetLayerVisibility(bool visible, uint64_t layer_id);
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     const std::shared_ptr<Container> m_container;
     const std::shared_ptr<IApplicationDisplayService> m_application_service;

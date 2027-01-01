@@ -15,6 +15,10 @@
 #include "core/hle/service/service.h"
 #include "hid_core/hid_types.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::Set {
 class ISystemSettingsServer;
 }
@@ -76,6 +80,8 @@ public:
     Result ReadBackupData(uint64_t device_handle, std::span<uint8_t> data);
     Result WriteBackupData(uint64_t device_handle, std::span<const uint8_t> data);
     Result WriteNtf(uint64_t device_handle, NFP::WriteType, std::span<const uint8_t> data);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     Result IsNfcEnabled() const;

@@ -13,6 +13,8 @@
 
 #include <cstdint>
 
+#include "common/state_archive.h"
+
 namespace VideoCapture {
 class StateAccess;
 }
@@ -84,6 +86,12 @@ public:
 
     void WaitHost(uint32_t syncpoint_id, uint32_t expected_value);
     bool WaitCompleted(uint32_t syncpoint_id, uint32_t expected_value, std::stop_token stop);
+
+    /// Saves or loads the values. The actions that wait for one belong to who registered them.
+    void Serialize(Common::StateArchive& ar) {
+        std::scoped_lock lock{guard};
+        ar(syncpoints_guest, syncpoints_host, syncpoints_completed);
+    }
 
     bool IsReadyGuest(uint32_t syncpoint_id, uint32_t expected_value) const {
         return syncpoint_id >= NUM_MAX_SYNCPOINTS ||

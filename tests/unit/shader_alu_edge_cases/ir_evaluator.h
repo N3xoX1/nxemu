@@ -355,6 +355,12 @@ public:
             case IR::Opcode::ISub32:
                 result.bits = static_cast<uint32_t>(u32_arg(0) - u32_arg(1));
                 break;
+            case IR::Opcode::IMul32:
+                result.bits = static_cast<uint32_t>(u32_arg(0) * u32_arg(1));
+                break;
+            case IR::Opcode::INeg32:
+                result.bits = static_cast<uint32_t>(0U - u32_arg(0));
+                break;
             case IR::Opcode::UMin32:
                 result.bits = std::min(u32_arg(0), u32_arg(1));
                 break;
@@ -477,6 +483,9 @@ public:
                 break;
             case IR::Opcode::LogicalNot:
                 result.bits = bits(0) == 0;
+                break;
+            case IR::Opcode::BitwiseXor32:
+                result.bits = u32_arg(0) ^ u32_arg(1);
                 break;
             case IR::Opcode::BitwiseOr32:
                 result.bits = u32_arg(0) | u32_arg(1);
