@@ -416,7 +416,7 @@ void TestSaturate64A32() {
     jit.SetCpsr(0x10);
     for (std::size_t i = 0; i < cases.size(); ++i) {
         const Case& test = cases[i];
-        auto& registers = jit.ExtRegs();
+        std::array<std::uint32_t, 64>& registers = jit.ExtRegs();
         const auto set = [&registers](std::size_t d, std::uint64_t value) {
             registers[d * 2] = static_cast<std::uint32_t>(value);
             registers[d * 2 + 1] = static_cast<std::uint32_t>(value >> 32);

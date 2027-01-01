@@ -3,7 +3,6 @@
 // that keeps the second session alone had its sound rendered as fast as the CPU allows.
 #include <array>
 #include <chrono>
-#include <cstddef>
 #include <cstdio>
 #include <future>
 #include <memory>
@@ -13,6 +12,7 @@
 #include "nxemu-audio/audio_settings.h"
 #include "nxemu-audio/renderer/command/command_list_header.h"
 #include "nxemu-audio/sink/sink.h"
+#include "nxemu-gpureplay/stub_modules.h"
 
 AudioSettings audioSettings{};
 
@@ -80,11 +80,11 @@ bool WaitsForSecond(First first) {
         sink.streams[0]->Start(false);
     }
     // Lists without commands, which never reach the guest memory
-    alignas(IMemory) std::array<std::byte, sizeof(IMemory)> memory{};
+    StubMemory memory;
     std::array<CommandListHeader, 2> lists{};
     for (int32_t session = first == First::Closed ? 1 : 0; session < 2; ++session) {
         CommandListHeader& list = lists[static_cast<size_t>(session)];
-        renderer.SetCommandBuffer(session, reinterpret_cast<IMemory&>(memory), reinterpret_cast<uint8_t*>(&list),
+        renderer.SetCommandBuffer(session, memory, reinterpret_cast<uint8_t*>(&list),
                                   sizeof(list), 0, sizeof(list), false);
     }
     renderer.Signal();
