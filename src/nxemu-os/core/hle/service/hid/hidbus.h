@@ -11,6 +11,10 @@
 #include "hid_core/hid_types.h"
 #include "hid_core/hidbus/hidbus_base.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Core::Timing {
 struct EventType;
 } // namespace Core::Timing
@@ -25,6 +29,8 @@ class Hidbus final : public ServiceFramework<Hidbus> {
 public:
     explicit Hidbus(Core::System& system_);
     ~Hidbus() override;
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     static const std::size_t max_number_of_handles = 0x13;

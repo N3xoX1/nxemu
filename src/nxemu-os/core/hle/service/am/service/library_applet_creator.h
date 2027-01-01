@@ -18,6 +18,8 @@ public:
     explicit ILibraryAppletCreator(Core::System& system_, std::shared_ptr<Applet> applet);
     ~ILibraryAppletCreator() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result CreateLibraryApplet(
         Out<SharedPointer<ILibraryAppletAccessor>> out_library_applet_accessor, AppletId applet_id,

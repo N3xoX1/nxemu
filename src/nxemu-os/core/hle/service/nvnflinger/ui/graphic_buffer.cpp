@@ -33,4 +33,11 @@ GraphicBuffer::~GraphicBuffer() {
     }
 }
 
+std::shared_ptr<GraphicBuffer> GraphicBuffer::Loaded(Service::Nvidia::NvCore::NvMap* nvmap,
+                                                     const NvGraphicBuffer& content) {
+    std::shared_ptr<GraphicBuffer> buffer(new GraphicBuffer(content));
+    buffer->m_nvmap = nvmap;
+    return buffer;
+}
+
 } // namespace Service::android

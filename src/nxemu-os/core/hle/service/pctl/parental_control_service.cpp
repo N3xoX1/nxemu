@@ -5,9 +5,15 @@
 #include "core/core.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/pctl/pctl_results.h"
+#include "core/save_state/archive.h"
 #include <module_common/log.h>
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
+
+template <>
+inline constexpr bool Common::IsStatePlain<Service::PCTL::ApplicationInfo> = true;
+template <>
+inline constexpr bool Common::IsStatePlain<Service::PCTL::RestrictionSettings> = true;
 
 namespace Service::PCTL {
 
@@ -456,6 +462,17 @@ Result IParentalControlService::ResetConfirmedStereoVisionPermission() {
     states.stereo_vision = false;
 
     R_SUCCEED();
+}
+
+void IParentalControlService::Serialize(SaveState::Archive& ar) {
+    ar(states.current_tid, states.application_info, states.tid_from_event, states.launch_time_valid,
+       states.is_suspended, states.temporary_unlocked, states.free_communication, states.stereo_vision);
+    ar(settings.is_stero_vision_restricted, settings.is_free_communication_default_on,
+       settings.disabled);
+    ar(restriction_settings, pin_code, capability);
+    ar.Own(synchronization_event);
+    ar.Own(unlinked_event);
+    ar.Own(request_suspension_event);
 }
 
 } // namespace Service::PCTL

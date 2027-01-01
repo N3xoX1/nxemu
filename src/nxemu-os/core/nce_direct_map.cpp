@@ -23,6 +23,9 @@ constexpr uint64_t GiB = 1ULL << 30;
 // The Darwin kernel reserves [63 GiB, 448 GiB) for itself and maps nothing below 4 GiB.
 constexpr uint64_t LowWindowFloor = 4 * GiB;
 constexpr uint64_t LowWindowCeiling = 63 * GiB;
+// Where the low window starts in each run, so that a save state finds the game at the same address.
+// macOS puts the program, its libraries and its heap below, at addresses that change in each run.
+constexpr uint64_t LowWindowStart = 32 * GiB;
 constexpr uint64_t HighWindowStart = 448 * GiB;
 constexpr uint64_t HighWindowEnd = 512 * GiB;
 constexpr uint64_t WindowAlignment = 2ULL << 20;
@@ -79,9 +82,16 @@ NceDirectMap::~NceDirectMap() {
 }
 
 bool NceDirectMap::Reserve(uint64_t min_low_size) {
-    // The largest free range of the low window. Another thread may map into it between the
-    // scan and the reservation, so retry a few times.
     Window low{};
+    if (LowWindowCeiling - LowWindowStart >= min_low_size &&
+        ReserveRange(LowWindowStart, LowWindowCeiling - LowWindowStart)) {
+        low = {LowWindowStart, LowWindowCeiling};
+    } else {
+        LOG_WARNING(HW_Memory, "NCE: [{:#x}, {:#x}) is not free, save states of other runs will not load",
+                    LowWindowStart, LowWindowCeiling);
+    }
+    // Otherwise the largest free range of the low window. Another thread may map into it between
+    // the scan and the reservation, so retry a few times.
     for (int attempt = 0; attempt < 4 && low.end == 0; attempt++) {
         Window best{};
         mach_vm_address_t address = LowWindowFloor;

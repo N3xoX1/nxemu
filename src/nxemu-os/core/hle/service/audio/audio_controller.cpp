@@ -6,6 +6,7 @@
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/set/system_settings_server.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::Audio {
@@ -174,6 +175,10 @@ Result IAudioController::AcquireTargetNotification(
 
     *out_notification_event = &notification_event->GetReadableEvent();
     R_SUCCEED();
+}
+
+void IAudioController::Serialize(SaveState::Archive& ar) {
+    ar.Own(*notification_event);
 }
 
 } // namespace Service::Audio

@@ -13,6 +13,7 @@
 #include "core/hle/service/ns/application_manager_interface.h"
 #include "core/hle/service/ns/service_getter_interface.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/save_state/archive.h"
 #include <module_common/log.h>
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
@@ -556,6 +557,10 @@ Result IApplicationFunctions::PrepareForJit() {
     m_applet->jit_service_launched = true;
 
     R_SUCCEED();
+}
+
+void IApplicationFunctions::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*m_applet);
 }
 
 } // namespace Service::AM

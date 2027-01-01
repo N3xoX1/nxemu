@@ -9,6 +9,7 @@
 #include "core/hle/service/nvdrv/devices/ioctl_serialization.h"
 #include "core/hle/service/nvdrv/devices/nvhost_ctrl_gpu.h"
 #include "core/hle/service/nvdrv/nvdrv.h"
+#include "core/save_state/archive.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
 
@@ -364,6 +365,11 @@ Kernel::KEvent* nvhost_ctrl_gpu::QueryEvent(uint32_t event_id) {
         LOG_CRITICAL(Service_NVDRV, "Unknown Ctrl GPU Event {}", event_id);
         return nullptr;
     }
+}
+
+void nvhost_ctrl_gpu::Serialize(SaveState::Archive& ar) {
+    ar.Own(*error_notifier_event);
+    ar.Own(*unknown_event);
 }
 
 } // namespace Service::Nvidia::Devices

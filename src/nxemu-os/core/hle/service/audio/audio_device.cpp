@@ -9,6 +9,7 @@
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/hle/kernel/k_event.h"
+#include "core/save_state/archive.h"
 
 namespace Service::Audio {
 using namespace AudioCore::Renderer;
@@ -226,6 +227,17 @@ Result IAudioDevice::IsAudioDeviceOutputVolumeAutoTuneEnabled(Out<bool> out_enab
     LOG_WARNING(Service_Audio, "(STUBBED) called");
     *out_enabled = false;
     R_SUCCEED();
+}
+
+void IAudioDevice::Serialize(SaveState::Archive& ar) {
+    ar.Own(*event);
+    ar.Own(*notification_event);
+    IAudio& audio = system.AudioCore().Audio();
+    float volume = audio.DeviceVolume();
+    ar(volume);
+    if (ar.IsLoading()) {
+        audio.SetDeviceVolume(volume);
+    }
 }
 
 } // namespace Service::Audio

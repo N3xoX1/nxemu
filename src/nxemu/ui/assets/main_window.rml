@@ -225,6 +225,7 @@
       <div id="status-unlocked" translate="no">&#8734;</div>
     </div>
     <div id="game-hint"><div id="game-hint-text" /></div>
+    <div id="game-message"><div id="game-message-text" /></div>
     <div id="version-notification">Version copied to clipboard</div>
     <div id="popup-menu" class="menu-anchor" />
   </body>

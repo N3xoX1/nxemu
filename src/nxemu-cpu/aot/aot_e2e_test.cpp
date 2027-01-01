@@ -8002,6 +8002,99 @@ static void TestSummaryHostRegisters() {
     std::printf("PASS TestSummaryHostRegisters\n");
 }
 
+// A loop keeps the address of the write map in a register that belongs to a guest register. The call gives
+// it back, so the map must be loaded again even when the callee leaves the register alone.
+static void TestWriteMapAfterCall(const std::filesystem::path& dir) {
+    constexpr uint64_t kBase = 0x10000, kCallee = kBase + 0x100, kCaller = kBase + 0x200, kData = 0x20000;
+    constexpr uint32_t kIterations = 3;
+    std::vector<uint8_t> mem(0x40000, 0);
+    const uint32_t callee_code[] = {
+        0x91000C00u,  // add x0, x0, #3
+        0xD65F03C0u,  // ret
+    };
+    // Every store has a base of its own, so none is grouped with another
+    std::vector<uint32_t> bases;
+    for (uint32_t r = 9; r < 29; ++r) {
+        if (r != 18 && r != 19) bases.push_back(r);
+    }
+    std::vector<uint32_t> code{0xA9BF7BFDu};  // stp x29, x30, [sp, #-16]!
+    // A first loop keeps other registers busy, so the second one gets registers of its own
+    const size_t first_loop = code.size();
+    for (int n = 0; n < 16; ++n) {
+        for (uint32_t r = 11; r < 18; ++r) code.push_back(0xCA000000u | r << 16);  // eor x0, x0, xr
+        code.push_back(0xB4000040u);  // cbz x0, +8: a block reads each register once
+        code.push_back(0xD503201Fu);  // nop
+    }
+    code.push_back(0xF1000442u);  // subs x2, x2, #1
+    code.push_back(0x54000001u | (static_cast<uint32_t>(static_cast<int64_t>(first_loop) - static_cast<int64_t>(code.size())) & 0x7FFFFu) << 5);  // b.ne first_loop
+    const size_t loop = code.size();
+    code.push_back(0x94000000u | (static_cast<uint32_t>((static_cast<int64_t>(kCallee) - static_cast<int64_t>(kCaller + 4 * loop)) / 4) & 0x3FFFFFFu));  // bl kCallee
+    for (size_t k = 0; k < bases.size(); ++k) {
+        code.push_back(0xF9000000u | bases[k] << 5);  // str x0, [base]
+        if (k % 3 == 2) {
+            // More blocks: a loop made mostly of calls gets no registers of its own
+            code.push_back(0xB4000040u);  // cbz x0, +8
+            code.push_back(0x91000400u);  // add x0, x0, #1
+            // These two take the registers that no guest register owns
+            code.push_back(0xCA090000u);  // eor x0, x0, x9
+            code.push_back(0xCA0A0000u);  // eor x0, x0, x10
+            code.push_back(0xCA090000u);  // eor x0, x0, x9
+            code.push_back(0xCA0A0000u);  // eor x0, x0, x10
+        }
+    }
+    code.push_back(0xF1000421u);  // subs x1, x1, #1
+    code.push_back(0x54000001u | (static_cast<uint32_t>(static_cast<int64_t>(loop) - static_cast<int64_t>(code.size())) & 0x7FFFFu) << 5);  // b.ne loop
+    code.push_back(0xA8C17BFDu);  // ldp x29, x30, [sp], #16
+    code.push_back(0xD65F03C0u);  // ret
+    std::memcpy(mem.data() + kCallee, callee_code, sizeof(callee_code));
+    std::memcpy(mem.data() + kCaller, code.data(), 4 * code.size());
+    const auto read = [&](uint64_t pc) -> std::optional<uint32_t> {
+        if (pc + 4 > mem.size()) return std::nullopt;
+        uint32_t w = 0;
+        std::memcpy(&w, mem.data() + pc, 4);
+        return w;
+    };
+    AotCompilerOptions copts = AotCompilerOptions::Production(false);
+    copts.hw_write_track = false;
+    copts.inline_leaves = copts.group_leaves = false;  // a real call: both would copy the callee
+    BackgroundTierOptions topts;
+    topts.cache_dir = dir / "write_map_call";
+    topts.hot_threshold = 1;
+    topts.chain_threshold = 1;
+    topts.worker_threads = 1;
+    topts.cache_config = copts.ToCacheConfig();
+    AotCompiler compiler(copts);
+    AotBackgroundTier tier(topts, compiler.MakeCompileCallback(read, {}));
+    CHECK(AotCompiler::InstallTrampoline(tier));
+    tier.RegisterModule(kBase, 0x1000, MakeKey(0xB7));
+    (void)tier.LookupOrProfile(kCallee, true);
+    tier.WaitIdle();
+    CHECK(tier.LookupSummary(kCallee).Valid());
+    (void)tier.LookupOrProfile(kCaller, true);
+    tier.WaitIdle();
+    const uint8_t* const entry = tier.Lookup(kCaller);
+    CHECK(entry != nullptr);
+
+    std::vector<uint8_t> marks(mem.size() >> 12, 0);
+    AotGuestState st{};
+    for (int r = 0; r < 31; ++r) st.x[r] = 0x1000u + r;
+    st.x[0] = 10;
+    st.x[1] = kIterations;
+    st.x[2] = 2;
+    for (size_t k = 0; k < bases.size(); ++k) st.x[bases[k]] = kData + (k << 12);
+    st.x[30] = 0xDEAD3000ull;
+    st.sp = 0x8000;
+    st.pc = kCaller;
+    st.write_track_map = reinterpret_cast<uint64_t>(marks.data());
+    st.wt_pages = marks.size();
+    CHECK(AotCompiler::Execute(tier, st, mem.data(), entry) == 0xDEAD3000ull && st.exit == AotExitNone);
+    CHECK(st.x[0] == 10 + kIterations * (3 + bases.size() / 3) && st.x[1] == 0 && st.sp == 0x8000);
+    CHECK(st.x[2] == 0 && st.x[3] == 0x1003 && st.x[19] == 0x1013);
+    for (size_t k = 0; k < bases.size(); ++k) CHECK(marks[(kData >> 12) + k] == 1);
+    tier.Shutdown();
+    std::printf("PASS TestWriteMapAfterCall\n");
+}
+
 // End-to-end: a caller relies on callee summary to keep local pins live across BL,
 // flushes skipped pins on unexpected callee return (preempt), and never reaches a callee that clobbers more.
 static void TestCalleeSummaryEndToEnd(const std::filesystem::path& dir) {
@@ -9372,6 +9465,7 @@ int main() {
     TestLoopScopedPinning(dir);
     TestSummaryHostRegisters();
     TestCalleeSummaryEndToEnd(dir);
+    TestWriteMapAfterCall(dir);
     TestVectorPairs(dir);
     TestOsSdkHle(dir);
     TestPgoMultiLevelInlining(dir);

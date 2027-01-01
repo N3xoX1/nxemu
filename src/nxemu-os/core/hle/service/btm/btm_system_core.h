@@ -27,6 +27,8 @@ public:
     explicit IBtmSystemCore(Core::System& system_);
     ~IBtmSystemCore() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result StartGamepadPairing();
     Result CancelGamepadPairing();

@@ -8,6 +8,10 @@
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Kernel {
 class KReadableEvent;
 }
@@ -22,6 +26,8 @@ public:
                             Kernel::KProcess* process_handle_, uint64_t applet_resource_user_id,
                             int32_t session_id);
     ~IAudioRenderer() override;
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     Result GetSampleRate(Out<uint32_t> out_sample_rate);

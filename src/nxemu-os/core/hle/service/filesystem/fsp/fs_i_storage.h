@@ -8,11 +8,18 @@
 #include "core/hle/service/service.h"
 #include <yuzu_common/fs/filesystem_interfaces.h>
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::FileSystem {
 
 class IStorage final : public ServiceFramework<IStorage> {
 public:
     explicit IStorage(Core::System& system_, IVirtualFilePtr && backend_);
+
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     IVirtualFilePtr backend;

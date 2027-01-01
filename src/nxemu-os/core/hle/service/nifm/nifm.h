@@ -18,6 +18,9 @@ public:
     explicit IGeneralService(Core::System& system_);
     ~IGeneralService() override;
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     void GetClientId(HLERequestContext& ctx);
     void CreateScanRequest(HLERequestContext& ctx);

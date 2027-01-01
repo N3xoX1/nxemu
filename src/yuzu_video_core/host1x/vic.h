@@ -11,6 +11,10 @@
 
 struct SwsContext;
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Tegra {
 
 namespace Host1x {
@@ -36,6 +40,8 @@ public:
 
     /// Write to the device state.
     void ProcessMethod(Method method, uint32_t argument);
+
+    void Serialize(Common::StateArchive& ar);
 
 private:
     void Execute();

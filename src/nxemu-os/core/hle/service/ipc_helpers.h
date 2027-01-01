@@ -73,7 +73,7 @@ public:
                              Flags flags = Flags::None)
         : RequestHelperBase(ctx), normal_params_size(normal_params_size_),
           num_handles_to_copy(num_handles_to_copy_),
-          num_objects_to_move(num_objects_to_move_), kernel{ctx.kernel} {
+          num_objects_to_move(num_objects_to_move_) {
 
         ctx.ClearOutgoingObjects();
         memset(cmdbuf, 0, sizeof(uint32_t) * IPC::COMMAND_BUFFER_LENGTH);
@@ -152,19 +152,7 @@ public:
         if (manager->IsDomain()) {
             context->AddDomainObject(std::move(iface));
         } else {
-            ASSERT(Kernel::GetCurrentProcess(kernel).GetResourceLimit()->Reserve(
-                Kernel::LimitableResource::SessionCountMax, 1));
-
-            auto* session = Kernel::KSession::Create(kernel);
-            session->Initialize(nullptr, 0);
-            Kernel::KSession::Register(kernel, session);
-
-            auto next_manager = std::make_shared<Service::SessionRequestManager>(
-                kernel, manager->GetServerManager());
-            next_manager->SetSessionHandler(iface);
-            manager->GetServerManager().RegisterSession(&session->GetServerSession(), next_manager);
-
-            context->AddMoveObject(&session->GetClientSession());
+            context->AddMoveInterface(std::move(iface));
         }
     }
 
@@ -238,7 +226,6 @@ private:
     uint32_t num_handles_to_copy{};
     uint32_t num_objects_to_move{}; ///< Domain objects or move handles, context dependent
     uint32_t data_payload_index{};
-    Kernel::KernelCore& kernel;
 };
 
 /// Push ///

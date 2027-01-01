@@ -1685,6 +1685,14 @@ msgid "Less memory."
 msgstr "Menos memoria."
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "BC7 (high quality)"
+msgstr "BC7 (calidad alta)"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "As much memory as BC3, with a picture closer to the original."
+msgstr "La misma memoria que BC3, con una imagen más fiel al original."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "Conservative"
 msgstr "Conservador"
 
@@ -4916,6 +4924,66 @@ msgstr ""
 "El informe permanece en este ordenador. Puede ayudar a corregir el problema si lo envías con el registro, pero puede contener datos personales, como tu nombre de usuario.\n"
 "\n"
 "¿Abrir su carpeta?"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick save"
+msgstr "Guardado rápido"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick load"
+msgstr "Carga rápida"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be saved."
+msgstr "No se pudo guardar el estado del juego."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be loaded."
+msgstr "No se pudo cargar el estado del juego."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State saved"
+msgstr "Estado guardado"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State loaded"
+msgstr "Estado cargado"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No saved states for this game"
+msgstr "No hay estados guardados para este juego"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open states folder"
+msgstr "Abrir la carpeta de estados"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load recent state"
+msgstr "Cargar un estado reciente"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Saving the state..."
+msgstr "Guardando el estado..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Load the state of %1?\n"
+"\n"
+"What you did in the game since then will be lost."
+msgstr ""
+"¿Cargar el estado del %1?\n"
+"\n"
+"Se perderá lo que hayas hecho en el juego desde entonces."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load state"
+msgstr "Cargar estado"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Loading the state..."
+msgstr "Cargando el estado..."
 
 #: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp

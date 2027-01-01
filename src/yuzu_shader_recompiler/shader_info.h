@@ -402,6 +402,8 @@ struct Info {
     bool stores_sample_mask{};
     bool stores_frag_depth{};
 
+    bool loads_tess_level_outer{};
+    bool loads_tess_level_inner{};
     bool stores_tess_level_outer{};
     bool stores_tess_level_inner{};
 

@@ -14,6 +14,10 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Core {
 class System;
 }
@@ -75,7 +79,11 @@ public:
                                  OutArray<int64_t, BufferAttr_HipcPointer> out_times,
                                  const Service::PSC::Time::CalendarTime& calendar_time);
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
+    void MakeOperationEvent();
+
     Core::System& m_system;
     std::shared_ptr<Service::Set::ISystemSettingsServer> m_set_sys;
 

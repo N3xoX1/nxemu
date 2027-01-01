@@ -69,6 +69,8 @@ public:
     Result GetIndirectLayerImageRequiredMemoryInfo(Out<int64_t> out_size, Out<int64_t> out_alignment,
                                                    int64_t width, int64_t height);
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     const std::shared_ptr<Container> m_container;
 

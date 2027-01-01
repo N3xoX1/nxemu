@@ -14,6 +14,10 @@
 #include "common/tiny_mt.h"
 #include "core/hle/kernel/k_system_control.h"
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Kernel {
 
 class KPageBitmap {
@@ -21,7 +25,9 @@ public:
     class RandomBitGenerator {
     public:
         RandomBitGenerator() {
-            m_rng.Initialize(static_cast<uint32_t>(KSystemControl::GenerateRandomU64()));
+            // The same seed at each start gives the code of a game the same physical pages, which a
+            // save state needs. The game cannot see physical addresses.
+            m_rng.Initialize(0);
         }
 
         uint64_t SelectRandomBit(uint64_t bitmap) {
@@ -115,6 +121,8 @@ public:
 
 public:
     KPageBitmap() = default;
+
+    void Serialize(Common::StateArchive& ar);
 
     constexpr size_t GetNumBits() const {
         return m_num_bits;

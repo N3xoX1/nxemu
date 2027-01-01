@@ -23,6 +23,7 @@ namespace {
 
 #include "core/internal_network/network.h"
 #include "core/internal_network/network_interface.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::NIFM {
@@ -220,6 +221,12 @@ public:
     ~IRequest() override {
         service_context.CloseEvent(event1);
         service_context.CloseEvent(event2);
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar(state, preset);
+        ar.Own(*event1);
+        ar.Own(*event2);
     }
 
 private:

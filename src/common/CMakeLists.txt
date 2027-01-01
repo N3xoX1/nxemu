@@ -14,6 +14,8 @@ add_library(common STATIC
     sha256.cpp
     shell_open.cpp
     spin_lock.cpp
+    state_archive.cpp
+    state_file.cpp
     stb.cpp
     std_string.cpp
     steady_clock.cpp

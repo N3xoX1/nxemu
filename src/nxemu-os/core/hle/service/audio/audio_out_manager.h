@@ -8,6 +8,10 @@
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::Audio {
 
 using AudioDeviceName = AudioCore::Renderer::AudioDevice::AudioDeviceName;
@@ -17,6 +21,9 @@ class IAudioOutManager final : public ServiceFramework<IAudioOutManager> {
 public:
     explicit IAudioOutManager(Core::System& system_);
     ~IAudioOutManager() override;
+
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     Result ListAudioOuts(OutArray<AudioDeviceName, BufferAttr_HipcMapAlias> out_audio_outs,

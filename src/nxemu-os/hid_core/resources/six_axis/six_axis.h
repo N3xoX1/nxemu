@@ -15,6 +15,10 @@ namespace Core::HID {
 class EmulatedController;
 } // namespace Core::HID
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::HID {
 class NPad;
 
@@ -59,6 +63,8 @@ public:
         Core::HID::SixAxisSensorFusionParameters sixaxis_fusion_parameters);
     Result GetSixAxisFusionParameters(const Core::HID::SixAxisSensorHandle& sixaxis_handle,
                                       Core::HID::SixAxisSensorFusionParameters& parameters) const;
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     static constexpr std::size_t NPAD_COUNT = 10;

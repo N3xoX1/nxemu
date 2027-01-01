@@ -9,6 +9,10 @@
 #include "core/hle/service/ldn/ldn_types.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Core {
 class System;
 }
@@ -20,6 +24,8 @@ class IUserLocalCommunicationService final
 public:
     explicit IUserLocalCommunicationService(Core::System& system_);
     ~IUserLocalCommunicationService() override;
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     Result GetState(Out<State> out_state);

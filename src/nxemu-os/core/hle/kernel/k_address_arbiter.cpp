@@ -261,6 +261,7 @@ Result KAddressArbiter::WaitIfLessThan(uint64_t addr, int32_t value, bool decrem
     KThread* cur_thread = GetCurrentThreadPointer(m_kernel);
     KHardwareTimer* timer{};
     ThreadQueueImplForKAddressArbiter wait_queue(m_kernel, std::addressof(m_tree));
+    const bool is_resumed = cur_thread->TakeResumedWait() != KThread::ResumedWait::None;
 
     {
         KScopedSchedulerLockAndSleep slp{m_kernel, std::addressof(timer), cur_thread, timeout};
@@ -274,7 +275,11 @@ Result KAddressArbiter::WaitIfLessThan(uint64_t addr, int32_t value, bool decrem
         // Read the value from userspace.
         int32_t user_value{};
         bool succeeded{};
-        if (decrement) {
+        if (is_resumed) {
+            // The value was checked before the state was saved, and may have changed since.
+            user_value = value - 1;
+            succeeded = true;
+        } else if (decrement) {
             succeeded = DecrementIfLessThan(m_kernel, std::addressof(user_value), addr, value);
         } else {
             succeeded = ReadFromUser(m_kernel, std::addressof(user_value), addr);
@@ -316,6 +321,7 @@ Result KAddressArbiter::WaitIfEqual(uint64_t addr, int32_t value, int64_t timeou
     KThread* cur_thread = GetCurrentThreadPointer(m_kernel);
     KHardwareTimer* timer{};
     ThreadQueueImplForKAddressArbiter wait_queue(m_kernel, std::addressof(m_tree));
+    const bool is_resumed = cur_thread->TakeResumedWait() != KThread::ResumedWait::None;
 
     {
         KScopedSchedulerLockAndSleep slp{m_kernel, std::addressof(timer), cur_thread, timeout};
@@ -326,9 +332,9 @@ Result KAddressArbiter::WaitIfEqual(uint64_t addr, int32_t value, int64_t timeou
             R_THROW(ResultTerminationRequested);
         }
 
-        // Read the value from userspace.
-        int32_t user_value{};
-        if (!ReadFromUser(m_kernel, std::addressof(user_value), addr)) {
+        // Read the value from userspace. A resumed wait already checked it before the state was saved.
+        int32_t user_value{value};
+        if (!is_resumed && !ReadFromUser(m_kernel, std::addressof(user_value), addr)) {
             slp.CancelSleep();
             R_THROW(ResultInvalidCurrentMemory);
         }

@@ -5,6 +5,8 @@
 
 #include <cstdint>
 
+#include "common/state_archive.h"
+
 namespace Service::VI {
 
 class Display;
@@ -66,6 +68,15 @@ public:
 
     bool IsOpen() const {
         return m_is_open;
+    }
+
+    // The display is given again by the container.
+    void Serialize(Common::StateArchive& ar) {
+        ar(m_id, m_owner_aruid, m_consumer_binder_id, m_producer_binder_id, m_is_initialized,
+           m_is_open);
+    }
+    void SetDisplay(Display* display) {
+        m_display = display;
     }
 
 private:

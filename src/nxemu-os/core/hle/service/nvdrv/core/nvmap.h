@@ -17,6 +17,10 @@
 #include "core/hle/service/nvdrv/core/container.h"
 #include "core/hle/service/nvdrv/nvdata.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Tegra {
 
 namespace Host1x {
@@ -161,6 +165,12 @@ public:
 
     void UnmapAllHandles(const std::shared_ptr<NvCore::Session>& session);
 
+    /// Closes every handle, also those that a device still uses, before a state is loaded.
+    void ResetToLoad();
+    /// Saves or loads the handles. Those who use one restore only their number: how often it is
+    /// used is loaded here.
+    void Serialize(SaveState::Archive& ar);
+
 private:
     typedef std::unordered_map<Handle::Id, std::shared_ptr<Handle>> HandleMap;
 
@@ -174,6 +184,8 @@ private:
         4}; //!< Each new handle ID is an increment of 4 from the previous
     std::atomic<uint32_t> next_handle_id{HandleIdIncrement};
     IVideo& video;
+
+    void SerializeHandle(SaveState::Archive& ar, Handle& handle);
 
     void AddHandle(std::shared_ptr<Handle> handle);
 

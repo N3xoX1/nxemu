@@ -25,6 +25,19 @@
 namespace Loader {
 namespace {
 constexpr uint32_t Absent=0xffffffffu;
+constexpr uint8_t Switch1Platform = 1;
+constexpr uint8_t Switch2Platform = 2;
+bool HoldsPlatform(const nx::Archive & archive, uint8_t platform)
+{
+    for (const nx::Application & application : archive.applications())
+        if (application.platform == platform) return true;
+    return false;
+}
+uint8_t PlatformToLoad(const nx::Archive & archive)
+{
+    if (loaderSettings.nxPlatform2Applications && !HoldsPlatform(archive, Switch1Platform)) return Switch2Platform;
+    return Switch1Platform;
+}
 // NX stores lowercase BCP 47 tags; this table follows FileSys::LANGUAGE_NAMES.
 constexpr std::array<std::pair<const char*,const char*>,16> NxLanguageTags{{
     {"AmericanEnglish","en-us"},{"BritishEnglish","en-gb"},{"Japanese","ja"},{"French","fr"},
@@ -399,9 +412,10 @@ struct AppLoader_NX::Impl {
         session=std::move(*opened.value); const nx::Archive& a=session->archive();
         for (uint32_t i=0;i<a.snapshots().size();++i) identities.emplace(a.snapshots()[i].identity,i);
         visited.resize(a.snapshots().size());
+        const uint8_t platform = PlatformToLoad(a);
         for (uint32_t i=0;i<a.applications().size();++i) {
             const nx::Application& owner=a.applications()[i];
-            if (owner.platform!=1) continue;
+            if (owner.platform != platform) continue;
             if (application_id && *application_id!=owner.id) continue;
             bool matches=requested==0;
             for (uint32_t p=owner.first_program;p!=Absent && p<owner.first_program+owner.program_count;++p) matches|=a.programs()[p].id==requested;
@@ -524,9 +538,10 @@ std::optional<AppLoader_NX::CatalogMetadata> AppLoader_NX::ReadCatalogMetadata(c
     nx::Archive& archive=catalog->archive;
     CatalogMetadata result;
     uint32_t app=Absent, program=Absent;
+    const uint8_t platform = PlatformToLoad(archive);
     for (uint32_t i=0;i<archive.applications().size();++i) {
         const nx::Application& owner=archive.applications()[i];
-        if (owner.platform!=1) continue;
+        if (owner.platform != platform) continue;
         if (app!=Absent) return std::nullopt;
         app=i;
         for (uint32_t p=owner.first_program;p!=Absent && p<owner.first_program+owner.program_count;++p) {

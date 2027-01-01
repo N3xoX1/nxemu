@@ -10,6 +10,7 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::BtDrv {
@@ -39,6 +40,10 @@ public:
 
     ~IBluetoothUser() override {
         service_context.CloseEvent(register_event);
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar.Own(*register_event);
     }
 
 private:

@@ -22,6 +22,8 @@ public:
     Result PopPurchasedProductInfo();
     Result PopPurchasedProductInfoWithUid();
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     KernelHelpers::ServiceContext service_context;
     Kernel::KEvent* purchased_event;

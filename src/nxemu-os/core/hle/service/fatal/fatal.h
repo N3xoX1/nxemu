@@ -23,6 +23,9 @@ public:
         void ThrowFatalWithPolicy(HLERequestContext& ctx);
         void ThrowFatalWithCpuContext(HLERequestContext& ctx);
 
+        // It has nothing that changes after it is made.
+        void Serialize(SaveState::Archive&) {}
+
     protected:
         std::shared_ptr<Module> module;
     };

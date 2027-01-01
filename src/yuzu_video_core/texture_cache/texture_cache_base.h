@@ -659,6 +659,9 @@ public:
     void UnmapGPUMemory(size_t as_id, GPUVAddr gpu_addr, size_t size,
                         bool preserve_contents = false);
 
+    /// Once the pages are changed: finds the memory of the sparse images UnmapGPUMemory kept
+    void UpdateSparseImages();
+
     /// Blit an image with the given parameters
     bool BlitImage(const VideoCommon::IR::BlitSurface& dst,
                    const VideoCommon::IR::BlitSurface& src,
@@ -850,8 +853,51 @@ private:
     void WriteBackImage(Tegra::MemoryManager& image_memory, const ImageBase& image,
                         std::span<const BufferImageCopy> copies, std::span<const uint8_t> memory);
 
-    /// Uploads a large 2D image in 32 MiB chunks instead of one staging buffer of its size.
+    /// Uploads a large image in 32 MiB chunks instead of one staging buffer of its size.
     bool UploadInChunks(Image& image);
+
+    /// Uploads only the pages of a sparse image that have memory, and clears the others once.
+    bool UploadSparseImage(Image& image, const DirtySpanTracker& dirty_spans,
+                           uint64_t readback_serial);
+
+    /// Clears sorted guest ranges. The plan must handle the layout of the image.
+    void ClearSpans(Image& image, std::span<const DirtyByteSpan> spans);
+
+    /// Uploads sorted guest ranges in chunks. The plan must handle the layout of the image.
+    void UploadSpansInChunks(Image& image, std::span<const DirtyByteSpan> spans);
+
+    /// Whether UploadSparseImage handles the image
+    bool CanUploadSparsePages(const Image& image) const;
+
+    /// Whether a change of some of its pages can keep the image and upload only these pages
+    bool CanKeepSparseImage(const Image& image) const;
+
+    /// Calls func(address, size) for the device memory of an image: all of it at cpu_addr, unless
+    /// its pages are apart or some have no memory
+    template <typename Func>
+    void ForEachMappedRange(Tegra::MemoryManager& memory, GPUVAddr gpu_addr, DAddr cpu_addr,
+                            size_t size, Func&& func) const;
+
+    /// Links a sparse image to the images that share the memory it has now. Returns false when it
+    /// has to be joined with one of them, like a new image.
+    [[nodiscard]] bool UpdateSparseOverlaps(ImageId image_id, Image& image,
+                                            Tegra::MemoryManager& memory);
+
+    /// For images that share memory but do not fit each other
+    void LinkOverlap(ImageId lhs_id, ImageId rhs_id);
+    void UnlinkOverlap(ImageId lhs_id, ImageId rhs_id);
+
+    /// Adds the device memory of a sparse image to the page table
+    void InsertSparseMaps(ImageId image_id, const Image& image, Tegra::MemoryManager& memory);
+    void RemoveSparseMaps(ImageId image_id);
+
+    /// The device memory that the sparse maps of an image cover
+    [[nodiscard]] std::vector<std::pair<DAddr, uint64_t>> SparseMapRanges(ImageId image_id) const;
+
+    /// Forces the next use of an image to find the memory it has now
+    void MarkImageRemapped(ImageId image_id, Image& image,
+                           boost::container::small_vector<ImageViewId, 16>& remapped_views);
+    void ForgetRemappedViews(std::span<const ImageViewId> remapped_views);
 
     /// Upload data from guest to an image
     template <typename StagingBuffer>
@@ -1114,6 +1160,14 @@ private:
 
     TextureCacheCPUMap page_table;
     SparseViews sparse_views;
+    struct SparseChange {
+        ImageId image_id;
+        size_t as_id;
+        GPUVAddr gpu_addr;
+        size_t size;
+    };
+    /// Between UnmapGPUMemory and UpdateSparseImages
+    std::vector<SparseChange> sparse_changes;
 
     DAddr virtual_invalid_space{};
 

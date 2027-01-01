@@ -18,6 +18,10 @@
 #include "core/hle/kernel/k_typed_address.h"
 #include "core/hle/kernel/svc_common.h"
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Core {
 class System;
 } // namespace Core
@@ -296,6 +300,9 @@ public:
 
     /// Gets the memory layout.
     const KMemoryLayout& MemoryLayout() const;
+
+    /// Saves or loads the next numbers of the objects. None is given twice after loading.
+    void SerializeNumbers(Common::StateArchive& ar);
 
 private:
     friend class KProcess;

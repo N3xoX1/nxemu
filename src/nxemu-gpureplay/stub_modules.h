@@ -13,6 +13,8 @@
 
 struct StubOperatingSystem : public IOperatingSystem
 {
+    bool SaveState(const char *, char *, uint32_t) override { return false; }
+    bool LoadState(const char *, char *, uint32_t) override { return false; }
     bool Initialize() override { return {}; }
     void StartEmulationThread(EmulationPrepareCallback prepare, void * userData) override {}
     void ShutDown() override {}
@@ -95,6 +97,7 @@ struct StubSystemLoader : public ISystemloader
     uint32_t GetSaveBackups(uint64_t programId, const uint8_t * userId, SaveBackupInfo * backups, uint32_t maxCount) override { return {}; }
     bool RestoreSaveBackup(const SaveBackupInfo & backup) override { return {}; }
     bool ExportSaveData(const char * saveDirectory, const char * zipPath) override { return {}; }
+    uint64_t AddedCodeHash() const override { return {}; }
     void OnHookedCall(uint32_t index, uint64_t * arguments) override {}
 };
 

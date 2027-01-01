@@ -103,6 +103,9 @@ public:
         return m_ref_count.load();
     }
 
+    // Tells this object from the ones that used the same memory before it.
+    uint64_t GetSerial();
+
     bool IsDerivedFrom(const TypeObj& rhs) const {
         return this->GetTypeObj().IsDerivedFrom(rhs);
     }
@@ -177,6 +180,8 @@ protected:
 
 private:
     std::atomic<uint32_t> m_ref_count{};
+    // Given at the first use, so that the objects that nobody asks about cost nothing
+    std::atomic<uint64_t> m_serial{};
 };
 
 class KAutoObjectWithListContainer;

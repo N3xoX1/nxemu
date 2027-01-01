@@ -53,6 +53,10 @@ public:
         }
     }
 
+    void Serialize(Common::StateArchive& ar) {
+        ar(m_layers, m_next_id);
+    }
+
 private:
     Layer* GetFreeLayer() {
         for (auto& layer : m_layers) {

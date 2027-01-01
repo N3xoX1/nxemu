@@ -44,6 +44,8 @@ public:
                     const CheatFileText * files, uint32_t count, bool reload) override;
     void VisitCheats(CheatEntryVisitor visitor, void * context) override;
     bool SetCheatEnabled(uint32_t id, bool enabled) override;
+    bool SaveState(const char * path_utf8, char * error, uint32_t error_size) override;
+    bool LoadState(const char * path_utf8, char * error, uint32_t error_size) override;
     void MeasureGameFrames(bool measure) override;
     uint32_t GameFrameTimes(float * times, uint32_t maxCount) override;
     void SetEmulationPaused(bool paused) override;
@@ -69,12 +71,15 @@ private:
     OSManager & operator=(const OSManager &) = delete;
 
     static void DockedModeChanged(const char * setting, void * userData);
+    template <typename Work>
+    bool WorkOnState(char * error, uint32_t error_size, Work && work);
     bool CreateApplicationProcess(uint64_t codeSize, const IProgramMetadata & metaData, uint64_t aslr_space_start, uint64_t & baseAddress, uint64_t & processID, bool is_hbl);
 
     Core::System m_coreSystem;
     ISystemModules & m_modules;
     Kernel::KProcess * m_applicationProcess;
     std::unique_ptr<EmuThread> m_emuThread;
+    std::mutex m_stateMutex; // one save or load of a state at a time
     int32_t m_programIndex;
     int32_t m_previousProgramIndex;
     ApplicationLaunchType m_launchType;

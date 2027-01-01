@@ -97,4 +97,9 @@ uint64_t In::GetPlayedSampleCount() const {
     return system.GetPlayedSampleCount();
 }
 
+void In::Serialize(Common::StateArchive& ar) {
+    std::scoped_lock l{parent_mutex};
+    system.Serialize(ar);
+}
+
 } // namespace AudioCore::AudioIn

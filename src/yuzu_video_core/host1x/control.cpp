@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2021 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "common/state_archive.h"
+#include "module_common/assert_format.h"
 #include "yuzu_video_core/host1x/control.h"
 #include "module_common/assert_format.h"
 #include "yuzu_video_core/host1x/host1x.h"
@@ -24,6 +26,10 @@ void Control::ProcessMethod(Method method, uint32_t argument) {
         UNIMPLEMENTED_MSG("Control method 0x{:X}", static_cast<uint32_t>(method));
         break;
     }
+}
+
+void Control::Serialize(Common::StateArchive& ar) {
+    ar(syncpoint_value);
 }
 
 void Control::Execute(uint32_t data) {

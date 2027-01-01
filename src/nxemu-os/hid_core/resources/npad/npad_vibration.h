@@ -13,6 +13,10 @@ namespace Service::Set {
 class ISystemSettingsServer;
 }
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::HID {
 
 class NpadVibration final {
@@ -32,6 +36,8 @@ public:
     Result EndPermitVibrationSession();
 
     uint64_t GetSessionAruid() const;
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     float volume{};

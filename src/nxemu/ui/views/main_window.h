@@ -36,6 +36,7 @@
 #include <nxemu/ui/library/game_directory_watcher.h>
 #include <nxemu/ui/host/discord_presence.h>
 #include <nxemu/ui/library/play_time.h>
+#include <nxemu/ui/library/save_states.h>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -157,6 +158,9 @@ private:
         SpeedAccuracyHigh,
         ToggleBackgroundReadbacks,
         ToggleSkipReadbackWait,
+        QuickSave,
+        QuickLoad,
+        OpenStatesDirectory,
         SaveBackupFirst = 840,      // one per copy of the saves of the menu's game, to restore it
         AntiAliasingFirst = 860,    // one per AntiAliasing value
         ProfileFirst = 880,         // one per profile, to play as it
@@ -165,6 +169,7 @@ private:
         ScalingFilterFirst = 940,   // one per ScalingFilter value
         AddOnFirst = 960,           // one per add-on of the selected game, to switch it
         RecentFileFirst = 1000,
+        RecentStateFirst = 2000,    // one per state of the running game, newest first
         CheatFirst = 0x10000000,
     };
 
@@ -185,6 +190,7 @@ private:
     void OnGameStarted(const std::string & path) override;
     void OnSessionError(const std::string & message) override;
     void OnShaderImportFinished(const std::string & error) override;
+    void OnStateWorkFinished(EmulatorSession::StateWork work, const std::string & error) override;
 
     void Post(Action action);
     void RunPendingWork();
@@ -218,6 +224,11 @@ private:
     void FitWindowToCards();
     void ShowSelectMenu(Rml::Element * origin);
     std::vector<MenuItem> CheatMenuItems(bool menuBar);
+    MenuItem StateMenu(bool playing);
+    bool CanUseStates() const; // Not while one is saved or loaded
+    void QuickSave();
+    void LoadState(size_t index);
+    void ShowGameMessage(const std::string & text, uint64_t forMs = 0);
     void ShowGameMenu(Rml::Element * origin);
     void SetMenuRange(int id, int value);
     void SetDockedMode(bool docked);
@@ -318,6 +329,8 @@ private:
     std::unique_ptr<VolumeControl> m_volume;
     std::vector<UserProfile> m_profiles;
     uint64_t m_lastStatusUpdate = 0;
+    uint64_t m_gameMessageUntil = 0;
+    std::vector<SaveStates::Entry> m_states; // of the running game, as the menu shows them
     SettingsContext m_settingsContext;
     std::unique_ptr<AboutDialog> m_aboutDialog;
     std::unique_ptr<FirmwareDialog> m_firmwareDialog;

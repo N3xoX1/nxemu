@@ -18,6 +18,7 @@
 #include "yuzu_video_core/multi_level_page_table.h"
 #include "yuzu_video_core/range_map.h"
 #include "common/scratch_buffer.h"
+#include "common/state_archive.h"
 #include "common/virtual_buffer.h"
 #include "yuzu_video_core/cache_types.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
@@ -38,6 +39,9 @@ namespace Host1x
 {
 class Host1x;
 }
+
+struct MappingChange;
+enum class MappingEffect;
 
 class MemoryManager final {
 public:
@@ -146,6 +150,11 @@ public:
     boost::container::small_vector<std::pair<DAddr, std::size_t>, 32> GetSubmappedDeviceRange(
         GPUVAddr gpu_addr, std::size_t size) const;
 
+    /// To call after Map, MapSparse and Unmap. One call can end several of them.
+    void FinishChanges();
+
+    [[nodiscard]] MappingEffect EffectOf(const MappingChange& change) const;
+
     GPUVAddr Map(GPUVAddr gpu_addr, DAddr dev_addr, std::size_t size,
                  PTEKind kind = PTEKind::INVALID, bool is_big_pages = true);
     GPUVAddr MapSparse(GPUVAddr gpu_addr, std::size_t size, bool is_big_pages = true);
@@ -200,6 +209,28 @@ public:
 
     void FlushCaching();
 
+    void UnmapAll();
+    /// Saves or loads the mappings. When loading there may be none yet, the device memory has to be
+    /// loaded first, and a rasterizer bound.
+    void Serialize(Common::StateArchive& ar);
+
+    /// The size of the address space and of its pages
+    struct Layout {
+        uint64_t address_space_bits;
+        GPUVAddr split_address;
+        uint64_t big_page_bits;
+        uint64_t page_bits;
+
+        bool operator==(const Layout&) const = default;
+
+        void Serialize(Common::StateArchive& ar) {
+            ar(address_space_bits, split_address, big_page_bits, page_bits);
+        }
+    };
+    [[nodiscard]] Layout GetLayout() const {
+        return {address_space_bits, split_address, big_page_bits, page_bits};
+    }
+
     const uint8_t* GetSpan(const GPUVAddr src_addr, const std::size_t size) const;
     uint8_t* GetSpan(const GPUVAddr src_addr, const std::size_t size);
 
@@ -227,6 +258,8 @@ private:
 
     inline bool IsBigPageContinuous(size_t big_page_index) const;
     inline void SetBigPageContinuous(size_t big_page_index, bool value);
+    /// Whether a big page of device memory is one piece of host memory
+    bool IsHostContinuous(DAddr dev_addr) const;
 
     template <bool is_gpu_address>
     void GetSubmappedRangeImpl(
@@ -263,6 +296,21 @@ private:
 
     Common::VirtualBuffer<uint64_t> entries;
     Common::VirtualBuffer<uint64_t> big_entries;
+    /// Pages next to each other with one entry type, mapped without a hole
+    struct Run {
+        GPUVAddr gpu_addr;
+        DAddr dev_addr;
+        uint64_t size;
+        PTEKind kind;
+        EntryType type;
+        bool is_big_pages;
+
+        void Serialize(Common::StateArchive& ar) {
+            ar(gpu_addr, dev_addr, size, kind, type, is_big_pages);
+        }
+    };
+    std::vector<Run> Runs() const;
+
     void PrepareSmallPageMapping(GPUVAddr gpu_addr, size_t size);
 
     void NotifyMappingChanged(GPUVAddr gpu_addr, DAddr dev_addr, size_t size,
@@ -323,12 +371,20 @@ public:
     // Only after producers and the GPU worker have stopped.
     void Clear() { m_memoryManagers.clear(); }
 
+    // Removes every mapping, before a state is loaded. The address spaces stay, because the caches point to them.
+    void UnmapAll();
+    // Saves or loads every address space, under the same ids.
+    void Serialize(Common::StateArchive & ar, MaxwellDeviceMemoryManager & memory, VideoCore::RasterizerInterface * rasterizer);
+    uint32_t IdOf(const Tegra::MemoryManager * gmmu) const;
+
 private:
     MemoryManagerRegistry(const MemoryManagerRegistry&) = delete;
     MemoryManagerRegistry& operator=(const MemoryManagerRegistry&) = delete;
 
     std::atomic<uint32_t> m_nextMemoryManager;
     MemoryManagers m_memoryManagers;
+    // Replaced by a loaded one with other page sizes. The caches still point to them.
+    std::vector<std::shared_ptr<Tegra::MemoryManager>> m_replaced;
 };
 
 } // namespace Tegra

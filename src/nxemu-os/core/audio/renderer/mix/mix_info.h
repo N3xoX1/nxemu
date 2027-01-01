@@ -9,6 +9,10 @@
 #include "nxemu-audio/common/common.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace AudioCore::Renderer {
 class EdgeMatrix;
 class SplitterContext;
@@ -119,6 +123,8 @@ public:
     int32_t dst_splitter_id{UnusedSplitterId};
     /// Is a longer pre-delay time supported for the reverb effect?
     const bool long_size_pre_delay_supported;
+
+    void Serialize(Common::StateArchive& ar);
 };
 
 } // namespace AudioCore::Renderer

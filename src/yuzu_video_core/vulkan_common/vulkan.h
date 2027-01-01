@@ -19,6 +19,21 @@
 
 #include <vulkan/vulkan.h>
 
+#ifndef VK_EXT_primitive_restart_index
+// Newer than the headers in external
+#define VK_EXT_primitive_restart_index 1
+#define VK_EXT_PRIMITIVE_RESTART_INDEX_EXTENSION_NAME "VK_EXT_primitive_restart_index"
+#define VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIMITIVE_RESTART_INDEX_FEATURES_EXT                     \
+    static_cast<VkStructureType>(1000678000)
+struct VkPhysicalDevicePrimitiveRestartIndexFeaturesEXT {
+    VkStructureType sType;
+    void* pNext;
+    VkBool32 primitiveRestartIndex;
+};
+typedef void(VKAPI_PTR* PFN_vkCmdSetPrimitiveRestartIndexEXT)(VkCommandBuffer commandBuffer,
+                                                              uint32_t primitiveRestartIndex);
+#endif
+
 // Sanitize macros
 #undef CreateEvent
 #undef CreateSemaphore

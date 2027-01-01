@@ -9,6 +9,7 @@
 #include "core/hle/service/bcat/delivery_cache_file_service.h"
 #include "core/hle/service/bcat/delivery_cache_storage_service.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::BCAT {
@@ -78,6 +79,10 @@ Result IDeliveryCacheStorageService::EnumerateDeliveryCacheDirectory(Out<int32_t
         next_read_index += static_cast<std::size_t>(*out_directory_count);
     }
     R_SUCCEED();
+}
+
+void IDeliveryCacheStorageService::Serialize(SaveState::Archive& ar) {
+    ar(next_read_index);
 }
 
 } // namespace Service::BCAT

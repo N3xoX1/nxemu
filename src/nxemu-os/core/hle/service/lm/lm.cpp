@@ -11,6 +11,7 @@
 #include "core/hle/service/lm/lm.h"
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::LM {
@@ -30,6 +31,10 @@ struct LogPacketHeaderEntry {
     uint8_t verbosity{};
 
     auto operator<=>(const LogPacketHeaderEntry&) const = default;
+
+    void Serialize(Common::StateArchive& ar) {
+        ar(pid, tid, severity, verbosity);
+    }
 };
 } // namespace Service::LM
 
@@ -90,6 +95,10 @@ public:
             {1, &ILogger::SetDestination, "SetDestination"},
         };
         RegisterHandlers(functions);
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar(entries, destination);
     }
 
 private:

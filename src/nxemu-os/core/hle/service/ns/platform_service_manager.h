@@ -53,6 +53,9 @@ public:
     explicit IPlatformServiceManager(Core::System& system_, const char* service_name_);
     ~IPlatformServiceManager() override;
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     Result RequestLoad(SharedFontType type);
     Result GetLoadState(Out<LoadState> out_load_state, SharedFontType type);

@@ -12,6 +12,8 @@ public:
     explicit PSM(Core::System& system_);
     ~PSM() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     enum class ChargerType : uint32_t {
         Unplugged = 0,

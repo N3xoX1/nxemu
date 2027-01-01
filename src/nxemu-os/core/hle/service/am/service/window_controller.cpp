@@ -6,6 +6,7 @@
 #include "core/hle/service/am/service/window_controller.h"
 #include "core/hle/service/am/window_system.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::AM {
@@ -75,6 +76,10 @@ Result IWindowController::SetAppletWindowVisibility(bool visible) {
 Result IWindowController::SetAppletGpuTimeSlice(int64_t time_slice) {
     LOG_WARNING(Service_AM, "(STUBBED) called, time_slice={}", time_slice);
     R_SUCCEED();
+}
+
+void IWindowController::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*m_applet);
 }
 
 } // namespace Service::AM

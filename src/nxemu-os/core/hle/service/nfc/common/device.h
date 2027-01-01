@@ -12,6 +12,10 @@
 #include "core/hle/service/nfp/nfp_types.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Kernel {
 class KEvent;
 class KReadableEvent;
@@ -95,6 +99,8 @@ public:
 
     Kernel::KReadableEvent& GetActivateEvent() const;
     Kernel::KReadableEvent& GetDeactivateEvent() const;
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     void NpadUpdate(ControllerTriggerType type);

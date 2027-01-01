@@ -3,11 +3,15 @@
 
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/hid/active_vibration_device_list.h"
+#include "core/save_state/archive.h"
 #include "hid_core/hid_result.h"
 #include "hid_core/hid_util.h"
 #include "hid_core/resource_manager.h"
 #include "hid_core/resources/vibration/vibration_device.h"
 #include "module_common/log.h"
+
+template <>
+inline constexpr bool Common::IsStatePlain<Core::HID::VibrationDeviceHandle> = true;
 
 namespace Service::HID {
 
@@ -48,6 +52,18 @@ Result IActiveVibrationDeviceList::ActivateVibrationDevice(
 
     vibration_device_list[list_size++] = vibration_device_handle;
     R_SUCCEED();
+}
+
+void IActiveVibrationDeviceList::Serialize(SaveState::Archive& ar) {
+    ar(list_size, vibration_device_list);
+    if (ar.IsLoading()) {
+        if (list_size > vibration_device_list.size()) {
+            throw Common::StateError("The state is damaged: too many vibration devices");
+        }
+        for (std::size_t i = 0; i < list_size; i++) {
+            resource_manager->GetVibrationDevice(vibration_device_list[i])->Activate();
+        }
+    }
 }
 
 } // namespace Service::HID

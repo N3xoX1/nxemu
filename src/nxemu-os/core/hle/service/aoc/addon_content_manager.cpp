@@ -12,6 +12,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/server_manager.h"
+#include "core/save_state/archive.h"
 #include <module_common/log.h>
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
@@ -233,6 +234,10 @@ void LoopProcess(Core::System& system) {
     auto server_manager = std::make_unique<ServerManager>(system);
     server_manager->RegisterNamedService("aoc:u", std::make_shared<IAddOnContentManager>(system));
     ServerManager::RunServer(std::move(server_manager));
+}
+
+void IAddOnContentManager::Serialize(SaveState::Archive& ar) {
+    ar.Own(*aoc_change_event);
 }
 
 } // namespace Service::AOC

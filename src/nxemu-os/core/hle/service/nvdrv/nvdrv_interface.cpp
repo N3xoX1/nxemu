@@ -16,6 +16,7 @@
 #include "core/hle/service/nvdrv/nvdrv.h"
 #include "core/hle/service/nvdrv/core/syncpoint_wait.h"
 #include "core/hle/service/nvdrv/nvdrv_interface.h"
+#include "core/save_state/archive.h"
 
 namespace Service::Nvidia {
 
@@ -328,6 +329,15 @@ NVDRV::~NVDRV() {
         auto& container = nvdrv->GetContainer();
         container.CloseSession(session_id);
     }
+}
+
+void NVDRV::ForgetRequest(const HLERequestContext& ctx) {
+    deferred_ioctls.erase(&ctx);
+}
+
+void NVDRV::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*nvdrv);
+    ar(pid, is_initialized, session_id.id);
 }
 
 } // namespace Service::Nvidia

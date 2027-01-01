@@ -1,8 +1,10 @@
 #pragma once
 #include <SDL3/SDL.h>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <nxemu-core/modules/system_modules.h>
@@ -10,6 +12,7 @@
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/system_loader.h>
 #include <string>
+#include <thread>
 #include <vector>
 
 class UiNotification;
@@ -25,6 +28,13 @@ public:
         Paused,
     };
 
+    enum class StateWork
+    {
+        None,
+        Saving,
+        Loading,
+    };
+
     class Listener
     {
     public:
@@ -34,6 +44,8 @@ public:
         virtual void OnSessionError(const std::string & message) = 0;
         // An import session stopped; error is empty when the shaders were imported.
         virtual void OnShaderImportFinished(const std::string & error) = 0;
+        // error is empty when the state of the game was saved or loaded.
+        virtual void OnStateWorkFinished(StateWork work, const std::string & error) = 0;
 
     protected:
         ~Listener() = default;
@@ -62,6 +74,11 @@ public:
     bool ImportingShaders() const { return m_importingShaders; }
     void Stop();
     void TogglePause();
+    // Saves or loads the state of the game on another thread. The listener learns how it went.
+    void SaveState(const std::filesystem::path & path) { StartStateWork(StateWork::Saving, path); }
+    void LoadState(const std::filesystem::path & path) { StartStateWork(StateWork::Loading, path); }
+    StateWork CurrentStateWork() const { return m_stateWork; }
+    void StopAfterStateWork(); // Stops the game without waiting on this thread for a state that is saved or loaded
     bool IsRunning() const;
     bool IsLaunching() const;
     bool ReleasePending() const { return m_releasePending; }
@@ -111,6 +128,8 @@ private:
 
     bool LoadProgram(const std::string & path, int32_t programIndex, int32_t previousProgramIndex,
                      ApplicationLaunchType launchType, const UserChannel & userChannel);
+    void StartStateWork(StateWork work, const std::filesystem::path & path);
+    void FinishStateWork();
     void FinishLaunch();
     void AbortLaunch(const std::string & message);
     std::string LoadFailureMessage(const std::string & path) const;
@@ -149,6 +168,11 @@ private:
     bool m_releasePending = false;
     bool m_ownsGameTitle = false;
     bool m_importingShaders = false;
+    StateWork m_stateWork = StateWork::None;
+    std::thread m_stateThread;
+    std::atomic<bool> m_stateDone{false};
+    bool m_stopAfterStateWork = false;
+    std::string m_stateError;
 #ifdef __APPLE__
     uint64_t m_idleTrimAt = 0;
 #endif

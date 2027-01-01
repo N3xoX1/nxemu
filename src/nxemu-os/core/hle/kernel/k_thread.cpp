@@ -36,6 +36,10 @@
 #include "core/hle/kernel/svc_types.h"
 #include "core/hle/result.h"
 #include "core/memory.h"
+#include "core/save_state/archive.h"
+
+template <>
+inline constexpr bool Common::IsStatePlain<CpuThreadContext> = true;
 
 namespace {
 
@@ -271,6 +275,135 @@ Result KThread::InitializeThread(KThread* thread, KThreadFunction func, uintptr_
     R_SUCCEED();
 }
 
+KThread* KThread::CreateToLoad(Core::System& system, KProcess& owner) {
+    KernelCore& kernel = system.Kernel();
+    KThread* const thread = Create(kernel);
+    kernel.GlobalSchedulerContext().AddThread(thread);
+    // The type is one that gets no thread local region: Serialize sets the region that it had.
+    R_ASSERT(InitializeThread(thread, {}, {}, {}, Svc::LowestThreadPriority, 0, std::addressof(owner),
+                              ThreadType::HighPriority, system.GetCpuManager().GetGuestThreadFunc()));
+    thread->m_thread_type = ThreadType::User;
+    Register(kernel, thread);
+    return thread;
+}
+
+void KThread::ResumedState::Serialize(Common::StateArchive& ar) {
+    ar(thread_state, suspend_flags, is_in_svc, svc_id, wait, deadline);
+}
+
+void KThread::Serialize(SaveState::Archive& ar) {
+    if (ar.IsSaving()) {
+        const ThreadState state = this->GetState();
+        const bool is_waiting = state == ThreadState::Waiting;
+        m_resumed = {
+            .thread_state = state,
+            .suspend_flags = m_suspend_request_flags & ~(1U << (static_cast<uint32_t>(ThreadState::SuspendShift) + static_cast<uint32_t>(SuspendType::SaveState))),
+            .is_in_svc = is_waiting,
+            .svc_id = is_waiting ? this->GetSvcId() : uint8_t{},
+            .wait = !is_waiting ? ResumedWait::None
+                    : m_waiting_lock_info && !m_condvar_tree ? ResumedWait::WaitingForLock
+                                                            : ResumedWait::Waiting,
+            .deadline = is_waiting ? KTimerTask::GetTime() : 0,
+        };
+    }
+    ar(m_resumed);
+    if (ar.IsSaving()) {
+        m_resumed = {};
+    }
+
+    uint64_t physical_affinity = m_physical_affinity_mask.GetAffinityMask();
+    uint64_t original_affinity = m_original_physical_affinity_mask.GetAffinityMask();
+    ar(m_thread_context, m_thread_id, m_cpu_time, m_tls_address, m_stack_top, m_argument);
+    ar(m_virtual_affinity_mask, physical_affinity, original_affinity);
+    ar(m_virtual_ideal_core_id, m_physical_ideal_core_id, m_original_physical_ideal_core_id);
+    ar(m_core_id, m_current_core_id, m_num_core_migration_disables);
+    ar(m_schedule_count, m_last_scheduled_tick, m_synced_index, m_wait_result);
+    ar(m_wait_cancelled, m_cancellable, m_signaled, m_resource_limit_release_hint);
+
+    // The threads that wait for this one raise its priority again when they wait again.
+    ar(m_base_priority);
+
+    StackParameters& stack = this->GetStackParameters();
+    ar(stack.is_pinned, stack.is_in_exception_handler);
+
+    if (ar.IsLoading()) {
+        m_physical_affinity_mask.SetAffinityMask(physical_affinity);
+        m_original_physical_affinity_mask.SetAffinityMask(original_affinity);
+        m_priority = m_base_priority;
+        if (m_resumed.thread_state == ThreadState::Terminated) {
+            m_termination_requested = true;
+            m_thread_state = ThreadState::Terminated;
+        }
+    }
+}
+
+void KThread::StartLoaded() {
+    const ThreadState state = m_resumed.thread_state;
+    if (state != ThreadState::Runnable && state != ThreadState::Waiting) {
+        this->FinishLoading();
+        return;
+    }
+    if (!m_resumed.is_in_svc) {
+        this->RequestSuspend(SuspendType::SaveState);
+    }
+    R_ASSERT(this->Run());
+}
+
+void KThread::FinishLoading() {
+    for (const SuspendType type : {SuspendType::Thread, SuspendType::Init}) {
+        const uint32_t flag = 1U << (static_cast<uint32_t>(ThreadState::SuspendShift) + static_cast<uint32_t>(type));
+        if (m_resumed.suspend_flags & flag) {
+            this->RequestSuspend(type);
+        }
+    }
+    m_resumed = {};
+}
+
+bool KThread::IsAtSaveStatePoint() {
+    ASSERT(KScheduler::IsSchedulerLockedByCurrentThread(m_kernel));
+
+    // The host threads that work in the name of the process are not part of the game.
+    if (m_thread_type != ThreadType::User) {
+        return true;
+    }
+    switch (this->GetState()) {
+    case ThreadState::Initialized:
+        return true;
+    case ThreadState::Terminated:
+        return m_signaled;
+    case ThreadState::Runnable:
+        if (!this->IsSuspended() || this->IsCallingSvc()) {
+            return false;
+        }
+        break;
+    case ThreadState::Waiting:
+        // Another wait than the one of the system call (a lock of the kernel) has no reason.
+        if (!this->IsCallingSvc() || !Svc::CanStartAgain(this->GetSvcId()) ||
+            m_wait_reason_for_debugging == ThreadWaitReasonForDebugging::None) {
+            return false;
+        }
+        break;
+    default:
+        return false;
+    }
+
+    // The guard is free once the core has stored the registers of the thread.
+    if (!m_context_guard.try_lock()) {
+        return false;
+    }
+    m_context_guard.unlock();
+    return true;
+}
+
+void KThread::ResumeSystemCall() {
+    if (m_resumed.is_in_svc) {
+        Svc::Call(m_kernel.System(), m_resumed.svc_id);
+        m_resumed.is_in_svc = false;
+        m_resumed.wait = ResumedWait::None;
+        m_resumed.deadline = 0;
+    }
+}
+
 Result KThread::InitializeDummyThread(KThread* thread, KProcess* owner) {
     // Initialize the thread.
     R_TRY(thread->Initialize({}, {}, {}, DummyThreadPriority, 3, owner, ThreadType::Dummy));
@@ -336,14 +469,15 @@ void KThread::PostDestroy(uintptr_t arg) {
 }
 
 void KThread::Finalize() {
+    // If the thread has a local region, delete it. This goes first: once its threads are unregistered, the
+    // load of a save state clears the regions of the process.
+    if (m_tls_address != 0) {
+        ASSERT(m_parent->DeleteThreadLocalRegion(m_tls_address).IsSuccess());
+    }
+
     // If the thread has an owner process, unregister it.
     if (m_parent != nullptr) {
         m_parent->UnregisterThread(this);
-    }
-
-    // If the thread has a local region, delete it.
-    if (m_tls_address != 0) {
-        ASSERT(m_parent->DeleteThreadLocalRegion(m_tls_address).IsSuccess());
     }
 
     // Release any waiters.

@@ -62,6 +62,7 @@
     <ClCompile Include="hid_core\irsensor\processor_base.cpp" />
     <ClCompile Include="hid_core\irsensor\tera_plugin_processor.cpp" />
     <ClCompile Include="hid_core\resource_manager.cpp" />
+    <ClCompile Include="hid_core\hid_state.cpp" />
     <ClCompile Include="hid_core\resources\abstracted_pad\abstract_battery_handler.cpp" />
     <ClCompile Include="hid_core\resources\abstracted_pad\abstract_button_handler.cpp" />
     <ClCompile Include="hid_core\resources\abstracted_pad\abstract_ir_sensor_handler.cpp" />
@@ -177,6 +178,7 @@
     <ClCompile Include="core\audio\renderer\splitter\splitter_info.cpp" />
     <ClCompile Include="core\audio\renderer\system.cpp" />
     <ClCompile Include="core\audio\renderer\system_manager.cpp" />
+    <ClCompile Include="core\audio\renderer\renderer_state.cpp" />
     <ClCompile Include="core\audio\renderer\upsampler\upsampler_info.cpp" />
     <ClCompile Include="core\audio\renderer\upsampler\upsampler_manager.cpp" />
     <ClCompile Include="core\audio\renderer\voice\voice_context.cpp" />
@@ -348,6 +350,7 @@
     <ClCompile Include="core\hle\service\nvnflinger\hos_binder_driver_server.cpp" />
     <ClCompile Include="core\hle\service\nvnflinger\nvnflinger.cpp" />
     <ClCompile Include="core\hle\service\nvnflinger\surface_flinger.cpp" />
+    <ClCompile Include="core\hle\service\nvnflinger\graphic_buffer_table.cpp" />
     <ClCompile Include="core\hle\service\nvnflinger\ui\graphic_buffer.cpp" />
     <ClCompile Include="core\hle\service\psc\ovln\receiver.cpp" />
     <ClCompile Include="core\hle\service\psc\ovln\receiver_service.cpp" />
@@ -454,6 +457,8 @@
     <ClCompile Include="core\hle\kernel\k_light_condition_variable.cpp" />
     <ClCompile Include="core\hle\kernel\k_page_buffer.cpp" />
     <ClCompile Include="core\hle\kernel\k_process.cpp" />
+    <ClCompile Include="core\hle\kernel\k_memory_state.cpp" />
+    <ClCompile Include="core\hle\kernel\k_process_state.cpp" />
     <ClCompile Include="core\hle\kernel\board\nintendo\nx\k_memory_layout_nx.cpp" />
     <ClCompile Include="core\hle\service\hle_ipc.cpp" />
     <ClCompile Include="core\hle\service\kernel_helpers.cpp" />
@@ -648,6 +653,14 @@
     <ClCompile Include="os_manager.cpp" />
     <ClCompile Include="os_settings.cpp" />
     <ClCompile Include="profile_image_writer.cpp" />
+    <ClCompile Include="core\save_state\archive.cpp" />
+    <ClCompile Include="core\save_state\state_manager.cpp" />
+    <ClCompile Include="core\save_state\memory_image.cpp" />
+    <ClCompile Include="core\save_state\object_graph.cpp" />
+    <ClCompile Include="core\save_state\object_kinds.cpp" />
+    <ClCompile Include="core\save_state\origin.cpp" />
+    <ClCompile Include="core\save_state\quiet_scope.cpp" />
+    <ClCompile Include="core\save_state\stop_point.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="version.h.in" />
@@ -1075,6 +1088,7 @@
     <ClInclude Include="core\hle\service\nvnflinger\ui\fence.h" />
     <ClInclude Include="core\hle\service\nvnflinger\ui\graphic_buffer.h" />
     <ClInclude Include="core\hle\service\nvnflinger\window.h" />
+    <ClInclude Include="core\hle\service\nvnflinger\graphic_buffer_table.h" />
     <ClInclude Include="core\hle\service\psc\ovln\ovln_types.h" />
     <ClInclude Include="core\hle\service\psc\ovln\receiver.h" />
     <ClInclude Include="core\hle\service\psc\ovln\receiver_service.h" />
@@ -1356,6 +1370,14 @@
     <ClInclude Include="profile_image_writer.h" />
     <ClInclude Include="core\spin_then_block_mutex.h" />
     <ClInclude Include="startup_wait.h" />
+    <ClInclude Include="core\save_state\archive.h" />
+    <ClInclude Include="core\save_state\state_manager.h" />
+    <ClInclude Include="core\save_state\memory_image.h" />
+    <ClInclude Include="core\save_state\object_graph.h" />
+    <ClInclude Include="core\save_state\object_kinds.h" />
+    <ClInclude Include="core\save_state\origin.h" />
+    <ClInclude Include="core\save_state\quiet_scope.h" />
+    <ClInclude Include="core\save_state\stop_point.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\external\fmt.vcxproj">

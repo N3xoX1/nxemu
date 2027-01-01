@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <functional>
 #include <tuple>
 
 #include "yuzu_common/common_funcs.h"
@@ -17,6 +18,10 @@
 
 namespace Core {
 class System;
+}
+
+namespace SaveState {
+class Archive;
 }
 
 namespace Kernel {
@@ -160,6 +165,10 @@ public:
         return total;
     }
 
+    /// The pages in use of a pool. A load gives them to the same owners as when they were saved.
+    void SerializePool(SaveState::Archive& ar, Pool pool);
+    void VisitUsedPages(Pool pool, const std::function<void(KPhysicalAddress, size_t)>& visit);
+
     void DumpFreeList(Pool pool) {
         KScopedLightLock lk(m_pool_locks[static_cast<size_t>(pool)]);
 
@@ -210,6 +219,9 @@ private:
 
         size_t Initialize(KPhysicalAddress address, size_t size, KVirtualAddress management,
                           KVirtualAddress management_end, Pool p);
+
+        void Serialize(Common::StateArchive& ar);
+        void VisitUsedPages(const std::function<void(KPhysicalAddress, size_t)>& visit) const;
 
         KPhysicalAddress AllocateBlock(int32_t index, bool random) {
             return m_heap.AllocateBlock(index, random);

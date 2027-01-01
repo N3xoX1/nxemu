@@ -5,6 +5,7 @@
 
 #include "core/hle/service/nvdrv/devices/ioctl_serialization.h"
 #include "core/hle/service/nvdrv/devices/nvhost_nvjpg.h"
+#include "core/save_state/archive.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
 
@@ -52,6 +53,10 @@ NvResult nvhost_nvjpg::SetNVMAPfd(IoctlSetNvmapFD& params) {
 
     nvmap_fd = params.nvmap_fd;
     return NvResult::Success;
+}
+
+void nvhost_nvjpg::Serialize(SaveState::Archive& ar) {
+    ar(nvmap_fd);
 }
 
 } // namespace Service::Nvidia::Devices

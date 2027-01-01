@@ -6,6 +6,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/hid/hid_debug_server.h"
 #include "core/hle/service/ipc_helpers.h"
+#include "core/save_state/archive.h"
 #include "hid_core/hid_types.h"
 #include "hid_core/resource_manager.h"
 #include "hid_core/resources/hid_firmware_settings.h"
@@ -282,6 +283,10 @@ Result IHidDebugServer::DeactivateGesture() {
 std::shared_ptr<ResourceManager> IHidDebugServer::GetResourceManager() {
     resource_manager->Initialize();
     return resource_manager;
+}
+
+void IHidDebugServer::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*GetResourceManager());
 }
 
 } // namespace Service::HID

@@ -23,6 +23,8 @@
 #include "core/hle/service/ro/ro_results.h"
 #include "core/hle/service/ro/ro_types.h"
 #include "core/hle/service/server_manager.h"
+#include "core/save_state/archive.h"
+#include "core/save_state/object_graph.h"
 
 namespace Service::RO {
 
@@ -50,6 +52,39 @@ struct NroInfo {
     uint64_t aot_code_size = 0; // text given to the AOT tier, 0 if none
     ModuleId module_id;
     std::unique_ptr<NceRuntimeModule> native_module;
+
+    // A state has the code of the module as the game made it. The native code is made again when
+    // the state is loaded, and also after it is saved.
+    void Serialize(SaveState::Archive& ar, Core::System& system, Kernel::KProcess& process) {
+        ar(base_address, nro_heap_address, nro_heap_size, bss_heap_address, bss_heap_size,
+           code_size, rw_size, aot_code_size, module_id.data);
+        uint64_t native_text_size = native_module ? native_module->GetTextSize() : 0;
+        ar(native_text_size);
+        if (native_text_size == 0) {
+            return;
+        }
+        if (ar.IsLoading()) {
+            if (R_FAILED(MakeNativeModule(system, process, native_text_size))) {
+                throw Common::StateError("The native code of the game cannot be made again");
+            }
+        } else {
+            native_module.reset();
+            ar.Graph().RunAtEnd([this, &system, &process, native_text_size] {
+                R_ASSERT(MakeNativeModule(system, process, native_text_size));
+            });
+        }
+    }
+
+private:
+    Result MakeNativeModule(Core::System& system, Kernel::KProcess& process, uint64_t text_size) {
+        std::unique_ptr<NceRuntimeModule> module;
+        R_TRY(NceRuntimeModule::Prepare(module, system, process, base_address, text_size,
+                                        nro_heap_size + bss_heap_size));
+        R_UNLESS(module != nullptr, RO::ResultInternalError);
+        R_TRY(module->Publish());
+        native_module = std::move(module);
+        R_SUCCEED();
+    }
 };
 
 struct NrrInfo {
@@ -58,6 +93,10 @@ struct NrrInfo {
 
     // Verification.
     std::vector<Sha256Hash> hashes;
+
+    void Serialize(Common::StateArchive& ar) {
+        ar(nrr_heap_address, nrr_heap_size, hashes);
+    }
 };
 
 struct ProcessContext {
@@ -280,6 +319,38 @@ struct ProcessContext {
         *out_ro_size = ro_size;
         *out_rw_size = rw_size;
         R_SUCCEED();
+    }
+
+    std::span<NroInfo> NroInfos() {
+        return std::span{m_nro_infos}.first(m_nro_scan_limit);
+    }
+
+    void Serialize(SaveState::Archive& ar, Core::System& system) {
+        Kernel::KProcess* const process = system.ApplicationProcess();
+        bool in_use = m_in_use;
+        uint64_t process_id = m_process_id;
+        ar(in_use, process_id);
+        if (!in_use) {
+            return;
+        }
+        if (process_id != process->GetProcessId()) {
+            ar.Refuse("Another program loads code");
+        }
+        if (ar.IsLoading()) {
+            Initialize(process, process_id);
+        }
+        ar(m_nro_in_use, m_nrr_in_use);
+        m_nro_scan_limit = ar.Count(m_nro_scan_limit);
+        m_nrr_scan_limit = ar.Count(m_nrr_scan_limit);
+        if (m_nro_scan_limit > MaxNroInfos || m_nrr_scan_limit > MaxNrrInfos) {
+            throw Common::StateError("The state is damaged");
+        }
+        for (NroInfo& info : NroInfos()) {
+            info.Serialize(ar, system, *process);
+        }
+        for (NrrInfo& info : std::span{m_nrr_infos}.first(m_nrr_scan_limit)) {
+            info.Serialize(ar);
+        }
     }
 
     void SetNrrInfoInUse(const NrrInfo* info, bool in_use) {
@@ -543,6 +614,20 @@ public:
                           nro_backup.bss_heap_address, nro_backup.bss_heap_size));
     }
 
+    void Serialize(SaveState::Archive& ar) {
+        for (ProcessContext& context : process_contexts) {
+            context.Serialize(ar, system);
+            if (!ar.IsLoading() || context.IsFree()) {
+                continue;
+            }
+            for (NroInfo& info : context.NroInfos()) {
+                if (info.aot_code_size != 0) {
+                    RegisterAotCode(*context.GetProcess(), info.base_address, info.aot_code_size);
+                }
+            }
+        }
+    }
+
 private:
     // Gives the text of a loaded NRO to the AOT tier, as the loader does for NSOs. Returns the
     // registered size (0 when the process does not use it).
@@ -609,6 +694,12 @@ private:
 
     void FreeContext(size_t context_id) {
         if (ProcessContext* context = GetContextById(context_id); context != nullptr) {
+            for (const NroInfo& info : context->NroInfos()) {
+                if (info.aot_code_size != 0) {
+                    system.GetSystemModules().Cpu().UnregisterCodeModule(info.base_address,
+                                                                         info.aot_code_size);
+                }
+            }
             context->Finalize();
         }
     }
@@ -676,6 +767,11 @@ public:
         // Register the module.
         R_RETURN(m_ro->RegisterModuleInfo(m_context_id, nrr_address, nrr_size, m_nrr_kind,
                                           m_nrr_kind == NrrKind::JitPlugin));
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar(m_context_id);
+        ar.Shared(*m_ro);
     }
 
 private:
