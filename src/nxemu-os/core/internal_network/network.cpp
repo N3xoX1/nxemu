@@ -33,7 +33,6 @@
 #include "core/internal_network/sockets.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
-#include "network/network.h"
 
 namespace Network {
 
@@ -948,10 +947,6 @@ Errno Socket::SetNonBlock(bool enable) {
 
 bool Socket::IsOpened() const {
     return fd != INVALID_SOCKET;
-}
-
-void Socket::HandleProxyPacket(const ProxyPacket& packet) {
-    LOG_WARNING(Network, "ProxyPacket received, but not in Proxy mode!");
 }
 
 } // namespace Network

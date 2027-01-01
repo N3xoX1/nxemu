@@ -71,7 +71,6 @@ target_compile_definitions(nxemu-os PRIVATE
 
 target_link_libraries(nxemu-os PRIVATE
     common
-    network
     yuzu_common
     module_common
     Boost::context
@@ -105,7 +104,7 @@ if(UNIX)
     target_compile_definitions(nxemu-os PRIVATE YUZU_UNIX=1)
 endif()
 
-# 128-bit atomics used by OS networking / room code — need cmpxchg16b on x86_64.
+# The 128-bit compare-and-swap in core/atomic_ops.h needs cmpxchg16b on x86_64.
 if(ARCHITECTURE_x86_64 AND NOT MSVC)
     target_compile_options(nxemu-os PRIVATE -mcx16)
     if(NOT APPLE)

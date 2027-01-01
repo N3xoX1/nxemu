@@ -9,7 +9,10 @@
 #include "yuzu_common/common_funcs.h"
 #include <array>
 #include <cstdint>
-#include "network/network.h"
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <type_traits>
 
 namespace Service::LDN {
 

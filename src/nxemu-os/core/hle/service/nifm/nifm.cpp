@@ -9,7 +9,6 @@
 #include "core/hle/service/nifm/nifm.h"
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/sockets/sockets.h"
-#include "network/network.h"
 #include <array>
 
 namespace {
@@ -25,6 +24,7 @@ namespace {
 #include "core/internal_network/network.h"
 #include "core/internal_network/network_interface.h"
 #include "core/save_state/archive.h"
+#include "module_common/log.h"
 
 namespace Service::NIFM {
 
@@ -436,14 +436,6 @@ void IGeneralService::GetCurrentNetworkProfile(HLERequestContext& ctx) {
         };
     }();
 
-    // When we're connected to a room, spoof the hosts IP address
-    if (auto room_member = network.GetRoomMember().lock()) {
-        if (room_member->IsConnected()) {
-            network_profile_data.ip_setting_data.ip_address_setting.ip_address =
-                room_member->GetFakeIpAddress();
-        }
-    }
-
     ctx.WriteBuffer(network_profile_data);
 
     IPC::ResponseBuilder rb{ctx, 2};
@@ -464,13 +456,6 @@ void IGeneralService::GetCurrentIpAddress(HLERequestContext& ctx) {
     if (!ipv4) {
         LOG_ERROR(Service_NIFM, "Couldn't get host IPv4 address, defaulting to 0.0.0.0");
         ipv4.emplace(Network::IPv4Address{0, 0, 0, 0});
-    }
-
-    // When we're connected to a room, spoof the hosts IP address
-    if (auto room_member = network.GetRoomMember().lock()) {
-        if (room_member->IsConnected()) {
-            ipv4 = room_member->GetFakeIpAddress();
-        }
     }
 
     IPC::ResponseBuilder rb{ctx, 3};
@@ -524,13 +509,6 @@ void IGeneralService::GetCurrentIpConfigInfo(HLERequestContext& ctx) {
             },
         };
     }();
-
-    // When we're connected to a room, spoof the hosts IP address
-    if (auto room_member = network.GetRoomMember().lock()) {
-        if (room_member->IsConnected()) {
-            ip_config_info.ip_address_setting.ip_address = room_member->GetFakeIpAddress();
-        }
-    }
 
     IPC::ResponseBuilder rb{ctx, 2 + (sizeof(IpConfigInfo) + 3) / sizeof(uint32_t)};
     rb.Push(ResultSuccess);
@@ -601,7 +579,7 @@ void IGeneralService::IsAnyForegroundRequestAccepted(HLERequestContext& ctx) {
 }
 
 IGeneralService::IGeneralService(Core::System& system_)
-    : ServiceFramework{system_, "IGeneralService"}, network{system_.GetRoomNetwork()} {
+    : ServiceFramework{system_, "IGeneralService"} {
     // clang-format off
     static const FunctionInfo functions[] = {
         {1, &IGeneralService::GetClientId, "GetClientId"},

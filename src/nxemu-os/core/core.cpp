@@ -34,7 +34,6 @@
 #include "core/internal_network/network.h"
 #include "core/perf_stats.h"
 #include "hid_core/hid_core.h"
-#include "network/network.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-video/video_settings_identifiers.h>
@@ -52,7 +51,6 @@ struct System::Impl {
         kernel{system_},
         hid_core{modules_.Input()},
         cpu_manager{system_},
-        room_network{},
         applet_manager{system_},
         frontend_applets{system_},
         modules(modules_)
@@ -262,12 +260,6 @@ struct System::Impl {
         stop_event = {};
         Network::RestartSocketOperations();
 
-        if (auto room_member = room_network.GetRoomMember().lock())
-        {
-            Network::GameInfo game_info{};
-            room_member->SendGameInfo(game_info);
-        }
-
         LOG_DEBUG(Core, "Shutdown OK");
     }
 
@@ -293,7 +285,6 @@ struct System::Impl {
     std::unique_ptr<Core::DeviceMemory> device_memory;
     std::unique_ptr<AudioCore::AudioCore> audio_core;
     Core::HID::HIDCore hid_core;
-    Network::RoomNetwork room_network;
 
     CpuManager cpu_manager;
     std::atomic_bool is_powered_on{};
@@ -814,16 +805,6 @@ const Core::Debugger & System::GetDebugger() const
     UNIMPLEMENTED();
     static Core::Debugger * ptr = nullptr;
     return *ptr;
-}
-
-Network::RoomNetwork & System::GetRoomNetwork()
-{
-    return impl->room_network;
-}
-
-const Network::RoomNetwork & System::GetRoomNetwork() const
-{
-    return impl->room_network;
 }
 
 bool System::RunServer(std::unique_ptr<Service::ServerManager> && server_manager)
