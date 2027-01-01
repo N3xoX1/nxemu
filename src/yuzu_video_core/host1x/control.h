@@ -7,6 +7,10 @@
 
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Tegra {
 
 namespace Host1x {
@@ -27,6 +31,8 @@ public:
 
     /// Writes the method into the state, Invoke Execute() if encountered
     void ProcessMethod(Method method, uint32_t argument);
+
+    void Serialize(Common::StateArchive& ar);
 
 private:
     /// For Host1x, execute is waiting on a syncpoint previously written into the state

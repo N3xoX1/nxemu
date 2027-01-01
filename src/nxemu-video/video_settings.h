@@ -47,6 +47,7 @@ bool AreCpuReadTexturesCopiedBack();
 bool IsGpuReadbackExact();
 bool IsReadbackWaitSkipped();
 bool IsLegacyFsrEnabled();
+InputLagMode CurrentInputLagMode();
 void TranslateResolutionInfo(ResolutionSetup setup, ResolutionScalingInfo & info);
 void UpdateRescalingInfo();
 
@@ -96,7 +97,8 @@ struct VideoSettings
     uint8_t bg_green;
     uint8_t bg_blue;
 
-    AstcRecompression astc_recompression;
+    AstcRecompression astc_recompression; // since the start of the renderer: the textures it holds depend on it
+    AstcRecompression game_astc_recompression; // for the next start
     AstcRecompression global_astc_recompression;
     VramUsageMode vram_usage_mode;
     VramUsageMode global_vram_usage_mode;

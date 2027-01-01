@@ -12,6 +12,7 @@
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/server_manager.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::Friend {
@@ -119,6 +120,10 @@ public:
 
     ~IFriendService() override {
         service_context.CloseEvent(completion_event);
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar.Own(*completion_event);
     }
 
 private:
@@ -308,6 +313,11 @@ public:
         service_context.CloseEvent(notification_event);
     }
 
+    void Serialize(SaveState::Archive& ar) {
+        ar(notifications, states.has_updated_friends, states.has_received_friend_request);
+        ar.Own(*notification_event);
+    }
+
 private:
     void GetEvent(HLERequestContext& ctx) {
         LOG_DEBUG(Service_Friend, "called");
@@ -370,6 +380,10 @@ private:
         INSERT_PADDING_WORDS(
             1); // TODO(ogniK): This doesn't seem to be used within any IPC returns as of now
         u64_le account_id;
+
+        void Serialize(Common::StateArchive& ar) {
+            ar(notification_type, account_id);
+        }
     };
     static_assert(sizeof(SizedNotificationInfo) == 0x10,
                   "SizedNotificationInfo is an incorrect size");

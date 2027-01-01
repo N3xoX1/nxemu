@@ -13,6 +13,8 @@ public:
     explicit IAudioController(Core::System& system_);
     ~IAudioController() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result SetExpectedMasterVolume(float main_applet_volume, float library_applet_volume);
     Result GetMainAppletExpectedMasterVolume(Out<float> out_main_applet_volume);

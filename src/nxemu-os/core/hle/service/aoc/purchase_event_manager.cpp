@@ -3,6 +3,7 @@
 
 #include "core/hle/service/aoc/purchase_event_manager.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::AOC {
@@ -63,6 +64,10 @@ Result IPurchaseEventManager::PopPurchasedProductInfoWithUid() {
     LOG_DEBUG(Service_AOC, "(STUBBED) called");
 
     R_RETURN(ResultNoPurchasedProductInfoAvailable);
+}
+
+void IPurchaseEventManager::Serialize(SaveState::Archive& ar) {
+    ar.Own(*purchased_event);
 }
 
 } // namespace Service::AOC

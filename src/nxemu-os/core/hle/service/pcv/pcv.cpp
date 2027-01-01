@@ -7,6 +7,7 @@
 #include "core/hle/service/pcv/pcv.h"
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::PCV {
@@ -74,6 +75,10 @@ public:
         };
         // clang-format on
         RegisterHandlers(functions);
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar(clock_rate);
     }
 
 private:

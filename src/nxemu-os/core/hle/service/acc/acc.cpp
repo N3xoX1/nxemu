@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 
+#include "common/std_string.h"
 #include "core/constants.h"
 #include "core/core.h"
 #include "core/core_timing.h"
@@ -18,16 +19,19 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/glue/glue_manager.h"
 #include "core/hle/service/server_manager.h"
+#include "core/save_state/archive.h"
 #include <cstdint>
 #include "module_common/log.h"
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/path_util.h"
 #include "common/polyfill_ranges.h"
 #include "common/stb.h"
-#include "yuzu_common/string_util.h"
 #include "common/swap.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
+
+template <>
+inline constexpr bool Common::IsStatePlain<Service::Glue::ApplicationLaunchProperty> = true;
 
 namespace Service::Account
 {
@@ -130,6 +134,9 @@ public:
 
         RegisterHandlers(functions);
     }
+
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     // The web applet asks for the Nintendo Account resource cache. NXEmu has no Nintendo
@@ -397,6 +404,9 @@ public:
         }
     }
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 protected:
     void Get(HLERequestContext & ctx)
     {
@@ -516,7 +526,7 @@ protected:
 
         const auto user_data = ctx.ReadBuffer();
 
-        LOG_DEBUG(Service_ACC, "called, username='{}', timestamp={:016X}, uuid=0x{}",Common::StringFromFixedZeroTerminatedBuffer(reinterpret_cast<const char *>(base.username.data()), base.username.size()),  base.timestamp, base.user_uuid.RawString());
+        LOG_DEBUG(Service_ACC, "called, username='{}', timestamp={:016X}, uuid=0x{}",stdstr().FromNulTerminated(base.username),  base.timestamp, base.user_uuid.RawString());
 
         if (user_data.size() < sizeof(UserData))
         {
@@ -549,7 +559,7 @@ protected:
         const auto image_data = ctx.ReadBufferA(0);
         const auto user_data = ctx.ReadBufferX(0);
 
-        LOG_INFO(Service_ACC, "called, username='{}', timestamp={:016X}, uuid=0x{}", Common::StringFromFixedZeroTerminatedBuffer(reinterpret_cast<const char *>(base.username.data()), base.username.size()), base.timestamp, base.user_uuid.RawString());
+        LOG_INFO(Service_ACC, "called, username='{}', timestamp={:016X}, uuid=0x{}", stdstr().FromNulTerminated(base.username), base.timestamp, base.user_uuid.RawString());
 
         if (user_data.size() < sizeof(UserData))
         {
@@ -699,6 +709,9 @@ public:
 
         RegisterHandlers(functions);
     }
+
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     void CheckAvailability(HLERequestContext & ctx)
@@ -1211,6 +1224,11 @@ void LoopProcess(Core::System & system)
     server_manager->RegisterNamedService("acc:u0", std::make_shared<ACC_U0>(module, profile_manager, system));
     server_manager->RegisterNamedService("acc:u1", std::make_shared<ACC_U1>(module, profile_manager, system));
     ServerManager::RunServer(std::move(server_manager));
+}
+
+void Module::Interface::Serialize(SaveState::Archive& ar) {
+    ar(application_info.launch_property, application_info.application_type);
+    ar.Shared(*profile_manager);
 }
 
 } // namespace Service::Account

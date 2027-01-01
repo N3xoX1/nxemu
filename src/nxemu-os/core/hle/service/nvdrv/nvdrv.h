@@ -23,6 +23,10 @@ namespace Core {
 class System;
 }
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Kernel {
 class KEvent;
 }
@@ -98,6 +102,10 @@ public:
     void RetainNvMapPinUntilShutdown(uint32_t handle, std::shared_ptr<void> pin);
 
     NvResult QueryEvent(DeviceFD fd, uint32_t event_id, Kernel::KEvent*& event);
+
+    /// Closes every device before a state is loaded.
+    void ResetToLoad();
+    void Serialize(SaveState::Archive& ar);
 
     NvCore::Container& GetContainer() {
         return container;

@@ -23,6 +23,7 @@
 #include "yuzu_video_core/dma_pusher.h"
 #include "yuzu_video_core/gpu.h"
 #include "yuzu_video_core/lock_order.h"
+#include "yuzu_video_core/mapping_changes.h"
 
 namespace Tegra {
 struct FramebufferConfig;
@@ -79,9 +80,14 @@ struct FlushAndInvalidateRegionCommand final {
 /// Command to make the gpu look into pending requests
 struct GPUTickCommand final {};
 
+/// Command to apply the changes of the GPU address spaces asked for before a submission
+struct ApplyMappingsCommand final {
+    uint64_t submission;
+};
+
 using CommandData =
     std::variant<std::monostate, SubmitListCommand, FlushRegionCommand, InvalidateRegionCommand,
-                 FlushAndInvalidateRegionCommand, GPUTickCommand>;
+                 FlushAndInvalidateRegionCommand, GPUTickCommand, ApplyMappingsCommand>;
 
 struct CommandDataContainer {
     CommandDataContainer() = default;
@@ -196,6 +202,7 @@ struct SynchState final {
     /// Held by the decode thread while it runs a command
     Common::NamedRecursiveMutex decode_mutex{"GPU decode"};
     BackQueue back;
+    Tegra::MappingChanges mapping_changes;
     std::mutex write_lock;
     CommandQueue queue;
     uint64_t last_fence{};
@@ -271,6 +278,9 @@ public:
     /// Excludes the decode thread and the GPU thread, after the GPU thread has run all the
     /// work the decode thread queued.
     Tegra::ExecutionLock LockExecution();
+
+    /// Changes a GPU address space for the commands submitted after this call
+    void ChangeMapping(const Tegra::MappingChange& change);
 
     BackQueue& Back() {
         return state->back;

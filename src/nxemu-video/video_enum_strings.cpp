@@ -49,6 +49,7 @@ const char* AstcRecompressionToString(AstcRecompression value)
     case AstcRecompression::Uncompressed: return "Uncompressed";
     case AstcRecompression::Bc1: return "Bc1";
     case AstcRecompression::Bc3: return "Bc3";
+    case AstcRecompression::Bc7: return "Bc7";
     }
     return "Uncompressed";
 }
@@ -58,6 +59,7 @@ AstcRecompression AstcRecompressionFromString(std::string_view str)
     if (str == "Uncompressed") return AstcRecompression::Uncompressed;
     if (str == "Bc1") return AstcRecompression::Bc1;
     if (str == "Bc3") return AstcRecompression::Bc3;
+    if (str == "Bc7") return AstcRecompression::Bc7;
     return AstcRecompression::Uncompressed;
 }
 

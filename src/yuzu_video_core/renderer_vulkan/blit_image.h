@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 
+#include "yuzu_video_core/ir/draw_blocks.h"
 #include "yuzu_video_core/ir/transfer_command.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
 #include "yuzu_video_core/surface.h"
@@ -38,6 +39,9 @@ struct BlitImagePipelineKey {
     // 0: float, 1: signed integer, 2: unsigned integer.
     uint8_t clear_color_type{};
     bool masked_clear{};
+    bool alpha_test{};
+    /// An IR::BlendBlock::Target. 0: every channel is replaced.
+    uint64_t blend{};
 };
 
 struct BlitDepthStencilPipelineKey {
@@ -93,7 +97,8 @@ public:
     void BlitColor(const Framebuffer* dst_framebuffer, VkImageView src_image_view,
                    VkImage src_image, VkSampler src_sampler, const Region2D& dst_region,
                    const Region2D& src_region, const Extent3D& src_size,
-                   const std::optional<VkRect2D>& scissor = std::nullopt);
+                   const std::optional<VkRect2D>& scissor,
+                   const VideoCommon::IR::DrawTextureState& state);
 
     void BlitDepthStencil(const Framebuffer* dst_framebuffer, VkImageView src_depth_view,
                           VkImageView src_stencil_view, const Region2D& dst_region,
@@ -239,12 +244,14 @@ private:
     DescriptorAllocator one_texture_descriptor_allocator;
     DescriptorAllocator two_textures_descriptor_allocator;
     vk::PipelineLayout one_texture_pipeline_layout;
+    vk::PipelineLayout alpha_test_pipeline_layout;
     vk::PipelineLayout two_textures_pipeline_layout;
     vk::PipelineLayout clear_color_pipeline_layout;
     vk::PipelineLayout msaa_copy_pipeline_layout;
     vk::PipelineLayout msaa_copy_depth_stencil_pipeline_layout;
     vk::ShaderModule full_screen_vert;
     vk::ShaderModule blit_color_to_color_frag;
+    vk::ShaderModule draw_texture_alpha_frag;
     vk::ShaderModule blit_color_msaa_frag;
     vk::ShaderModule blit_color_msaa_sint_frag;
     vk::ShaderModule blit_color_msaa_uint_frag;

@@ -8,6 +8,10 @@
 #include <cstdint>
 #include "yuzu_video_core/host1x/codecs/codec.h"
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Tegra {
 
 namespace Host1x {
@@ -24,6 +28,8 @@ public:
 
     /// Return most recently decoded frame
     [[nodiscard]] std::unique_ptr<FFmpeg::Frame> GetFrame();
+
+    void Serialize(Common::StateArchive& ar);
 
 private:
     /// Invoke codec to decode a frame

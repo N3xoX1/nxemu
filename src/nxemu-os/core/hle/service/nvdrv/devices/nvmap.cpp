@@ -14,6 +14,7 @@
 #include "core/hle/service/nvdrv/devices/ioctl_serialization.h"
 #include "core/hle/service/nvdrv/devices/nvmap.h"
 #include "core/memory.h"
+#include "core/save_state/archive.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
 
@@ -257,6 +258,11 @@ NvResult nvmap::IocFree(IocFreeParams& params, DeviceFD fd) {
     }
 
     return NvResult::Success;
+}
+
+void nvmap::Serialize(SaveState::Archive& ar) {
+    ar(next_handle, next_id);
+    container.SerializeReferences(ar, sessions);
 }
 
 } // namespace Service::Nvidia::Devices

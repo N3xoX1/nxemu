@@ -13,6 +13,10 @@ namespace Core {
 class System;
 } // namespace Core
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::HID {
 class SevenSixAxis final : public ControllerBase {
 public:
@@ -33,6 +37,8 @@ public:
 
     // Called on ResetSevenSixAxisSensorTimestamp
     void ResetTimestamp();
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     struct SevenSixAxisState {

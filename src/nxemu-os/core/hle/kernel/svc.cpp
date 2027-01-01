@@ -4427,6 +4427,21 @@ static void Call64(Core::System& system, uint32_t imm, std::span<uint64_t, 8> ar
 }
 // clang-format on
 
+bool CanStartAgain(uint32_t imm) {
+    switch (static_cast<SvcId>(imm)) {
+    case SvcId::SleepThread:
+    case SvcId::WaitSynchronization:
+    case SvcId::ArbitrateLock:
+    case SvcId::WaitProcessWideKeyAtomic:
+    case SvcId::SendSyncRequest:
+    case SvcId::SendSyncRequestWithUserBuffer:
+    case SvcId::WaitForAddress:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void Call(Core::System& system, uint32_t imm) {
     auto& kernel = system.Kernel();
     auto& process = GetCurrentProcess(kernel);
@@ -4434,11 +4449,14 @@ void Call(Core::System& system, uint32_t imm) {
     uint64_t args[8];
     kernel.CurrentPhysicalCore().SaveSvcArguments(process, args);
 
+    KThread& thread = GetCurrentThread(kernel);
+    thread.SetIsCallingSvc(imm);
     if (process.Is64Bit()) {
         Call64(system, imm, args);
     } else {
         Call32(system, imm, args);
     }
+    thread.ClearIsCallingSvc();
 
     if (imm != static_cast<uint32_t>(SvcId::SleepThread)) {
         kernel.CurrentPhysicalCore().LoadSvcArguments(process, args);

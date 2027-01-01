@@ -83,9 +83,15 @@ public:
             current_queue = queue;
             offset = period;
             bucket_start = now;
-        } else if (ready_frame < shown_frame + 2) {
-            // No second frame came before the refresh
-            Add(1, last_period);
+        } else {
+            if (ready_frame != 0 && frame > shown_frame && ready_frame < frame) {
+                // The display took it before the GPU thread was done with it
+                Add(0, last_period);
+            }
+            if (ready_frame < shown_frame + 2) {
+                // No second frame came before the refresh
+                Add(1, last_period);
+            }
         }
         last_refresh = now;
         last_period = period;
@@ -136,7 +142,7 @@ public:
         return offset < 0 ? EarlyFrame{offset + period, 2} : EarlyFrame{offset, 1};
     }
 
-    /// Any thread: the game queued a frame, or the GPU thread is done with one
+    /// Any thread: the GPU thread is done with a frame that the game queued
     void OnFrameReady(int64_t now, int32_t queue, uint64_t frame) {
         if (!active.load(std::memory_order_relaxed)) {
             return;
@@ -149,6 +155,29 @@ public:
         if (frame == shown_frame + 1 || frame == shown_frame + 2) {
             Add(frame - shown_frame - 1, now - last_refresh);
         }
+    }
+
+    /// Any thread: the game queued a frame, and the GPU thread is done with it once it has reached
+    /// these fences. Returns what to give to OnFenceReached for each one.
+    uint32_t ExpectFences(int32_t queue, uint64_t frame, uint32_t num_fences) {
+        std::scoped_lock lock{mutex};
+        const uint32_t ticket = next_ticket++;
+        expected[ticket % expected.size()] = {ticket, num_fences, queue, frame};
+        return ticket;
+    }
+    void OnFenceReached(int64_t now, uint32_t ticket) {
+        int32_t queue;
+        uint64_t frame;
+        {
+            std::scoped_lock lock{mutex};
+            ExpectedFrame& entry = expected[ticket % expected.size()];
+            if (entry.ticket != ticket || entry.num_fences == 0 || --entry.num_fences != 0) {
+                return;
+            }
+            queue = entry.queue;
+            frame = entry.frame;
+        }
+        OnFrameReady(now, queue, frame);
     }
 
     /// The frame to show early is not there yet: call `wake` as soon as the game queues it
@@ -204,6 +233,13 @@ private:
         waiting_flag.store(false, std::memory_order_release);
     }
 
+    struct ExpectedFrame {
+        uint32_t ticket{};
+        uint32_t num_fences{};
+        int32_t queue{};
+        uint64_t frame{};
+    };
+
     std::atomic<bool> active{false};
     std::atomic<bool> waiting_flag{false};
     std::mutex mutex;
@@ -223,6 +259,10 @@ private:
     int32_t current_queue{};
     bool running{};
     bool waiting{};
+    /// The frames that the GPU thread still has to reach: many more than a queue holds, so that one
+    /// whose fences never come is forgotten
+    std::array<ExpectedFrame, 64> expected{};
+    uint32_t next_ticket{1};
     std::function<void()> wake;
 };
 

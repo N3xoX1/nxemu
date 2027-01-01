@@ -1,4 +1,5 @@
 #include "software_keyboard.h"
+#include "common/std_string.h"
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/Event.h>
 #include <RmlUi/Core/Tween.h>
@@ -10,7 +11,6 @@
 #include <nxemu-core/settings/settings.h>
 #include <nxemu-core/i18n/translation.h>
 #include <nxemu/ui/views/rml_events.h>
-#include <yuzu_common/string_util.h>
 
 namespace
 {
@@ -244,7 +244,7 @@ std::string Escape(std::u16string_view text)
             valid.append(text.substr(index, next - index));
         }
     }
-    return Escape(Common::UTF16ToUTF8(valid));
+    return Escape(stdstr().FromUTF16(valid));
 }
 
 std::string Em(float value)

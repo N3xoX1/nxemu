@@ -5,6 +5,7 @@
 #include "core/hle/service/apm/apm_controller.h"
 #include "core/hle/service/apm/apm_interface.h"
 #include "core/hle/service/ipc_helpers.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::APM {
@@ -19,6 +20,10 @@ public:
             {2, &ISession::SetCpuOverclockEnabled, "SetCpuOverclockEnabled"},
         };
         RegisterHandlers(functions);
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar.Shared(controller);
     }
 
 private:
@@ -144,6 +149,14 @@ void APM_Sys::GetCurrentPerformanceConfiguration(HLERequestContext& ctx) {
     rb.Push(ResultSuccess);
     rb.PushEnum(
         controller.GetCurrentPerformanceConfiguration(controller.GetCurrentPerformanceMode()));
+}
+
+void APM::Serialize(SaveState::Archive& ar) {
+    ar.Shared(controller);
+}
+
+void APM_Sys::Serialize(SaveState::Archive& ar) {
+    ar.Shared(controller);
 }
 
 } // namespace Service::APM

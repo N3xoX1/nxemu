@@ -6,6 +6,7 @@
 #include <array>
 #include <bit>
 #include <cstddef>
+#include <cstring>
 #include <span>
 
 #include "nxemu-video/video_settings.h"
@@ -51,6 +52,12 @@ public:
 
     [[nodiscard]] StagingBufferRef UploadStagingBuffer(size_t size) {
         return staging_pool.Request(size, MemoryUsage::Upload);
+    }
+    /// To copy the same zeros many times. A runtime can keep them where the GPU reads them fastest.
+    [[nodiscard]] StagingBufferRef ZeroStagingBuffer(size_t size) {
+        const StagingBufferRef staging = UploadStagingBuffer(size);
+        std::memset(staging.mapped_span.data(), 0, size);
+        return staging;
     }
     [[nodiscard]] StagingBufferRef DownloadStagingBuffer(size_t size, bool deferred = false) {
         return staging_pool.Request(size, MemoryUsage::Download, deferred);

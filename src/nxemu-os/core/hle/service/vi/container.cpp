@@ -10,6 +10,7 @@
 #include "core/hle/service/sm/sm.h"
 #include "core/hle/service/vi/container.h"
 #include "core/hle/service/vi/vi_results.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::VI {
@@ -295,6 +296,34 @@ bool Container::ShowEarlyOnDisplay(uint64_t display_id, int32_t depth) {
 std::optional<Nvnflinger::ShownFrame> Container::GetShownFrame(uint64_t display_id) {
     std::scoped_lock lk{m_lock};
     return m_is_shut_down ? std::nullopt : m_surface_flinger->GetShownFrame(display_id);
+}
+
+bool Container::IsIdle() const {
+    return m_conductor->IsIdle();
+}
+
+void Container::Serialize(SaveState::Archive& ar) {
+    std::scoped_lock lk{m_lock};
+    if (m_shared_buffer_manager->IsUsed()) {
+        ar.Refuse("The game keeps a window of the console open, such as the keyboard. It may be hidden.");
+    }
+    if (ar.IsLoading()) {
+        m_layers.ForEachLayer([](auto& layer) {
+            throw Common::StateError("The images of the game could not be closed");
+        });
+    }
+
+    std::map<uint64_t, uint64_t> displays;
+    m_layers.ForEachLayer(
+        [&](auto& layer) { displays.emplace(layer.GetId(), layer.GetDisplay()->GetId()); });
+    ar(m_layers, displays, *m_conductor);
+
+    std::vector<Nvnflinger::SurfaceFlinger::BufferQueueIds> queues;
+    m_layers.ForEachLayer([&](auto& layer) {
+        layer.SetDisplay(m_displays.GetDisplayById(displays.at(layer.GetId())));
+        queues.push_back({layer.GetConsumerBinderId(), layer.GetProducerBinderId()});
+    });
+    m_surface_flinger->Serialize(ar, queues);
 }
 
 } // namespace Service::VI

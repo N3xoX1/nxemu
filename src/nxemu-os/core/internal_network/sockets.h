@@ -20,8 +20,6 @@
 
 namespace Network {
 
-struct ProxyPacket;
-
 class SocketBase {
 public:
 #ifdef YUZU_UNIX
@@ -90,8 +88,6 @@ public:
     virtual std::pair<Errno, Errno> GetPendingError() = 0;
 
     virtual bool IsOpened() const = 0;
-
-    virtual void HandleProxyPacket(const ProxyPacket& packet) = 0;
 
     [[nodiscard]] SOCKET GetFD() const {
         return fd;
@@ -164,8 +160,6 @@ public:
     std::pair<T, Errno> GetSockOpt(SOCKET fd, int option);
 
     bool IsOpened() const override;
-
-    void HandleProxyPacket(const ProxyPacket& packet) override;
 
 private:
     bool is_non_blocking = false;

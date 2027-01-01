@@ -9,6 +9,7 @@
 #include <mutex>
 
 #include <cstdint>
+#include "common/state_archive.h"
 #include "core/hle/service/nvdrv/nvdata.h"
 #include "core/hle/service/nvnflinger/ui/fence.h"
 #include <nxemu-module-spec/base.h>
@@ -100,6 +101,10 @@ public:
      */
     NvFence GetSyncpointFence(uint32_t id);
 
+    void Serialize(Common::StateArchive& ar) {
+        ar(syncpoints);
+    }
+
     static constexpr std::array<uint32_t, static_cast<uint32_t>(ChannelType::Max)> channel_syncpoints{
         0x0,  // `MsEnc` is unimplemented
         0xC,  // `VIC`
@@ -133,6 +138,10 @@ private:
                                 //!< synchronous and requires direct cooperation of the CPU)
         bool reserved; //!< If the syncpoint is reserved or not, not to be confused with a reserved
                        //!< value
+
+        void Serialize(Common::StateArchive& ar) {
+            ar(counter_min, counter_max, interface_managed, reserved);
+        }
     };
 
     static constexpr std::size_t SyncpointCount{192};

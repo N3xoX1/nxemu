@@ -64,6 +64,13 @@ protected:
         return true;
     }
 
+    void ShiftTasks(int64_t shift) {
+        // The order in the tree stays.
+        for (KTimerTask& task : m_task_tree) {
+            task.SetTime(std::max<int64_t>(task.GetTime() + shift, 1));
+        }
+    }
+
 private:
     void RemoveTaskFromTree(KTimerTask* task) {
         // Erase from the tree.

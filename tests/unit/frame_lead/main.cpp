@@ -39,7 +39,7 @@ Result Play(FrameLead& lead, int seconds, int64_t period, int ahead,
     double previous = -1.0;
     for (int n = 1; n <= seconds * int64_t{1'000'000'000} / period; n++) {
         const int64_t refresh = start + n * period;
-        const auto early = lead.OnRefresh(refresh, period, 7, n);
+        const std::optional<FrameLead::EarlyFrame> early = lead.OnRefresh(refresh, period, 7, n);
         // On one scale for both frames
         std::optional<int64_t> delay;
         if (early) {
@@ -147,6 +147,46 @@ int main() {
         }
         Check(last.has_value() && last->depth == 1 && last->delay > 10 * MS && last->delay < 11 * MS,
               "paced 30 fps heavy frame keeps floor", last ? last->delay / double(MS) : -1.0);
+    }
+    {
+        // The GPU thread is done with the frames only after the refresh that acquires them, though
+        // the game queues them long before: showing them early gains nothing
+        FrameLead lead;
+        std::optional<FrameLead::EarlyFrame> last;
+        int early_frames = 0;
+        uint32_t ticket = 0;
+        for (int n = 1; n <= 30 * 60; n++) {
+            const int64_t refresh = 1000 * MS + n * PERIOD;
+            last = lead.OnRefresh(refresh, PERIOD, 7, n);
+            early_frames += last.has_value();
+            lead.OnFenceReached(refresh + 2 * MS, ticket);
+            ticket = lead.ExpectFences(7, n + 1, 1);
+        }
+        Check(early_frames == 0, "a GPU thread that is late", early_frames);
+    }
+    {
+        // A frame with two fences is ready at the last one
+        FrameLead lead;
+        std::optional<FrameLead::EarlyFrame> last;
+        for (int n = 1; n <= 30 * 60; n++) {
+            const int64_t refresh = 1000 * MS + n * PERIOD;
+            last = lead.OnRefresh(refresh, PERIOD, 7, n);
+            const uint32_t ticket = lead.ExpectFences(7, n + 1, 2);
+            lead.OnFenceReached(refresh + 3 * MS, ticket);
+            lead.OnFenceReached(refresh + 8 * MS, ticket);
+            lead.OnFenceReached(refresh + 15 * MS, ticket); // One too many counts for nothing
+        }
+        Check(last && last->depth == 1 && last->delay == 8 * MS + FrameLead::MARGIN_NS,
+              "the last fence counts", last ? last->delay / double(MS) : -1.0);
+        // The fences of one frame never come: it is forgotten, and its late end changes nothing
+        const uint32_t lost = lead.ExpectFences(7, 1802, 1);
+        for (int i = 0; i < 64; i++) {
+            lead.ExpectFences(7, 1802, 1);
+        }
+        lead.OnFenceReached(1000 * MS + 1800 * PERIOD + 16 * MS, lost);
+        last = lead.OnRefresh(1000 * MS + 1801 * PERIOD, PERIOD, 7, 1801);
+        Check(last && last->delay == 8 * MS + FrameLead::MARGIN_NS, "a lost frame is forgotten",
+              last ? last->delay / double(MS) : -1.0);
     }
     Check(FrameLead::LeastReserve(PERIOD * 1005 / 1000) == 0, "60 fps needs no reserve", 0);
     Check(FrameLead::LeastReserve(2 * PERIOD) == FrameLead::SLOW_GAME_NS, "30 fps has a small one", 0);

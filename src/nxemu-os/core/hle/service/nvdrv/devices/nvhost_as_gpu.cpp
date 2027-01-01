@@ -14,6 +14,7 @@
 #include "core/hle/service/nvdrv/devices/nvhost_as_gpu.h"
 #include "core/hle/service/nvdrv/devices/nvhost_gpu.h"
 #include "core/hle/service/nvdrv/nvdrv.h"
+#include "core/save_state/archive.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
 
@@ -144,13 +145,7 @@ NvResult nvhost_as_gpu::AllocAsEx(IoctlAllocAsEx& params) {
 
     const uint64_t max_big_page_bits = Common::Log2Ceil64(vm.va_range_end);
 
-    const uint32_t start_pages{static_cast<uint32_t>(vm.va_range_start >> VM::PAGE_SIZE_BITS)};
-    const uint32_t end_pages{static_cast<uint32_t>(vm.va_range_split >> VM::PAGE_SIZE_BITS)};
-    vm.small_page_allocator = std::make_shared<VM::Allocator>(start_pages, end_pages);
-
-    const uint32_t start_big_pages{static_cast<uint32_t>(vm.va_range_split >> vm.big_page_size_bits)};
-    const uint32_t end_big_pages{static_cast<uint32_t>(vm.va_range_end >> vm.big_page_size_bits)};
-    vm.big_page_allocator = std::make_unique<VM::Allocator>(start_big_pages, end_big_pages);
+    CreateAllocatorsLocked();
 
     IVideo & video = system.GetVideo();
     gmmu = video.AllocAsEx(max_big_page_bits, vm.va_range_split, vm.big_page_size_bits, VM::PAGE_SIZE_BITS);
@@ -158,6 +153,16 @@ NvResult nvhost_as_gpu::AllocAsEx(IoctlAllocAsEx& params) {
 
 
     return NvResult::Success;
+}
+
+void nvhost_as_gpu::CreateAllocatorsLocked() {
+    const uint32_t start_pages{static_cast<uint32_t>(vm.va_range_start >> VM::PAGE_SIZE_BITS)};
+    const uint32_t end_pages{static_cast<uint32_t>(vm.va_range_split >> VM::PAGE_SIZE_BITS)};
+    vm.small_page_allocator = std::make_shared<VM::Allocator>(start_pages, end_pages);
+
+    const uint32_t start_big_pages{static_cast<uint32_t>(vm.va_range_split >> vm.big_page_size_bits)};
+    const uint32_t end_big_pages{static_cast<uint32_t>(vm.va_range_end >> vm.big_page_size_bits)};
+    vm.big_page_allocator = std::make_unique<VM::Allocator>(start_big_pages, end_big_pages);
 }
 
 NvResult nvhost_as_gpu::AllocateSpace(IoctlAllocSpace& params)
@@ -745,6 +750,85 @@ NvResult nvhost_as_gpu::GetVARegions3(IoctlGetVaRegions& params, std::span<VaReg
 Kernel::KEvent* nvhost_as_gpu::QueryEvent(uint32_t event_id) {
     LOG_CRITICAL(Service_NVDRV, "Unknown AS GPU Event {}", event_id);
     return nullptr;
+}
+
+void nvhost_as_gpu::Serialize(SaveState::Archive& ar) {
+    std::scoped_lock lock(mutex);
+    ar(vm.big_page_size, vm.big_page_size_bits, vm.va_range_start, vm.va_range_split,
+       vm.va_range_end, vm.initialised, gmmu, has_bound_channels);
+    if (!vm.initialised) {
+        return;
+    }
+    if (ar.IsLoading()) {
+        CreateAllocatorsLocked();
+    }
+    ar(*vm.small_page_allocator, *vm.big_page_allocator);
+    SerializeMappingsLocked(ar);
+    SerializeAllocationsLocked(ar);
+}
+
+void nvhost_as_gpu::SerializeMappingsLocked(SaveState::Archive& ar) {
+    const std::size_t count = ar.Count(mapping_map.size());
+    std::map<uint64_t, std::shared_ptr<Mapping>>::const_iterator it = mapping_map.begin();
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::shared_ptr<Mapping> mapping =
+            ar.IsSaving() ? (it++)->second : std::make_shared<Mapping>();
+        ar(*mapping);
+        if (ar.IsLoading()) {
+            mapping_map.emplace(mapping->offset, mapping);
+        }
+    }
+}
+
+void nvhost_as_gpu::SerializeAllocationsLocked(SaveState::Archive& ar) {
+    // Several ranges can share a pin, and it is released with the last of them.
+    std::vector<NvCore::NvMap::Handle::Id> pinned;
+    std::unordered_map<const SparsePin*, uint32_t> pin_numbers;
+    for (const auto& [offset, allocation] : allocation_map) {
+        for (const auto& [start, sparse] : allocation.sparse_mappings) {
+            if (pin_numbers.try_emplace(sparse.pin.get(), static_cast<uint32_t>(pinned.size())).second) {
+                pinned.push_back(sparse.pin->handle);
+            }
+        }
+    }
+    ar(pinned);
+    std::vector<std::shared_ptr<SparsePin>> pins;
+    if (ar.IsLoading()) {
+        for (const NvCore::NvMap::Handle::Id handle : pinned) {
+            pins.push_back(std::make_shared<SparsePin>(nvmap, handle));
+        }
+    }
+
+    std::vector<uint64_t> offsets;
+    for (const auto& [offset, allocation] : allocation_map) {
+        offsets.push_back(offset);
+    }
+    ar(offsets);
+    for (const uint64_t offset : offsets) {
+        Allocation& allocation = allocation_map[offset];
+        ar(allocation.size, allocation.page_size, allocation.sparse, allocation.big_pages);
+
+        std::vector<uint64_t> mappings;
+        for (const std::shared_ptr<Mapping>& mapping : allocation.mappings) {
+            mappings.push_back(mapping->offset);
+        }
+        std::vector<std::pair<uint64_t, std::pair<uint64_t, uint32_t>>> sparse_mappings;
+        for (const auto& [start, sparse] : allocation.sparse_mappings) {
+            sparse_mappings.push_back({start, {sparse.size, pin_numbers.at(sparse.pin.get())}});
+        }
+        ar(mappings, sparse_mappings);
+        if (ar.IsLoading()) {
+            for (const uint64_t mapping_offset : mappings) {
+                const std::shared_ptr<Mapping>& mapping = mapping_map.at(mapping_offset);
+                allocation.mappings.push_back(mapping);
+                mapping->allocation_entry = std::prev(allocation.mappings.end());
+            }
+            for (const auto& [start, sparse] : sparse_mappings) {
+                allocation.sparse_mappings.emplace(
+                    start, SparseMapping{.size = sparse.first, .pin = pins.at(sparse.second)});
+            }
+        }
+    }
 }
 
 } // namespace Service::Nvidia::Devices

@@ -109,9 +109,10 @@ Result Play(const Setup& setup) {
         const int64_t reserve = setup.mode == InputLagMode::Balanced
                                     ? Core::FrameLead::ONE_PICTURE_NS
                                     : Core::FrameLead::LeastReserve(ns(period));
-        const auto early = setup.mode == InputLagMode::Normal
-                               ? std::nullopt
-                               : lead.OnRefresh(ns(now), ns(period), 1, n, pace.IsPaced(), reserve);
+        const std::optional<Core::FrameLead::EarlyFrame> early =
+            setup.mode == InputLagMode::Normal
+                ? std::nullopt
+                : lead.OnRefresh(ns(now), ns(period), 1, n, pace.IsPaced(), reserve);
         const bool slow = n % slow_frames == 0;
         const double queued =
             setup.game + random() * setup.game_noise + (slow ? setup.slow_game : 0.0);
@@ -151,7 +152,7 @@ Result Play(const Setup& setup) {
         on_the_way.push_back({given, ready, taken * refresh + setup.latency});
         now += period;
     }
-    const auto place = latencies.begin() + latencies.size() * 95 / 100;
+    const std::vector<double>::iterator place = latencies.begin() + latencies.size() * 95 / 100;
     std::nth_element(latencies.begin(), place, latencies.end());
     result.latency = *place;
     result.stretch = pace.StretchPpm();

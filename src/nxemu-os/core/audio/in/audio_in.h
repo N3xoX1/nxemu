@@ -7,6 +7,10 @@
 
 #include "core/audio/in/audio_in_system.h"
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Core {
 class System;
 }
@@ -132,6 +136,8 @@ public:
      * @return The played sample count.
      */
     uint64_t GetPlayedSampleCount() const;
+
+    void Serialize(Common::StateArchive& ar);
 
 private:
     /// The AudioIn::Manager this audio in is registered with

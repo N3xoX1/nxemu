@@ -11,7 +11,6 @@
 
 #include "nxemu-audio/renderer/command/effect/effect_parameter_state.h"
 #include "nxemu-audio/renderer/command/icommand.h"
-#include "nxemu-audio/renderer/fixed_point.h"
 
 class CommandListProcessor;
 
@@ -48,10 +47,10 @@ static_assert(offsetof(LightLimiterParameterVersion2, processing_mode) == 0x43);
 
 struct LightLimiterState
 {
-    std::array<Common::FixedPoint<49, 15>, MaxChannels> samples_average;
-    std::array<Common::FixedPoint<49, 15>, MaxChannels> compression_gain;
+    std::array<float, MaxChannels> samples_average;
+    std::array<float, MaxChannels> compression_gain;
     std::array<int32_t, MaxChannels> look_ahead_sample_offsets;
-    std::array<std::vector<Common::FixedPoint<49, 15>>, MaxChannels> look_ahead_sample_buffers;
+    std::array<std::vector<float>, MaxChannels> look_ahead_sample_buffers;
 };
 
 struct LightLimiterStatistics

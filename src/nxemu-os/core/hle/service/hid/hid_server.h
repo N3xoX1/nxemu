@@ -31,6 +31,8 @@ public:
 
     std::shared_ptr<ResourceManager> GetResourceManager();
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result CreateAppletResource(OutInterface<IAppletResource> out_applet_resource,
                                 ClientAppletResourceUserId aruid);

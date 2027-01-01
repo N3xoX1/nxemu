@@ -1,5 +1,6 @@
 package org.nxemu.ui.emulation
 
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -54,6 +55,8 @@ import org.nxemu.utils.Translation.tr
 import org.nxemu.utils.Translation.trCount
 import org.json.JSONObject
 import java.nio.ByteBuffer
+import java.text.DateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -359,6 +362,16 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
         pausedIcon.contentDescription = tr("Unpause emulation")
         findViewById<TextView>(R.id.menu_settings).text = tr("Settings")
         findViewById<TextView>(R.id.menu_exit).text = tr("Exit emulation")
+        findViewById<TextView>(R.id.menu_save_state).text = tr("Quick save")
+        findViewById<TextView>(R.id.menu_load_state).text = tr("Load recent state")
+        findViewById<View>(R.id.menu_save_state).setOnClickListener {
+            drawerLayout.closeDrawers()
+            saveState()
+        }
+        findViewById<View>(R.id.menu_load_state).setOnClickListener {
+            drawerLayout.closeDrawers()
+            chooseState()
+        }
         findViewById<View>(R.id.menu_settings).setOnClickListener {
             drawerLayout.closeDrawers()
             startActivity(Intent(this, SettingsActivity::class.java))
@@ -370,6 +383,62 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
         }
         updatePauseLabel()
         updateLockDrawerLabel()
+    }
+
+    private fun saveState() {
+        runStateWork(tr("Saving the state..."), tr("State saved"), tr("The state of the game could not be saved.")) {
+            NativeLibrary.saveState()
+        }
+    }
+
+    private fun chooseState() {
+        val states = NativeLibrary.getSaveStates()
+        if (states.isEmpty()) {
+            Toast.makeText(this, tr("No saved states for this game"), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+        val dates = states.map { format.format(Date(it * 1000)) }.toTypedArray()
+        var chosen = 0
+        AlertDialog.Builder(this)
+            .setTitle(tr("Load state"))
+            .setSingleChoiceItems(dates, chosen) { _, index -> chosen = index }
+            .setPositiveButton(tr("Load state")) { _, _ -> loadState(states[chosen]) }
+            .setNegativeButton(tr("Cancel"), null)
+            .show()
+    }
+
+    private fun loadState(time: Long) {
+        runStateWork(tr("Loading the state..."), tr("State loaded"), tr("The state of the game could not be loaded.")) {
+            NativeLibrary.loadState(time)
+        }
+    }
+
+    private fun runStateWork(started: String, done: String, failed: String, work: () -> String) {
+        Toast.makeText(this, started, Toast.LENGTH_SHORT).show()
+        executor.execute {
+            if (!ownsSession()) {
+                return@execute
+            }
+            val error = work()
+            runOnUiThread {
+                if (isFinishing || isDestroyed) {
+                    return@runOnUiThread
+                }
+                if (!NativeLibrary.isPaused()) {
+                    clearPausedFrame()
+                }
+                updatePauseLabel()
+                if (error.isEmpty()) {
+                    Toast.makeText(this, done, Toast.LENGTH_SHORT).show()
+                } else {
+                    AlertDialog.Builder(this)
+                        .setMessage(failed + "\n\n" + tr(error))
+                        .setPositiveButton(tr("OK"), null)
+                        .show()
+                }
+            }
+        }
     }
 
     private fun exitGame() {
@@ -600,6 +669,8 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
     private fun drawerMenuItems(): List<View> {
         return listOf(
             findViewById(R.id.menu_pause),
+            findViewById(R.id.menu_save_state),
+            findViewById(R.id.menu_load_state),
             findViewById(R.id.menu_settings),
             findViewById(R.id.menu_lock_drawer),
             findViewById(R.id.menu_exit),

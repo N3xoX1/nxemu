@@ -41,6 +41,8 @@ public:
                                 MemoryBlockPageShifts.data(), NumMemoryBlockPageShifts);
     }
 
+    void Serialize(Common::StateArchive& ar);
+
     size_t GetFreeSize() const {
         return this->GetNumFreePages() * PageSize;
     }
@@ -126,6 +128,10 @@ private:
     class Block {
     public:
         Block() = default;
+
+        void Serialize(Common::StateArchive& ar) {
+            m_bitmap.Serialize(ar);
+        }
 
         constexpr size_t GetShift() const {
             return m_block_shift;

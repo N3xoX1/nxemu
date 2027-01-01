@@ -12,9 +12,11 @@
 #include "core/hle/service/nvdrv/devices/nvdisp_disp0.h"
 #include "core/hle/service/nvnflinger/buffer_item.h"
 #include "core/hle/service/nvnflinger/buffer_item_consumer.h"
+#include "core/hle/service/nvnflinger/graphic_buffer_table.h"
 #include "core/hle/service/nvnflinger/hardware_composer.h"
 #include "core/hle/service/nvnflinger/hwc_layer.h"
 #include "core/hle/service/nvnflinger/ui/graphic_buffer.h"
+#include "core/save_state/archive.h"
 
 namespace Service::Nvnflinger {
 
@@ -43,7 +45,7 @@ int32_t NormalizeSwapInterval(float* out_speed_scale, int32_t swap_interval) {
 }
 
 HwcLayer MakeHwcLayer(const Layer& layer, const android::BufferItem& item) {
-    const auto& igbp_buffer = *item.graphic_buffer;
+    const android::GraphicBuffer& igbp_buffer = *item.graphic_buffer;
     return HwcLayer{
         .buffer_handle = igbp_buffer.BufferId(),
         .offset = igbp_buffer.Offset(),
@@ -161,7 +163,8 @@ std::optional<ShownFrame> HardwareComposer::GetShownFrame(const Display& display
     if (display.stack.layers.size() != 1 || !display.stack.layers.front()->visible) {
         return std::nullopt;
     }
-    const auto it = m_framebuffers.find(display.stack.layers.front()->consumer_id);
+    const boost::container::flat_map<ConsumerId, Framebuffer>::const_iterator it =
+        m_framebuffers.find(display.stack.layers.front()->consumer_id);
     if (it == m_framebuffers.end() || it->second.needs_present) {
         return std::nullopt;
     }
@@ -170,12 +173,12 @@ std::optional<ShownFrame> HardwareComposer::GetShownFrame(const Display& display
 
 std::optional<android::BufferItem> HardwareComposer::PeekEarlyFrame(const Display& display,
                                                                     int32_t depth) const {
-    const auto shown = this->GetShownFrame(display);
+    const std::optional<ShownFrame> shown = this->GetShownFrame(display);
     if (!shown) {
         return std::nullopt;
     }
     // The next refresh has to be the one that acquires it
-    const auto& framebuffer = m_framebuffers.at(shown->consumer_id);
+    const Framebuffer& framebuffer = m_framebuffers.at(shown->consumer_id);
     android::BufferItem item{};
     if (!framebuffer.is_acquired || framebuffer.release_frame_number > m_frame_number ||
         !display.stack.layers.front()->buffer_item_consumer->PeekBuffer(&item, depth) ||
@@ -185,36 +188,52 @@ std::optional<android::BufferItem> HardwareComposer::PeekEarlyFrame(const Displa
     return item;
 }
 
+std::optional<android::BufferItem> HardwareComposer::NextEarlyFrame(const Display& display,
+                                                                    int32_t depth) const {
+    for (int32_t i = 1; i <= depth; i++) {
+        std::optional<android::BufferItem> item = this->PeekEarlyFrame(display, i);
+        if (!item) {
+            break;
+        }
+        const Framebuffer& framebuffer =
+            m_framebuffers.at(display.stack.layers.front()->consumer_id);
+        if (item->frame_number > framebuffer.early_item.frame_number) {
+            return item;
+        }
+    }
+    return std::nullopt;
+}
+
 bool HardwareComposer::HasEarlyFrame(const Display& display, int32_t depth) const {
-    const auto item = this->PeekEarlyFrame(display, depth);
-    return item && item->frame_number >
-                       m_framebuffers.at(display.stack.layers.front()->consumer_id).early_frame;
+    return this->NextEarlyFrame(display, depth).has_value();
 }
 
 bool HardwareComposer::IsNextFrameShown(const Display& display) const {
     if (!m_has_early_frame) {
         return false;
     }
-    const auto item = this->PeekEarlyFrame(display, 1);
-    return item && item->frame_number <=
-                       m_framebuffers.at(display.stack.layers.front()->consumer_id).early_frame;
+    const std::optional<android::BufferItem> item = this->PeekEarlyFrame(display, 1);
+    return item &&
+           item->frame_number <= m_framebuffers.at(display.stack.layers.front()->consumer_id)
+                                     .early_item.frame_number;
 }
 
 void HardwareComposer::ShowEarlyLocked(Display& display, Nvidia::Devices::nvdisp_disp0& nvdisp,
                                        int32_t depth) {
-    if (!this->HasEarlyFrame(display, depth)) {
+    // Looked at once: the game can empty its queue at any time
+    std::optional<android::BufferItem> item = this->NextEarlyFrame(display, depth);
+    if (!item) {
         return;
     }
-    const auto item = this->PeekEarlyFrame(display, depth);
     float speed_scale = 1.0f;
     const int32_t swap_interval = NormalizeSwapInterval(&speed_scale, item->swap_interval);
     if (speed_scale != 1.0f) {
         return;
     }
-    const auto& layer = *display.stack.layers.front();
+    const Layer& layer = *display.stack.layers.front();
     const std::array stack{MakeHwcLayer(layer, *item)};
     nvdisp.Composite(stack, swap_interval, speed_scale, true);
-    m_framebuffers.at(layer.consumer_id).early_frame = item->frame_number;
+    m_framebuffers.at(layer.consumer_id).early_item = std::move(*item);
     m_has_early_frame = true;
 }
 
@@ -237,7 +256,7 @@ void HardwareComposer::RemoveLayerLocked(Display& display, ConsumerId consumer_i
 
     m_framebuffers.erase(it);
     m_has_early_frame = std::any_of(m_framebuffers.begin(), m_framebuffers.end(),
-                                    [](const auto& entry) { return entry.second.early_frame != 0; });
+                                    [](const auto& entry) { return entry.second.early_item.frame_number != 0; });
 }
 
 bool HardwareComposer::TryAcquireFramebufferLocked(Layer& layer, Framebuffer& framebuffer) {
@@ -250,11 +269,11 @@ bool HardwareComposer::TryAcquireFramebufferLocked(Layer& layer, Framebuffer& fr
     framebuffer.release_frame_number = m_frame_number + swap_interval;
     framebuffer.is_acquired = true;
     framebuffer.waiting_for_replacement = false;
-    framebuffer.needs_present = framebuffer.item.frame_number > framebuffer.early_frame;
-    if (framebuffer.item.frame_number >= framebuffer.early_frame) {
-        framebuffer.early_frame = 0;
+    framebuffer.needs_present = framebuffer.item.frame_number > framebuffer.early_item.frame_number;
+    if (framebuffer.item.frame_number >= framebuffer.early_item.frame_number) {
+        framebuffer.early_item = {};
         m_has_early_frame = std::any_of(m_framebuffers.begin(), m_framebuffers.end(),
-                                        [](const auto& entry) { return entry.second.early_frame != 0; });
+                                        [](const auto& entry) { return entry.second.early_item.frame_number != 0; });
     }
     return true;
 }
@@ -310,6 +329,28 @@ HardwareComposer::CacheStatus HardwareComposer::CacheFramebufferLocked(
     }
 
     return CacheStatus::NoBufferAvailable;
+}
+
+void HardwareComposer::Serialize(SaveState::Archive& ar, android::GraphicBufferTable& buffers) {
+    std::vector<ConsumerId> consumers;
+    for (const auto& [consumer_id, framebuffer] : m_framebuffers) {
+        consumers.push_back(consumer_id);
+    }
+    ar(m_frame_number, consumers);
+    for (const ConsumerId consumer_id : consumers) {
+        Framebuffer& framebuffer = m_framebuffers[consumer_id];
+        framebuffer.item.Serialize(ar, buffers);
+        ar(framebuffer.release_frame_number, framebuffer.is_acquired,
+           framebuffer.waiting_for_replacement, framebuffer.needs_present);
+        if (ar.IsLoading()) {
+            // Show the image of the state again, although the game has shown it before.
+            framebuffer.needs_present = framebuffer.is_acquired;
+            framebuffer.early_item = {};
+        }
+    }
+    if (ar.IsLoading()) {
+        m_has_early_frame = false;
+    }
 }
 
 } // namespace Service::Nvnflinger

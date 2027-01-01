@@ -1632,7 +1632,10 @@ private:
             EmitLoadXmmPin(p, lo, hi);
         }
         if (wt_map_reg >= 0) {
-            if (!(callee && callee->Valid() && !(callee->host_gpr_clobbered & (1u << wt_map_reg)))) {
+            // The flush gave a borrowed register back to its guest register: no callee can keep the map there
+            const bool wt_kept = wt_map_borrowed_global < 0 && callee && callee->Valid() &&
+                                 !(callee->host_gpr_clobbered & (1u << wt_map_reg));
+            if (!wt_kept) {
                 c.mov(R(wt_map_reg), qword[r15 + kStWtMap]);
             }
         }

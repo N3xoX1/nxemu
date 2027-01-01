@@ -9,6 +9,7 @@
 #include "core/hle/service/nvdrv/core/heap_mapper.h"
 #include "core/hle/service/nvdrv/core/nvmap.h"
 #include "core/memory.h"
+#include "core/save_state/archive.h"
 #include "common/alignment.h"
 #include "common/asserts.h"
 #include "module_common/log.h"
@@ -461,6 +462,91 @@ void NvMap::UnmapAllHandles(const std::shared_ptr<NvCore::Session>& session)
         handle->dupes -= it->second;
         handle->guest_refs.erase(it);
         FinalizeHandleLocked(*handle);
+    }
+}
+
+void NvMap::ResetToLoad()
+{
+    const HandleMap closing = [this] {
+        std::scoped_lock lk{handles_lock};
+        return handles;
+    }();
+    for (const auto & [id, handle] : closing)
+    {
+        std::scoped_lock lk{handle->mutex};
+        handle->dupes = 0;
+        handle->internal_dupes = 0;
+        handle->guest_refs.clear();
+        FinalizeHandleLocked(*handle);
+    }
+}
+
+void NvMap::SerializeHandle(SaveState::Archive & ar, Handle & handle)
+{
+    ar(handle.align, handle.size, handle.aligned_size, handle.orig_size, handle.dupes, handle.internal_dupes);
+    ar(handle.pins, handle.pin_virt_address, handle.flags.raw, handle.address, handle.is_shared_mem_mapped);
+    ar(handle.kind, handle.allocated, handle.in_heap, handle.session_id.id, handle.device_address_space_locked);
+    ar(handle.d_address);
+    core.SerializeReference(ar, handle.owner_session);
+    if (handle.allocated && !handle.owner_session)
+    {
+        ar.Refuse("The game uses GPU memory of a closed session");
+    }
+    if (ar.IsLoading() && handle.device_address_space_locked)
+    {
+        handle.owner_process = handle.owner_session->process;
+    }
+
+    std::vector<std::pair<std::shared_ptr<Session>, int32_t>> references;
+    for (const auto & [session, count] : handle.guest_refs)
+    {
+        references.emplace_back(core.GetSessionReference(session->id), count);
+    }
+    references.resize(ar.Count(references.size()));
+    for (auto & [session, count] : references)
+    {
+        core.SerializeReference(ar, session);
+        ar(count);
+        if (ar.IsLoading())
+        {
+            handle.guest_refs.emplace(session.get(), count);
+        }
+    }
+}
+
+void NvMap::Serialize(SaveState::Archive & ar)
+{
+    std::scoped_lock lk{handles_lock, unmap_queue_lock};
+    std::set<Handle::Id> ids;
+    for (const auto & [id, handle] : handles)
+    {
+        ids.insert(id);
+    }
+    ar(next_handle_id, ids);
+    for (const Handle::Id id : ids)
+    {
+        std::shared_ptr<Handle> & handle = handles[id];
+        if (ar.IsLoading())
+        {
+            handle = std::make_shared<Handle>(0, id);
+        }
+        SerializeHandle(ar, *handle);
+    }
+
+    std::vector<Handle::Id> unused;
+    for (const std::shared_ptr<Handle> & handle : unmap_queue)
+    {
+        unused.push_back(handle->id);
+    }
+    ar(unused);
+    if (ar.IsLoading())
+    {
+        for (const Handle::Id id : unused)
+        {
+            const std::shared_ptr<Handle> & handle = handles.at(id);
+            unmap_queue.push_back(handle);
+            handle->unmap_queue_entry = std::prev(unmap_queue.end());
+        }
     }
 }
 

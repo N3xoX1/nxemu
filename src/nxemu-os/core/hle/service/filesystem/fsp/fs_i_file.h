@@ -9,6 +9,10 @@
 #include "core/hle/service/filesystem/filesystem.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 class IVirtualFilePtr;
 
 namespace Service::FileSystem {
@@ -28,6 +32,9 @@ class IFile final : public ServiceFramework<IFile>
 {
 public:
     explicit IFile(Core::System & system_, IVirtualFilePtr && file_);
+
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     std::unique_ptr<FileSys::Fsa::IFile> backend;

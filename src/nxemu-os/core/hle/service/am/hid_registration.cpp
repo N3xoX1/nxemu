@@ -6,6 +6,7 @@
 #include "core/hle/service/hid/hid_server.h"
 #include "hid_core/hid_result.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/save_state/archive.h"
 #include "hid_core/resource_manager.h"
 #include "module_common/log.h"
 
@@ -97,6 +98,10 @@ void HidRegistration::EnableAppletToGetInput(bool enable_pad, bool enable_touch)
     }
 
     EnsureRegistered();
+}
+
+void HidRegistration::Serialize(SaveState::Archive& ar) {
+    ar(m_registered, m_input_state_set, m_input_state_applied, m_pad_enabled, m_touch_enabled);
 }
 
 } // namespace Service::AM

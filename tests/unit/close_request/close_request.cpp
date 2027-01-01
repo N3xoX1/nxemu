@@ -301,6 +301,10 @@ public:
         relinked_session = true;
     }
 
+    void SetContext(Session& session, std::shared_ptr<HLERequestContext> context) {
+        session.GetContext().swap(context);
+    }
+
     bool destroyed_session{};
     bool relinked_session{};
     std::list<Session*> m_deferred_sessions{};

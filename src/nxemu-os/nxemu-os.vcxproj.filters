@@ -1,6 +1,12 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="Header Files\core\save_state">
+      <UniqueIdentifier>{f698d3b4-9afe-46f7-a79a-1a6113fd324b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\core\save_state">
+      <UniqueIdentifier>{0ac59389-28a1-4b86-8840-55ed1864fd67}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files">
       <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
       <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
@@ -2232,6 +2238,9 @@
     <ClInclude Include="core\hle\service\nvnflinger\window.h">
       <Filter>Header Files\core\hle\service\nvnflinger</Filter>
     </ClInclude>
+    <ClInclude Include="core\hle\service\nvnflinger\graphic_buffer_table.h">
+      <Filter>Header Files\core\hle\service\nvnflinger</Filter>
+    </ClInclude>
     <ClInclude Include="core\hle\service\nvnflinger\ui\fence.h">
       <Filter>Header Files\core\hle\service\nvnflinger\ui</Filter>
     </ClInclude>
@@ -2304,10 +2313,10 @@
     <ClInclude Include="core\internal_network\network_interface.h">
       <Filter>Header Files\core\internal_network</Filter>
     </ClInclude>
-    <ClInclude Include="core\internal_network\socket_proxy.h">
+    <ClInclude Include="core\internal_network\sockets.h">
       <Filter>Header Files\core\internal_network</Filter>
     </ClInclude>
-    <ClInclude Include="core\internal_network\sockets.h">
+    <ClInclude Include="core\internal_network\socket_types.h">
       <Filter>Header Files\core\internal_network</Filter>
     </ClInclude>
     <ClInclude Include="core\hle\service\sockets\bsd.h">
@@ -2797,6 +2806,9 @@
     <ClCompile Include="core\audio\renderer\system_manager.cpp">
       <Filter>Source Files\core\audio\renderer</Filter>
     </ClCompile>
+    <ClCompile Include="core\audio\renderer\renderer_state.cpp">
+      <Filter>Source Files\core\audio\renderer</Filter>
+    </ClCompile>
     <ClCompile Include="core\audio\renderer\upsampler\upsampler_info.cpp">
       <Filter>Source Files\core\audio\renderer\upsampler</Filter>
     </ClCompile>
@@ -2966,6 +2978,12 @@
       <Filter>Source Files\core\hle\kernel</Filter>
     </ClCompile>
     <ClCompile Include="core\hle\kernel\k_process.cpp">
+      <Filter>Source Files\core\hle\kernel</Filter>
+    </ClCompile>
+    <ClCompile Include="core\hle\kernel\k_memory_state.cpp">
+      <Filter>Source Files\core\hle\kernel</Filter>
+    </ClCompile>
+    <ClCompile Include="core\hle\kernel\k_process_state.cpp">
       <Filter>Source Files\core\hle\kernel</Filter>
     </ClCompile>
     <ClCompile Include="core\hle\kernel\board\nintendo\nx\k_memory_layout_nx.cpp">
@@ -3967,6 +3985,9 @@
     <ClCompile Include="core\hle\service\nvnflinger\surface_flinger.cpp">
       <Filter>Source Files\core\hle\service\nvnflinger</Filter>
     </ClCompile>
+    <ClCompile Include="core\hle\service\nvnflinger\graphic_buffer_table.cpp">
+      <Filter>Source Files\core\hle\service\nvnflinger</Filter>
+    </ClCompile>
     <ClCompile Include="core\hle\service\nvnflinger\ui\graphic_buffer.cpp">
       <Filter>Source Files\core\hle\service\nvnflinger\ui</Filter>
     </ClCompile>
@@ -4004,9 +4025,6 @@
       <Filter>Source Files\core\internal_network</Filter>
     </ClCompile>
     <ClCompile Include="core\internal_network\network_interface.cpp">
-      <Filter>Source Files\core\internal_network</Filter>
-    </ClCompile>
-    <ClCompile Include="core\internal_network\socket_proxy.cpp">
       <Filter>Source Files\core\internal_network</Filter>
     </ClCompile>
     <ClCompile Include="core\hle\service\sockets\bsd.cpp">
@@ -4333,6 +4351,9 @@
       <Filter>Header Files\hid_core\irsensor</Filter>
     </ClInclude>
     <ClCompile Include="hid_core\resource_manager.cpp">
+      <Filter>Source Files\hid_core</Filter>
+    </ClCompile>
+    <ClCompile Include="hid_core\hid_state.cpp">
       <Filter>Source Files\hid_core</Filter>
     </ClCompile>
     <ClInclude Include="hid_core\resource_manager.h">
@@ -4674,11 +4695,59 @@
     <ClCompile Include="core\x64\cpu_wait.cpp">
       <Filter>Source Files\core\x64</Filter>
     </ClCompile>
+    <ClCompile Include="core\save_state\archive.cpp">
+      <Filter>Source Files\core\save_state</Filter>
+    </ClCompile>
+    <ClCompile Include="core\save_state\state_manager.cpp">
+      <Filter>Source Files\core\save_state</Filter>
+    </ClCompile>
+    <ClCompile Include="core\save_state\memory_image.cpp">
+      <Filter>Source Files\core\save_state</Filter>
+    </ClCompile>
+    <ClCompile Include="core\save_state\object_graph.cpp">
+      <Filter>Source Files\core\save_state</Filter>
+    </ClCompile>
+    <ClCompile Include="core\save_state\object_kinds.cpp">
+      <Filter>Source Files\core\save_state</Filter>
+    </ClCompile>
+    <ClCompile Include="core\save_state\origin.cpp">
+      <Filter>Source Files\core\save_state</Filter>
+    </ClCompile>
+    <ClCompile Include="core\save_state\quiet_scope.cpp">
+      <Filter>Source Files\core\save_state</Filter>
+    </ClCompile>
+    <ClCompile Include="core\save_state\stop_point.cpp">
+      <Filter>Source Files\core\save_state</Filter>
+    </ClCompile>
     <ClCompile Include="core\x64\native_clock.cpp">
       <Filter>Source Files\core\x64</Filter>
     </ClCompile>
     <ClInclude Include="core\x64\cpu_wait.h">
       <Filter>Header Files\core\x64</Filter>
+    </ClInclude>
+    <ClInclude Include="core\save_state\archive.h">
+      <Filter>Header Files\core\save_state</Filter>
+    </ClInclude>
+    <ClInclude Include="core\save_state\state_manager.h">
+      <Filter>Header Files\core\save_state</Filter>
+    </ClInclude>
+    <ClInclude Include="core\save_state\memory_image.h">
+      <Filter>Header Files\core\save_state</Filter>
+    </ClInclude>
+    <ClInclude Include="core\save_state\object_graph.h">
+      <Filter>Header Files\core\save_state</Filter>
+    </ClInclude>
+    <ClInclude Include="core\save_state\object_kinds.h">
+      <Filter>Header Files\core\save_state</Filter>
+    </ClInclude>
+    <ClInclude Include="core\save_state\origin.h">
+      <Filter>Header Files\core\save_state</Filter>
+    </ClInclude>
+    <ClInclude Include="core\save_state\quiet_scope.h">
+      <Filter>Header Files\core\save_state</Filter>
+    </ClInclude>
+    <ClInclude Include="core\save_state\stop_point.h">
+      <Filter>Header Files\core\save_state</Filter>
     </ClInclude>
     <ClInclude Include="core\x64\native_clock.h">
       <Filter>Header Files\core\x64</Filter>

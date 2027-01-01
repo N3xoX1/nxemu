@@ -1403,12 +1403,19 @@ Result KServerSession::OnRequest(KSessionRequest* request) {
         R_SUCCEED_IF(request->GetEvent() != nullptr);
 
         // This is a synchronous request, so we should wait for our request to complete.
-        GetCurrentThread(m_kernel).SetWaitReasonForDebugging(ThreadWaitReasonForDebugging::IPC);
         GetCurrentThread(m_kernel).BeginWait(std::addressof(wait_queue));
+        GetCurrentThread(m_kernel).SetWaitReasonForDebugging(ThreadWaitReasonForDebugging::IPC);
         request->CaptureClientWait();
     }
 
     return GetCurrentThread(m_kernel).GetWaitResult();
+}
+
+bool KServerSession::HasAsyncRequest() const {
+    KScopedSchedulerLock sl{m_kernel};
+    const auto is_async = [](const KSessionRequest& request) { return request.GetEvent() != nullptr; };
+    return (m_current_request && is_async(*m_current_request)) ||
+           std::any_of(m_request_list.begin(), m_request_list.end(), is_async);
 }
 
 bool KServerSession::IsSignaled() const {

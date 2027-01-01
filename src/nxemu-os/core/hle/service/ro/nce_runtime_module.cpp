@@ -167,6 +167,7 @@ Result NceRuntimeModule::Publish() {
 NceRuntimeModule::~NceRuntimeModule() {
     if (published) process.RuntimeCodeMetadata().Remove(patch_base);
     if (text_changed) {
+        process.RestoreNceInstructions(base, text_size);
         uint32_t count;
         const auto* changes = patch->GetTextChanges(&count);
         for (uint32_t i = 0; i < count; ++i)

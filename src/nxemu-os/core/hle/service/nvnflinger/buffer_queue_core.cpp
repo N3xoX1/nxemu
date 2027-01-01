@@ -8,6 +8,8 @@
 #include "module_common/log.h"
 
 #include "core/hle/service/nvnflinger/buffer_queue_core.h"
+#include "core/hle/service/nvnflinger/graphic_buffer_table.h"
+#include "core/save_state/archive.h"
 
 namespace Service::android {
 
@@ -103,6 +105,37 @@ void BufferQueueCore::WaitWhileAllocatingLocked() const {
     while (is_allocating) {
         is_allocating_condition.wait(mutex);
     }
+}
+
+void BufferItem::Serialize(SaveState::Archive& ar, GraphicBufferTable& buffers) {
+    buffers.Serialize(graphic_buffer);
+    ar(fence, crop.left, crop.top, crop.right, crop.bottom, transform, scaling_mode, timestamp,
+       is_auto_timestamp, frame_number, slot, is_droppable, acquire_called,
+       transform_to_display_inverse, swap_interval);
+}
+
+void BufferSlot::Serialize(SaveState::Archive& ar, GraphicBufferTable& buffers) {
+    buffers.Serialize(graphic_buffer);
+    ar(buffer_state, request_buffer_called, frame_number, fence, acquire_called,
+       needs_cleanup_on_release, attached_by_consumer, is_preallocated);
+}
+
+void BufferQueueCore::Serialize(SaveState::Archive& ar, GraphicBufferTable& buffers) {
+    std::scoped_lock lock{mutex};
+    if (connected_producer_listener) {
+        ar.Refuse("The game listens to its image queue");
+    }
+    for (BufferSlot& slot : slots) {
+        slot.Serialize(ar, buffers);
+    }
+    queue.resize(ar.Count(queue.size()));
+    for (BufferItem& item : queue) {
+        item.Serialize(ar, buffers);
+    }
+    ar(is_abandoned, consumer_controlled_by_app, consumer_usage_bit, connected_api,
+       has_queued_buffer, override_max_buffer_count, dequeue_possible, dequeue_buffer_cannot_block,
+       default_buffer_format, default_width, default_height, default_max_buffer_count,
+       buffer_has_been_queued, frame_counter, transform_hint);
 }
 
 } // namespace Service::android

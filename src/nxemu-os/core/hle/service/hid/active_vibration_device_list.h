@@ -24,6 +24,8 @@ public:
                                         std::shared_ptr<ResourceManager> resource);
     ~IActiveVibrationDeviceList() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     static constexpr std::size_t MaxVibrationDevicesHandles{0x100};
 

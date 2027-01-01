@@ -96,16 +96,17 @@ namespace AudioCore {
 class AudioCore;
 } // namespace AudioCore
 
+namespace SaveState
+{
+class OriginLog;
+}
+
 namespace Core::Timing {
 class CoreTiming;
 }
 
 namespace Core::HID {
 class HIDCore;
-}
-
-namespace Network {
-class RoomNetwork;
 }
 
 namespace Tools {
@@ -327,6 +328,7 @@ public:
     [[nodiscard]] Loader::AppLoader& GetAppLoader();
     [[nodiscard]] const Loader::AppLoader& GetAppLoader() const;
 
+    [[nodiscard]] SaveState::OriginLog & Origins();
     [[nodiscard]] Service::SM::ServiceManager & ServiceManager();
     [[nodiscard]] const Service::SM::ServiceManager & ServiceManager() const;
 
@@ -357,12 +359,6 @@ public:
 
     [[nodiscard]] Core::Debugger & GetDebugger();
     [[nodiscard]] const Core::Debugger & GetDebugger() const;
-
-    /// Gets a mutable reference to the Room Network.
-    [[nodiscard]] Network::RoomNetwork & GetRoomNetwork();
-
-    /// Gets an immutable reference to the Room Network.
-    [[nodiscard]] const Network::RoomNetwork & GetRoomNetwork() const;
 
     [[nodiscard]] Tools::RenderdocAPI & GetRenderdocAPI();
 

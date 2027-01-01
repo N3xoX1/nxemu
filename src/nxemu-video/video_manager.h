@@ -58,6 +58,11 @@ public:
     void SyncpointRegisterCompletionAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) override;
     bool IsSyncpointCompleted(uint32_t fence_id, uint32_t target_value) override;
     void SyncpointRegisterGuestAction(uint32_t fence_id, uint32_t target_value, HostActionCallback operation, uint32_t slot, void * userData) override;
+    bool WaitGpuIdle(uint32_t timeoutMs) override;
+    bool SaveGpuState(void (*write)(const uint8_t * data, uint64_t size, void * userData), void * userData, char * error, uint32_t errorSize) override;
+    bool LoadGpuState(const uint8_t * data, uint64_t size, char * error, uint32_t errorSize) override;
+    void ResetGpuState() override;
+    IChannelState * OpenChannel(int32_t bindId) override;
     uint32_t ShadersBuilding() override;
     void ContinueShadersInBackground() override;
     void BackgroundShaderProgress(uint32_t & done, uint32_t & total) override;

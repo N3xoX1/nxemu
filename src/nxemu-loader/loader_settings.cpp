@@ -62,6 +62,7 @@ namespace
         {NXLoaderSetting::BundledModsDirectory, "BundledModsDirectory", &loaderSettings.bundledModsDirectory, ""},
         {NXLoaderSetting::ProgramArguments, "ProgramArguments", &loaderSettings.programArguments, ""},
         {NXLoaderSetting::FindNvnFunctions, "FindNvnFunctions", &loaderSettings.findNvnFunctions, true, true},
+        {NXLoaderSetting::NxPlatform2Applications, "NxPlatform2Applications", &loaderSettings.nxPlatform2Applications, false},
         {"DisabledAddOns", &loaderSettings.disabled_addons},
         {"EnabledAddOns", &loaderSettings.enabled_addons},
         {"DisabledCheats", &loaderSettings.disabled_cheats},

@@ -42,6 +42,10 @@ public:
 
     Kernel::KReadableEvent* GetNativeHandle(uint32_t type_id) override;
 
+    BufferQueueCore& GetCore() const {
+        return *core;
+    }
+
 private:
     Status ReleaseBufferImpl(int32_t slot, uint64_t frame_number, const Fence& release_fence,
                              bool* has_pending_buffer);

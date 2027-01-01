@@ -13,6 +13,7 @@
 #include "common/thread.h"
 
 #include "core/hle/service/vi/vsync_manager.h"
+#include "common/state_archive.h"
 
 namespace Core {
 class System;
@@ -39,7 +40,13 @@ public:
     void LinkVsyncEvent(uint64_t display_id, Event* event);
     void UnlinkVsyncEvent(uint64_t display_id, Event* event);
 
+    // Whether the last image was composed. No other one starts while the emulated time is paused.
+    bool IsIdle() const;
+    void Serialize(Common::StateArchive & ar);
+
 private:
+    void RequestVsync();
+    void RequestEarlyFrame();
     void ProcessVsync();
     void VsyncThread(std::stop_token token);
     int64_t ScheduleNextFrame(bool* out_normal_speed = nullptr);
@@ -56,6 +63,9 @@ private:
     std::mutex m_vsync_mutex;
     std::shared_ptr<Core::Timing::EventType> m_event;
     Common::Event m_signal;
+    /// Refreshes and early frames
+    std::atomic<uint64_t> m_requests{0};
+    std::atomic<uint64_t> m_finished_requests{0};
     std::jthread m_thread;
 
 private:
@@ -66,7 +76,8 @@ private:
     std::shared_ptr<Core::Timing::EventType> m_early_event;
     std::atomic<bool> m_refresh_due{};
     std::atomic<bool> m_early_due{};
-    int32_t m_early_depth{1};
+    /// Which frame the early event shows, 0 for none. Only the thread uses it.
+    int32_t m_early_depth{};
     /// The last refresh in the time of CoreTiming and of the host, and how long it lasts. No
     /// duration when the frames cannot be shown early.
     std::atomic<int64_t> m_refresh_time{};

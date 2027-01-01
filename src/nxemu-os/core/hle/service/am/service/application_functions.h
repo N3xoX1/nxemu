@@ -24,6 +24,8 @@ public:
     explicit IApplicationFunctions(Core::System& system_, std::shared_ptr<Applet> applet);
     ~IApplicationFunctions() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     struct SaveDataSizeRequest {
         SaveDataType type;

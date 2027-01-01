@@ -4,6 +4,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/buffer_cache/buffer_cache_base.h"
 #include "yuzu_video_core/buffer_cache/readback_shadow.h"
@@ -260,6 +261,11 @@ public:
     void BindIndexBuffer(PrimitiveTopology topology, IndexFormat index_format, uint32_t first_index,
                          uint32_t num_indices, VkBuffer buffer, uint32_t offset, uint32_t size);
 
+    /// Index that starts a new strip or fan in the next draws. nullopt: no restart
+    void SetRestartIndex(std::optional<uint32_t> index) noexcept {
+        restart_index = index;
+    }
+
     /// Quads of the next draws take their flat values from their last vertex, or from their first.
     /// Only for draws that read flat values: it splits quad lists along the other diagonal.
     void SetQuadProvokingVertex(bool last) noexcept {
@@ -394,6 +400,7 @@ private:
     GuestDescriptorQueue& guest_descriptor_queue;
     bool rebase_indices{};
     uint32_t first_index_bias{};
+    std::optional<uint32_t> restart_index;
     StreamUniformRef last_stream_uniform{};
 
     VideoCommon::UniformPrefetchRing<uint64_t{32} << 20> prefetch_ring;

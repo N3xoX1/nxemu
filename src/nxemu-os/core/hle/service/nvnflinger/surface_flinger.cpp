@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 
 #include "core/core.h"
@@ -17,6 +19,8 @@
 #include "core/hle/service/nvnflinger/buffer_queue_consumer.h"
 #include "core/hle/service/nvnflinger/buffer_queue_core.h"
 #include "core/hle/service/nvnflinger/buffer_queue_producer.h"
+#include "core/hle/service/nvnflinger/graphic_buffer_table.h"
+#include "core/save_state/archive.h"
 
 namespace Service::Nvnflinger {
 
@@ -30,32 +34,30 @@ int64_t HostTimeNs() {
 
 /// Tells when each frame is ready to be shown: queued, and reached by the GPU thread
 void TrackFrame(Core::System& system, int32_t consumer_id, const android::BufferItem& item) {
-    auto& frame_lead = system.FrameLead();
+    Core::FrameLead& frame_lead = system.FrameLead();
     if (!frame_lead.IsActive()) {
         return;
     }
-    frame_lead.OnFrameReady(HostTimeNs(), consumer_id, item.frame_number);
-    frame_lead.OnFrameQueued();
-
-    struct Pending {
-        Core::FrameLead& frame_lead;
-        int32_t consumer_id;
-        uint64_t frame_number;
-    };
-    const std::size_t num_fences = std::min<std::size_t>(item.fence.num_fences, item.fence.fences.size());
-    for (std::size_t i = 0; i < num_fences; i++) {
-        const auto& fence = item.fence.fences[i];
-        if (fence.id < 0 || static_cast<uint32_t>(fence.id) >= Nvidia::MaxSyncPoints) {
-            continue;
+    std::array<Nvidia::NvFence, 4> fences;
+    uint32_t num_fences = 0;
+    for (std::size_t i = 0; i < std::min<std::size_t>(item.fence.num_fences, fences.size()); i++) {
+        const Nvidia::NvFence& fence = item.fence.fences[i];
+        if (fence.id >= 0 && static_cast<uint32_t>(fence.id) < Nvidia::MaxSyncPoints) {
+            fences[num_fences++] = fence;
         }
-        const HostActionCallback on_reached = [](uint32_t, void* data) {
-            const std::unique_ptr<Pending> pending{static_cast<Pending*>(data)};
-            pending->frame_lead.OnFrameReady(HostTimeNs(), pending->consumer_id,
-                                             pending->frame_number);
-        };
-        system.GetVideo().SyncpointRegisterGuestAction(
-            fence.id, fence.value, on_reached, 0,
-            new Pending{frame_lead, consumer_id, item.frame_number});
+    }
+    frame_lead.OnFrameQueued();
+    if (num_fences == 0) {
+        frame_lead.OnFrameReady(HostTimeNs(), consumer_id, item.frame_number);
+        return;
+    }
+    const uint32_t ticket = frame_lead.ExpectFences(consumer_id, item.frame_number, num_fences);
+    const HostActionCallback on_reached = [](uint32_t ticket, void* lead) {
+        static_cast<Core::FrameLead*>(lead)->OnFenceReached(HostTimeNs(), ticket);
+    };
+    for (uint32_t i = 0; i < num_fences; i++) {
+        system.GetVideo().SyncpointRegisterGuestAction(fences[i].id, fences[i].value, on_reached,
+                                                       ticket, &frame_lead);
     }
 }
 
@@ -118,22 +120,22 @@ bool SurfaceFlinger::ComposeDisplay(int32_t* out_swap_interval, float* out_compo
 }
 
 std::optional<ShownFrame> SurfaceFlinger::GetShownFrame(uint64_t display_id) {
-    const auto display = this->FindDisplay(display_id);
+    Display* const display = this->FindDisplay(display_id);
     return display ? m_composer.GetShownFrame(*display) : std::nullopt;
 }
 
 bool SurfaceFlinger::HasEarlyFrame(uint64_t display_id, int32_t depth) {
-    const auto display = this->FindDisplay(display_id);
+    Display* const display = this->FindDisplay(display_id);
     return display && m_composer.HasEarlyFrame(*display, depth);
 }
 
 bool SurfaceFlinger::IsNextFrameShown(uint64_t display_id) {
-    const auto display = this->FindDisplay(display_id);
+    Display* const display = this->FindDisplay(display_id);
     return display && m_composer.IsNextFrameShown(*display);
 }
 
 void SurfaceFlinger::ShowEarly(uint64_t display_id, int32_t depth) {
-    if (const auto display = this->FindDisplay(display_id)) {
+    if (Display* const display = this->FindDisplay(display_id)) {
         m_composer.ShowEarlyLocked(*display, *m_nvdisp, depth);
     }
 }
@@ -145,7 +147,7 @@ void SurfaceFlinger::CreateLayer(int32_t consumer_binder_id) {
         return;
     }
 
-    auto buffer_item_consumer = std::make_shared<android::BufferItemConsumer>(
+    std::shared_ptr<android::BufferItemConsumer> buffer_item_consumer = std::make_shared<android::BufferItemConsumer>(
         std::move(binder), [&system = m_system, consumer_binder_id](const android::BufferItem& item) {
             TrackFrame(system, consumer_binder_id, item);
         });
@@ -233,6 +235,64 @@ void SurfaceFlinger::CreateBufferQueue(int32_t* out_consumer_binder_id, int32_t*
 void SurfaceFlinger::DestroyBufferQueue(int32_t consumer_binder_id, int32_t producer_binder_id) {
     m_server.UnregisterBinder(producer_binder_id);
     m_server.UnregisterBinder(consumer_binder_id);
+}
+
+void SurfaceFlinger::SerializeLayer(SaveState::Archive& ar, android::GraphicBufferTable& buffers,
+                                    const BufferQueueIds& ids) {
+    // The game can have released its end already.
+    std::shared_ptr<android::BufferQueueProducer> producer = std::static_pointer_cast<android::BufferQueueProducer>(
+        m_server.TryGetBinder(ids.producer));
+    bool has_producer = producer != nullptr;
+    ar(has_producer);
+    if (ar.IsLoading()) {
+        std::shared_ptr<android::BufferQueueCore> core = std::make_shared<android::BufferQueueCore>();
+        m_server.RestoreBinder(ids.consumer, std::make_shared<android::BufferQueueConsumer>(core));
+        if (has_producer) {
+            producer = std::make_shared<android::BufferQueueProducer>(
+                m_context, std::move(core), nvdrv->GetContainer().GetNvMapFile());
+            m_server.RestoreBinder(ids.producer, producer);
+        }
+        this->CreateLayer(ids.consumer);
+    }
+
+    const std::shared_ptr<Layer> layer = this->FindLayer(ids.consumer);
+    layer->buffer_item_consumer->Serialize(ar, buffers);
+    if (has_producer) {
+        producer->Serialize(ar);
+    }
+    ar(layer->blending, layer->z_index, layer->visible);
+}
+
+void SurfaceFlinger::Serialize(SaveState::Archive& ar, std::span<const BufferQueueIds> queues) {
+    // The buffers of the queues and the display device are in the state of the devices.
+    ar.Shared(*nvdrv);
+    ar(disp_fd);
+    if (ar.IsLoading()) {
+        m_nvdisp = nvdrv->GetDevice<Nvidia::Devices::nvdisp_disp0>(disp_fd);
+        if (!m_nvdisp) {
+            throw Common::StateError("The state is damaged: the display device is missing");
+        }
+    }
+
+    android::GraphicBufferTable buffers{ar, nvdrv->GetContainer().GetNvMapFile()};
+    for (const BufferQueueIds& ids : queues) {
+        SerializeLayer(ar, buffers, ids);
+    }
+    m_composer.Serialize(ar, buffers);
+    ar(m_server);
+
+    for (Display& display : m_displays) {
+        std::vector<int32_t> stack;
+        for (const std::shared_ptr<Layer>& layer : display.stack.layers) {
+            stack.push_back(layer->consumer_id);
+        }
+        ar(stack);
+        if (ar.IsLoading()) {
+            for (const int32_t consumer_id : stack) {
+                this->AddLayerToDisplayStack(display.id, consumer_id);
+            }
+        }
+    }
 }
 
 } // namespace Service::Nvnflinger

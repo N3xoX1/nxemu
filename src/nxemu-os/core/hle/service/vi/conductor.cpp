@@ -43,29 +43,23 @@ Conductor::Conductor(Core::System & system, Container & container, DisplayList &
                 } else {
                     m_refresh_duration = 0;
                 }
-                m_refresh_due = true;
-                m_signal.Set();
+                this->RequestVsync();
                 return std::chrono::nanoseconds(duration);
             });
         m_early_event = Core::Timing::CreateEvent(
             "EarlyFrame",
             [this](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
-                m_early_due = true;
-                m_signal.Set();
+                this->RequestEarlyFrame();
                 return std::nullopt;
             });
         m_early_event->precise.store(true, std::memory_order_relaxed);
         // A frame that comes after its time is shown as soon as the game queues it
-        system.FrameLead().SetWake([this] {
-            m_early_due = true;
-            m_signal.Set();
-        });
+        system.FrameLead().SetWake([this] { this->RequestEarlyFrame(); });
     } else {
         m_event = Core::Timing::CreateEvent(
             "ScreenComposition",
             [this](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
-                m_refresh_due = true;
-                m_signal.Set();
+                this->RequestVsync();
                 m_system.SpeedLimiter().DoSpeedLimiting(m_system.CoreTiming().GetGlobalTimeUs());
                 return std::chrono::nanoseconds(this->ScheduleNextFrame());
             });
@@ -108,6 +102,30 @@ void Conductor::UnlinkVsyncEvent(uint64_t display_id, Event * event)
     }
 }
 
+void Conductor::RequestVsync()
+{
+    m_refresh_due = true;
+    m_requests.fetch_add(1, std::memory_order_acq_rel);
+    m_signal.Set();
+}
+
+void Conductor::RequestEarlyFrame()
+{
+    m_early_due = true;
+    m_requests.fetch_add(1, std::memory_order_acq_rel);
+    m_signal.Set();
+}
+
+bool Conductor::IsIdle() const
+{
+    return m_finished_requests.load(std::memory_order_acquire) == m_requests.load(std::memory_order_acquire);
+}
+
+void Conductor::Serialize(Common::StateArchive & ar)
+{
+    ar(m_swap_interval, m_compose_speed_scale);
+}
+
 void Conductor::ProcessVsync()
 {
     for (auto & [display_id, manager] : m_vsync_managers)
@@ -124,7 +142,9 @@ void Conductor::ProcessVsync()
 
 void Conductor::ScheduleEarlyFrame()
 {
-    auto & frame_lead = m_system.FrameLead();
+    // An event of the refresh before that is still to come shows nothing any more
+    m_early_depth = 0;
+    Core::FrameLead & frame_lead = m_system.FrameLead();
     const int64_t duration = m_refresh_duration;
     if (duration == 0)
     {
@@ -140,15 +160,21 @@ void Conductor::ScheduleEarlyFrame()
     const int64_t reserve = minimal ? Core::FrameLead::LeastReserve(duration) : Core::FrameLead::ONE_PICTURE_NS;
     for (const auto & [display_id, manager] : m_vsync_managers)
     {
-        const auto shown = m_container.GetShownFrame(display_id);
+        const std::optional<Nvnflinger::ShownFrame> shown = m_container.GetShownFrame(display_id);
         if (!shown)
         {
             continue;
         }
-        const auto early = frame_lead.OnRefresh(m_refresh_host_time, duration, shown->consumer_id, shown->frame_number, paced_display, reserve);
+        const std::optional<Core::FrameLead::EarlyFrame> early = frame_lead.OnRefresh(m_refresh_host_time, duration, shown->consumer_id, shown->frame_number, paced_display, reserve);
         if (early)
         {
             m_early_depth = early->depth;
+            if (early->depth > 1)
+            {
+                // The frame before it, unless it was shown already: this is the first time that the
+                // second one is taken, or a frame came late
+                m_container.ShowEarlyOnDisplay(display_id, 1);
+            }
             if (early->delay <= 0)
             {
                 this->ShowEarlyFrame();
@@ -165,13 +191,18 @@ void Conductor::ScheduleEarlyFrame()
 
 void Conductor::ShowEarlyFrame()
 {
-    auto & frame_lead = m_system.FrameLead();
+    if (m_early_depth == 0)
+    {
+        return;
+    }
+    Core::FrameLead & frame_lead = m_system.FrameLead();
     frame_lead.WaitForFrame(true);
     for (const auto & [display_id, manager] : m_vsync_managers)
     {
         if (m_container.ShowEarlyOnDisplay(display_id, m_early_depth))
         {
             frame_lead.WaitForFrame(false);
+            m_early_depth = 0;
             return;
         }
     }
@@ -195,6 +226,7 @@ void Conductor::VsyncThread(std::stop_token token)
             return;
         }
 
+        const uint64_t requested = m_requests.load(std::memory_order_acquire);
         // Once the refresh is there, it shows the frame itself
         const bool early_due = m_early_due.exchange(false);
         if (m_refresh_due.exchange(false))
@@ -209,6 +241,7 @@ void Conductor::VsyncThread(std::stop_token token)
         {
             this->ShowEarlyFrame();
         }
+        m_finished_requests.store(requested, std::memory_order_release);
     }
 }
 

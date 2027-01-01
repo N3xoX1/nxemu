@@ -113,7 +113,7 @@ void PresentWaitTimer::WaitShown(std::stop_token stop) {
             present_id = entries.front().present_id;
         }
         const bool was_shown = swapchain.WaitForPresent(present_id);
-        const auto shown = std::chrono::steady_clock::now();
+        const std::chrono::steady_clock::time_point shown = std::chrono::steady_clock::now();
         Entry entry;
         {
             std::unique_lock lock{mutex};
@@ -126,6 +126,11 @@ void PresentWaitTimer::WaitShown(std::stop_token stop) {
             }
             entry = entries.front();
             entries.pop_front();
+        }
+        if (was_shown && ready && entry.ready == std::chrono::steady_clock::time_point{}) {
+            // The GPU took too long to tell when it was ready. Without that it would be measured in
+            // another way than the frames around it, so the next one goes on from the one before.
+            continue;
         }
         if (was_shown) {
             VideoCore::display_pace.Shown(entry.given, shown, std::min(entry.ready, shown));

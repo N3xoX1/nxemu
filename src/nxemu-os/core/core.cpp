@@ -35,7 +35,6 @@
 #include "core/internal_network/network.h"
 #include "core/perf_stats.h"
 #include "hid_core/hid_core.h"
-#include "network/network.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-video/video_settings_identifiers.h>
@@ -53,7 +52,6 @@ struct System::Impl {
         kernel{system_},
         hid_core{modules_.Input()},
         cpu_manager{system_},
-        room_network{},
         applet_manager{system_},
         frontend_applets{system_},
         modules(modules_)
@@ -222,7 +220,13 @@ struct System::Impl {
         exit_locked = false;
         exit_requested = false;
 
-        stop_event.request_stop();
+        {
+            // Stop the game first: the stop event destroys its windows, and a game that still
+            // runs ends with an error when it loses them.
+            std::scoped_lock lk{suspend_guard};
+            kernel.SuspendEmulation(true);
+            stop_event.request_stop();
+        }
         {
             std::scoped_lock lock{cheat_mutex};
             cheats_started = false;
@@ -230,7 +234,6 @@ struct System::Impl {
         }
         core_timing.SyncPause(false);
         Network::CancelPendingSocketOperations();
-        kernel.SuspendEmulation(true);
         if (service_manager) {
             // A host service still starting may wait for a service that will not register.
             service_manager->Close();
@@ -258,12 +261,6 @@ struct System::Impl {
         stop_event = {};
         Network::RestartSocketOperations();
 
-        if (auto room_member = room_network.GetRoomMember().lock())
-        {
-            Network::GameInfo game_info{};
-            room_member->SendGameInfo(game_info);
-        }
-
         LOG_DEBUG(Core, "Shutdown OK");
     }
 
@@ -283,12 +280,12 @@ struct System::Impl {
     std::atomic_bool is_paused{};
     std::atomic<bool> is_shutting_down{};
 
+    SaveState::OriginLog origins;
     Timing::CoreTiming core_timing;
     Kernel::KernelCore kernel;
     std::unique_ptr<Core::DeviceMemory> device_memory;
     std::unique_ptr<AudioCore::AudioCore> audio_core;
     Core::HID::HIDCore hid_core;
-    Network::RoomNetwork room_network;
 
     CpuManager cpu_manager;
     std::atomic_bool is_powered_on{};
@@ -560,6 +557,11 @@ const Kernel::KernelCore & System::Kernel() const
     return impl->kernel;
 }
 
+SaveState::OriginLog & System::Origins()
+{
+    return impl->origins;
+}
+
 HID::HIDCore & System::HIDCore()
 {
     return impl->hid_core;
@@ -810,16 +812,6 @@ const Core::Debugger & System::GetDebugger() const
     UNIMPLEMENTED();
     static Core::Debugger * ptr = nullptr;
     return *ptr;
-}
-
-Network::RoomNetwork & System::GetRoomNetwork()
-{
-    return impl->room_network;
-}
-
-const Network::RoomNetwork & System::GetRoomNetwork() const
-{
-    return impl->room_network;
 }
 
 bool System::RunServer(std::unique_ptr<Service::ServerManager> && server_manager)

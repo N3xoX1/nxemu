@@ -1,4 +1,5 @@
 #include "os_manager.h"
+#include "common/std_string.h"
 #include "module_common/log.h"
 #include "profile_image_writer.h"
 #include "core/core_timing.h"
@@ -15,13 +16,15 @@
 #include "core/frame_step.h"
 #include "core/memory/cheat_text_parser.h"
 #include "core/perf_stats.h"
+#include "common/state_block.h"
+#include "core/save_state/state_manager.h"
 #include "os_settings.h"
 #include "os_settings_identifiers.h"
 #include "yuzu_common/fs/path_util.h"
 #include "common/hex_util.h"
 #include <array>
 #include <cstdint>
-#include "yuzu_common/string_util.h"
+#include <cstdio>
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
 #ifdef ANDROID
@@ -56,7 +59,7 @@ namespace
         }
 
         std::memcpy(out_profile->uuid, profile.user_uuid.uuid.data(), HOST_PROFILE_UUID_SIZE);
-        const std::string username = Common::StringFromFixedZeroTerminatedBuffer((const char *)profile.username.data(), profile.username.size());
+        const std::string username = stdstr().FromNulTerminated(profile.username);
         std::memset(out_profile->username, 0, sizeof(out_profile->username));
         std::strncpy(out_profile->username, username.c_str(), HOST_PROFILE_USERNAME_SIZE);
         return true;
@@ -423,6 +426,40 @@ void OSManager::VisitCheats(CheatEntryVisitor visitor, void * context)
 bool OSManager::SetCheatEnabled(uint32_t id, bool enabled)
 {
     return m_coreSystem.SetCheatEnabled(id, enabled);
+}
+
+template <typename Work>
+bool OSManager::WorkOnState(char * error, uint32_t error_size, Work && work)
+{
+    std::scoped_lock lock{m_stateMutex};
+    const bool done = Common::ReportStateError(error, error_size, [&] {
+        if (!m_emuThread || !m_emuThread->HasStarted() || !m_coreSystem.IsPoweredOn())
+        {
+            throw Common::StateError("No game is running.");
+        }
+        SaveState::Manager manager(m_coreSystem);
+        work(manager);
+    });
+    if (!done)
+    {
+        LOG_ERROR(Core, "Save state: {}", error);
+    }
+    return done;
+}
+
+bool OSManager::SaveState(const char * path_utf8, char * error, uint32_t error_size)
+{
+    return WorkOnState(error, error_size, [&](SaveState::Manager & manager) { manager.Save(Common::FS::ToU8String(path_utf8)); });
+}
+
+bool OSManager::LoadState(const char * path_utf8, char * error, uint32_t error_size)
+{
+    const bool loaded = WorkOnState(error, error_size, [&](SaveState::Manager & manager) { manager.Load(Common::FS::ToU8String(path_utf8)); });
+    if (loaded && IsEmulationPaused())
+    {
+        SetEmulationPaused(false);
+    }
+    return loaded;
 }
 
 bool OSManager::LoadModule(const IModuleInfo & module, uint64_t baseAddress)

@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "common/std_string.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include "core/hle/service/bcat/bcat_result.h"
 #include "core/hle/service/bcat/bcat_util.h"
 #include "core/hle/service/bcat/delivery_cache_file_service.h"
@@ -30,8 +30,8 @@ IDeliveryCacheFileService::~IDeliveryCacheFileService() = default;
 
 Result IDeliveryCacheFileService::Open(const DirectoryName& dir_name_raw,
                                        const FileName& file_name_raw) {
-    const auto dir_name = Common::StringFromFixedZeroTerminatedBuffer(dir_name_raw.data(), dir_name_raw.size());
-    const auto file_name = Common::StringFromFixedZeroTerminatedBuffer(file_name_raw.data(), file_name_raw.size());
+    const std::string dir_name = stdstr().FromNulTerminated(dir_name_raw);
+    const std::string file_name = stdstr().FromNulTerminated(file_name_raw);
 
     LOG_DEBUG(Service_BCAT, "called, dir_name={}, file_name={}", dir_name, file_name);
 

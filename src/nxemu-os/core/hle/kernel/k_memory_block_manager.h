@@ -90,6 +90,7 @@ public:
     Result Initialize(KProcessAddress st, KProcessAddress nd,
                       KMemoryBlockSlabManager* slab_manager);
     void Finalize(KMemoryBlockSlabManager* slab_manager, BlockCallback&& block_callback);
+    void Serialize(Common::StateArchive& ar, KMemoryBlockSlabManager* slab_manager);
 
     iterator end() {
         return m_memory_block_tree.end();

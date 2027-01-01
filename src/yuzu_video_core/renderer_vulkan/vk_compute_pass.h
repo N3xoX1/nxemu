@@ -19,6 +19,7 @@
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
 
 namespace VideoCommon {
+struct ImageInfo;
 struct SwizzleParameters;
 }
 
@@ -191,6 +192,19 @@ public:
                              MemoryAllocator& memory_allocator_);
     ~ASTCDecoderPass();
 
+    /// Where a decode writes: an RGBA8 image with one storage view for each entry of the swizzles
+    struct Target {
+        VkImage image;
+        VkImageAspectFlags aspect_mask;
+        bool is_initialized;
+        std::span<const VkImageView> views;
+    };
+
+    /// Decodes the ASTC data in map into target
+    void AssembleInto(const VideoCommon::ImageInfo& info, size_t guest_size_bytes,
+                      const Target& target, const StagingBufferRef& map,
+                      std::span<const VideoCommon::SwizzleParameters> swizzles);
+
     void Assemble(Image& image, const StagingBufferRef& map,
                   std::span<const VideoCommon::SwizzleParameters> swizzles);
 
@@ -199,6 +213,23 @@ private:
     StagingBufferPool& staging_buffer_pool;
     ComputePassDescriptorQueue& compute_pass_descriptor_queue;
     MemoryAllocator& memory_allocator;
+};
+
+/// Compresses one level of an RGBA8 image to BC1 or BC3 blocks in a buffer, or with bc7 to BC7 only
+class BcEncoderPass final : public ComputePass {
+public:
+    explicit BcEncoderPass(const Device& device_, Scheduler& scheduler_,
+                           DescriptorPool& descriptor_pool_,
+                           ComputePassDescriptorQueue& compute_pass_descriptor_queue_, bool bc7);
+    ~BcEncoderPass();
+
+    /// Writes the blocks of every layer, row by row, out_offset bytes after the start of buffer
+    void Encode(VkImageView source, uint32_t width, uint32_t height, uint32_t layers, bool bc3,
+                VkBuffer buffer, VkDeviceSize buffer_size, VkDeviceSize out_offset);
+
+private:
+    Scheduler& scheduler;
+    ComputePassDescriptorQueue& compute_pass_descriptor_queue;
 };
 
 class BlockLinearUnswizzle2DBufferPass final : public ComputePass {

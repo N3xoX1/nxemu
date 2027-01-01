@@ -17,6 +17,7 @@
 #ifdef __ANDROID__
 #include "os_settings.h"
 #include "core/hle/service/nvdrv/devices/frame_interval.h"
+#include "core/save_state/archive.h"
 #include <nxemu-video/video_settings_identifiers.h>
 
 extern IModuleSettings* g_settings;
@@ -146,6 +147,10 @@ void nvdisp_disp0::CancelPendingComposite() {
 Kernel::KEvent* nvdisp_disp0::QueryEvent(uint32_t event_id) {
     LOG_CRITICAL(Service_NVDRV, "Unknown DISP Event {}", event_id);
     return nullptr;
+}
+
+void nvdisp_disp0::Serialize(SaveState::Archive& ar) {
+    // Nothing: what is shown belongs to nvnflinger.
 }
 
 } // namespace Service::Nvidia::Devices

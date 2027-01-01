@@ -74,13 +74,13 @@ void stdstr::Format(const char * strFormat, ...)
 
 stdstr & stdstr::ToLower()
 {
-    std::transform(begin(), end(), begin(), (char (*)(int))tolower);
+    std::transform(begin(), end(), begin(), [](unsigned char c) { return (char)tolower(c); });
     return *this;
 }
 
 stdstr & stdstr::ToUpper()
 {
-    std::transform(begin(), end(), begin(), (char (*)(int))toupper);
+    std::transform(begin(), end(), begin(), [](unsigned char c) { return (char)toupper(c); });
     return *this;
 }
 
@@ -183,68 +183,199 @@ stdstr & stdstr::Trim(const char * chars2remove)
     return *this;
 }
 
-#ifdef _WIN32
-stdstr & stdstr::FromUTF16(const wchar_t * utf16Source, bool * success)
+namespace
 {
-    bool converted = false;
 
-    if (utf16Source == nullptr)
+const char32_t ReplacementCharacter = 0xFFFD;
+
+// The bounds of each continuation byte reject overlong forms, surrogates and values past U+10FFFF
+char32_t DecodeUTF8(const unsigned char *& it, const unsigned char * end, bool & valid)
+{
+    const unsigned char lead = *it++;
+    if (lead < 0x80)
     {
-        *this = "";
-        converted = true;
+        return lead;
     }
-    else if (wcslen(utf16Source) > 0)
+    uint32_t remaining = 0;
+    char32_t value = 0;
+    unsigned char lower = 0x80, upper = 0xBF;
+    if (lead >= 0xC2 && lead <= 0xDF)
     {
-        uint32_t needed = WideCharToMultiByte(CODEPAGE_UTF8, 0, utf16Source, -1, nullptr, 0, nullptr, nullptr);
-        if (needed > 0)
+        remaining = 1;
+        value = lead & 0x1F;
+    }
+    else if (lead >= 0xE0 && lead <= 0xEF)
+    {
+        remaining = 2;
+        value = lead & 0x0F;
+        lower = lead == 0xE0 ? 0xA0 : 0x80;
+        upper = lead == 0xED ? 0x9F : 0xBF;
+    }
+    else if (lead >= 0xF0 && lead <= 0xF4)
+    {
+        remaining = 3;
+        value = lead & 0x07;
+        lower = lead == 0xF0 ? 0x90 : 0x80;
+        upper = lead == 0xF4 ? 0x8F : 0xBF;
+    }
+    else
+    {
+        valid = false;
+        return ReplacementCharacter;
+    }
+    for (; remaining > 0; remaining--)
+    {
+        if (it == end || *it < lower || *it > upper)
         {
-            char * buf = (char *)alloca(needed + 1);
-            if (buf != nullptr)
-            {
-                memset(buf, 0, needed + 1);
+            valid = false;
+            return ReplacementCharacter;
+        }
+        value = (value << 6) | (*it++ & 0x3F);
+        lower = 0x80;
+        upper = 0xBF;
+    }
+    return value;
+}
 
-                needed = WideCharToMultiByte(CODEPAGE_UTF8, 0, utf16Source, -1, buf, needed, nullptr, nullptr);
-                if (needed)
-                {
-                    *this = buf;
-                    converted = true;
-                }
-            }
+template <typename Char>
+char32_t DecodeUTF16(const Char *& it, const Char * end, bool & valid)
+{
+    const char32_t unit = static_cast<char16_t>(*it++);
+    if (unit < 0xD800 || unit > 0xDFFF)
+    {
+        return unit;
+    }
+    if (unit <= 0xDBFF && it != end && *it >= 0xDC00 && *it <= 0xDFFF)
+    {
+        return 0x10000 + ((unit - 0xD800) << 10) + (static_cast<char16_t>(*it++) - 0xDC00);
+    }
+    valid = false;
+    return ReplacementCharacter;
+}
+
+void AppendUTF8(std::string & output, char32_t value)
+{
+    if (value < 0x80)
+    {
+        output += static_cast<char>(value);
+    }
+    else if (value < 0x800)
+    {
+        output += static_cast<char>(0xC0 | (value >> 6));
+        output += static_cast<char>(0x80 | (value & 0x3F));
+    }
+    else if (value < 0x10000)
+    {
+        output += static_cast<char>(0xE0 | (value >> 12));
+        output += static_cast<char>(0x80 | ((value >> 6) & 0x3F));
+        output += static_cast<char>(0x80 | (value & 0x3F));
+    }
+    else
+    {
+        output += static_cast<char>(0xF0 | (value >> 18));
+        output += static_cast<char>(0x80 | ((value >> 12) & 0x3F));
+        output += static_cast<char>(0x80 | ((value >> 6) & 0x3F));
+        output += static_cast<char>(0x80 | (value & 0x3F));
+    }
+}
+
+template <typename Char>
+std::string UTF16ToUTF8(const Char * it, const Char * end, bool * success)
+{
+    std::string output;
+    output.reserve(end - it);
+    bool valid = true;
+    while (it != end)
+    {
+        AppendUTF8(output, DecodeUTF16(it, end, valid));
+    }
+    if (success != nullptr)
+    {
+        *success = valid;
+    }
+    return output;
+}
+
+template <typename Char>
+std::basic_string<Char> UTF8ToUTF16(const std::string & input, bool * success)
+{
+    std::basic_string<Char> output;
+    output.reserve(input.size());
+    const unsigned char * it = reinterpret_cast<const unsigned char *>(input.data());
+    const unsigned char * end = it + input.size();
+    bool valid = true;
+    while (it != end)
+    {
+        const char32_t value = DecodeUTF8(it, end, valid);
+        if (value < 0x10000)
+        {
+            output += static_cast<Char>(value);
+        }
+        else
+        {
+            output += static_cast<Char>(0xD800 + ((value - 0x10000) >> 10));
+            output += static_cast<Char>(0xDC00 + ((value - 0x10000) & 0x3FF));
         }
     }
-    if (success)
+    if (success != nullptr)
     {
-        *success = converted;
+        *success = valid;
     }
+    return output;
+}
+
+} // namespace
+
+stdstr & stdstr::FromNulTerminated(std::span<const char> buffer)
+{
+    assign(buffer.begin(), std::find(buffer.begin(), buffer.end(), '\0'));
     return *this;
 }
 
-std::wstring stdstr::ToUTF16(unsigned int codePage, bool * success) const
+stdstr & stdstr::FromNulTerminated(std::span<const uint8_t> buffer)
 {
-    bool converted = false;
-    std::wstring res;
+    return FromNulTerminated(std::span<const char>(reinterpret_cast<const char *>(buffer.data()), buffer.size()));
+}
 
-    DWORD needed = MultiByteToWideChar(codePage, 0, this->c_str(), (int)this->length(), nullptr, 0);
-    if (needed > 0)
-    {
-        wchar_t * buf = (wchar_t *)alloca((needed + 1) * sizeof(wchar_t));
-        if (buf != nullptr)
-        {
-            memset(buf, 0, (needed + 1) * sizeof(wchar_t));
+std::u16string stdstr::U16FromNulTerminated(std::span<const char16_t> buffer)
+{
+    return std::u16string(buffer.begin(), std::find(buffer.begin(), buffer.end(), u'\0'));
+}
 
-            needed = MultiByteToWideChar(codePage, 0, this->c_str(), (int)this->length(), buf, needed);
-            if (needed)
-            {
-                res = buf;
-                converted = true;
-            }
-        }
-    }
-    if (success)
+bool stdstr::IsValidUTF8() const
+{
+    const unsigned char * it = reinterpret_cast<const unsigned char *>(data());
+    const unsigned char * end = it + size();
+    bool valid = true;
+    while (valid && it != end)
     {
-        *success = converted;
+        DecodeUTF8(it, end, valid);
     }
-    return res;
+    return valid;
+}
+
+stdstr & stdstr::FromUTF16(std::u16string_view utf16Source, bool * success)
+{
+    *this = UTF16ToUTF8(utf16Source.data(), utf16Source.data() + utf16Source.size(), success);
+    return *this;
+}
+
+std::u16string stdstr::ToU16String(bool * success) const
+{
+    return UTF8ToUTF16<char16_t>(*this, success);
+}
+
+#ifdef _WIN32
+stdstr & stdstr::FromUTF16(const wchar_t * utf16Source, bool * success)
+{
+    const std::wstring_view source = utf16Source != nullptr ? std::wstring_view(utf16Source) : std::wstring_view();
+    *this = UTF16ToUTF8(source.data(), source.data() + source.size(), success);
+    return *this;
+}
+
+std::wstring stdstr::ToUTF16(bool * success) const
+{
+    return UTF8ToUTF16<wchar_t>(*this, success);
 }
 #endif
 

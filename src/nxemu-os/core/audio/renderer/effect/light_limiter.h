@@ -101,6 +101,8 @@ public:
      * @return Address of the buffer.
      */
     uint64_t GetWorkbuffer(int32_t index) override;
+
+    void Restart() override;
 };
 
 } // namespace AudioCore::Renderer

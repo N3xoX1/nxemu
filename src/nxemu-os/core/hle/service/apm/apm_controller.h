@@ -6,6 +6,10 @@
 #include <map>
 #include <cstdint>
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Core::Timing {
 class CoreTiming;
 }
@@ -60,6 +64,8 @@ public:
 
     PerformanceMode GetCurrentPerformanceMode() const;
     PerformanceConfiguration GetCurrentPerformanceConfiguration(PerformanceMode mode);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     void SetClockSpeed(uint32_t mhz);

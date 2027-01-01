@@ -9,6 +9,7 @@
 #include "core/hle/service/npns/npns.h"
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::NPNS {
@@ -70,6 +71,10 @@ public:
 
     ~INpnsSystem() override {
         service_context.CloseEvent(get_receive_event);
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar.Own(*get_receive_event);
     }
 
 private:

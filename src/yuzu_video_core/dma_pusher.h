@@ -19,6 +19,10 @@
 #include "yuzu_video_core/engines/engine_interface.h"
 #include "yuzu_video_core/engines/puller.h"
 
+namespace Common {
+class StateArchive;
+}
+
 namespace VideoCapture {
 class StateAccess;
 }
@@ -144,6 +148,10 @@ public:
     bool SignalsFencesAtDecode() const {
         return signals_fences_at_decode;
     }
+
+    /// Save states: the register writes that wait for the command that uses them. The engines are
+    /// idle, and when loading they are bound and have their registers.
+    void SerializeHeldWrites(Common::StateArchive& ar);
 
 private:
     static constexpr uint32_t non_puller_methods = 0x40;

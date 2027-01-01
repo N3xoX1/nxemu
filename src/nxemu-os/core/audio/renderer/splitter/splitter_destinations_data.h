@@ -12,6 +12,10 @@
 #include "nxemu-audio/common/common.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace AudioCore::Renderer {
 /**
  * Represents a mixing node, can be connected to a previous and next destination forming a chain
@@ -187,6 +191,8 @@ public:
      * @return Const span of biquad filter parameters.
      */
     std::span<const BiquadFilterParameter2> GetBiquadFilters() const;
+
+    void Serialize(Common::StateArchive& ar, std::span<SplitterDestinationData> all_destinations);
 
 private:
     /// Id of this destination

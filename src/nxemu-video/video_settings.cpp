@@ -32,6 +32,7 @@ constexpr bool kDefaultSkipReadbackWait = true;
 std::atomic<bool> runtime_skip_readback_wait{kDefaultSkipReadbackWait};
 std::atomic<RendererBackend> runtime_renderer_backend{DefaultRendererBackend};
 std::atomic<bool> runtime_fsr_legacy{false};
+std::atomic<int32_t> runtime_input_lag_mode{static_cast<int32_t>(InputLagMode::Balanced)};
 
 struct GpuBehavior
 {
@@ -107,6 +108,11 @@ std::string DescribeGpuSyncLevel()
 bool IsLegacyFsrEnabled()
 {
     return runtime_fsr_legacy.load(std::memory_order_relaxed);
+}
+
+InputLagMode CurrentInputLagMode()
+{
+    return static_cast<InputLagMode>(runtime_input_lag_mode.load(std::memory_order_relaxed));
 }
 
 bool IsGpuCommandSynchronizationEnabled()
@@ -411,7 +417,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::GameBarrierFeedbackLoops, "video", "barrier_feedback_loops", &videoSettings.barrier_feedback_loops, NXVideoSetting::SystemBarrierFeedbackLoops},
     {NXVideoSetting::GameFastShaderMath, "video", "fast_shader_math", &videoSettings.fast_shader_math, NXVideoSetting::SystemFastShaderMath},
     {NXVideoSetting::GameSkipConditionalRenderWait, "video", "skip_conditional_render_wait", &videoSettings.skip_conditional_render_wait, NXVideoSetting::SystemSkipConditionalRenderWait},
-    {NXVideoSetting::GameASTCRecompressionMethod, "video", "astc_recompression_method", &videoSettings.astc_recompression, NXVideoSetting::SystemASTCRecompressionMethod},
+    {NXVideoSetting::GameASTCRecompressionMethod, "video", "astc_recompression_method", &videoSettings.game_astc_recompression, NXVideoSetting::SystemASTCRecompressionMethod},
     {NXVideoSetting::GameVRAMUsageMode, "video", "vram_usage_mode", &videoSettings.vram_usage_mode, NXVideoSetting::SystemVRAMUsageMode},
 };
 } // namespace
@@ -549,6 +555,11 @@ void VideoSettingChanged(const char * setting, void * /*userData*/)
     if (strcmp(setting, NXVideoSetting::GraphicsAPI) == 0)
     {
         runtime_renderer_backend.store(videoSettings.renderer_backend, std::memory_order_relaxed);
+        return;
+    }
+    if (strcmp(setting, NXVideoSetting::GameInputLagMode) == 0)
+    {
+        runtime_input_lag_mode.store(videoSettings.input_lag_mode, std::memory_order_relaxed);
         return;
     }
     if (strcmp(setting, NXVideoSetting::GameBackgroundGpuReadbacks) == 0)
@@ -930,6 +941,7 @@ void SetupVideoSetting(void)
     runtime_background_gpu_readbacks.store(videoSettings.background_gpu_readbacks, std::memory_order_relaxed);
     runtime_skip_readback_wait.store(videoSettings.skip_readback_wait, std::memory_order_relaxed);
     runtime_renderer_backend.store(videoSettings.renderer_backend, std::memory_order_relaxed);
+    runtime_input_lag_mode.store(videoSettings.input_lag_mode, std::memory_order_relaxed);
     Settings::UpdateRescalingInfo();
 }
 
