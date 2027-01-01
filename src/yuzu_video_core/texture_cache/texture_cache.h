@@ -4696,6 +4696,7 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
     const FrameLog::Part frame_part{FrameTime::Textures};
     const DirtySpanTracker pending_dirty = image.dirty_spans;
     const uint64_t pending_serial = image.guest_readback_serial;
+    gpu_memory->FetchDeferredReadbacks(image.gpu_addr, image.guest_size_bytes);
     ClearDirtySpans(image);
     InvalidateAliasPublications(image);
     image.flags &= ~ImageFlagBits::CpuModified;

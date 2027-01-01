@@ -27,6 +27,8 @@
 #include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/memory_manager.h"
 #include "yuzu_video_core/query_cache/bank_base.h"
+#include "yuzu_video_core/query_cache/object_pool.h"
+#include "yuzu_video_core/query_cache/pending_payloads.h"
 #include "yuzu_video_core/query_cache/query_base.h"
 #include "yuzu_video_core/query_cache/query_cache_base.h"
 #include "yuzu_video_core/query_cache/query_stream.h"
@@ -199,12 +201,13 @@ struct QueryCacheBase<Traits>::QueryCacheBaseImpl {
     Common::NamedMutex flush_guard{"query flushes"};
     std::deque<uint64_t> flushes_pending;
     Common::NamedMutex unregister_mutex{"query unregister"};
+    ObjectPool<typename QueryCacheBase<Traits>::PendingReport> pending_reports;
     std::vector<QueryCacheBase<Traits>::QueryLocation> pending_unregister;
     /// Reports UnregisterPending took from pending_unregister, kept to reuse its storage.
     std::vector<QueryCacheBase<Traits>::QueryLocation> unregistering;
     // Per-page overflow for queries replaced in cached_queries while still in flight, keyed by
     // page -> (QueryLocation::raw -> QueryLocation) for O(1) insert/erase and page-scoped scans.
-    std::unordered_map<uint64_t, std::unordered_map<uint32_t, QueryCacheBase<Traits>::QueryLocation>>
+    std::unordered_map<uint64_t, boost::unordered_flat_map<uint32_t, QueryCacheBase<Traits>::QueryLocation>>
         page_overflow;
     // Serializes guest RAM writebacks on GPUFencingThread with InvalidateRegion barriers and
     // conflicting fast_payload publications. Never acquired by CounterReport on the normal hot path.
@@ -217,6 +220,7 @@ struct QueryCacheBase<Traits>::QueryCacheBaseImpl {
     // Unprotected occlusion results must precede later fast visibility payloads.
     std::atomic<size_t> pending_unprotected_occlusion_reports{};
     std::atomic<size_t> pending_visibility_payloads{};
+    PendingPayloads pending_payloads;
 };
 
 template <typename Traits>
@@ -267,6 +271,12 @@ void QueryCacheBase<Traits>::CounterReset(QueryType counter_type) {
         return;
     }
     streamer->ResetCounter();
+}
+
+template <typename Traits>
+std::optional<uint32_t> QueryCacheBase<Traits>::PendingPayload(GPUVAddr addr) const {
+    const std::optional<DAddr> cpu_addr = gpu_memory->GpuToCpuAddress(addr);
+    return cpu_addr ? impl->pending_payloads.Find(*cpu_addr) : std::nullopt;
 }
 
 template <typename Traits>
@@ -439,6 +449,8 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     if (behind_readback && order_visibility) {
         impl->pending_visibility_payloads.fetch_add(1, std::memory_order_relaxed);
     }
+    const uint64_t payload_ticket =
+        behind_readback ? impl->pending_payloads.Add(cpu_addr, payload) : 0;
     if (track_unprotected_occlusion) {
         impl->pending_unprotected_occlusion_reports.fetch_add(1, std::memory_order_relaxed);
     }
@@ -495,105 +507,29 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
             query->MarkPageProtected();
         }
     }
-    std::function<void()> operation([this, streamer, query_base = query, query_location, cpu_addr,
-                                     pointer, pointer_timestamp, result_size, behind_readback,
-                                     order_visibility, protect, track_unprotected_occlusion,
-                                     dependency_tick,
-                                     pending = tracking ? coherence_manager->Dependencies().BeginHostPublication()
-                                                          : Coherence::PhysicalDependencyTracker::Publication{}] {
-        SCOPE_EXIT {
-            if (behind_readback && order_visibility) {
-                impl->pending_visibility_payloads.fetch_sub(1, std::memory_order_release);
-            }
-            if (track_unprotected_occlusion) {
-                impl->pending_unprotected_occlusion_reports.fetch_sub(1, std::memory_order_release);
-            }
-            if (protect && !query_base->IsReadPublished()) {
-                {
-                    // After the write: a CPU read that finds no entry must see the written value
-                    std::scoped_lock lock(cache_mutex);
-                    pending_results.Completed(cpu_addr, query_location.raw);
-                }
-                UpdateProtectedResult(cpu_addr, result_size, -1);
-            }
-            // An inline fence signal runs this on the GPU thread, concurrently with
-            // UnregisterPending on the fencing thread.
-            std::scoped_lock unregister_lock(impl->unregister_mutex);
-            impl->pending_unregister.push_back(query_location);
-        };
-        if (query_base->IsAsyncInvalidated() ||
-            True(query_base->flags & QueryFlagBits::IsInvalidated)) {
-            return;
-        }
-        if (!query_base->IsFinalValueSynced()) [[unlikely]] {
-            ASSERT(false);
-            return;
-        }
-        std::scoped_lock wb_lock(impl->writeback_mutex);
-        if (query_base->IsAsyncInvalidated() ||
-            True(query_base->flags & QueryFlagBits::IsInvalidated)) {
-            return;
-        }
-        // Always update streamer counter accumulation even if guest publication is masked out.
-        if (const uint64_t amend = streamer->GetAmendValue(); amend != 0) {
-            query_base->value += amend; // The GPU thread may be reading it
-        }
-        streamer->SetAccumulationValue(query_base->value);
-        // After the write: a thread that sees the mark must find the value in guest memory
-        SCOPE_EXIT {
-            query_base->MarkAsyncPublished();
-        };
-        const bool with_timestamp = True(query_base->flags & QueryFlagBits::HasTimestamp);
-        uint16_t skip_mask = query_base->SkipByteMask();
-        const uint16_t full_mask = query_base->FullByteMask();
-        if ((skip_mask & full_mask) == full_mask) {
-            return;
-        }
-        // Validate each half's physical mapping independently (supports cross-page 16B reports).
-        uint8_t* const current_ptr = impl->device_memory.template GetPointer<uint8_t>(cpu_addr);
-        if (pointer == nullptr || current_ptr != pointer) [[unlikely]] {
-            skip_mask = static_cast<uint16_t>(skip_mask | (with_timestamp ? 0x00FFU : 0x000FU));
-        }
-        if (with_timestamp) {
-            uint8_t* const current_ts = impl->device_memory.template GetPointer<uint8_t>(cpu_addr + 8);
-            if (pointer_timestamp == nullptr || current_ts != pointer_timestamp) [[unlikely]] {
-                skip_mask = static_cast<uint16_t>(skip_mask | 0xFF00U);
-            }
-        }
-        if ((skip_mask & full_mask) == full_mask) [[unlikely]] {
-            return;
-        }
-        if (skip_mask == 0) [[likely]] {
-            if (with_timestamp) {
-                uint64_t timestamp = impl->gpu.GetTicks();
-                std::memcpy(pointer_timestamp, &timestamp, sizeof(timestamp));
-                std::memcpy(pointer, &query_base->value, sizeof(query_base->value));
-            } else {
-                uint32_t value = static_cast<uint32_t>(query_base->value);
-                std::memcpy(pointer, &value, sizeof(value));
-            }
-        } else if (with_timestamp) {
-            if ((skip_mask & 0xFF00U) != 0xFF00U) {
-                uint64_t timestamp = impl->gpu.GetTicks();
-                WriteUnmaskedBytes(pointer_timestamp, reinterpret_cast<const uint8_t*>(&timestamp),
-                                   static_cast<uint16_t>(skip_mask >> 8), sizeof(timestamp));
-            }
-            if ((skip_mask & 0x00FFU) != 0x00FFU) {
-                WriteUnmaskedBytes(pointer, reinterpret_cast<const uint8_t*>(&query_base->value),
-                                   static_cast<uint16_t>(skip_mask & 0x00FFU), sizeof(query_base->value));
-            }
-        } else {
-            uint32_t value = static_cast<uint32_t>(query_base->value);
-            WriteUnmaskedBytes(pointer, reinterpret_cast<const uint8_t*>(&value),
-                               static_cast<uint16_t>(skip_mask & 0x000FU), sizeof(value));
-        }
-        if (pending) [[unlikely]] {
-            coherence_manager->Dependencies().PublishQuery(
-                impl->device_memory.PublishedPhysicalAddress(pointer),
-                with_timestamp ? impl->device_memory.PublishedPhysicalAddress(pointer_timestamp) : 0,
-                with_timestamp, dependency_tick, skip_mask);
-        }
-    });
+    // Small enough to be kept in the function object: a game can write thousands of reports a frame
+    std::function<void()> operation(
+        [this, report = impl->pending_reports.Acquire(PendingReport{
+                   .streamer = streamer,
+                   .query = query,
+                   .location = query_location,
+                   .cpu_addr = cpu_addr,
+                   .pointer = pointer,
+                   .pointer_timestamp = pointer_timestamp,
+                   .result_size = result_size,
+                   .payload_ticket = payload_ticket,
+                   .dependency_tick = dependency_tick,
+                   .behind_readback = behind_readback,
+                   .order_visibility = order_visibility,
+                   .protect = protect,
+                   .track_unprotected_occlusion = track_unprotected_occlusion,
+                   .publication = tracking
+                                      ? coherence_manager->Dependencies().BeginHostPublication()
+                                      : Coherence::PhysicalDependencyTracker::Publication{},
+               })] {
+            WriteReport(*report);
+            impl->pending_reports.Release(report);
+        });
     if (is_fence && !protect) {
         impl->rasterizer.SignalFence(std::move(operation));
     } else {
@@ -605,6 +541,105 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
         if (is_fence || behind_readback) {
             impl->rasterizer.SignalReference();
         }
+    }
+}
+
+template <typename Traits>
+void QueryCacheBase<Traits>::WriteReport(PendingReport& report) {
+    SCOPE_EXIT {
+        if (report.behind_readback && report.order_visibility) {
+            impl->pending_visibility_payloads.fetch_sub(1, std::memory_order_release);
+        }
+        if (report.behind_readback) {
+            impl->pending_payloads.Retire(report.payload_ticket);
+        }
+        if (report.track_unprotected_occlusion) {
+            impl->pending_unprotected_occlusion_reports.fetch_sub(1, std::memory_order_release);
+        }
+        if (report.protect && !report.query->IsReadPublished()) {
+            {
+                // After the write: a CPU read that finds no entry must see the written value
+                std::scoped_lock lock(cache_mutex);
+                pending_results.Completed(report.cpu_addr, report.location.raw);
+            }
+            UpdateProtectedResult(report.cpu_addr, report.result_size, -1);
+        }
+        // An inline fence signal runs this on the GPU thread, concurrently with
+        // UnregisterPending on the fencing thread.
+        std::scoped_lock unregister_lock(impl->unregister_mutex);
+        impl->pending_unregister.push_back(report.location);
+    };
+    if (report.query->IsAsyncInvalidated() ||
+        True(report.query->flags & QueryFlagBits::IsInvalidated)) {
+        return;
+    }
+    if (!report.query->IsFinalValueSynced()) [[unlikely]] {
+        ASSERT(false);
+        return;
+    }
+    std::scoped_lock wb_lock(impl->writeback_mutex);
+    if (report.query->IsAsyncInvalidated() ||
+        True(report.query->flags & QueryFlagBits::IsInvalidated)) {
+        return;
+    }
+    // Always update streamer counter accumulation even if guest publication is masked out.
+    if (const uint64_t amend = report.streamer->GetAmendValue(); amend != 0) {
+        report.query->value += amend; // The GPU thread may be reading it
+    }
+    report.streamer->SetAccumulationValue(report.query->value);
+    // After the write: a thread that sees the mark must find the value in guest memory
+    SCOPE_EXIT {
+        report.query->MarkAsyncPublished();
+    };
+    const bool with_timestamp = True(report.query->flags & QueryFlagBits::HasTimestamp);
+    uint16_t skip_mask = report.query->SkipByteMask();
+    const uint16_t full_mask = report.query->FullByteMask();
+    if ((skip_mask & full_mask) == full_mask) {
+        return;
+    }
+    // Validate each half's physical mapping independently (supports cross-page 16B reports).
+    uint8_t* const current_ptr = impl->device_memory.template GetPointer<uint8_t>(report.cpu_addr);
+    if (report.pointer == nullptr || current_ptr != report.pointer) [[unlikely]] {
+        skip_mask = static_cast<uint16_t>(skip_mask | (with_timestamp ? 0x00FFU : 0x000FU));
+    }
+    if (with_timestamp) {
+        uint8_t* const current_ts = impl->device_memory.template GetPointer<uint8_t>(report.cpu_addr + 8);
+        if (report.pointer_timestamp == nullptr || current_ts != report.pointer_timestamp) [[unlikely]] {
+            skip_mask = static_cast<uint16_t>(skip_mask | 0xFF00U);
+        }
+    }
+    if ((skip_mask & full_mask) == full_mask) [[unlikely]] {
+        return;
+    }
+    if (skip_mask == 0) [[likely]] {
+        if (with_timestamp) {
+            uint64_t timestamp = impl->gpu.GetTicks();
+            std::memcpy(report.pointer_timestamp, &timestamp, sizeof(timestamp));
+            std::memcpy(report.pointer, &report.query->value, sizeof(report.query->value));
+        } else {
+            uint32_t value = static_cast<uint32_t>(report.query->value);
+            std::memcpy(report.pointer, &value, sizeof(value));
+        }
+    } else if (with_timestamp) {
+        if ((skip_mask & 0xFF00U) != 0xFF00U) {
+            uint64_t timestamp = impl->gpu.GetTicks();
+            WriteUnmaskedBytes(report.pointer_timestamp, reinterpret_cast<const uint8_t*>(&timestamp),
+                               static_cast<uint16_t>(skip_mask >> 8), sizeof(timestamp));
+        }
+        if ((skip_mask & 0x00FFU) != 0x00FFU) {
+            WriteUnmaskedBytes(report.pointer, reinterpret_cast<const uint8_t*>(&report.query->value),
+                               static_cast<uint16_t>(skip_mask & 0x00FFU), sizeof(report.query->value));
+        }
+    } else {
+        uint32_t value = static_cast<uint32_t>(report.query->value);
+        WriteUnmaskedBytes(report.pointer, reinterpret_cast<const uint8_t*>(&value),
+                           static_cast<uint16_t>(skip_mask & 0x000FU), sizeof(value));
+    }
+    if (report.publication) [[unlikely]] {
+        coherence_manager->Dependencies().PublishQuery(
+            impl->device_memory.PublishedPhysicalAddress(report.pointer),
+            with_timestamp ? impl->device_memory.PublishedPhysicalAddress(report.pointer_timestamp) : 0,
+            with_timestamp, report.dependency_tick, skip_mask);
     }
 }
 
@@ -740,8 +775,16 @@ void QueryCacheBase<Traits>::UnregisterPending() {
         }
         impl->unregistering.swap(impl->pending_unregister);
     }
-    std::scoped_lock lock(cache_mutex);
+    // The GPU thread needs the lock for each report and condition: let it in between a few queries
+    constexpr size_t MaxQueriesPerLock = 8;
+    std::unique_lock lock(cache_mutex);
+    size_t unregistered = 0;
     for (QueryLocation loc : impl->unregistering) {
+        if (unregistered++ == MaxQueriesPerLock) {
+            unregistered = 1;
+            lock.unlock();
+            lock.lock();
+        }
         const auto [streamer_id, query_id] = loc.unpack();
         StreamerInterface* streamer = impl->streamers[streamer_id];
         if (!streamer) [[unlikely]] {

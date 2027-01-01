@@ -98,6 +98,22 @@ void Puller::ProcessFenceActionMethod() {
     }
 }
 
+template <typename Condition>
+bool Puller::IsSemaphoreReleased(Condition&& condition) {
+    // Same as the syncpoints above: the work before the release is recorded earlier on the same
+    // in-order host GPU queue, and only the write of the value to guest memory is pending.
+    if (Settings::IsGpuReadbackExact()) {
+        return false;
+    }
+    const std::optional<uint32_t> value =
+        rasterizer->PendingSemaphoreValue(regs.semaphore_address.SemaphoreAddress());
+    if (!value || !condition(*value)) {
+        return false;
+    }
+    rasterizer->Synchronize({VideoCommon::IR::SyncOperation::WaitForIdle});
+    return true;
+}
+
 void Puller::ProcessSemaphoreTriggerMethod() {
     const int semaphoreOperationMask = 0xF;
     const Puller::GpuSemaphoreOperation op =
@@ -116,14 +132,18 @@ void Puller::ProcessSemaphoreTriggerMethod() {
             if (op == GpuSemaphoreOperation::AcquireEqual) {
                 regs.acquire_active = true;
                 regs.acquire_mode = false;
-                if (word != regs.acquire_value) {
+                if (word != regs.acquire_value && !IsSemaphoreReleased([&](uint32_t value) {
+                        return value == regs.acquire_value;
+                    })) {
                     rasterizer->ReleaseFences();
                     continue;
                 }
             } else if (op == GpuSemaphoreOperation::AcquireGequal) {
                 regs.acquire_active = true;
                 regs.acquire_mode = true;
-                if (word < regs.acquire_value) {
+                if (word < regs.acquire_value && !IsSemaphoreReleased([&](uint32_t value) {
+                        return value >= regs.acquire_value;
+                    })) {
                     rasterizer->ReleaseFences();
                     continue;
                 }
@@ -160,6 +180,9 @@ void Puller::ProcessSemaphoreAcquire() {
         }
         regs.acquire_active = true;
         regs.acquire_value = value;
+        if (IsSemaphoreReleased([value](uint32_t released) { return released == value; })) {
+            break;
+        }
         rasterizer->ReleaseFences();
         // The guest thread that releases the semaphore may be waiting for recorded work
         rasterizer->ServiceInPlaceWaits();

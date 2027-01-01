@@ -848,6 +848,10 @@ RasterizerDownloadArea VideoManager::HandleRasterizerDownload(const uint8_t * po
                     area.deferred || deferred};
             return;
         }
+        if (impl->m_gpuCore->FetchDeferredReadbacks(address, size) &&
+            !impl->m_host1x->MemoryManager().IsRegionReadCached(address, size)) {
+            return;
+        }
         // Check before WaitPendingResults clears the query-only protection bit
         const bool query_only = impl->m_gpuCore->IsReadCachedOnlyForQueryResults(address, size);
         // Fast readback publishes a query payload before the earlier results are written
@@ -891,6 +895,8 @@ void VideoManager::HandleRasterizerWrite(const uint8_t * pointer, uint64_t size,
         {
             impl->m_gpuCore->WaitProtectedBufferDownloads(address, size);
         }
+        // The bytes around the store have to be in guest memory before the page opens
+        impl->m_gpuCore->FetchDeferredReadbacks(address, size);
         impl->m_gpuCore->WaitInPlaceReads(address, size);
         // Only query results keep the page cached: no cache tracks the write
         if (impl->m_gpuCore->IsCachedOnlyForQueryResults(address, size))

@@ -23,9 +23,12 @@ source = (root / 'src/yuzu_video_core/engines/maxwell_3d.cpp').read_text()
 engine = [method(source, 'Maxwell3D::' + name).replace('Maxwell3D::', 'Fixture::')
           for name in ['IsMethodExecutable', 'ProcessShadowRam', 'FrontCallMethod',
                        'FrontRenderCondition', 'ProcessRenderCondition', 'ShouldExecuteClear', 'RenderConditionPasses',
-                       'ReadRenderCondition', 'CallMethod', 'PublishRegularly']]
+                       'ReadRenderCondition', 'CallMethod', 'PublishRegularly', 'IsConditionReplaced']]
 source = (root / 'src/yuzu_video_core/dma_pusher.cpp').read_text()
 engine.append(method(source, 'DmaPusher::CallMethod').replace('DmaPusher::', 'Dma::'))
+header = (root / 'src/yuzu_video_core/engines/maxwell_3d.h').read_text(encoding='utf-8')
+start = header.index('enum StreamKind')
+(output / 'stream_kind.inc').write_text(header[start:header.index('};', start) + 2] + '\n')
 (output / 'engine.inc').write_text('\n\n'.join(engine))
 source = (root / 'src/yuzu_video_core/renderer_vulkan/vk_query_cache.cpp').read_text()
 names = ['NotifyHostConditionalRenderPass', 'EndHostConditionalRendering', 'PauseHostConditionalRendering',

@@ -218,6 +218,20 @@ public:
                Self().Textures().HasReadCachedProtectedDownloads();
     }
 
+    bool MayDeferReadback(DAddr addr, uint64_t size) const override {
+        return Self().Buffers().MayDeferReadback(addr, size);
+    }
+
+    void OpenWatchedReadbacks(DAddr addr, uint64_t size) override {
+        std::scoped_lock lock{Self().Buffers().mutex};
+        Self().Buffers().OpenWatchedReadbacks(addr, size);
+    }
+
+    void FetchDeferredReadbacks(DAddr addr, uint64_t size) override {
+        std::scoped_lock lock{Self().Buffers().mutex};
+        Self().Buffers().FetchDeferredReadbacks(addr, size);
+    }
+
     void WaitProtectedBufferDownloads(DAddr addr, uint64_t size) override {
         Self().Buffers().WaitProtectedDownload(addr, size);
         Self().Textures().WaitProtectedDownload(addr, size);
@@ -420,6 +434,7 @@ public:
         }
         {
             std::scoped_lock lock{Self().Buffers().mutex};
+            Self().Buffers().DropDeferredReadbacks(addr, size);
             Self().Buffers().InvalidateMemory(addr, size);
         }
         Self().Pipelines().OnCacheInvalidation(addr, size);

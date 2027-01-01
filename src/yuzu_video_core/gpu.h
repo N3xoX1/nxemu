@@ -320,6 +320,8 @@ public:
     void WaitPendingResults(DAddr addr, uint64_t size);
     bool HasReadCachedProtectedDownloads() const;
     void WaitProtectedBufferDownloads(DAddr addr, uint64_t size);
+    /// Copies the GPU writes that wait for a guest access. Returns false when there were none.
+    bool FetchDeferredReadbacks(DAddr addr, uint64_t size);
 
     /// Notify rasterizer that any caches of the specified region should be flushed to Switch memory
     void FlushRegion(DAddr addr, uint64_t size);

@@ -22,6 +22,7 @@ names = ['IsMethodExecutable', 'ProcessShadowRam', 'PushMethod', 'PushMethodRun'
          'ConsumeSinkImpl', 'CallMethod', 'FrontCallMethod', 'FrontDraw', 'FrontClear',
          'FrontDrawTexture', 'FrontFeedback', 'FrontQuery', 'FrontRenderCondition', 'FrontUpload',
          'FrontSync', 'FrontConstBufferData', 'FrontBindUniform', 'FrontInlineUpload', 'RunWords',
+         'IsConditionReplaced',
          'FrontHLEMacro']
 engine = [method(s, 'Maxwell3D::'+n).replace('Maxwell3D::','Fixture::') for n in names]
 engine += [method(h, 'void ' + n).replace('void '+n+'(', 'void Fixture::'+n+'(', 1)

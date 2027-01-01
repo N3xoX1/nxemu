@@ -12,6 +12,7 @@
 #include <mutex>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "module_common/log.h"
 #include "yuzu_video_core/fence_profile.h"
@@ -160,7 +161,7 @@ public:
 private:
     struct Entry {
         Fence fence;
-        std::deque<std::function<void()>> operations;
+        std::vector<std::function<void()>> operations;
         std::atomic<bool>* waiter{};
         FenceDelay delay{};
         FenceProfile::Clock::time_point queued{};
@@ -196,7 +197,7 @@ private:
                     profile.Queued(FenceDelay::None);
                 }
                 if (!uncommitted_operations.empty()) {
-                    std::deque<std::function<void()>>& target = queue.back().operations;
+                    std::vector<std::function<void()>>& target = queue.back().operations;
                     for (std::function<void()>& op : uncommitted_operations) {
                         target.emplace_back(std::move(op));
                     }
@@ -235,7 +236,7 @@ private:
             !fence_in_flight;
 
         if (can_complete_stub_inline) {
-            std::deque<std::function<void()>> operations = std::move(uncommitted_operations);
+            std::vector<std::function<void()>> operations = std::move(uncommitted_operations);
             if (func) {
                 operations.emplace_back(std::move(func));
             }
@@ -382,7 +383,7 @@ private:
     TQueryCache& query_cache;
     TScheduler& scheduler;
 
-    std::deque<std::function<void()>> uncommitted_operations;
+    std::vector<std::function<void()>> uncommitted_operations;
     std::deque<Entry> queue;
     bool fence_in_flight{};
     // Number of queued/in-flight fences through the last delayed signal.

@@ -348,6 +348,12 @@
     <ClInclude Include="buffer_cache\uniform_prefetch_ring.h">
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>
+    <ClInclude Include="buffer_cache\deferred_readbacks.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="buffer_cache\readback_publication.h">
+      <Filter>Header Files\buffer_cache</Filter>
+    </ClInclude>
     <ClInclude Include="buffer_cache\readback_shadow.h">
       <Filter>Header Files\buffer_cache</Filter>
     </ClInclude>
@@ -475,6 +481,12 @@
       <Filter>Header Files\query_cache</Filter>
     </ClInclude>
     <ClInclude Include="query_cache\pending_results.h">
+      <Filter>Header Files\query_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="query_cache\object_pool.h">
+      <Filter>Header Files\query_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="query_cache\pending_payloads.h">
       <Filter>Header Files\query_cache</Filter>
     </ClInclude>
     <ClInclude Include="query_cache\query_base.h">

@@ -3271,6 +3271,8 @@ private:
     void ProcessCBBind(size_t stage, uint32_t slot, bool is_enabled, GPUVAddr address, uint32_t size);
     void ProcessQuery(const VideoCommon::IR::QueryCommand& command);
     void ProcessRenderCondition(const VideoCommon::IR::Predicate& next);
+    /// Whether the entries after a StreamCondition replace it before anything can depend on it
+    static bool IsConditionReplaced(std::span<const uint32_t> following);
 
     bool RenderConditionPasses(bool skip_pending);
     std::optional<Regs::ReportSemaphore::Compare> ReadRenderCondition(bool skip_pending, bool compares_current);

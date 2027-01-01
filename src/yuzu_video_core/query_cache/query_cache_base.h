@@ -11,6 +11,8 @@
 #include <unordered_map>
 #include <utility>
 
+#include <boost/unordered/unordered_flat_map.hpp>
+
 #include "common/asserts.h"
 #include "common/bit_field.h"
 #include "yuzu_video_core/address_types.h"
@@ -22,6 +24,7 @@
 #include "yuzu_video_core/query_cache/pending_results.h"
 #include "yuzu_video_core/query_cache/query_base.h"
 #include "yuzu_video_core/query_cache/types.h"
+#include "yuzu_video_core/recursive_mutex.h"
 
 namespace VideoCore {
 class RasterizerInterface;
@@ -32,6 +35,8 @@ class GPU;
 }
 
 namespace VideoCommon {
+
+class StreamerInterface;
 
 struct LookupData {
     DAddr address;
@@ -51,6 +56,24 @@ public:
         std::pair<size_t, size_t> unpack() const {
             return {static_cast<size_t>(stream_id.Value()), static_cast<size_t>(query_id.Value())};
         }
+    };
+
+    /// A report that guest memory does not hold yet
+    struct PendingReport {
+        StreamerInterface* streamer{};
+        QueryBase* query{};
+        QueryLocation location{};
+        DAddr cpu_addr{};
+        uint8_t* pointer{};
+        uint8_t* pointer_timestamp{};
+        uint64_t result_size{};
+        uint64_t payload_ticket{};
+        uint64_t dependency_tick{};
+        bool behind_readback{};
+        bool order_visibility{};
+        bool protect{};
+        bool track_unprotected_occlusion{};
+        Coherence::PhysicalDependencyTracker::Publication publication;
     };
 
     explicit QueryCacheBase(Tegra::GPU& gpu, VideoCore::RasterizerInterface& rasterizer_,
@@ -100,6 +123,9 @@ public:
     void CounterReport(GPUVAddr addr, QueryType counter_type, QueryPropertiesFlags flags,
                        uint32_t payload, uint32_t subreport, uint64_t dependency_tick);
 
+    /// Returns the last payload reported at the address, when guest memory does not hold it yet
+    [[nodiscard]] std::optional<uint32_t> PendingPayload(GPUVAddr addr) const;
+
     void NotifyWFI();
 
     /// Return true when a result in the region is not written to guest memory yet.
@@ -136,7 +162,8 @@ protected:
     template <bool remove_from_cache, typename Func>
     void IterateCache(DAddr addr, std::size_t size, Func&& func);
 
-    using ContentPage = std::unordered_map<uint32_t, QueryLocation>;
+    // Without a node to allocate per report: games can make thousands each frame
+    using ContentPage = boost::unordered_flat_map<uint32_t, QueryLocation>;
     using ContentCache = std::unordered_map<uint64_t, ContentPage>;
 
     void InvalidateQuery(QueryLocation location);
@@ -154,11 +181,14 @@ protected:
     /// their fence.
     bool TryWritePendingResults(DAddr addr, size_t size);
     void UpdateProtectedResult(DAddr addr, uint64_t size, int32_t delta);
+    /// Writes the value of a report to guest memory, once the GPU reached its fence
+    void WriteReport(PendingReport& report);
     /// Closes a held page again where a CPU read could have opened it
     void RearmHeldResultPage(DAddr page);
 
     ContentCache cached_queries;
-    Common::NamedMutex cache_mutex{"query cache"};
+    // Taken for short times from the GPU and fencing threads: spinning costs less than sleeping
+    Common::RecursiveMutex cache_mutex{"query cache"};
 
     PendingResults pending_results;
     /// Last submission whose results a CPU read wrote. Requires cache_mutex.

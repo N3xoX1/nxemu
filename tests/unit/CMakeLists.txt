@@ -566,6 +566,17 @@ target_include_directories(test_query_pending_results PRIVATE "${CMAKE_SOURCE_DI
 target_compile_features(test_query_pending_results PRIVATE cxx_std_20)
 nxemu_unit_test(test_query_pending_results LINUX)
 
+add_executable(test_object_pool query_fences/object_pool.cpp
+    "${CMAKE_SOURCE_DIR}/src/common/spin_lock.cpp")
+target_include_directories(test_object_pool PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_features(test_object_pool PRIVATE cxx_std_20)
+nxemu_unit_test(test_object_pool LINUX)
+
+add_executable(test_pending_payloads query_fences/pending_payloads.cpp)
+target_include_directories(test_pending_payloads PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_features(test_pending_payloads PRIVATE cxx_std_20)
+nxemu_unit_test(test_pending_payloads LINUX)
+
 # The production query cache: a CPU read next to a report the GPU thread is still protecting
 add_executable(test_query_result_protection query_fences/result_protection.cpp
     "${CMAKE_SOURCE_DIR}/src/nxemu-video/video_settings.cpp"
@@ -819,6 +830,19 @@ target_include_directories(test_rare_readbacks BEFORE PRIVATE
     "${CMAKE_SOURCE_DIR}/external/boost")
 target_compile_features(test_rare_readbacks PRIVATE cxx_std_20)
 nxemu_unit_test(test_rare_readbacks LINUX)
+
+add_executable(test_deferred_readbacks deferred_readbacks/deferred_readbacks.cpp)
+target_include_directories(test_deferred_readbacks PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_features(test_deferred_readbacks PRIVATE cxx_std_20)
+nxemu_unit_test(test_deferred_readbacks LINUX)
+
+# Readbacks reach guest memory without the cache mutex: what overwrites the same bytes waits.
+add_executable(test_readback_publication readback_publication/readback_publication.cpp
+    "${CMAKE_SOURCE_DIR}/src/common/spin_lock.cpp")
+target_include_directories(test_readback_publication PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_features(test_readback_publication PRIVATE cxx_std_20)
+target_link_libraries(test_readback_publication PRIVATE Threads::Threads)
+nxemu_unit_test(test_readback_publication LINUX)
 
 add_executable(test_gpu_modified_ranges gpu_modified_ranges/ranges.cpp)
 target_include_directories(test_gpu_modified_ranges PRIVATE "${CMAKE_SOURCE_DIR}/src"
@@ -1107,6 +1131,7 @@ add_custom_command(
         "${CMAKE_SOURCE_DIR}" "${_conditional_generated}"
     DEPENDS conditional_rendering/extract.py
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/engines/maxwell_3d.cpp"
+        "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/engines/maxwell_3d.h"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/dma_pusher.cpp"
         "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/renderer_vulkan/vk_query_cache.cpp"
     VERBATIM)

@@ -955,6 +955,30 @@ void MemoryManager::FlushRegion(GPUVAddr gpu_addr, size_t size, VideoCommon::Cac
     MemoryOperation<true>(gpu_addr, size, mapped_big, do_nothing, flush_short_pages);
 }
 
+void MemoryManager::FetchDeferredReadbacks(GPUVAddr gpu_addr, size_t size) const
+{
+    auto do_nothing = [&]([[maybe_unused]] std::size_t page_index,
+                          [[maybe_unused]] std::size_t offset,
+                          [[maybe_unused]] std::size_t copy_amount) {};
+    const auto fetch = [&](DAddr addr, std::size_t amount) {
+        if (rasterizer->MayDeferReadback(addr, amount)) [[unlikely]] {
+            rasterizer->FetchDeferredReadbacks(addr, amount);
+        }
+    };
+    auto mapped_normal = [&](std::size_t page_index, std::size_t offset, std::size_t copy_amount) {
+        fetch((static_cast<DAddr>(page_table[page_index]) << cpu_page_bits) + offset, copy_amount);
+    };
+    auto mapped_big = [&](std::size_t page_index, std::size_t offset, std::size_t copy_amount) {
+        fetch((static_cast<DAddr>(big_page_table_dev[page_index]) << cpu_page_bits) + offset,
+              copy_amount);
+    };
+    auto fetch_short_pages = [&](std::size_t page_index, std::size_t offset, std::size_t copy_amount) {
+        const GPUVAddr base = (page_index << big_page_bits) + offset;
+        MemoryOperation<false>(base, copy_amount, mapped_normal, do_nothing, do_nothing);
+    };
+    MemoryOperation<true>(gpu_addr, size, mapped_big, do_nothing, fetch_short_pages);
+}
+
 bool MemoryManager::IsMemoryDirty(GPUVAddr gpu_addr, size_t size,
                                   VideoCommon::CacheType which) const
 {

@@ -1251,6 +1251,35 @@ void Maxwell3D::DrainStream()
     stream_draining = false;
 }
 
+bool Maxwell3D::IsConditionReplaced(std::span<const uint32_t> following)
+{
+    size_t pos = 0;
+    while (pos < following.size())
+    {
+        const uint32_t header = following[pos++];
+        switch (static_cast<StreamKind>(header & 0xFF))
+        {
+        case StreamCondition:
+            return true;
+        // These only change the state of the draws that follow
+        case StreamRegister:
+            ++pos;
+            break;
+        case StreamCBBind:
+            pos += 3;
+            break;
+        case StreamBlocks:
+        case StreamFeedback:
+            pos += header >> 8;
+            break;
+        // The others depend on the condition or can write the memory it reads
+        default:
+            return false;
+        }
+    }
+    return false;
+}
+
 void Maxwell3D::RunWords(const uint32_t * words, size_t size, std::vector<HLECall> & calls)
 {
     size_t pos = 0;
@@ -1348,6 +1377,13 @@ void Maxwell3D::RunWords(const uint32_t * words, size_t size, std::vector<HLECal
             rasterizer->ResetCounter(static_cast<VideoCommon::QueryType>(count));
             break;
         case StreamCondition:
+            // Games can set the same condition several times around a draw, and evaluating one
+            // looks up queries and reads memory
+            if (IsConditionReplaced({words + pos + count, size - pos - count}))
+            {
+                pos += count;
+                break;
+            }
             rasterizer->ReleaseDrawLocks();
             ProcessRenderCondition(ReadCommand<VideoCommon::IR::Predicate>(words + pos));
             pos += count;

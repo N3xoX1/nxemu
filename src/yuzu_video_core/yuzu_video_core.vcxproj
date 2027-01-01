@@ -151,6 +151,8 @@
     <ClInclude Include="buffer_cache\usage_tracker.h" />
     <ClInclude Include="buffer_cache\transfer_profile.h" />
     <ClInclude Include="buffer_cache\uniform_prefetch_ring.h" />
+    <ClInclude Include="buffer_cache\deferred_readbacks.h" />
+    <ClInclude Include="buffer_cache\readback_publication.h" />
     <ClInclude Include="buffer_cache\readback_shadow.h" />
     <ClInclude Include="buffer_cache\index_expansion.h" />
     <ClInclude Include="buffer_cache\view_index.h" />
@@ -239,6 +241,8 @@
     <ClInclude Include="query_cache\bank_base.h" />
     <ClInclude Include="query_cache\pending_results.h" />
     <ClInclude Include="query_cache\query_bank_operations.h" />
+    <ClInclude Include="query_cache\object_pool.h" />
+    <ClInclude Include="query_cache\pending_payloads.h" />
     <ClInclude Include="query_cache\query_base.h" />
     <ClInclude Include="query_cache\query_cache.h" />
     <ClInclude Include="query_cache\query_cache_base.h" />

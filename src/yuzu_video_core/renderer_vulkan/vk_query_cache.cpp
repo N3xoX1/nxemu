@@ -1560,6 +1560,11 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::Looku
     }
 
     const auto check_in_bc = [&](DAddr address) {
+        // The mutex is only needed to read the ranges of a page that has some
+        if (!impl->buffer_cache.MayHaveGpuWrites(address, 8)) {
+            return false;
+        }
+        std::scoped_lock lk(impl->buffer_cache.mutex);
         return impl->buffer_cache.IsRegionGpuModified(address, 8);
     };
     const auto check_value = [&](DAddr address) {
@@ -1575,13 +1580,10 @@ bool QueryCacheRuntime::HostConditionalRenderingCompareValues(VideoCommon::Looku
     std::array<bool, 2> is_in_qc{};
     std::array<bool, 2> is_in_ac{};
     std::array<bool, 2> is_null{};
-    {
-        std::scoped_lock lk(impl->buffer_cache.mutex);
-        for (size_t i = 0; i < 2; i++) {
-            is_in_qc[i] = objects[i]->found_query != nullptr;
-            is_in_bc[i] = !is_in_qc[i] && check_in_bc(objects[i]->address);
-            is_in_ac[i] = is_in_qc[i] || is_in_bc[i];
-        }
+    for (size_t i = 0; i < 2; i++) {
+        is_in_qc[i] = objects[i]->found_query != nullptr;
+        is_in_bc[i] = !is_in_qc[i] && check_in_bc(objects[i]->address);
+        is_in_ac[i] = is_in_qc[i] || is_in_bc[i];
     }
 
     if (!is_in_ac[0] && !is_in_ac[1]) {

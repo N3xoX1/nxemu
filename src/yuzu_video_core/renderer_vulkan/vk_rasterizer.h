@@ -93,6 +93,7 @@ public:
     void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) override;
     void ResetCounter(VideoCommon::QueryType type) override;
     void Query(const VideoCommon::IR::QueryCommand&) override;
+    std::optional<uint32_t> PendingSemaphoreValue(GPUVAddr addr) override;
     bool HasPendingResult(DAddr addr, uint64_t size) override;
     void GpuWrittenResults(DAddr addr, uint64_t size,
                            std::vector<std::pair<DAddr, uint64_t>>& ranges) override;

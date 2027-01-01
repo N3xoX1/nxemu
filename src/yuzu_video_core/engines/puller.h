@@ -144,6 +144,10 @@ private:
 
     void ProcessBindMethod(const MethodCall& method_call);
     void ProcessFenceActionMethod();
+    /// Returns true when the GPU already released the semaphore with a value meeting the condition,
+    /// after ordering the next commands behind that release
+    template <typename Condition>
+    bool IsSemaphoreReleased(Condition&& condition);
     void ProcessSemaphoreAcquire();
     void ProcessSemaphoreRelease();
     void ProcessSemaphoreTriggerMethod();
