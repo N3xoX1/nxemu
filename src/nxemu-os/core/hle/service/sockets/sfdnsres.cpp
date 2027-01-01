@@ -286,10 +286,11 @@ static std::pair<uint32_t, GetAddrInfoError> GetAddrInfoRequestImpl(HLERequestCo
         "called, use_nsd_resolve={}, ignored: cancel_handle={}, process_id={}",
         parameters.use_nsd_resolve, parameters.cancel_handle, parameters.process_id);
 
-    // A game that wants a local address sends a service and no host
+    // A game that wants a local address sends a service and no host. ReadBuffer would then take the
+    // options of GetAddrInfoRequestWithOptions, which can be in the first X buffer, for the host.
     std::string host;
-    if (ctx.CanReadBuffer(0)) {
-        host = stdstr().FromNulTerminated(ctx.ReadBuffer(0));
+    if (!ctx.BufferDescriptorA().empty() && ctx.BufferDescriptorA()[0].Size() != 0) {
+        host = stdstr().FromNulTerminated(ctx.ReadBufferA(0));
     }
     if (parameters.use_nsd_resolve && !host.empty()) {
         host = ResolveNsdFqdn(host);
