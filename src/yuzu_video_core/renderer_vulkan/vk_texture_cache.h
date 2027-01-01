@@ -159,9 +159,17 @@ public:
 
     [[nodiscard]] VkBuffer GetTemporaryBuffer(size_t needed_size);
 
-    std::span<const VkFormat> ViewFormats(PixelFormat format) {
-        return view_formats[static_cast<std::size_t>(format)];
+    [[nodiscard]] bool LimitsViewFormats() const noexcept
+    {
+        return limits_view_formats;
     }
+
+    [[nodiscard]] std::span<const VkFormat> ViewFormats(const VideoCommon::ImageInfo & info) const;
+
+    [[nodiscard]] bool HasLimitedViewFormats(const VideoCommon::ImageInfo & info) const;
+
+    [[nodiscard]] bool CanView(const VideoCommon::ImageInfo & info, VkFormat view_format) const;
+    [[nodiscard]] bool CanView(const VideoCommon::ImageInfo & info, PixelFormat view_format) const;
 
     const Device& device;
     MemoryAllocator& memory_allocator;
@@ -175,6 +183,8 @@ public:
     std::unique_ptr<BindlessHeap> bindless_heap;
     const Settings::ResolutionScalingInfo& resolution;
     std::array<std::vector<VkFormat>, VideoCore::Surface::MaxPixelFormat> view_formats;
+    std::array<std::vector<VkFormat>, VideoCore::Surface::MaxPixelFormat> compressed_view_formats;
+    bool limits_view_formats{};
 
     struct MsaaScratchKey {
         VkFormat format{};
@@ -316,7 +326,13 @@ public:
 
     bool ScaleDown(bool ignore = false);
 
+    /// Moves the contents to storage with the full view format list. Returns the old storage
+    [[nodiscard]] Image AllowAllViewFormats();
+
 private:
+    [[nodiscard]] vk::Image CloneStorage(VkImage source, const VideoCommon::ImageInfo & storage_info,
+                                         bool has_contents);
+
     [[nodiscard]] VkFormat PackedDepthStencilHostFormat() const;
 
     struct ScaleHelperTarget {
@@ -381,6 +397,8 @@ public:
 
     [[nodiscard]] VkImageView StorageView(Shader::TextureType texture_type,
                                           Shader::ImageFormat image_format);
+
+    [[nodiscard]] VkFormat StorageFormat(Shader::ImageFormat image_format) const;
 
     [[nodiscard]] bool IsRescaled() const noexcept;
 

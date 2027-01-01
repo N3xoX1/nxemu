@@ -28,6 +28,7 @@
     ((condition) ? static_cast<void>(0) : FailDebugAssert(#condition, __FILE__, __LINE__))
 
 #include "nxemu-video/video_settings.h"
+#include "yuzu_shader_recompiler/shader_info.h"
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/engines/kepler_compute.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
@@ -131,11 +132,21 @@ struct Runtime {
     bool HasNativeBgr() const {
         return true;
     }
+    bool limits_view_formats{};
+    bool LimitsViewFormats() const {
+        return limits_view_formats;
+    }
+    bool CanView(const VideoCommon::ImageInfo& info,
+                 VideoCore::Surface::PixelFormat view_format) const {
+        DEBUG_ASSERT(info.format != VideoCore::Surface::PixelFormat::Invalid);
+        return !limits_view_formats || info.all_view_formats || info.format == view_format;
+    }
     bool CanUploadMSAA(const Image&) const {
         return true;
     }
+    bool converts_depth_by_drawing{};
     bool ShouldReinterpret(Image&, Image&) const {
-        return true;
+        return !converts_depth_by_drawing;
     }
     void ReinterpretImage(Image&, Image&, std::span<const VideoCommon::ImageCopy>) {}
     // Metal copies some images through a staging buffer
@@ -159,11 +170,13 @@ struct Runtime {
         ++passes;
     }
     template <typename Framebuffer, typename ImageView>
-    void BlitImage(Framebuffer*, ImageView&, ImageView& src, const VideoCommon::Region2D&,
+    void BlitImage(Framebuffer*, ImageView& dst, ImageView& src, const VideoCommon::Region2D&,
                    const VideoCommon::Region2D&, VideoCommon::IR::BlitFilter,
                    VideoCommon::IR::BlitOperation) {
         blit_source = src.image_id;
+        blit_views_current = src.IsCurrent() && dst.IsCurrent();
     }
+    bool blit_views_current{};
     VideoCommon::ImageId blit_source{};
     uint64_t AttachmentBarrierTick() const {
         return passes;
@@ -205,6 +218,16 @@ struct Image : VideoCommon::ImageBase {
         flags &= ~ImageFlagBits::Rescaled;
         return true;
     }
+    /// Changes each time the image gets new storage
+    uint32_t storage{};
+    static inline uint32_t replaced_storages{};
+    Image AllowAllViewFormats() {
+        ++storage;
+        ++replaced_storages;
+        info.all_view_formats = true;
+        return Image{VideoCommon::NullImageParams{}};
+    }
+
     /// Texels of 4 bytes of a 2D image, only kept when `keeps_texels` is set before it is created
     static inline bool keeps_texels{};
     std::vector<uint32_t> texels =
@@ -241,7 +264,7 @@ struct ImageView : VideoCommon::ImageViewBase {
     ImageView(Runtime&, const VideoCommon::ImageViewInfo& info, VideoCommon::ImageId id,
               Image& image, const Common::SlotVector<Image>& images_)
         : ImageViewBase(info, image.info, id, image.gpu_addr), images{&images_},
-          scaled_storage{image.IsRescaled()} {}
+          storage{image.storage}, scaled_storage{image.IsRescaled()} {}
     ImageView(Runtime&, const VideoCommon::ImageInfo& info,
               const VideoCommon::ImageViewInfo& view_info, GPUVAddr address)
         : ImageViewBase(info, view_info, address) {}
@@ -249,10 +272,19 @@ struct ImageView : VideoCommon::ImageViewBase {
 
     /// The view reads the storage its image uses now
     bool IsCurrent() const {
-        return images != nullptr && (*images)[image_id].IsRescaled() == scaled_storage;
+        return images != nullptr && (*images)[image_id].IsRescaled() == scaled_storage &&
+               (*images)[image_id].storage == storage;
+    }
+
+    VideoCore::Surface::PixelFormat StorageFormat(Shader::ImageFormat image_format) const {
+        DEBUG_ASSERT(images != nullptr);
+        return image_format == Shader::ImageFormat::R32_UINT
+                   ? VideoCore::Surface::PixelFormat::R32_UINT
+                   : format;
     }
 
     const Common::SlotVector<Image>* images{};
+    uint32_t storage{};
     bool scaled_storage{};
 };
 
