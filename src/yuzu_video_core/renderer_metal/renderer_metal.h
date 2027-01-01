@@ -86,6 +86,8 @@ private:
 
     /// Linear bytes handed to Metal.
     Common::ScratchBuffer<uint8_t> m_framebuffer_staging;
+    /// The guest framebuffer in one piece, when its pages are not
+    Common::ScratchBuffer<uint8_t> m_framebuffer_tiled;
 
     /// The composited frame at capture resolution, kept so the applet capture
     /// service has something to read once it has asked at least once. The frame

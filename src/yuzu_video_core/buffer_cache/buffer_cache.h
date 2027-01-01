@@ -3864,15 +3864,9 @@ template <class P>
 Binding BufferCache<P>::ResolveStorageBuffer(GPUVAddr ssbo_addr, uint32_t cbuf_index,
                                              uint32_t cbuf_offset, bool is_written) const {
     const GPUVAddr gpu_addr = gpu_memory->Read<uint64_t>(ssbo_addr);
-    // The NVN driver buffer (index 0) is known to pack the SSBO address followed by its size,
-    // in the range the shader recompiler biases towards. Elsewhere in that buffer the next word
-    // is unrelated data: a game kept a 1 there, and its compute shader then wrote past the bound
-    // range, over the buffers placed after it.
-    static constexpr uint32_t NVN_SSBO_BEGIN = 0x110;
-    static constexpr uint32_t NVN_SSBO_END = 0x610;
-    const bool is_nvn_descriptor =
-        cbuf_index == 0 && cbuf_offset >= NVN_SSBO_BEGIN && cbuf_offset < NVN_SSBO_END;
-    const uint32_t declared_size = is_nvn_descriptor ? gpu_memory->Read<uint32_t>(ssbo_addr + 8) : 0;
+    const bool has_declared_size =
+        Shader::StorageBufferDescriptor::HasDeclaredSize(cbuf_index, cbuf_offset);
+    const uint32_t declared_size = has_declared_size ? gpu_memory->Read<uint32_t>(ssbo_addr + 8) : 0;
     const auto requested_size = [&]() {
         if (declared_size != 0) {
             return declared_size;
@@ -3881,7 +3875,7 @@ Binding BufferCache<P>::ResolveStorageBuffer(GPUVAddr ssbo_addr, uint32_t cbuf_i
         // cbufs, which do not store the sizes adjacent to the addresses, so use the fully
         // mapped buffer size for now.
         const uint32_t memory_layout_size = static_cast<uint32_t>(gpu_memory->GetMemoryLayoutSize(gpu_addr));
-        return std::min(memory_layout_size, static_cast<uint32_t>(8_MiB));
+        return std::min(memory_layout_size, Shader::StorageBufferDescriptor::MAX_UNDECLARED_SIZE);
     }();
     // A physical discontinuity is not necessarily the end of the guest buffer. Keep the
     // contiguous prefix for the linear path, then assemble later mapped pages below.

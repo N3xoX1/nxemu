@@ -20,6 +20,7 @@
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/capture.h"
 #include "yuzu_video_core/framebuffer_config.h"
+#include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/present.h"
 #include "yuzu_video_core/host1x/gpu_device_memory_manager.h"
 #include "yuzu_video_core/renderer_metal/maxwell_to_mtl.h"
@@ -71,10 +72,7 @@ MTL::Texture* RendererMetal::UploadFramebuffer(const Tegra::FramebufferConfig& c
         return nullptr;
     }
 
-    // GetPointer, not ReadBlockUnsafe: the latter does not see the display
-    // buffer's backing and returns all zeros for this address.
-    const uint8_t* const host_ptr = m_device_memory.GetPointer<uint8_t>(framebuffer_addr);
-    if (host_ptr == nullptr) {
+    if (m_device_memory.GetPointer<uint8_t>(framebuffer_addr) == nullptr) {
         return nullptr;
     }
 
@@ -109,10 +107,13 @@ MTL::Texture* RendererMetal::UploadFramebuffer(const Tegra::FramebufferConfig& c
                  config.height);
     }
 
+    // The pages of the framebuffer can be anywhere in guest memory
+    const Tegra::Memory::DeviceGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead>
+        tiled(m_device_memory, framebuffer_addr, tiled_size, &m_framebuffer_tiled);
     m_framebuffer_staging.resize_destructive(linear_size);
     Tegra::Texture::UnswizzleTexture(
         std::span<uint8_t>(m_framebuffer_staging.data(), linear_size),
-        std::span<const uint8_t>(host_ptr, tiled_size), bytes_per_pixel, config.width, config.height, 1,
+        std::span<const uint8_t>(tiled.data(), tiled_size), bytes_per_pixel, config.width, config.height, 1,
         BLOCK_HEIGHT_LOG2, 0);
 
     // Rotate rather than block: replaceRegion writes host memory the GPU may still

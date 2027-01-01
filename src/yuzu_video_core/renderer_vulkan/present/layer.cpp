@@ -13,6 +13,7 @@
 
 #include "video_settings.h"
 #include "yuzu_video_core/framebuffer_config.h"
+#include "yuzu_video_core/guest_memory.h"
 #include "yuzu_video_core/renderer_vulkan/present/fsr.h"
 #include "yuzu_video_core/renderer_vulkan/present/catmull_pass.h"
 #include "yuzu_video_core/renderer_vulkan/present/fxaa.h"
@@ -371,7 +372,6 @@ void Layer::UpdateRawImage(const Tegra::FramebufferConfig& framebuffer, size_t i
     const uint64_t image_offset = GetRawImageOffset(framebuffer, image_index);
 
     const DAddr framebuffer_addr = framebuffer.address + framebuffer.offset;
-    const uint8_t* const host_ptr = device_memory.GetPointer<uint8_t>(framebuffer_addr);
 
     // TODO(Rodrigo): Read this from HLE
     constexpr uint32_t block_height_log2 = 4;
@@ -379,9 +379,12 @@ void Layer::UpdateRawImage(const Tegra::FramebufferConfig& framebuffer, size_t i
     const uint64_t linear_size{GetSizeInBytes(framebuffer)};
     const uint64_t tiled_size{Tegra::Texture::CalculateSize(
         true, bytes_per_pixel, framebuffer.stride, framebuffer.height, 1, block_height_log2, 0)};
-    if (host_ptr) {
+    if (device_memory.GetPointer<uint8_t>(framebuffer_addr)) {
+        // The pages of the framebuffer can be anywhere in guest memory
+        const Tegra::Memory::DeviceGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead>
+            tiled(device_memory, framebuffer_addr, tiled_size, &raw_scratch);
         Tegra::Texture::UnswizzleTexture(
-            mapped_span.subspan(image_offset, linear_size), std::span(host_ptr, tiled_size),
+            mapped_span.subspan(image_offset, linear_size), std::span(tiled.data(), tiled_size),
             bytes_per_pixel, framebuffer.width, framebuffer.height, 1, block_height_log2, 0);
     }
 

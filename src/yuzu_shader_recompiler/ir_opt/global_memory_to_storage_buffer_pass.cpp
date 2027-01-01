@@ -5,9 +5,12 @@
 #include <compare>
 #include <memory>
 #include <limits>
+#include <map>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include <boost/container/flat_set.hpp>
 #include <boost/container/small_vector.hpp>
@@ -17,6 +20,7 @@
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_shader_recompiler/frontend/ir/breadth_first_search.h"
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"
+#include "yuzu_shader_recompiler/frontend/ir/program.h"
 #include "yuzu_shader_recompiler/frontend/ir/value.h"
 #include "yuzu_shader_recompiler/frontend/ir/visit_queue.h"
 #include "yuzu_shader_recompiler/host_translate_info.h"
@@ -60,7 +64,150 @@ struct TrackingResult {
     bool indirect_pointer{};
 };
 
+/// What the structured branches around a block say about its conditions. A predicated load merges
+/// the loaded pointer with a stale register; every use of it runs under the same predicate, so the
+/// stale side of the merge never reaches the use.
+class BranchFacts {
+public:
+    static constexpr uint32_t NONE = ~0u;
+
+    explicit BranchFacts(const IR::Program& program) {
+        using Type = IR::AbstractSyntaxNode::Type;
+        std::vector<uint32_t> enclosing;
+        uint32_t current{NONE};
+        const IR::Block* last{};
+        for (const IR::AbstractSyntaxNode& node : program.syntax_list) {
+            switch (node.type) {
+            case Type::Block: {
+                last = node.data.block;
+                const uint32_t order{static_cast<uint32_t>(blocks.size())};
+                blocks.emplace(last, BlockFacts{.order = order, .facts = current, .not_taken = NONE});
+                for (const IR::Inst& inst : last->Instructions()) {
+                    if (inst.GetOpcode() == IR::Opcode::Phi) {
+                        phi_orders.emplace(&inst, order);
+                    }
+                }
+                break;
+            }
+            case Type::If: {
+                const uint32_t outer{current};
+                enclosing.push_back(outer);
+                const std::optional<Fact> taken{Normalize(node.data.if_node.cond)};
+                if (!taken) {
+                    break;
+                }
+                current = Add({.cond = taken->cond, .value = taken->value, .outer = outer});
+                if (last) {
+                    blocks.at(last).not_taken =
+                        Add({.cond = taken->cond, .value = !taken->value, .outer = outer});
+                }
+                break;
+            }
+            case Type::EndIf:
+                if (enclosing.empty()) {
+                    // Not structured the expected way: claim nothing
+                    blocks.clear();
+                    return;
+                }
+                current = enclosing.back();
+                enclosing.pop_back();
+                break;
+            default:
+                break;
+            }
+        }
+    }
+
+    /// The conditions known in a block, to pass to NeverReaches
+    [[nodiscard]] uint32_t Known(const IR::Block* block) const {
+        const auto it{blocks.find(block)};
+        return it != blocks.end() ? it->second.facts : NONE;
+    }
+
+    /// True for a merge of forward branches only. The conditions of a loop change between its
+    /// iterations, so nothing can be said about values that cross a loop header.
+    [[nodiscard]] bool IsForwardMerge(const IR::Inst* phi) const {
+        const auto order{phi_orders.find(phi)};
+        if (order == phi_orders.end()) {
+            return false;
+        }
+        for (size_t arg = 0; arg < phi->NumArgs(); ++arg) {
+            const auto from{blocks.find(phi->PhiBlock(arg))};
+            if (from == blocks.end() || from->second.order >= order->second) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// True when a use under the known conditions never sees the value a merge takes from a block
+    [[nodiscard]] bool NeverReaches(const IR::Block* from, uint32_t known) const {
+        const auto it{blocks.find(from)};
+        if (it == blocks.end()) {
+            return false;
+        }
+        const uint32_t not_taken{it->second.not_taken};
+        for (uint32_t edge = not_taken != NONE ? not_taken : it->second.facts; edge != NONE;
+             edge = facts[edge].outer) {
+            for (uint32_t use = known; use != NONE; use = facts[use].outer) {
+                if (facts[edge].cond == facts[use].cond && facts[edge].value != facts[use].value) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+private:
+    struct Fact {
+        const IR::Inst* cond;
+        bool value;
+        uint32_t outer;
+    };
+    struct BlockFacts {
+        uint32_t order;
+        uint32_t facts;     ///< Conditions that hold in the block
+        uint32_t not_taken; ///< Conditions that hold when it skips the branch that ends it
+    };
+
+    static std::optional<Fact> Normalize(const IR::U1& condition) {
+        IR::Value cond{condition};
+        bool value{true};
+        while (!cond.IsImmediate()) {
+            const IR::Inst* const inst{cond.InstRecursive()};
+            if (inst->GetOpcode() == IR::Opcode::LogicalNot) {
+                value = !value;
+            } else if (inst->GetOpcode() != IR::Opcode::ConditionRef) {
+                return Fact{.cond = inst, .value = value, .outer = NONE};
+            }
+            cond = inst->Arg(0);
+        }
+        return std::nullopt;
+    }
+
+    uint32_t Add(const Fact& fact) {
+        facts.push_back(fact);
+        return static_cast<uint32_t>(facts.size() - 1);
+    }
+
+    std::vector<Fact> facts;
+    std::unordered_map<const IR::Block*, BlockFacts> blocks;
+    std::unordered_map<const IR::Inst*, uint32_t> phi_orders;
+};
+
 struct StorageInfo {
+    explicit StorageInfo(const IR::Program& program_) : program{program_} {}
+
+    /// Only shaders with an address the plain tracking gives up on need them
+    const BranchFacts& Branches() {
+        if (!branches) {
+            branches.emplace(program);
+        }
+        return *branches;
+    }
+
+    const IR::Program& program;
+    std::optional<BranchFacts> branches;
     StorageBufferSet set;
     StorageInstVector to_replace;
     StorageWritesSet writes;
@@ -68,6 +215,8 @@ struct StorageInfo {
     // root and bias, including why a search must keep the global-memory path.
     std::unordered_map<const IR::Inst*, TrackingResult> biased_tracks;
     std::unordered_map<const IR::Inst*, TrackingResult> unbiased_tracks;
+    /// Results that hold only under the conditions of the access
+    std::map<std::pair<const IR::Inst*, uint32_t>, std::optional<StorageBufferAddr>> guarded_tracks;
     /// Accesses through pointers loaded from a storage buffer stay global and are searched in
     /// the pointer windows the host binds (HostTranslateInfo::support_pointer_windows)
     bool pointer_windows{};
@@ -406,8 +555,13 @@ bool IsIndirectPointerLoad(IR::Opcode opcode) {
 }
 
 struct TrackingState {
-    std::unordered_map<const IR::Inst*, std::optional<StorageBufferAddr>> selections;
+    using Selections = std::unordered_map<const IR::Inst*, std::optional<StorageBufferAddr>>;
+    Selections selections;
+    Selections guarded_selections; ///< Found with the help of branches
     std::unordered_set<const IR::Inst*> active;
+    /// Conditions known where the address is used, null to consider every side of a merge
+    const BranchFacts* branches{};
+    uint32_t known{BranchFacts::NONE};
 };
 
 /// Tries to track a base without crossing pointer loads or choosing one side of a merge.
@@ -459,8 +613,10 @@ std::optional<StorageBufferAddr> TrackImpl(const IR::Value& value, const Bias* b
         const IR::Inst* inst = pending.Pop();
         if (const auto result = pred(inst)) return result;
         if (inst->GetOpcode() == IR::Opcode::SelectU32 || inst->GetOpcode() == IR::Opcode::Phi) {
-            std::unordered_map<const IR::Inst*, std::optional<StorageBufferAddr>>::iterator cached = state.selections.find(inst);
-            if (cached == state.selections.end()) {
+            TrackingState::Selections& selections =
+                state.branches ? state.guarded_selections : state.selections;
+            TrackingState::Selections::iterator cached = selections.find(inst);
+            if (cached == selections.end()) {
                 // Cyclic/very deep SSA merges remain on the global-memory path.
                 if (state.active.size() >= 64 || !state.active.insert(inst).second) {
                     if (indirect_pointer) *indirect_pointer = true;
@@ -468,6 +624,11 @@ std::optional<StorageBufferAddr> TrackImpl(const IR::Value& value, const Bias* b
                 }
                 std::optional<StorageBufferAddr> common;
                 bool mismatch = false;
+                const bool is_phi = inst->GetOpcode() == IR::Opcode::Phi;
+                const BranchFacts* const branches = state.branches;
+                if (is_phi && branches && !branches->IsForwardMerge(inst)) {
+                    state.branches = nullptr;
+                }
                 const size_t begin = inst->GetOpcode() == IR::Opcode::SelectU32 ? 1 : 0;
                 for (size_t arg = begin; arg < inst->NumArgs(); ++arg) {
                     const IR::Value& incoming = inst->Arg(arg);
@@ -475,8 +636,11 @@ std::optional<StorageBufferAddr> TrackImpl(const IR::Value& value, const Bias* b
                     // Ignore only identity copies of this exact phi; arithmetic,
                     // mutually recursive merges and loaded pointers remain conservative.
                     // At least one non-self incoming edge must establish a common base.
-                    if (inst->GetOpcode() == IR::Opcode::Phi && !incoming.IsImmediate() &&
-                        incoming.InstRecursive() == inst) {
+                    if (is_phi && !incoming.IsImmediate() && incoming.InstRecursive() == inst) {
+                        continue;
+                    }
+                    if (is_phi && state.branches &&
+                        state.branches->NeverReaches(inst->PhiBlock(arg), state.known)) {
                         continue;
                     }
                     const std::optional<StorageBufferAddr> branch = TrackImpl(incoming, bias, indirect_pointer, state);
@@ -486,8 +650,9 @@ std::optional<StorageBufferAddr> TrackImpl(const IR::Value& value, const Bias* b
                     }
                     common = branch;
                 }
+                state.branches = branches;
                 state.active.erase(inst);
-                cached = state.selections.emplace(inst, mismatch ? std::nullopt : common).first;
+                cached = selections.emplace(inst, mismatch ? std::nullopt : common).first;
             }
             if (cached->second) return cached->second;
             if (indirect_pointer) *indirect_pointer = true;
@@ -511,8 +676,12 @@ std::optional<StorageBufferAddr> TrackImpl(const IR::Value& value, const Bias* b
 }
 
 std::optional<StorageBufferAddr> Track(const IR::Value& value, const Bias* bias,
-                                     bool* indirect_pointer = nullptr) {
+                                     bool* indirect_pointer = nullptr,
+                                     const BranchFacts* branches = nullptr,
+                                     uint32_t known = BranchFacts::NONE) {
     TrackingState state;
+    state.branches = branches;
+    state.known = known;
     return TrackImpl(value, bias, indirect_pointer, state);
 }
 
@@ -546,6 +715,27 @@ std::optional<StorageBufferAddr> TrackPointerTable(const IR::U32& low_addr) {
         return table;
     }
     return Track(table_addr->value, nullptr);
+}
+
+/// Tracks an address again without the merge sides the branches around its use rule out.
+/// DOOM Eternal loads the pointer to its particle counters under the predicate of the first
+/// invocation and clears them under the same one: the clears were dropped, the counts grew past
+/// their limits and no GPU particle was drawn.
+std::optional<StorageBufferAddr> TrackUnderBranches(const IR::Block& block, const IR::U32& low_addr,
+                                                    StorageInfo& info) {
+    const BranchFacts& branches{info.Branches()};
+    const uint32_t known{branches.Known(&block)};
+    if (known == BranchFacts::NONE || low_addr.IsImmediate()) {
+        return std::nullopt;
+    }
+    const auto [it, is_new]{info.guarded_tracks.try_emplace({low_addr.InstRecursive(), known})};
+    if (is_new) {
+        it->second = Track(low_addr, &nvn_bias, nullptr, &branches, known);
+        if (!it->second) {
+            it->second = Track(low_addr, nullptr, nullptr, &branches, known);
+        }
+    }
+    return it->second;
 }
 
 /// Collects the storage buffer used by a global memory instruction and the instruction itself
@@ -582,6 +772,9 @@ void CollectStorageBuffers(IR::Block& block, IR::Inst& inst, StorageInfo& info) 
         const TrackingResult unbiased = cached_track(nullptr, info.unbiased_tracks);
         const bool indirect_pointer = unbiased.indirect_pointer;
         storage_buffer = unbiased.buffer;
+        if (!storage_buffer && indirect_pointer) {
+            storage_buffer = TrackUnderBranches(block, low_addr, info);
+        }
         if (!storage_buffer) {
             // Nintendo Switch Sports resets its indirect draw arguments through pointers loaded
             // from a table, a storage buffer: no bound buffer holds them, so the fallbacks alone
@@ -604,6 +797,10 @@ void CollectStorageBuffers(IR::Block& block, IR::Inst& inst, StorageInfo& info) 
         }
         LOG_WARNING(Shader, "Storage buffer tracked without bias, index {} offset {}",
                     storage_buffer->index, storage_buffer->offset);
+    }
+    if (info.set.size() >= Info::MAX_SSBOS && !info.set.contains(*storage_buffer)) {
+        LOG_WARNING(Shader, "Too many storage buffers, using global memory fallbacks");
+        return;
     }
     // Collect storage buffer and the instruction
     if (IsGlobalMemoryWrite(inst)) {
@@ -743,7 +940,7 @@ void Replace(IR::Block& block, IR::Inst& inst, const IR::U32& storage_index,
 } // Anonymous namespace
 
 void GlobalMemoryToStorageBufferPass(IR::Program& program, const HostTranslateInfo& host_info) {
-    StorageInfo info;
+    StorageInfo info{program};
     info.pointer_windows = host_info.support_pointer_windows && program.stage != Stage::Compute;
     for (IR::Block* const block : program.post_order_blocks) {
         for (IR::Inst& inst : block->Instructions()) {

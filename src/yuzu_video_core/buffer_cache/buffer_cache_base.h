@@ -57,10 +57,11 @@ constexpr uint32_t NUM_VERTEX_BUFFERS = 32;
 constexpr uint32_t NUM_TRANSFORM_FEEDBACK_BUFFERS = 4;
 constexpr uint32_t NUM_GRAPHICS_UNIFORM_BUFFERS = 18;
 constexpr uint32_t NUM_COMPUTE_UNIFORM_BUFFERS = 8;
-constexpr uint32_t NUM_STORAGE_BUFFERS = 16;
+constexpr uint32_t NUM_STORAGE_BUFFERS = Shader::Info::MAX_SSBOS;
 constexpr uint32_t NUM_TEXTURE_BUFFERS = 32;
 constexpr uint32_t NUM_STAGES = 5;
 static_assert(NUM_TEXTURE_BUFFERS <= 32, "The masks of texture buffers have 32 bits");
+static_assert(NUM_STORAGE_BUFFERS <= 32, "The masks of storage buffers have 32 bits");
 
 /// Texture and image buffers of a graphics stage share the same bindings
 [[nodiscard]] inline bool FitsTextureBufferLimit(const Shader::Info& info) {

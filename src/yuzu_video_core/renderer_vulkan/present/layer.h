@@ -89,6 +89,7 @@ private:
     uint32_t raw_height{};
     uint32_t raw_stride{};
     VideoPixelFormat pixel_format{};
+    Common::ScratchBuffer<uint8_t> raw_scratch{};
 
     AntiAliasing anti_alias_setting{};
     VkExtent2D anti_alias_extent{};
