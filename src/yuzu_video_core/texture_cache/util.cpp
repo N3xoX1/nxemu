@@ -1614,10 +1614,11 @@ void ConvertImage(std::span<const uint8_t> input, const ImageInfo & info, std::s
         else if (astc)
         {
             // BC1 uses 0.5 bytes per texel
-            // BC3 uses 1 byte per texel
+            // BC3 and BC7 use 1 byte per texel
             void (*const compress)(std::span<const uint8_t>, uint32_t, uint32_t, uint32_t, std::span<uint8_t>) =
-                recompression_setting == AstcRecompression::Bc1 ? Tegra::Texture::BCN::CompressBC1
-                                                                : Tegra::Texture::BCN::CompressBC3;
+                recompression_setting == AstcRecompression::Bc1   ? Tegra::Texture::BCN::CompressBC1
+                : recompression_setting == AstcRecompression::Bc3 ? Tegra::Texture::BCN::CompressBC3
+                                                                  : Tegra::Texture::BCN::CompressBC7;
             const int bpp_div = recompression_setting == AstcRecompression::Bc1 ? 2 : 1;
 
             const uint32_t plane_dim = copy.image_extent.width * copy.image_extent.height;
@@ -1659,8 +1660,11 @@ void ConvertImage(std::span<const uint8_t> input, const ImageInfo & info, std::s
                              ConvertedBytesPerBlock(info.format);
         }
 
-        copy.buffer_row_length = mip_size.width;
-        copy.buffer_image_height = mip_size.height;
+        // The decoders above need those of the input. A copy of blocks takes whole ones.
+        const uint32_t output_alignment =
+            astc && recompression_setting != AstcRecompression::Uncompressed ? 4 : 1;
+        copy.buffer_row_length = Common::AlignUp(mip_size.width, output_alignment);
+        copy.buffer_image_height = Common::AlignUp(mip_size.height, output_alignment);
     }
 }
 

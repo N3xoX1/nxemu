@@ -1685,6 +1685,14 @@ msgid "Less memory."
 msgstr "Menos memória."
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "BC7 (high quality)"
+msgstr "BC7 (qualidade alta)"
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "As much memory as BC3, with a picture closer to the original."
+msgstr "A mesma memória que BC3, com uma imagem mais próxima do original."
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "Conservative"
 msgstr "Conservador"
 

@@ -7,6 +7,7 @@
 #include <bc_decoder.h>
 
 #include <cstdint>
+#include "common/div_ceil.h"
 #include "yuzu_video_core/texture_cache/decode_bc.h"
 #include "yuzu_video_core/texture_cache/expand_format.h"
 
@@ -88,7 +89,8 @@ void DecompressBlocks(std::span<const uint8_t> input, std::span<uint8_t> output,
                 src_offset += block_size;
                 dst_offset += block_width * out_bpp;
             }
-            input_offset += copy.buffer_row_length * block_size / block_width;
+            input_offset +=
+                size_t{Common::DivCeil(copy.buffer_row_length, BLOCK_SIZE)} * block_size;
             output_offset += block_height * pitch;
         }
     }

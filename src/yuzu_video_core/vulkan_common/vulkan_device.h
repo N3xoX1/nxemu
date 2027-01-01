@@ -902,6 +902,11 @@ public:
 
     uint64_t GetDeviceMemoryUsage() const;
 
+    /// True if GetDeviceMemoryUsage counts the memory of this heap
+    bool CountsMemoryHeap(size_t heap) const {
+        return std::ranges::find(valid_heap_memory, heap) != valid_heap_memory.end();
+    }
+
     uint32_t GetSetsPerPool() const {
         return sets_per_pool;
     }

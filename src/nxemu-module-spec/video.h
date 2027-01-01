@@ -24,6 +24,7 @@ enum class AstcRecompression : uint32_t
     Uncompressed = 0,
     Bc1,
     Bc3,
+    Bc7,
 };
 
 enum class VSyncMode : uint32_t

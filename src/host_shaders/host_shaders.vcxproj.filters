@@ -4,6 +4,12 @@
     <CustomBuild Include="..\yuzu_video_core\host_shaders\astc_decoder.comp">
       <Filter>comp</Filter>
     </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\bc7_encoder.comp">
+      <Filter>comp</Filter>
+    </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\bc_encoder.comp">
+      <Filter>comp</Filter>
+    </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\blit_color_float.frag">
       <Filter>frag</Filter>
     </CustomBuild>

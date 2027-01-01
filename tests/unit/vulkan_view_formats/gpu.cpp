@@ -129,7 +129,8 @@ int main(int argc, char** argv) {
         Vulkan::BlitImageHelper blitter{device, scheduler, state, descriptors};
         Vulkan::RenderPassCache render_passes{device};
         for (const AstcRecompression mode :
-             {AstcRecompression::Uncompressed, AstcRecompression::Bc1, AstcRecompression::Bc3}) {
+             {AstcRecompression::Uncompressed, AstcRecompression::Bc1, AstcRecompression::Bc3,
+              AstcRecompression::Bc7}) {
             videoSettings.astc_recompression = mode;
             const unsigned errors_before = validation_errors;
             // The view format lists are built by the runtime's constructor

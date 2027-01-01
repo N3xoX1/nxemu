@@ -4485,9 +4485,20 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
              !UploadPartialImageContents(image, pending_dirty, pending_serial) &&
              !UploadInChunks(image))
     {
+        // Without memory for it on the GPU now, the CPU converts the image this time
+        const bool cpu_converts = True(image.flags & ImageFlagBits::AcceleratedUpload) &&
+                                  !runtime.CanAccelerateImageUpload(image);
+        if (cpu_converts)
+        {
+            image.flags &= ~ImageFlagBits::AcceleratedUpload;
+        }
         AsyncBuffer staging = runtime.UploadStagingBuffer(MapSizeBytes(image));
         UploadImageContents(image, staging);
         runtime.InsertUploadMemoryBarrier();
+        if (cpu_converts)
+        {
+            image.flags |= ImageFlagBits::AcceleratedUpload;
+        }
     }
     MarkHostContents(image);
 }

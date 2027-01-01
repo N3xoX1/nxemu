@@ -1,0 +1,415 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Compresses one level of an RGBA8 image (the ASTC decoder's output) to BC7, one 4x4 block per
+// invocation. Mode 6 has 16 entries on one line through the RGBA colours. Blocks with more than one
+// alpha also try the modes with an index of its own for the alpha: mode 5, and mode 4 with coarser
+// end points but 8 instead of 4 entries for the alpha. The smallest error wins. A search over all
+// modes takes far longer. End points come from the main axis of the colours and a least squares
+// fit, as in bc_encoder.comp. Values are encoded as stored (sRGB data stays sRGB).
+
+#version 460 core
+
+layout (local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout (set = 0, binding = 0, rgba8) uniform readonly image2DArray source;
+
+layout (std430, set = 0, binding = 1) writeonly buffer Output {
+    uvec2 blocks[];
+};
+
+layout (push_constant) uniform PushConstants {
+    uint blocks_x;
+    uint blocks_y;
+    uint width;
+    uint height;
+    uint bc3; // Only for bc_encoder.comp
+    uint out_offset; // in 8-byte units
+};
+
+struct Encoded {
+    uvec4 block;
+    float error; // 0 if every texel has the same alpha: no other mode is tried then
+};
+
+// Squared error of one texel. Opaque and fully transparent texels have to stay so. Hidden colours
+// count like visible ones: with premultiplied alpha they are added to the picture.
+float TexelError(vec4 texel, vec4 encoded) {
+    const vec4 d = encoded - texel;
+    const float error = dot(d, d);
+    const bool is_extreme = texel.a == 0.0 || texel.a == 1.0;
+    return is_extreme && abs(d.a) > 0.49 / 255.0 ? error + 100.0 : error;
+}
+
+// The closest end point of mode 6 as 8 bit values: 7 bits for each channel, and one lowest bit that
+// all four share. Opaque stays opaque and transparent stays transparent.
+vec4 QuantizeEnd(vec4 color) {
+    const vec4 value = clamp(color * 255.0, 0.0, 255.0);
+    const vec4 even = min(floor(value * 0.5 + 0.5) * 2.0, 254.0);
+    const vec4 odd = min(floor(value * 0.5) * 2.0 + 1.0, 255.0);
+    const vec4 even_error = even - value;
+    const vec4 odd_error = odd - value;
+    if (value.a > 254.5) {
+        return odd;
+    }
+    if (value.a < 0.5) {
+        return even;
+    }
+    return dot(odd_error, odd_error) < dot(even_error, even_error) ? odd : even;
+}
+
+// Squared error, without the part that is the same for every pair, when texel i becomes
+// a + weight[i] * (b - a). All colours are relative to the mean; weights, squares and products are
+// the sums of weight, weight * weight and weight * colour over the texels.
+float PairError(vec4 a, vec4 b, float weights, float squares, vec4 products) {
+    const vec4 d = b - a;
+    return 16.0 * dot(a, a) + 2.0 * weights * dot(a, d) + squares * dot(d, d) -
+           2.0 * dot(d, products);
+}
+
+Encoded EncodeMode6(in vec4 texels[16]) {
+    vec4 mean = vec4(0.0);
+    for (int i = 0; i < 16; ++i) {
+        mean += texels[i];
+    }
+    mean /= 16.0;
+
+    // Covariance of the colours: rr, gg, bb, aa, then rg, gb, ba, ar, then rb and ga
+    vec4 diagonal = vec4(0.0);
+    vec4 mixed = vec4(0.0);
+    float red_blue = 0.0;
+    float green_alpha = 0.0;
+    for (int i = 0; i < 16; ++i) {
+        const vec4 d = texels[i] - mean;
+        diagonal += d * d;
+        mixed += d * d.gbar;
+        red_blue += d.r * d.b;
+        green_alpha += d.g * d.a;
+    }
+    const float spread = diagonal.r + diagonal.g + diagonal.b + diagonal.a;
+    const bool mixed_alpha = diagonal.a > 1.0e-6;
+    vec4 end0 = vec4(0.0);
+    vec4 end1 = vec4(0.0);
+    if (spread > 1.0e-6) {
+        const vec4 row_r = vec4(diagonal.r, mixed.r, red_blue, mixed.a) / spread;
+        const vec4 row_g = vec4(mixed.r, diagonal.g, mixed.g, green_alpha) / spread;
+        const vec4 row_b = vec4(red_blue, mixed.g, diagonal.b, mixed.b) / spread;
+        const vec4 row_a = vec4(mixed.a, green_alpha, mixed.b, diagonal.a) / spread;
+        // Main axis: power iterations from the row of the channel with the largest variance
+        const float largest = max(max(diagonal.r, diagonal.g), max(diagonal.b, diagonal.a));
+        vec4 axis = row_g;
+        if (diagonal.r == largest) {
+            axis = row_r;
+        } else if (diagonal.b == largest) {
+            axis = row_b;
+        } else if (diagonal.a == largest) {
+            axis = row_a;
+        }
+        for (int i = 0; i < 3; ++i) {
+            axis = vec4(dot(row_r, axis), dot(row_g, axis), dot(row_b, axis), dot(row_a, axis));
+        }
+        float low = 1.0e9;
+        float high = -1.0e9;
+        for (int i = 0; i < 16; ++i) {
+            const float position = dot(texels[i] - mean, axis);
+            low = min(low, position);
+            high = max(high, position);
+        }
+        const vec4 unit = axis / dot(axis, axis);
+        end0 = QuantizeEnd(mean + unit * low);
+        end1 = QuantizeEnd(mean + unit * high);
+        if (end0 != end1) {
+            // Least squares fit to the entries that this pair gives
+            const vec4 a = end0 / 255.0 - mean;
+            const vec4 b = end1 / 255.0 - mean;
+            const vec4 slope = (b - a) * (15.0 / dot(b - a, b - a));
+            const float offset = 0.5 - dot(a + mean, slope);
+            float weights = 0.0;
+            float squares = 0.0;
+            vec4 products = vec4(0.0);
+            for (int i = 0; i < 16; ++i) {
+                const float entry = clamp(floor(dot(texels[i], slope) + offset), 0.0, 15.0);
+                weights += entry;
+                squares += entry * entry;
+                products += (texels[i] - mean) * entry;
+            }
+            weights /= 15.0;
+            squares /= 225.0;
+            products /= 15.0;
+            const float divisor = 16.0 * squares - weights * weights;
+            if (divisor > 1.0e-3) {
+                const vec4 fit = products / divisor;
+                const vec4 fit0 = QuantizeEnd(mean - fit * weights);
+                const vec4 fit1 = QuantizeEnd(mean + fit * (16.0 - weights));
+                if (PairError(fit0 / 255.0 - mean, fit1 / 255.0 - mean, weights, squares,
+                              products) < PairError(a, b, weights, squares, products)) {
+                    end0 = fit0;
+                    end1 = fit1;
+                }
+            } else {
+                // One entry for every texel
+                end1 = end0;
+            }
+        }
+    }
+    if (mixed_alpha) {
+        // Opaque and fully transparent texels need an end point that is the same
+        float alpha_low = 1.0;
+        float alpha_high = 0.0;
+        for (int i = 0; i < 16; ++i) {
+            alpha_low = min(alpha_low, texels[i].a);
+            alpha_high = max(alpha_high, texels[i].a);
+        }
+        const bool ascending = end0.a <= end1.a;
+        vec4 lower = (ascending ? end0 : end1) / 255.0;
+        vec4 upper = (ascending ? end1 : end0) / 255.0;
+        if (alpha_low == 0.0) {
+            lower.a = 0.0;
+        }
+        if (alpha_high == 1.0) {
+            upper.a = 1.0;
+        }
+        end0 = QuantizeEnd(ascending ? lower : upper);
+        end1 = QuantizeEnd(ascending ? upper : lower);
+    }
+    if (end0 == end1) {
+        // One colour. The lowest bit fits some of its channels; for the others, the entries in the
+        // middle between the next lower and the next higher value are exact.
+        const vec4 value = floor(mean * 255.0 + 0.5);
+        const float low_bit = value.a > 0.0 ? 1.0 : 0.0;
+        const vec4 apart = abs(value - floor(value * 0.5) * 2.0 - low_bit);
+        end0 = max(value - apart, low_bit);
+        end1 = min(value + apart, 254.0 + low_bit);
+    }
+
+    // The entries lie on a line, so the closest one follows from the position on it
+    const vec4 origin = end0 / 255.0;
+    const vec4 direction = end1 / 255.0 - origin;
+    const vec4 slope = direction * (15.0 / max(dot(direction, direction), 1.0e-9));
+    const float offset = 0.5 - dot(origin, slope);
+    uint indices_lo = 0u;
+    uint indices_hi = 0u;
+    float error = 0.0;
+    for (uint i = 0u; i < 16u; ++i) {
+        const float entry = clamp(floor(dot(texels[i], slope) + offset), 0.0, 15.0);
+        if (i < 8u) {
+            indices_lo |= uint(entry) << (4u * i);
+        } else {
+            indices_hi |= uint(entry) << (4u * i - 32u);
+        }
+        if (mixed_alpha) {
+            const float weight = floor(entry * (64.0 / 15.0) + 0.5) / 64.0;
+            error += TexelError(texels[i], origin + direction * weight);
+        }
+    }
+    uvec4 q0 = uvec4(end0);
+    uvec4 q1 = uvec4(end1);
+    if ((indices_lo & 8u) != 0u) {
+        // The first index has no highest bit: count from the other end
+        indices_lo = ~indices_lo;
+        indices_hi = ~indices_hi;
+        q0 = uvec4(end1);
+        q1 = uvec4(end0);
+    }
+    const uint word0 = 0x40u | ((q0.r >> 1u) << 7u) | ((q1.r >> 1u) << 14u) |
+                       ((q0.g >> 1u) << 21u) | ((q1.g >> 1u) << 28u);
+    const uint word1 = (q1.g >> 5u) | ((q0.b >> 1u) << 3u) | ((q1.b >> 1u) << 10u) |
+                       ((q0.a >> 1u) << 17u) | ((q1.a >> 1u) << 24u) | ((q0.r & 1u) << 31u);
+    const uint word2 = (q1.r & 1u) | ((indices_lo & 7u) << 1u) | (indices_lo & 0xFFFFFFF0u);
+    return Encoded(uvec4(word0, word1, word2, indices_hi), error);
+}
+
+// The end points of the two modes with separate alpha: 5 or 7 bits for a colour channel, 6 or 8 for
+// the alpha. Both functions use 8 bit values.
+vec3 ExpandColor(vec3 q, bool mode4) {
+    return mode4 ? q * 8.0 + floor(q / 4.0) : q * 2.0 + floor(q / 64.0);
+}
+
+float ExpandAlpha(float q, bool mode4) {
+    return mode4 ? q * 4.0 + floor(q / 16.0) : q;
+}
+
+// Block of mode 5 or 4 with the given ends of the colours and of the alpha
+Encoded EncodeSeparate(in vec4 texels[16], vec3 color0, vec3 color1, float alpha0, float alpha1,
+                       bool mode4) {
+    const float levels = mode4 ? 31.0 : 127.0;
+    vec3 end0 = floor(clamp(color0, 0.0, 1.0) * levels + 0.5);
+    vec3 end1 = floor(clamp(color1, 0.0, 1.0) * levels + 0.5);
+    if (end0 == end1) {
+        // One colour: a channel without an exact end point lies between two of them
+        const vec3 value = clamp(color0 + color1, 0.0, 2.0) * 127.5;
+        const vec3 apart = clamp(floor(value - ExpandColor(end0, mode4) + 0.5), -1.0, 1.0);
+        end1 = end0 + max(apart, 0.0);
+        end0 = end0 + min(apart, 0.0);
+    }
+    const float alpha_levels = mode4 ? 63.0 : 255.0;
+    const float alpha_steps = mode4 ? 7.0 : 3.0;
+    const float alpha_end0 = floor(alpha0 * alpha_levels + 0.5);
+    const float alpha_end1 = floor(alpha1 * alpha_levels + 0.5);
+
+    const vec3 origin = ExpandColor(end0, mode4) / 255.0;
+    const vec3 direction = ExpandColor(end1, mode4) / 255.0 - origin;
+    const vec3 slope = direction * (3.0 / max(dot(direction, direction), 1.0e-9));
+    const float offset = 0.5 - dot(origin, slope);
+    const float alpha_origin = ExpandAlpha(alpha_end0, mode4) / 255.0;
+    const float alpha_range = ExpandAlpha(alpha_end1, mode4) / 255.0 - alpha_origin;
+    const float alpha_slope = alpha_steps / max(alpha_range, 1.0e-9);
+    const uint alpha_bits = mode4 ? 3u : 2u;
+    uint color_indices = 0u;
+    uint alpha_lo = 0u;
+    uint alpha_hi = 0u;
+    float error = 0.0;
+    for (uint i = 0u; i < 16u; ++i) {
+        const float color_entry = clamp(floor(dot(texels[i].rgb, slope) + offset), 0.0, 3.0);
+        const float alpha_entry =
+            clamp(floor((texels[i].a - alpha_origin) * alpha_slope + 0.5), 0.0, alpha_steps);
+        color_indices |= uint(color_entry) << (2u * i);
+        if (i < 8u) {
+            alpha_lo |= uint(alpha_entry) << (alpha_bits * i);
+        } else {
+            alpha_hi |= uint(alpha_entry) << (alpha_bits * (i - 8u));
+        }
+        const float color_weight = floor(color_entry * (64.0 / 3.0) + 0.5) / 64.0;
+        const float alpha_weight = floor(alpha_entry * (64.0 / alpha_steps) + 0.5) / 64.0;
+        error += TexelError(texels[i], vec4(origin + direction * color_weight,
+                                            alpha_origin + alpha_range * alpha_weight));
+    }
+
+    // The first index of both has no highest bit: count from the other end where it is needed
+    uvec3 q0 = uvec3(end0);
+    uvec3 q1 = uvec3(end1);
+    uint a0 = uint(alpha_end0);
+    uint a1 = uint(alpha_end1);
+    if ((color_indices & 2u) != 0u) {
+        color_indices = ~color_indices;
+        q0 = uvec3(end1);
+        q1 = uvec3(end0);
+    }
+    if ((alpha_lo & (mode4 ? 4u : 2u)) != 0u) {
+        alpha_lo ^= mode4 ? 0xFFFFFFu : 0xFFFFu;
+        alpha_hi ^= mode4 ? 0xFFFFFFu : 0xFFFFu;
+        a0 = uint(alpha_end1);
+        a1 = uint(alpha_end0);
+    }
+    color_indices = (color_indices >> 1u) | (color_indices & 1u);
+    uvec4 block = uvec4(0u);
+    if (mode4) {
+        alpha_lo = ((alpha_lo >> 1u) & 0xFFFFFFFCu) | (alpha_lo & 3u);
+        block.r = 0x10u | (q0.r << 8u) | (q1.r << 13u) | (q0.g << 18u) | (q1.g << 23u) |
+                  (q0.b << 28u);
+        block.g = (q0.b >> 4u) | (q1.b << 1u) | (a0 << 6u) | (a1 << 12u) | (color_indices << 18u);
+        block.b = (color_indices >> 14u) | (alpha_lo << 17u);
+        block.a = (alpha_lo >> 15u) | (alpha_hi << 8u);
+    } else {
+        const uint indices = alpha_lo | (alpha_hi << 16u);
+        const uint alpha_indices = (indices >> 1u) | (indices & 1u);
+        block.r = 0x20u | (q0.r << 8u) | (q1.r << 15u) | (q0.g << 22u) | (q1.g << 29u);
+        block.g = (q1.g >> 3u) | (q0.b << 4u) | (q1.b << 11u) | (a0 << 18u) | (a1 << 26u);
+        block.b = (a1 >> 6u) | (color_indices << 2u);
+        block.a = (color_indices >> 30u) | (alpha_indices << 1u);
+    }
+    return Encoded(block, error);
+}
+
+// The better one of modes 5 and 4. The alpha goes from its lowest to its highest value, so that 0
+// and 255 are exact.
+Encoded EncodeMixedAlpha(in vec4 texels[16]) {
+    vec3 mean = vec3(0.0);
+    float alpha0 = 1.0;
+    float alpha1 = 0.0;
+    for (int i = 0; i < 16; ++i) {
+        mean += texels[i].rgb;
+        alpha0 = min(alpha0, texels[i].a);
+        alpha1 = max(alpha1, texels[i].a);
+    }
+    mean /= 16.0;
+
+    // Covariance of the colours: rr, gg, bb and rg, gb, br
+    vec3 diagonal = vec3(0.0);
+    vec3 mixed = vec3(0.0);
+    for (int i = 0; i < 16; ++i) {
+        const vec3 d = texels[i].rgb - mean;
+        diagonal += d * d;
+        mixed += d * d.gbr;
+    }
+    const float spread = diagonal.r + diagonal.g + diagonal.b;
+    vec3 color0 = mean;
+    vec3 color1 = mean;
+    if (spread > 1.0e-6) {
+        const vec3 row_r = vec3(diagonal.r, mixed.r, mixed.b) / spread;
+        const vec3 row_g = vec3(mixed.r, diagonal.g, mixed.g) / spread;
+        const vec3 row_b = vec3(mixed.b, mixed.g, diagonal.b) / spread;
+        vec3 axis = row_g;
+        if (diagonal.r > diagonal.g && diagonal.r >= diagonal.b) {
+            axis = row_r;
+        } else if (diagonal.b > diagonal.g) {
+            axis = row_b;
+        }
+        for (int i = 0; i < 3; ++i) {
+            axis = vec3(dot(row_r, axis), dot(row_g, axis), dot(row_b, axis));
+        }
+        float low = 0.0;
+        float high = 0.0;
+        for (int i = 0; i < 16; ++i) {
+            const float position = dot(texels[i].rgb - mean, axis);
+            low = min(low, position);
+            high = max(high, position);
+        }
+        // Least squares fit to the entries of this line
+        const float scale = 3.0 / (high - low);
+        float weights = 0.0;
+        float squares = 0.0;
+        vec3 products = vec3(0.0);
+        for (int i = 0; i < 16; ++i) {
+            const vec3 d = texels[i].rgb - mean;
+            const float entry = clamp(floor((dot(d, axis) - low) * scale + 0.5), 0.0, 3.0);
+            weights += entry;
+            squares += entry * entry;
+            products += d * entry;
+        }
+        const float divisor = 16.0 * squares - weights * weights;
+        if (divisor > 1.0e-3) {
+            const vec3 fit = products / divisor;
+            color0 = mean - fit * weights;
+            color1 = mean + fit * (48.0 - weights);
+        }
+    }
+    const Encoded mode5 = EncodeSeparate(texels, color0, color1, alpha0, alpha1, false);
+    const Encoded mode4 = EncodeSeparate(texels, color0, color1, alpha0, alpha1, true);
+    if (mode4.error < mode5.error) {
+        return mode4;
+    }
+    return mode5;
+}
+
+uvec4 EncodeBlock(in vec4 texels[16]) {
+    const Encoded one_line = EncodeMode6(texels);
+    if (one_line.error > 0.0) {
+        const Encoded separate = EncodeMixedAlpha(texels);
+        if (separate.error < one_line.error) {
+            return separate.block;
+        }
+    }
+    return one_line.block;
+}
+
+void main() {
+    const uvec3 id = gl_GlobalInvocationID;
+    if (id.x >= blocks_x || id.y >= blocks_y) {
+        return;
+    }
+    vec4 texels[16];
+    const ivec2 base = ivec2(id.xy) * 4;
+    const ivec2 last = ivec2(width, height) - 1;
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            // Edge blocks repeat the last row/column so padding doesn't widen the endpoints.
+            const ivec2 coord = min(base + ivec2(x, y), last);
+            texels[y * 4 + x] = imageLoad(source, ivec3(coord, int(id.z)));
+        }
+    }
+    const uint block = (id.z * blocks_y + id.y) * blocks_x + id.x;
+    const uvec4 encoded = EncodeBlock(texels);
+    blocks[out_offset + block * 2u] = encoded.xy;
+    blocks[out_offset + block * 2u + 1u] = encoded.zw;
+}

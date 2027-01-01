@@ -117,6 +117,9 @@ struct Runtime {
     }
     void InsertUploadMemoryBarrier() {}
     void TransitionImageLayout(Image&) {}
+    bool CanAccelerateImageUpload(const Image&) {
+        return true;
+    }
     void AccelerateImageUpload(Image&, const AsyncBuffer&,
                                std::span<const VideoCommon::SwizzleParameters>) {}
     uint32_t MaxImageDimension() const {
