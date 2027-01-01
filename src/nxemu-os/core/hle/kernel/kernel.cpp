@@ -18,7 +18,6 @@
 #include "module_common/log.h"
 #include "yuzu_common/common_funcs.h"
 #include "common/thread.h"
-#include "yuzu_common/hardware_properties.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/cpu_manager.h"
@@ -148,7 +147,7 @@ struct KernelCore::Impl {
         CleanupObject(hidbus_shared_mem);
         CleanupObject(system_resource_limit);
 
-        for (uint32_t core_id = 0; core_id < Hardware::NUM_CPU_CORES; core_id++) {
+        for (uint32_t core_id = 0; core_id < Hardware::EmulatedCoreCount(); core_id++) {
             if (shutdown_threads[core_id]) {
                 shutdown_threads[core_id]->Close();
                 shutdown_threads[core_id] = nullptr;
@@ -158,7 +157,7 @@ struct KernelCore::Impl {
         }
 
         // Next host thead ID to use, 0-3 IDs represent core threads, >3 represent others
-        next_host_thread_id = Hardware::NUM_CPU_CORES;
+        next_host_thread_id = Hardware::EmulatedCoreCount();
 
         // Close kernel objects that were not freed on shutdown
         {
@@ -209,7 +208,7 @@ struct KernelCore::Impl {
     }
 
     void InitializePhysicalCores() {
-        for (uint32_t i = 0; i < Hardware::NUM_CPU_CORES; i++) {
+        for (uint32_t i = 0; i < Hardware::EmulatedCoreCount(); i++) {
             const int32_t core{static_cast<int32_t>(i)};
 
             schedulers[i] = std::make_unique<Kernel::KScheduler>(system.Kernel());
@@ -357,7 +356,7 @@ struct KernelCore::Impl {
     }
 
     void InitializeShutdownThreads() {
-        for (uint32_t core_id = 0; core_id < Hardware::NUM_CPU_CORES; core_id++) {
+        for (uint32_t core_id = 0; core_id < Hardware::EmulatedCoreCount(); core_id++) {
             shutdown_threads[core_id] = KThread::Create(system.Kernel());
             ASSERT(KThread::InitializeHighPriorityThread(system, shutdown_threads[core_id], {}, {},
                                                          core_id)
@@ -383,7 +382,7 @@ struct KernelCore::Impl {
         ASSERT(host_thread_id == UINT8_MAX);
 
         // The first four slots are reserved for CPU core threads
-        ASSERT(core_id < Hardware::NUM_CPU_CORES);
+        ASSERT(core_id < Hardware::EmulatedCoreCount());
         host_thread_id = static_cast<uint8_t>(core_id);
         return host_thread_id;
     }
@@ -410,7 +409,7 @@ struct KernelCore::Impl {
 
     /// Registers a CPU core thread by allocating a host thread ID for it
     void RegisterCoreThread(std::size_t core_id) {
-        ASSERT(core_id < Hardware::NUM_CPU_CORES);
+        ASSERT(core_id < Hardware::EmulatedCoreCount());
         const auto this_id = SetHostThreadId(core_id);
         if (!is_multicore) {
             single_core_thread_id = this_id;
@@ -501,7 +500,7 @@ struct KernelCore::Impl {
         size_t misc_region_needed_size;
         {
             // Each core has a one page stack for all three stack types (Main, Idle, Exception).
-            misc_region_needed_size = Hardware::NUM_CPU_CORES * (3 * (PageSize + PageSize));
+            misc_region_needed_size = Hardware::EmulatedCoreCount() * (3 * (PageSize + PageSize));
 
             // Account for each auto-map device.
             for (const auto& region : memory_layout->GetPhysicalMemoryRegionTree()) {
@@ -817,10 +816,10 @@ struct KernelCore::Impl {
     std::mutex server_lock;
     std::vector<std::unique_ptr<Service::ServerManager>> server_managers;
 
-    std::array<std::unique_ptr<Kernel::PhysicalCore>, Hardware::NUM_CPU_CORES> cores;
+    std::array<std::unique_ptr<Kernel::PhysicalCore>, Hardware::MaxCoreCount> cores;
 
     // Next host thead ID to use, 0-3 IDs represent core threads, >3 represent others
-    std::atomic<uint32_t> next_host_thread_id{Hardware::NUM_CPU_CORES};
+    std::atomic<uint32_t> next_host_thread_id{Hardware::MaxCoreCount};
 
     // Kernel memory management
     std::unique_ptr<KMemoryManager> memory_manager;
@@ -850,8 +849,8 @@ struct KernelCore::Impl {
     // Memory layout
     std::unique_ptr<KMemoryLayout> memory_layout;
 
-    std::array<KThread*, Hardware::NUM_CPU_CORES> shutdown_threads{};
-    std::array<std::unique_ptr<Kernel::KScheduler>, Hardware::NUM_CPU_CORES> schedulers{};
+    std::array<KThread*, Hardware::MaxCoreCount> shutdown_threads{};
+    std::array<std::unique_ptr<Kernel::KScheduler>, Hardware::MaxCoreCount> schedulers{};
 
     bool is_multicore{};
     std::atomic_bool is_shutting_down{};
@@ -955,8 +954,8 @@ const Kernel::PhysicalCore& KernelCore::PhysicalCore(std::size_t id) const {
 
 size_t KernelCore::CurrentPhysicalCoreIndex() const {
     const uint32_t core_id = impl->GetCurrentHostThreadID();
-    if (core_id >= Hardware::NUM_CPU_CORES) {
-        return Hardware::NUM_CPU_CORES - 1;
+    if (core_id >= Hardware::EmulatedCoreCount()) {
+        return Hardware::EmulatedCoreCount() - 1;
     }
     return core_id;
 }
@@ -971,7 +970,7 @@ const Kernel::PhysicalCore& KernelCore::CurrentPhysicalCore() const {
 
 Kernel::KScheduler* KernelCore::CurrentScheduler() {
     const uint32_t core_id = impl->GetCurrentHostThreadID();
-    if (core_id >= Hardware::NUM_CPU_CORES) {
+    if (core_id >= Hardware::EmulatedCoreCount()) {
         // This is expected when called from not a guest thread
         return {};
     }
@@ -1276,7 +1275,7 @@ void KernelCore::SuspendEmulation(bool suspended) {
 
             for (auto & process : processes)
             {
-                for (int32_t i = 0; i < static_cast<int32_t>(Hardware::NUM_CPU_CORES); ++i)
+                for (int32_t i = 0; i < static_cast<int32_t>(Hardware::EmulatedCoreCount()); ++i)
                 {
                     if (Scheduler(i).GetSchedulerCurrentThread()->GetOwnerKProcess() == process.GetPointerUnsafe())
                     {

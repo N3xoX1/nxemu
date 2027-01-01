@@ -29,7 +29,6 @@
 #include "dynarmic/interface/exclusive_monitor.h"
 #include <common/maths.h>
 #include <yuzu_common/page_table.h>
-#include <yuzu_common/hardware_properties.h>
 #include "common/literals.h"
 #include "common/asserts.h"
 
@@ -290,7 +289,7 @@ public:
     {
         ASSERT_MSG(!m_parent.m_uses_wall_clock, "Dynarmic ticking disabled");
 
-        uint64_t amortized_ticks = ticks / Hardware::NUM_CPU_CORES;
+        uint64_t amortized_ticks = ticks / m_parent.m_coreCount;
         amortized_ticks = std::max<uint64_t>(amortized_ticks, 1);
         m_parent.m_system.Timing().AddTicks(amortized_ticks);
     }
@@ -367,7 +366,7 @@ public:
     const bool m_check_memory_access{};
 };
 
-ArmDynarmic64::ArmDynarmic64(ICoreSystem & system, bool uses_wall_clock, IKernelProcess & process, Dynarmic::ExclusiveMonitor & monitor, uint32_t core_index) :
+ArmDynarmic64::ArmDynarmic64(ICoreSystem & system, bool uses_wall_clock, IKernelProcess & process, Dynarmic::ExclusiveMonitor & monitor, uint32_t core_index, uint32_t core_count) :
     m_jit(nullptr),
     m_cb(std::make_unique<DynarmicCallbacks64>(*this, system, process)),
     m_uses_wall_clock(uses_wall_clock),
@@ -375,7 +374,8 @@ ArmDynarmic64::ArmDynarmic64(ICoreSystem & system, bool uses_wall_clock, IKernel
     m_monitor(monitor),
     m_svc(0),
     m_process(process),
-    m_coreIndex(core_index)
+    m_coreIndex(core_index),
+    m_coreCount(core_count)
 {
     // Compilation and CPU-run boundaries keep device deadlines in guest time,
     // independently of the optional HLE service CPU-cost accounting.
@@ -436,7 +436,7 @@ std::shared_ptr<Dynarmic::A64::Jit> ArmDynarmic64::MakeJit(IKernelProcess & proc
     config.host_mxcsr = &m_host_mxcsr;
     config.dczid_el0 = 4;
     config.ctr_el0 = 0x8444c004;
-    config.cntfrq_el0 = Hardware::CNTFREQ;
+    config.cntfrq_el0 = CounterFrequency;
     config.arch_features = ArchFeaturesOf(cpuSettings.cpu_model);
     config.virtual_address_bits = static_cast<std::uint8_t>(page_table.GetAddressSpaceWidth());
 
@@ -737,7 +737,7 @@ aot_entry:
                 NxCpu::Aot::AotGuestState & st = *m_aot_state;
                 if (!m_aot_static_init) [[unlikely]]
                 {
-                    static_assert(Hardware::NUM_CPU_CORES == NxCpu::Aot::kExclusiveSlots);
+                    static_assert(MaxCoreCount == NxCpu::Aot::kExclusiveSlots);
                     m_cached_excl_slots = Dynarmic::GetExclusiveMonitorAddressPointer(&m_monitor, 0);
                     m_cached_excl_own = m_cached_excl_slots + m_coreIndex;
                     m_cached_excl_lock = Dynarmic::GetExclusiveMonitorLockPointer(&m_monitor);

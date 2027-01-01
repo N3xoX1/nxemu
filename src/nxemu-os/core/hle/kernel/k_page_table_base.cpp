@@ -85,7 +85,7 @@ void InvalidateInstructionCache(KernelCore & kernel, KPageTableBase * table, Add
             continue;
         }
 
-        for (uint32_t i = 0; i < Hardware::NUM_CPU_CORES; i++)
+        for (uint32_t i = 0; i < Hardware::EmulatedCoreCount(); i++)
         {
             auto * interface = process->GetCpuCore(i);
             if (interface)

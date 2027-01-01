@@ -3,11 +3,10 @@
 
 #pragma once
 
-#include "nxemu-os/core/hardware_properties.h"
+#include "hardware_properties.h"
 #include <dynarmic/interface/A32/a32.h>
 #include <nxemu-module-spec/base.h>
 #include <nxemu-module-spec/cpu.h>
-#include <yuzu_common/hardware_properties.h>
 
 nxinterface IExclusiveMonitor;
 class DynarmicCallbacks32;
@@ -20,7 +19,7 @@ class ArmDynarmic32 final :
     public ICpuCore
 {
 public:
-    ArmDynarmic32(ICoreSystem & system, bool uses_wall_clock, IKernelProcess & process, Dynarmic::ExclusiveMonitor & monitor, uint32_t core_index);
+    ArmDynarmic32(ICoreSystem & system, bool uses_wall_clock, IKernelProcess & process, Dynarmic::ExclusiveMonitor & monitor, uint32_t core_index, uint32_t core_count);
     ~ArmDynarmic32();
 
     bool IsInThumbMode() const;
@@ -62,6 +61,7 @@ private:
     std::unique_ptr<DynarmicCallbacks32> m_cb{};
     std::shared_ptr<Core::DynarmicCP15> m_cp15{};
     uint32_t m_core_index{};
+    uint32_t m_core_count{};
     bool m_uses_wall_clock;
 
     std::shared_ptr<Dynarmic::A32::Jit> m_jit{};
@@ -75,5 +75,5 @@ private:
     // Watchpoint info
     const CpuDebugWatchpoint * m_halted_watchpoint{};
     CpuThreadContext m_breakpoint_context{};
-    std::array<CpuDebugWatchpoint, Hardware::NUM_WATCHPOINTS> m_watchpoints;
+    std::array<CpuDebugWatchpoint, WatchpointCount> m_watchpoints;
 };

@@ -1,5 +1,6 @@
 #include "cpu_manager.h"
 #include "cpu_settings.h"
+#include "hardware_properties.h"
 #include "recompiler_log.h"
 #include <memory>
 #include <module_common/module_setup.h>
@@ -99,17 +100,12 @@ EXPORT void CALL FlushSettings()
 
 ICpu * CALL CreateCpu(ISystemModules & modules)
 {
-    enum
-    {
-        NUM_CPU_CORES = 4,
-    };
-    
     if (g_cpuInterface.get() != nullptr)
     {
         g_notify->BreakPoint(__FILE__, __LINE__);
         return nullptr;
     }
-    g_cpuInterface = std::make_unique<CpuInterface>(modules, NUM_CPU_CORES);
+    g_cpuInterface = std::make_unique<CpuInterface>(modules, MaxCoreCount);
     return g_cpuInterface.get();
 }
 

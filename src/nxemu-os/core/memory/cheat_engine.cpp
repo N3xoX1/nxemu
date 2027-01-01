@@ -72,9 +72,9 @@ WriteTarget ClassifyWrite(const Kernel::KPageTableBase& table, uint64_t address,
 }
 
 void InvalidateCode(Kernel::KProcess& process, uint64_t address, uint64_t size) {
-    std::array<const void*, Hardware::NUM_CPU_CORES> caches{};
+    std::array<const void*, Hardware::MaxCoreCount> caches{};
     size_t count = 0;
-    for (uint32_t core = 0; core < Hardware::NUM_CPU_CORES; ++core) {
+    for (uint32_t core = 0; core < Hardware::EmulatedCoreCount(); ++core) {
         ICpuCore* const cpu = process.GetCpuCore(core);
         if (!cpu) {
             continue;
@@ -386,7 +386,7 @@ bool StandardVmCallbacks::StopGuest() {
         bool running = false;
         {
             Kernel::KScopedSchedulerLock scheduler_lock{kernel};
-            for (uint32_t core = 0; core < Hardware::NUM_CPU_CORES && !running; ++core) {
+            for (uint32_t core = 0; core < Hardware::EmulatedCoreCount() && !running; ++core) {
                 const Kernel::KThread* const thread = kernel.Scheduler(core).GetSchedulerCurrentThread();
                 running = thread != nullptr && thread->GetOwnerKProcess() == process;
             }

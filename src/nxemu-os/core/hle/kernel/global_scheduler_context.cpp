@@ -68,18 +68,14 @@ void GlobalSchedulerContext::RemoveThread(KThread* thread) {
 }
 
 void GlobalSchedulerContext::PreemptThreads() {
-    // The priority levels at which the global scheduler preempts threads every 10 ms. They are
-    // ordered from Core 0 to Core 3.
-    static constexpr std::array<uint32_t, Hardware::NUM_CPU_CORES> preemption_priorities{
-        59,
-        59,
-        59,
-        63,
-    };
+    // Horizon's preemption levels, rotated every 10 ms.
+    constexpr uint32_t PreemptionPriority = 59;
+    constexpr uint32_t LastCorePreemptionPriority = 63;
 
     ASSERT(KScheduler::IsSchedulerLockedByCurrentThread(m_kernel));
-    for (uint32_t core_id = 0; core_id < Hardware::NUM_CPU_CORES; core_id++) {
-        const uint32_t priority = preemption_priorities[core_id];
+    const uint32_t last_core = Hardware::EmulatedCoreCount() - 1;
+    for (uint32_t core_id = 0; core_id <= last_core; core_id++) {
+        const uint32_t priority = core_id == last_core ? LastCorePreemptionPriority : PreemptionPriority;
         KScheduler::RotateScheduledQueue(m_kernel, core_id, priority);
     }
 }

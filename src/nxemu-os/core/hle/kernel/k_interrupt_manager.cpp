@@ -34,7 +34,7 @@ void HandleInterrupt(KernelCore& kernel, int32_t core_id) {
 }
 
 void SendInterProcessorInterrupt(KernelCore& kernel, uint64_t core_mask) {
-    for (std::size_t core_id = 0; core_id < Hardware::NUM_CPU_CORES; ++core_id) {
+    for (std::size_t core_id = 0; core_id < Hardware::EmulatedCoreCount(); ++core_id) {
         if (core_mask & (1ULL << core_id)) {
             kernel.PhysicalCore(core_id).Interrupt();
         }

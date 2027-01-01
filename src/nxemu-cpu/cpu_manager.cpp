@@ -17,6 +17,10 @@
 #include <iterator>
 #include <vector>
 #include <yuzu_common/fs/path_util.h>
+#include "hardware_properties.h"
+#include <common/asserts.h>
+#include <nxemu-core/settings/identifiers.h>
+#include <nxemu-module-spec/base.h>
 #if defined(_M_X64) || defined(__x86_64__)
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -37,10 +41,15 @@
 #include "cpu_settings_identifiers.h"
 #include "nce/arm_nce.h"
 #include "patch/runtime_code_patch.h"
-#include <nxemu-module-spec/base.h>
+#endif
 
 extern IModuleSettings * g_settings;
-#endif
+
+static uint32_t EmulatedCoreCount()
+{
+    const uint32_t count = g_settings ? static_cast<uint32_t>(g_settings->GetInt(NXCoreSetting::EmulatedCoreCount)) : MaxCoreCount;
+    return count >= 1 && count <= MaxCoreCount ? count : MaxCoreCount;
+}
 
 #if defined(_M_X64) || defined(__x86_64__)
 namespace
@@ -162,9 +171,11 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
         return new Core::ArmNce(system, usesWallClock, process, coreIndex);
     }
 #endif
+    const uint32_t coreCount = EmulatedCoreCount();
+    ASSERT(coreIndex < coreCount);
     if (is64Bit)
     {
-        ArmDynarmic64 * core = new ArmDynarmic64(system, usesWallClock, process, m_monitor, coreIndex);
+        ArmDynarmic64 * core = new ArmDynarmic64(system, usesWallClock, process, m_monitor, coreIndex, coreCount);
 #if defined(_M_X64) || defined(__x86_64__)
         if (process.IsApplication() && CanUseAot())
         {
@@ -235,7 +246,7 @@ ICpuCore * CpuInterface::CreateCpuCore(ICoreSystem & system, bool is64Bit, bool 
 #endif
         return core;
     }
-    return new ArmDynarmic32(system, usesWallClock, process, m_monitor, coreIndex);
+    return new ArmDynarmic32(system, usesWallClock, process, m_monitor, coreIndex, coreCount);
 }
 
 void CpuInterface::RegisterCodeModule(uint64_t code_base, uint64_t code_size, const uint8_t * code_bytes, uint32_t code_bytes_size)

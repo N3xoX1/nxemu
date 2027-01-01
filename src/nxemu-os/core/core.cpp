@@ -7,7 +7,7 @@
 #include <optional>
 
 #include "core/audio/audio_core.h"
-#include "yuzu_common/hardware_properties.h"
+#include "core/hardware_properties.h"
 #include "core/core.h"
 #include "os_settings.h"
 #include "core/core_timing.h"
@@ -36,6 +36,7 @@
 #include "hid_core/hid_core.h"
 #include "network/network.h"
 #include <nxemu-module-spec/system_loader.h>
+#include <nxemu-core/settings/identifiers.h>
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-video/video_settings_identifiers.h>
 
@@ -187,6 +188,15 @@ struct System::Impl {
         // Reconfigure timing before creating guest threads. Input factories and
         // frontend applets remain the instances registered during OS startup.
         ReconfigureIfNecessary(system);
+
+        // The kernel and the CPU manager create their cores from this count.
+        uint32_t core_count = static_cast<uint32_t>(g_settings->GetInt(NXCoreSetting::EmulatedCoreCount));
+        if (core_count < 1 || core_count > Hardware::MaxCoreCount)
+        {
+            LOG_ERROR(Core, "Emulated core count {} is not supported, using {}", core_count, Hardware::MaxCoreCount);
+            core_count = Hardware::MaxCoreCount;
+        }
+        Hardware::SetEmulatedCoreCount(core_count);
 
         kernel.Initialize();
         Kernel::HleZstd::Reset();
@@ -344,7 +354,7 @@ struct System::Impl {
     void * exit_user_data{};
     std::stop_source stop_event;
 
-    std::array<Core::GPUDirtyMemoryManager, Hardware::NUM_CPU_CORES>
+    std::array<Core::GPUDirtyMemoryManager, Hardware::MaxCoreCount>
         gpu_dirty_memory_managers;
 
     std::deque<std::vector<uint8_t>> user_channel;

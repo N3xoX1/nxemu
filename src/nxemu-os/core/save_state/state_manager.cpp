@@ -13,6 +13,7 @@
 #include "common/state_file.h"
 #include "core/core.h"
 #include "core/core_timing.h"
+#include "core/hardware_properties.h"
 #include "core/hle/kernel/k_auto_object_container.h"
 #include "core/hle/kernel/k_hardware_timer.h"
 #include "core/hle/kernel/k_memory_manager.h"
@@ -40,7 +41,7 @@ namespace
 {
 // Raise it when anything in a state changes, so that the states of other builds are refused while the game
 // still runs. The parts that have a version of their own (Archive::Section) can do without.
-constexpr std::uint32_t StateFormat = 3;
+constexpr std::uint32_t StateFormat = 4;
 
 // The streams of the file, next to the pages of the memory (see MemoryImage)
 constexpr const char * HeaderStream = "header";
@@ -73,6 +74,8 @@ void Manager::SerializeHeader(Common::StateArchive & ar)
         ar.Expect(m_system.ApplicationProcess()->GetCodeSize(), "it is a state of another kind of device, or the mods changed");
         ar.Expect(Kernel::KMemoryManager::GuestPagesPerHostPage(), "it is a state of another kind of device");
         ar.Expect(static_cast<std::uint64_t>(m_system.Kernel().MemoryManager().GetSize(m_system.ApplicationProcess()->GetMemoryPool())), "the console had another amount of memory");
+        // Threads keep the cores they ran on.
+        ar.Expect(Hardware::EmulatedCoreCount(), "the console had another number of cores");
         // Games keep the number of their process.
         ar.Expect(m_system.ApplicationProcess()->GetProcessId(), "number of the process");
         m_system.ApplicationProcess()->ExpectLayout(ar);

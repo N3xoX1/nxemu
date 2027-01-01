@@ -8,7 +8,7 @@
 #include <mutex>
 #include <cstdint>
 #include "core/wall_clock.h"
-#include "yuzu_common/hardware_properties.h"
+#include "core/hardware_properties.h"
 
 namespace Core::Timing {
 
@@ -251,7 +251,7 @@ private:
 
     static constexpr uint64_t CatchUpRate = 2;
     uint64_t HostNow() const { return host_clock->GetTimeNS().count(); }
-    std::array<Slot, Hardware::NUM_CPU_CORES> slots{};
+    std::array<Slot, Hardware::MaxCoreCount> slots{};
     mutable std::mutex writers;
     std::atomic<uint64_t> sequence{}, idle_base{}, idle_anchor{}, pace_base{}, pace_anchor{};
     std::atomic<uint32_t> active{}, running{}, runnable{};

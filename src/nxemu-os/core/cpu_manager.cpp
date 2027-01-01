@@ -5,7 +5,7 @@
 #include "common/scope_exit.h"
 #include <cstdint>
 #include "common/thread.h"
-#include "yuzu_common/hardware_properties.h"
+#include "core/hardware_properties.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/cpu_manager.h"
@@ -22,7 +22,8 @@ CpuManager::CpuManager(System& system_) : system{system_} {}
 CpuManager::~CpuManager() = default;
 
 void CpuManager::Initialize() {
-    num_cores = is_multicore ? Hardware::NUM_CPU_CORES : 1;
+    num_cores = is_multicore ? Hardware::EmulatedCoreCount() : 1;
+    current_core = 0;
     gpu_barrier = std::make_unique<Common::Barrier>(num_cores + 1);
 
     for (std::size_t core = 0; core < num_cores; core++) {
@@ -158,7 +159,7 @@ void CpuManager::SingleCoreRunIdleThread() {
 void CpuManager::PreemptSingleCore(bool from_running_environment) {
     auto& kernel = system.Kernel();
 
-    if (idle_count >= 4 || from_running_environment) {
+    if (idle_count >= Hardware::EmulatedCoreCount() || from_running_environment) {
         if (!from_running_environment) {
             system.CoreTiming().Idle();
             idle_count = 0;
@@ -167,7 +168,7 @@ void CpuManager::PreemptSingleCore(bool from_running_environment) {
         system.CoreTiming().Advance();
         kernel.SetIsPhantomModeForSingleCore(false);
     }
-    current_core.store((current_core + 1) % Hardware::NUM_CPU_CORES);
+    current_core.store((current_core + 1) % Hardware::EmulatedCoreCount());
     system.CoreTiming().ResetTicks();
     kernel.Scheduler(current_core).PreemptSingleCore();
 

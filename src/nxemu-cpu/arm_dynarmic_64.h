@@ -7,7 +7,7 @@
 #include <memory>
 #include <unordered_map>
 #include "dynarmic/interface/A64/a64.h"
-#include <yuzu_common/hardware_properties.h>
+#include "hardware_properties.h"
 #include <nxemu-module-spec/cpu.h>
 
 #if defined(_M_X64) || defined(__x86_64__)
@@ -25,7 +25,7 @@ class ArmDynarmic64 final :
     friend class DynarmicCallbacks64;
 
 public:
-    ArmDynarmic64(ICoreSystem & system, bool uses_wall_clock, IKernelProcess & process, Dynarmic::ExclusiveMonitor & monitor, uint32_t core_index);
+    ArmDynarmic64(ICoreSystem & system, bool uses_wall_clock, IKernelProcess & process, Dynarmic::ExclusiveMonitor & monitor, uint32_t core_index, uint32_t core_count);
     ~ArmDynarmic64();
 
     // ICpuCore
@@ -139,7 +139,7 @@ private:
     // Watchpoint info
     const CpuDebugWatchpoint * m_halted_watchpoint{};
     CpuThreadContext m_breakpoint_context{};
-    std::array<CpuDebugWatchpoint, Hardware::NUM_WATCHPOINTS> m_watchpoints;
+    std::array<CpuDebugWatchpoint, WatchpointCount> m_watchpoints;
     ICoreSystem & m_system;
     Dynarmic::ExclusiveMonitor & m_monitor;
     uint32_t m_svc;
@@ -147,6 +147,7 @@ private:
     uint32_t m_host_mxcsr{0};
     IKernelProcess & m_process;
     uint32_t m_coreIndex;
+    uint32_t m_coreCount;
 #if defined(_M_X64) || defined(__x86_64__)
     struct ExitCost {
         uint64_t count{}, jit_runs{}, lr_matches{};

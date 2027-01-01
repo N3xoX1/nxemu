@@ -69,9 +69,6 @@
     <ClInclude Include="socket_types.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="hardware_properties.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="fs\filesystem_interfaces.h">
       <Filter>Header Files\fs</Filter>
     </ClInclude>
