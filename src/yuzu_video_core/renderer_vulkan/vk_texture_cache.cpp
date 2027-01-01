@@ -1028,6 +1028,21 @@ void RecordInitialLayout(Scheduler& scheduler, VkImage image, VkImageAspectFlags
     });
 }
 
+std::vector<VkFormat> CompressedViewFormats(VkFormat format)
+{
+    switch (format)
+    {
+    case VK_FORMAT_A8B8G8R8_UNORM_PACK32:
+    case VK_FORMAT_A8B8G8R8_SRGB_PACK32:
+        return {VK_FORMAT_A8B8G8R8_UNORM_PACK32, VK_FORMAT_A8B8G8R8_SRGB_PACK32};
+    case VK_FORMAT_B8G8R8A8_UNORM:
+    case VK_FORMAT_B8G8R8A8_SRGB:
+        return {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_B8G8R8A8_SRGB};
+    default:
+        return {format};
+    }
+}
+
 Region2D LevelRegion(VideoCommon::Extent2D size, int32_t level) {
     return Region2D{
         .start = {0, 0},
@@ -1080,6 +1095,8 @@ TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& sched
     if (!device.IsKhrImageFormatListSupported()) {
         return;
     }
+    // Turnip only compresses an image when all of its view formats compress alike
+    limits_view_formats = device.GetDriverID() == VK_DRIVER_ID_MESA_TURNIP;
     for (size_t index_a = 0; index_a < VideoCore::Surface::MaxPixelFormat; index_a++) {
         const VideoCore::Surface::PixelFormat image_format = static_cast<PixelFormat>(index_a);
         if (IsPixelFormatASTC(image_format) && !device.IsOptimalAstcSupported() &&
@@ -1099,13 +1116,43 @@ TextureCacheRuntime::TextureCacheRuntime(const Device& device_, Scheduler& sched
         // decoded to RGBA8), the list held the sRGB format alone: the image was not mutable and
         // its own sRGB view broke VUID-VkImageViewCreateInfo-image-01762. The image's own format
         // goes in the list too. Native formats keep sRGB in the image format and add nothing.
-        const VkFormat image_vk_format =
-            MaxwellToVK::SurfaceFormat(device, FormatType::Optimal, false, image_format).format;
+        const MaxwellToVK::FormatInfo image_format_info =
+            MaxwellToVK::SurfaceFormat(device, FormatType::Optimal, false, image_format);
+        const VkFormat image_vk_format = image_format_info.format;
         if (std::ranges::find(view_formats[index_a], image_vk_format) ==
             view_formats[index_a].end()) {
             view_formats[index_a].push_back(image_vk_format);
         }
+        if (limits_view_formats && image_format_info.attachable &&
+            VideoCore::Surface::GetFormatType(image_format) == SurfaceType::ColorTexture) {
+            compressed_view_formats[index_a] = CompressedViewFormats(image_vk_format);
+        }
     }
+}
+
+bool TextureCacheRuntime::HasLimitedViewFormats(const ImageInfo & info) const
+{
+    // Samples drawn to the slices of a volume are only kept in a scratch image tied to its storage
+    return !compressed_view_formats[static_cast<size_t>(info.format)].empty() &&
+           !info.all_view_formats && info.type != ImageType::e3D;
+}
+
+std::span<const VkFormat> TextureCacheRuntime::ViewFormats(const ImageInfo & info) const
+{
+    const size_t index = static_cast<size_t>(info.format);
+    return HasLimitedViewFormats(info) ? compressed_view_formats[index] : view_formats[index];
+}
+
+bool TextureCacheRuntime::CanView(const ImageInfo & info, VkFormat view_format) const
+{
+    return !HasLimitedViewFormats(info) ||
+           std::ranges::find(ViewFormats(info), view_format) != ViewFormats(info).end();
+}
+
+bool TextureCacheRuntime::CanView(const ImageInfo & info, PixelFormat view_format) const
+{
+    return CanView(info,
+                   MaxwellToVK::SurfaceFormat(device, FormatType::Optimal, true, view_format).format);
 }
 
 const std::atomic<uint64_t>* TextureCacheRuntime::ReadbackTickSource() const {
@@ -1983,7 +2030,7 @@ void TextureCacheRuntime::TickFrame() {
 Image::Image(TextureCacheRuntime& runtime_, const ImageInfo& info_, GPUVAddr gpu_addr_,
              DAddr cpu_addr_)
     : VideoCommon::ImageBase(info_, gpu_addr_, cpu_addr_), scheduler{&runtime_.scheduler},
-      runtime{&runtime_}, original_image(MakeImage(runtime_, info, runtime->ViewFormats(info.format))),
+      runtime{&runtime_}, original_image(MakeImage(runtime_, info, runtime->ViewFormats(info))),
       aspect_mask(ImageAspectMask(info.format)) {
     if (IsPixelFormatASTC(info.format) && !runtime->device.IsOptimalAstcSupported()) {
         switch (videoSettings.accelerate_astc) {
@@ -2375,7 +2422,7 @@ bool Image::ScaleUp(bool ignore) {
     has_scaled = true;
     if (!scaled_image) {
         scaled_image = MakeImage(*runtime, VideoCommon::ScaledImageInfo(info, resolution),
-                                 runtime->ViewFormats(info.format));
+                                 runtime->ViewFormats(info));
         // The scale helper renders into the new image through a render pass that loads it
         RecordInitialLayout(*scheduler, *scaled_image, ImageAspectMask(info.format));
         ignore = false;
@@ -2422,6 +2469,56 @@ bool Image::ScaleDown(bool ignore) {
         BlitScale(*scheduler, *scaled_image, *original_image, info, aspect_mask, resolution, false);
     }
     return true;
+}
+
+Image Image::AllowAllViewFormats()
+{
+    Image old{VideoCommon::NullImageParams{}};
+    old.runtime = runtime;
+    old.original_image = std::move(original_image);
+    old.scaled_image = std::move(scaled_image);
+    old.storage_image_views = std::move(storage_image_views);
+    old.original_helper_targets = std::move(original_helper_targets);
+    old.scaled_helper_targets = std::move(scaled_helper_targets);
+
+    info.all_view_formats = true;
+    storage_image_views.resize(info.resources.levels);
+    original_image = CloneStorage(*old.original_image, info, initialized);
+    current_image = *original_image;
+    if (old.scaled_image)
+    {
+        scaled_image = CloneStorage(*old.scaled_image,
+                                    VideoCommon::ScaledImageInfo(info, runtime->resolution), true);
+        current_image = IsRescaled() ? *scaled_image : *original_image;
+    }
+    return old;
+}
+
+vk::Image Image::CloneStorage(VkImage source, const ImageInfo & storage_info, bool has_contents)
+{
+    vk::Image clone = MakeImage(*runtime, storage_info, runtime->ViewFormats(storage_info));
+    if (!has_contents)
+    {
+        return clone;
+    }
+    const VkImageCreateInfo image_ci = MakeImageCreateInfo(runtime->device, storage_info);
+    ImageCopyBatch batch;
+    batch.jobs.push_back({*clone, source, 0, image_ci.mipLevels});
+    for (uint32_t level = 0; level < image_ci.mipLevels; ++level)
+    {
+        const VkImageSubresourceLayers layers{aspect_mask, level, 0, image_ci.arrayLayers};
+        batch.regions.push_back(VkImageCopy{
+            .srcSubresource = layers,
+            .srcOffset = {},
+            .dstSubresource = layers,
+            .dstOffset = {},
+            .extent = {std::max(1U, image_ci.extent.width >> level),
+                       std::max(1U, image_ci.extent.height >> level), 1},
+        });
+    }
+    RecordInitialLayout(*scheduler, *clone, aspect_mask);
+    scheduler->RecordBatch(std::move(batch));
+    return clone;
 }
 
 int32_t Image::CurrentLevels() const {
@@ -2826,19 +2923,7 @@ VkImageView ImageView::StorageView(Shader::TextureType texture_type,
     if (!image_handle) {
         return VK_NULL_HANDLE;
     }
-    // A typed view must have the texel size of the image to be view compatible. Games can bind an
-    // image of another size than the shader's load or store (Civilization VII binds an
-    // A2B10G10R10 image to a 64-bit load): the view then takes the image format.
-    if (image_format != Shader::ImageFormat::Typeless &&
-        BytesPerTexel(image_format) != VideoCore::Surface::BytesPerBlock(format)) {
-        image_format = Shader::ImageFormat::Typeless;
-    }
-    const VkFormat view_format =
-        image_format == Shader::ImageFormat::Typeless
-            ? MaxwellToVK::SurfaceFormat(*device, FormatType::Optimal, false,
-                                         typeless_storage_format)
-                  .format
-            : Format(image_format);
+    const VkFormat view_format = StorageFormat(image_format);
     if (!storage_views) {
         storage_views = std::make_unique<StorageViews>();
     }
@@ -2850,6 +2935,23 @@ VkImageView ImageView::StorageView(Shader::TextureType texture_type,
                         VK_IMAGE_USAGE_STORAGE_BIT);
     }
     return *view;
+}
+
+VkFormat ImageView::StorageFormat(Shader::ImageFormat image_format) const
+{
+    // A typed view must have the texel size of the image to be view compatible. Games can bind an
+    // image of another size than the shader's load or store (Civilization VII binds an
+    // A2B10G10R10 image to a 64-bit load): the view then takes the image format.
+    if (image_format != Shader::ImageFormat::Typeless &&
+        BytesPerTexel(image_format) != VideoCore::Surface::BytesPerBlock(format))
+    {
+        image_format = Shader::ImageFormat::Typeless;
+    }
+    return image_format == Shader::ImageFormat::Typeless
+               ? MaxwellToVK::SurfaceFormat(*device, FormatType::Optimal, false,
+                                            typeless_storage_format)
+                     .format
+               : Format(image_format);
 }
 
 bool ImageView::IsRescaled() const noexcept {
