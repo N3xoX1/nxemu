@@ -72,10 +72,10 @@ void KeplerCompute::CallMethod(uint32_t method, uint32_t method_argument, bool) 
     }
     case KEPLER_COMPUTE_REG_INDEX(launch): {
         // SEND_SIGNALING_PCAS_B: bit 0 invalidates the launch description, bit 1 schedules it.
-        // World of Goo 2 writes 1 for every entry of its ring, some of them never filled.
+        // World of Goo 2 writes 1 for every entry of its ring, some of them never filled. The
+        // uploads stay: a launch scheduled later can still take its size from one of them.
         constexpr uint32_t ScheduleBit = 2;
         if ((method_argument & ScheduleBit) == 0) {
-            uploads.clear();
             break;
         }
         const GPUVAddr launch_desc_loc = regs.launch_desc_loc.Address();

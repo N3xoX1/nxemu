@@ -18,13 +18,8 @@ Scheduler::~Scheduler() = default;
 
 void Scheduler::Push(int32_t channel, CommandList&& entries) {
     std::unique_lock lk(scheduling_guard);
-    std::shared_ptr<ChannelState> channel_state;
-    {
-        std::scoped_lock list_lock(channels_guard);
-        std::unordered_map<int32_t, std::shared_ptr<ChannelState>>::iterator it = channels.find(channel);
-        ASSERT(it != channels.end());
-        channel_state = it->second;
-    }
+    std::shared_ptr<ChannelState> channel_state = FindChannel(channel);
+    ASSERT(channel_state);
     // The list keeps every channel alive, so the queued command can hold a plain pointer
     gpu.BackQueue().Push([this, bound = channel_state.get()] { gpu.BindChannel(*bound); },
                          VideoCommon::GPUThread::BackQueue::Writes::Nothing);
@@ -36,6 +31,12 @@ void Scheduler::DeclareChannel(std::shared_ptr<ChannelState> new_channel) {
     int32_t channel = new_channel->bind_id;
     std::scoped_lock lk(channels_guard);
     channels.emplace(channel, std::move(new_channel));
+}
+
+std::shared_ptr<ChannelState> Scheduler::FindChannel(int32_t channel) const {
+    std::scoped_lock lk(channels_guard);
+    const std::unordered_map<int32_t, std::shared_ptr<ChannelState>>::const_iterator it = channels.find(channel);
+    return it != channels.end() ? it->second : nullptr;
 }
 
 std::vector<std::shared_ptr<ChannelState>> Scheduler::Channels() const {

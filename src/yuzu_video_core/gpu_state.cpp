@@ -59,7 +59,7 @@ void SerializeChannel(GPU & gpu, MemoryManagerRegistry & address_spaces, std::sh
             throw Common::StateError("The state is damaged: a GPU channel has no address space");
         }
         gpu.InitChannel(*channel, program_id);
-        gpu.BindChannel(id);
+        gpu.BindChannel(*channel);
         if (!VideoCapture::StateAccess::LoadChannel(*channel, registers))
         {
             throw Common::StateError("The state was made by another version of the GPU emulation");

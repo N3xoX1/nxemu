@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -62,12 +63,16 @@ void ListWhileDeclaring() {
         in_order &= channels[i]->bind_id == static_cast<int32_t>(i) + 1;
     }
     Check(in_order, "every channel is listed, sorted by id");
+    Check(channels.size() > 6 && scheduler.FindChannel(7) == channels[6], "a channel is found by its id");
+    Check(scheduler.FindChannel(Count + 1) == nullptr, "an unknown channel is not found");
 }
 
 struct CountingRasterizer final : TestRasterizer {
     int dispatches{};
-    void DispatchCompute(const VideoCommon::IR::ComputeCommand&) override {
+    std::optional<uint64_t> indirect_address;
+    void DispatchCompute(const VideoCommon::IR::ComputeCommand& command) override {
         ++dispatches;
+        indirect_address = command.indirect_address;
     }
 };
 
@@ -86,6 +91,20 @@ void ComputeLaunches() {
     Check(launch(2) == 1, "scheduling runs it");
     Check(launch(3) == 1, "invalidating and scheduling runs it");
     Check(launch(0) == 0, "neither runs nothing");
+
+    // The GPU wrote the size of the launch, and the game copies it into the description
+    constexpr GPUVAddr Counts = CopyFixture::Destination;
+    engine.current_dma_segment = Counts;
+    engine.current_dirty = true;
+    engine.CallMethod(KEPLER_COMPUTE_REG_INDEX(data_upload), 1, true);
+    engine.regs.upload.line_length_in = 3 * sizeof(uint32_t);
+    engine.regs.upload.line_count = 1;
+    engine.regs.upload.dest.address_low =
+        static_cast<uint32_t>(CopyFixture::Source) + LAUNCH_REG_INDEX(grid_dim_x) * sizeof(uint32_t);
+    engine.CallMethod(KEPLER_COMPUTE_REG_INDEX(exec_upload), 1, true);
+    Check(launch(1) == 0 && launch(2) == 1 && rasterizer.indirect_address == Counts,
+          "an invalidation before the launch keeps the size the GPU wrote");
+    Check(launch(2) == 1 && !rasterizer.indirect_address, "the next launch does not use it again");
 }
 
 } // namespace

@@ -294,7 +294,7 @@ struct GPU::Impl :
             std::this_thread::sleep_for(std::chrono::microseconds{200});
         }
         RunOnGpuThread([this] {
-            if (bound_channel >= 0)
+            if (current_channel != nullptr)
             {
                 rasterizer->ReleaseFences();
             }
@@ -305,23 +305,22 @@ struct GPU::Impl :
     /// The channel of this number, made again without anything of its past
     std::shared_ptr<Control::ChannelState> RemakeChannel(int32_t channel_id)
     {
-        const std::unordered_map<int32_t, std::shared_ptr<Tegra::Control::ChannelState>>::iterator it = channels.find(channel_id);
-        if (it == channels.end())
+        std::shared_ptr<Control::ChannelState> channel = scheduler->FindChannel(channel_id);
+        if (!channel)
         {
             new_channel_id = std::max(new_channel_id, channel_id + 1);
             return CreateChannel(channel_id);
         }
-        if (it->second->initialized)
+        if (channel->initialized)
         {
             rasterizer->ReleaseChannel(channel_id);
         }
-        if (bound_channel == channel_id)
+        if (current_channel == channel.get())
         {
-            bound_channel = -1;
             current_channel = nullptr;
         }
-        *it->second = Control::ChannelState{channel_id};
-        return it->second;
+        *channel = Control::ChannelState{channel_id};
+        return channel;
     }
 
     std::vector<std::shared_ptr<Control::ChannelState>> ChannelStates()

@@ -27,6 +27,9 @@ public:
 
     void DeclareChannel(std::shared_ptr<ChannelState> new_channel);
 
+    /// The declared channel of this id, or null
+    [[nodiscard]] std::shared_ptr<ChannelState> FindChannel(int32_t channel) const;
+
     /// Every declared channel, sorted by id
     [[nodiscard]] std::vector<std::shared_ptr<ChannelState>> Channels() const;
 
