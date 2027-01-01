@@ -5,6 +5,7 @@
 #include "common/literals.h"
 #include <array>
 #include <cstdint>
+#include <unordered_set>
 #include "arm_dynarmic.h"
 #include "arm_dynarmic_32.h"
 #include "host_float_mode.h"
@@ -137,7 +138,11 @@ public:
                 return;
             }
 
-            m_process.LogBacktrace(m_parent);
+            // Only once for each place, see arm_dynarmic_64.cpp
+            if (m_traced_exceptions.insert(pc).second)
+            {
+                m_process.LogBacktrace(m_parent);
+            }
             LOG_CRITICAL(Core_ARM, "ExceptionRaised(exception = {}, pc = {:#010x}, code = {:#010x}, thumb = {})", exception, pc, m_memory.Read32(pc), m_parent.IsInThumbMode());
         }
     }
@@ -206,6 +211,7 @@ public:
     IMemory & m_memory;
     IKernelProcess & m_process;
     const bool m_debugger_enabled{};
+    std::unordered_set<uint32_t> m_traced_exceptions;
     const bool m_check_memory_access{};
     static constexpr uint64_t MinimumRunCycles = 10000U;
 };

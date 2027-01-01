@@ -157,7 +157,6 @@ if(NOT ANDROID)
     add_subdirectory(src/3rd_party/discord-rpc)
 endif()
 add_subdirectory(src/common)
-add_subdirectory(src/network)
 add_subdirectory(src/yuzu_common)
 add_subdirectory(src/module_common)
 add_subdirectory(src/yuzu_shader_recompiler)
@@ -194,9 +193,9 @@ endif()
 # Do not propagate /GS- to additional dependency targets, examples or tests.
 if(MSVC)
     foreach(_target nxemu nxemu_ui nxemu_core nxemu-audio nxemu-cpu nxemu-input nxemu-loader nxemu-os nxemu-video
-            common network yuzu_common shader_recompiler video_core
+            common yuzu_common shader_recompiler video_core
             ui_packer bc_decoder discord-rpc lz4 stb_dxt
-            fmt nxemu_libusb SDL3-shared rmlui_core freetype enet mcl opus sirit
+            fmt nxemu_libusb SDL3-shared rmlui_core freetype mcl opus sirit
             libzstd_static zlibstatic minizip Zydis Zycore cubeb speex ooz)
         nxemu_apply_legacy_stack_settings(${_target})
     endforeach()

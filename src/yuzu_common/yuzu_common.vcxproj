@@ -46,7 +46,6 @@
     <ClInclude Include="fs\path_util.h" />
     <ClInclude Include="page_table.h" />
     <ClInclude Include="param_package.h" />
-    <ClInclude Include="socket_types.h" />
     <ClInclude Include="typed_address.h" />
   </ItemGroup>
   <ItemGroup>

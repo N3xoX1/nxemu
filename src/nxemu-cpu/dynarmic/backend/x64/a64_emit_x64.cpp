@@ -739,6 +739,17 @@ void A64EmitX64::EmitFastDispatchIndex(Xbyak::Reg64 index, Xbyak::Reg64 descript
     code.and_(index.cvt32(), fast_dispatch_table_mask);
 }
 
+// Returns and indirect branches can form a loop: a halt or the end of the time slice has to get out of it.
+void A64EmitX64::EmitReturnIfInterrupted() {
+    if (conf.enable_cycle_counting) {
+        code.cmp(qword[rsp + ABI_SHADOW_SPACE + offsetof(StackLayout, cycles_remaining)], 0);
+        code.jng(code.GetReturnFromRunCodeAddress());
+    } else {
+        code.cmp(dword[r15 + offsetof(A64JitState, halt_reason)], 0);
+        code.jne(code.GetReturnFromRunCodeAddress());
+    }
+}
+
 template<typename MissTarget>
 void A64EmitX64::EmitPopRSBLookup(const MissTarget& miss) {
     code.mov(eax, dword[r15 + offsetof(A64JitState, rsb_ptr)]);
@@ -747,11 +758,13 @@ void A64EmitX64::EmitPopRSBLookup(const MissTarget& miss) {
     code.mov(dword[r15 + offsetof(A64JitState, rsb_ptr)], eax);
     code.cmp(rbx, qword[r15 + offsetof(A64JitState, rsb_location_descriptors) + rax * sizeof(u64)]);
     code.jne(miss);
+    EmitReturnIfInterrupted();
     code.jmp(ptr[r15 + offsetof(A64JitState, rsb_codeptrs) + rax * sizeof(u64)]);
 }
 
 template<typename MissTarget>
 void A64EmitX64::EmitFastDispatchLookup(const MissTarget& miss) {
+    EmitReturnIfInterrupted();
     code.mov(r12, qword[r15 + offsetof(A64JitState, core_fast_dispatch_table)]);
     EmitFastDispatchIndex(rbp, rbx);
     code.cmp(rbx, qword[r12 + rbp + offsetof(FastDispatchEntry, location_descriptor)]);

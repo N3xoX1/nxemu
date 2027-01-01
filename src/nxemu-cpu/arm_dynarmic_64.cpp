@@ -16,6 +16,7 @@
 #include <array>
 #include <atomic>
 #include <limits>
+#include <unordered_set>
 #include "common/scope_exit.h"
 #include <cstdint>
 #include "arm_dynarmic.h"
@@ -263,7 +264,12 @@ public:
             }
             else
             {
-                m_process.LogBacktrace(m_parent);
+                // The guest goes on after the instruction and can come back to it every frame:
+                // the symbols of every module are only worth reading once for each place.
+                if (m_traced_exceptions.insert(pc).second)
+                {
+                    m_process.LogBacktrace(m_parent);
+                }
                 LOG_CRITICAL(Core_ARM, "ExceptionRaised(exception = {}, pc = {:#018x}, code = {:#010x})", static_cast<std::size_t>(exception), pc, m_memory.Read32(pc));
 #if defined(_M_X64) || defined(__x86_64__)
                 m_parent.LogHandovers("exception");
@@ -363,6 +369,7 @@ public:
     uint64_t m_tpidrro_el0{};
     uint64_t m_tpidr_el0{};
     const bool m_debugger_enabled{};
+    std::unordered_set<uint64_t> m_traced_exceptions;
     const bool m_check_memory_access{};
 };
 

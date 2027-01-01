@@ -3,12 +3,15 @@
 // masks, linked blocks and exclusive accesses, on x64 and on ARM.
 
 #include "cpu_halt_reason.h"
+#include "dynarmic/interface/A32/a32.h"
 #include "dynarmic/interface/A64/a64.h"
 #include "dynarmic/interface/exclusive_monitor.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -120,6 +123,29 @@ const Program UNPAIRED{
     SVC_0,
 };
 
+constexpr std::uint64_t RETURN_LOOP = 12;
+constexpr std::uint64_t BRANCH_LOOP = 20;
+/// Calls itself x0 times, which leaves only the address of `loop` in the return stack.
+const Program ENDLESS{
+    0xB4000080, // f: cbz x0, end
+    0xD1000400, // sub   x0, x0, #1
+    0x97FFFFFE, // bl    f
+    0xF9400041, // loop: ldr x1, [x2]
+    0xD65F03C0, // end: ret
+    0xF9400041, // other: ldr x1, [x2]
+    0xD61F0060, // br    x3
+};
+
+constexpr std::uint32_t RETURN_LOOP_A32 = 16;
+const Program ENDLESS_A32{
+    0xE3500000, // f: cmp r0, #0
+    0x0A000002, // beq   end
+    0xE2400001, // sub   r0, r0, #1
+    0xEBFFFFFB, // bl    f
+    0xE5921000, // loop: ldr r1, [r2]
+    0xE12FFF1E, // end: bx lr
+};
+
 /// Guest addresses are offsets in the data; code is at 0 in its own space.
 struct Environment final : UserCallbacks {
     Jit* jit{};
@@ -198,6 +224,90 @@ struct Environment final : UserCallbacks {
     static inline std::atomic_flag pair_lock;
 };
 
+/// Runs guest code that never ends by itself: it stops at the first read, or when its time is up.
+struct EndlessEnvironment final : UserCallbacks {
+    Jit* jit{};
+    bool halt_on_read{};
+    std::uint64_t ticks{};
+
+    std::optional<std::uint32_t> MemoryReadCode(VAddr address) override {
+        return address / 4 < ENDLESS.size() ? ENDLESS[address / 4] : SVC_0;
+    }
+    std::uint64_t MemoryRead64(VAddr) override {
+        if (halt_on_read) {
+            jit->HaltExecution(CpuHaltReason::BreakLoop);
+        }
+        return 0;
+    }
+    std::uint8_t MemoryRead8(VAddr) override { std::abort(); }
+    std::uint16_t MemoryRead16(VAddr) override { std::abort(); }
+    std::uint32_t MemoryRead32(VAddr) override { std::abort(); }
+    Vector MemoryRead128(VAddr) override { std::abort(); }
+    void MemoryWrite8(VAddr, std::uint8_t) override { std::abort(); }
+    void MemoryWrite16(VAddr, std::uint16_t) override { std::abort(); }
+    void MemoryWrite32(VAddr, std::uint32_t) override { std::abort(); }
+    void MemoryWrite64(VAddr, std::uint64_t) override { std::abort(); }
+    void MemoryWrite128(VAddr, Vector) override { std::abort(); }
+    void InterpreterFallback(VAddr, std::size_t) override { std::abort(); }
+    void CallSVC(std::uint32_t) override { std::abort(); }
+    void ExceptionRaised(VAddr, Exception) override { std::abort(); }
+    void AddTicks(std::uint64_t used) override { ticks -= std::min(ticks, used); }
+    std::uint64_t GetTicksRemaining() override { return ticks; }
+    std::uint64_t GetCNTPCT() override { return 0; }
+};
+
+struct EndlessEnvironment32 final : A32::UserCallbacks {
+    using Address = A32::VAddr;
+    A32::Jit* jit{};
+    bool halt_on_read{};
+    std::uint64_t ticks{};
+
+    std::optional<std::uint32_t> MemoryReadCode(Address address) override {
+        return address / 4 < ENDLESS_A32.size() ? ENDLESS_A32[address / 4] : 0xEF000000;
+    }
+    std::uint32_t MemoryRead32(Address) override {
+        if (halt_on_read) {
+            jit->HaltExecution(CpuHaltReason::BreakLoop);
+        }
+        return 0;
+    }
+    std::uint8_t MemoryRead8(Address) override { std::abort(); }
+    std::uint16_t MemoryRead16(Address) override { std::abort(); }
+    std::uint64_t MemoryRead64(Address) override { std::abort(); }
+    void MemoryWrite8(Address, std::uint8_t) override { std::abort(); }
+    void MemoryWrite16(Address, std::uint16_t) override { std::abort(); }
+    void MemoryWrite32(Address, std::uint32_t) override { std::abort(); }
+    void MemoryWrite64(Address, std::uint64_t) override { std::abort(); }
+    void InterpreterFallback(Address, std::size_t) override { std::abort(); }
+    void CallSVC(std::uint32_t) override { std::abort(); }
+    void ExceptionRaised(Address, A32::Exception) override { std::abort(); }
+    void AddTicks(std::uint64_t used) override { ticks -= std::min(ticks, used); }
+    std::uint64_t GetTicksRemaining() override { return ticks; }
+};
+
+/// Ends the test when the code under test does not come back.
+class Watchdog {
+public:
+    explicit Watchdog(const char* message)
+        : thread([this, message] {
+              for (int i = 0; i < 1000 && !done; ++i) {
+                  std::this_thread::sleep_for(std::chrono::milliseconds{10});
+              }
+              if (!done) {
+                  std::fprintf(stderr, "FAIL: %s\n", message);
+                  std::_Exit(1);
+              }
+          }) {}
+    ~Watchdog() {
+        done = true;
+        thread.join();
+    }
+
+private:
+    std::atomic<bool> done{};
+    std::thread thread;
+};
+
 class Cpu {
 public:
     Cpu(Program code, std::uint8_t* data, ExclusiveMonitor* monitor = nullptr,
@@ -242,6 +352,49 @@ void TestReturns() {
             cpu.Run();
             Require(cpu.jit->GetRegister(1) == depth && cpu.jit->GetSP() == stack.size(),
                     "a nested call did not return to its caller");
+        }
+    }
+}
+
+void TestEndlessLoops() {
+    for (const bool count_cycles : {false, true}) {
+        const Watchdog watchdog(count_cycles ? "a loop of returns ran past its time"
+                                             : "a loop of returns ignored a halt");
+        EndlessEnvironment env;
+        env.halt_on_read = !count_cycles;
+        UserConfig config{};
+        config.callbacks = &env;
+        config.enable_cycle_counting = count_cycles;
+        Jit jit{config};
+        env.jit = &jit;
+        for (const std::uint64_t depth : {0, 1, 7, 40}) {
+            for (const std::uint64_t loop : {RETURN_LOOP, BRANCH_LOOP}) {
+                env.ticks = 1000;
+                jit.SetRegister(0, depth);
+                jit.SetRegister(3, BRANCH_LOOP);
+                jit.SetRegister(30, RETURN_LOOP);
+                jit.SetPC(loop == RETURN_LOOP ? 0 : loop);
+                jit.Run();
+                Require(jit.GetPC() == loop, "an endless loop stopped at the wrong place");
+            }
+        }
+
+        EndlessEnvironment32 env32;
+        env32.halt_on_read = !count_cycles;
+        A32::UserConfig config32{};
+        config32.callbacks = &env32;
+        config32.enable_cycle_counting = count_cycles;
+        A32::Jit jit32{config32};
+        env32.jit = &jit32;
+        for (const std::uint32_t depth : {0, 1, 7, 40}) {
+            env32.ticks = 1000;
+            jit32.Regs()[0] = depth;
+            jit32.Regs()[14] = RETURN_LOOP_A32;
+            jit32.Regs()[15] = 0;
+            jit32.SetCpsr(0x10);
+            jit32.Run();
+            Require(jit32.Regs()[15] == RETURN_LOOP_A32,
+                    "an endless 32-bit loop stopped at the wrong place");
         }
     }
 }
@@ -385,6 +538,7 @@ void TestExclusives(bool local_monitor) {
 
 int main() {
     TestReturns();
+    TestEndlessLoops();
     TestPairs();
     TestMasks();
     TestLinkedBlocks();
