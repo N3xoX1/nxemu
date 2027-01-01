@@ -47,6 +47,25 @@ public:
         m_free_regions.subtract({address, address + size});
     }
 
+    /// Calls func(address, size) for each part of the block that is not free.
+    template <typename Func>
+    void ForEachAllocated(void* block_ptr, size_t size, Func&& func) {
+        std::scoped_lock lk(m_mutex);
+
+        const uintptr_t end = reinterpret_cast<uintptr_t>(block_ptr) + size;
+        uintptr_t address = reinterpret_cast<uintptr_t>(block_ptr);
+        const auto [first, last] = m_free_regions.equal_range({address, end});
+        for (boost::icl::interval_set<uintptr_t>::const_iterator it = first; it != last && address < end; ++it) {
+            if (it->lower() > address) {
+                func(reinterpret_cast<void*>(address), it->lower() - address);
+            }
+            address = it->upper();
+        }
+        if (address < end) {
+            func(reinterpret_cast<void*>(address), end - address);
+        }
+    }
+
 private:
     std::mutex m_mutex;
     boost::icl::interval_set<uintptr_t> m_free_regions;
