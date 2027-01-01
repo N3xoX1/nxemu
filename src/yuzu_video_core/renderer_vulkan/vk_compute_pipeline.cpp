@@ -83,6 +83,7 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
     const bool is_quick{thread_worker && quick_module_};
     auto func{[this, &descriptor_pool, quick_module = is_quick ? std::move(quick_module_) : vk::ShaderModule{}, shader_notify, pipeline_statistics, runtime_event=VideoCommon::ShaderProfile::Runtime::current]() mutable {
         VideoCommon::ShaderProfile::Runtime::Span runtime_timer(runtime_event,VideoCommon::ShaderProfile::Runtime::Work::Native);
+        bool needs_final_build{};
         try {
             const Shader::Info& stage_info{*build_info};
             DescriptorLayoutBuilder builder{device};
@@ -101,8 +102,16 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
             descriptor_allocator = descriptor_pool.Allocator(descriptor_set_layout, stage_info);
             // The quick pipeline is not kept on disk: the next start builds the final one
             pipeline = Timing::Measure(Timing::current, Timing::Phase::NativeCompute, [&] {
-                return quick_module ? BuildPipeline(*quick_module, VK_NULL_HANDLE)
-                                    : BuildPipeline(*spv_module, *pipeline_cache);
+                if (quick_module) {
+                    try {
+                        vk::Pipeline quick_pipeline{BuildPipeline(*quick_module, VK_NULL_HANDLE)};
+                        needs_final_build = true;
+                        return quick_pipeline;
+                    } catch (const std::exception& exception) {
+                        LOG_WARNING(Render_Vulkan, "Quick compute pipeline build failed: {}", exception.what());
+                    }
+                }
+                return BuildPipeline(*spv_module, *pipeline_cache);
             });
 
             if (pipeline_statistics) {
@@ -114,9 +123,9 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
         }
         // The module and full compile-time Shader::Info are not required after
         // vkCreateComputePipelines returns. Release them on both success and failure.
-        if (quick_module) {
-            quick_module.reset();
-        } else {
+        // A final build still to come keeps the module.
+        quick_module.reset();
+        if (!needs_final_build) {
             spv_module.reset();
         }
         build_info.reset();
@@ -138,11 +147,12 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
                     std::unique_lock lock{build_mutex};
                     build_condvar.wait(lock, [this] { return is_built.load(std::memory_order::relaxed); });
                 }
+                if (!spv_module) {
+                    return;
+                }
                 try {
-                    if (pipeline_layout) {
-                        final_pipeline = BuildPipeline(*spv_module, *pipeline_cache);
-                        is_final_built.store(true, std::memory_order::release);
-                    }
+                    final_pipeline = BuildPipeline(*spv_module, *pipeline_cache);
+                    is_final_built.store(true, std::memory_order::release);
                 } catch (const std::exception& exception) {
                     LOG_ERROR(Render_Vulkan, "Final compute pipeline build failed: {}", exception.what());
                 }

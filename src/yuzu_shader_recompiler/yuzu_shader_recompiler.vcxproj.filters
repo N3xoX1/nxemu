@@ -282,6 +282,9 @@
     <ClCompile Include="backend\spirv\emit_spirv_warp.cpp">
       <Filter>Source Files\backend\spirv</Filter>
     </ClCompile>
+    <ClCompile Include="backend\spirv\quick_build.cpp">
+      <Filter>Source Files\backend\spirv</Filter>
+    </ClCompile>
     <ClCompile Include="backend\spirv\spirv_emit_context.cpp">
       <Filter>Source Files\backend\spirv</Filter>
     </ClCompile>

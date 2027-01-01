@@ -105,6 +105,7 @@
     <ClCompile Include="backend\spirv\emit_spirv_special.cpp" />
     <ClCompile Include="backend\spirv\emit_spirv_undefined.cpp" />
     <ClCompile Include="backend\spirv\emit_spirv_warp.cpp" />
+    <ClCompile Include="backend\spirv\quick_build.cpp" />
     <ClCompile Include="backend\spirv\spirv_emit_context.cpp" />
     <ClCompile Include="frontend\ir\attribute.cpp" />
     <ClCompile Include="frontend\ir\basic_block.cpp" />
