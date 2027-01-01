@@ -110,6 +110,9 @@
     <ClInclude Include="backend\spirv\emit_spirv_instructions.h">
       <Filter>Header Files\backend\spirv</Filter>
     </ClInclude>
+    <ClInclude Include="backend\spirv\quick_build.h">
+      <Filter>Header Files\backend\spirv</Filter>
+    </ClInclude>
     <ClInclude Include="backend\spirv\spirv_emit_context.h">
       <Filter>Header Files\backend\spirv</Filter>
     </ClInclude>

@@ -7,6 +7,7 @@
 //   graphics stage orders at the Device scope.
 // - Global memory helpers can index one descriptor array of the storage buffers, with one access
 //   whatever the number of buffers. Their search is run here on ranges at the limits.
+// - The quick build of a program calls these helpers, and changes nothing else.
 // - A program that stores attributes by index keeps the attributes it also stores directly as
 //   outputs, even when the header's output map leaves them out, and the indexed store function
 //   only switches over the outputs the map lists.
@@ -29,6 +30,7 @@
 #include "nxemu-video/video_settings.h"
 #include "yuzu_shader_recompiler/backend/bindings.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
+#include "yuzu_shader_recompiler/backend/spirv/quick_build.h"
 #include "yuzu_shader_recompiler/backend/spirv/spirv_emit_context.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
@@ -453,6 +455,83 @@ void StorageBufferArray() {
           "compare-exchange loops keep separate buffers");
 }
 
+void QuickBuild() {
+    const auto emit{[](uint32_t num_accesses, uint32_t num_other_calls = 0) {
+        HeaderEnvironment env{Shader::Stage::Compute};
+        Program source{Shader::Stage::Compute};
+        IR::IREmitter ir{*source.block};
+        for (uint32_t i = 0; i < num_accesses; ++i) {
+            const IR::U64 address{ir.PackUint2x32(ir.CompositeConstruct(
+                ir.GetCbuf(ir.Imm32(0), ir.Imm32(0x100 + i * 8)), ir.Imm32(1)))};
+            ir.WriteGlobal32(address, ir.Imm32(i));
+        }
+        const IR::U32 cbuf{ir.GetCbuf(ir.Imm32(0), ir.Imm32(0))};
+        for (uint32_t i = 0; i < num_other_calls; ++i) {
+            (void)ir.GetCbuf(cbuf, ir.Imm32(i * 4));
+        }
+        source.Finish();
+        Shader::Optimization::CollectShaderInfoPass(env, source.program);
+        Shader::Info& info{source.program.info};
+        info.used_storage_buffer_types |= IR::Type::U32 | IR::Type::U32x2 | IR::Type::U32x4;
+        info.used_constant_buffer_types |= IR::Type::U32 | IR::Type::U32x2;
+        for (uint32_t i = 0; i < 4; ++i) {
+            info.storage_buffers_descriptors.push_back(
+                {.cbuf_index = 0, .cbuf_offset = 0x400 + i * 16, .count = 1, .is_written = true});
+        }
+        Shader::Profile profile{};
+        profile.support_int64 = true;
+        profile.support_descriptor_aliasing = true;
+        profile.min_ssbo_alignment = 16;
+        profile.index_storage_buffer_array = true;
+        return Emit(source.program, "quick_final", profile);
+    }};
+    using Shader::Backend::SPIRV::QuickBuildModule;
+    Check(QuickBuildModule(emit(31).words, 4).empty(), "few accesses keep a single build");
+    Check(QuickBuildModule(emit(1, 31).words, 4).empty(), "calls to other functions do not count");
+    const Module final_build{emit(32, 1)};
+    Module quick{final_build};
+    quick.words = QuickBuildModule(final_build.words, 4);
+    Check(quick.words.size() == final_build.words.size(), "many accesses get a quick build");
+    if (quick.words.empty()) {
+        return;
+    }
+    Validate(quick.words, "quick");
+    size_t num_changes{}, num_helpers{};
+    for (size_t i = 0; i < quick.words.size(); ++i) {
+        num_changes += quick.words[i] != final_build.words[i];
+    }
+    uint32_t address_type{};
+    size_t num_functions{};
+    bool calls{}, is_first_parameter{};
+    ForEach(quick, [&](spv::Op op, const uint32_t* w) {
+        if (op == spv::Op::OpTypeInt && w[2] == 64) {
+            address_type = w[1];
+        } else if (op == spv::Op::OpFunction) {
+            calls = w[3] == static_cast<uint32_t>(spv::FunctionControlMask::DontInline);
+            num_helpers += calls;
+            ++num_functions;
+            is_first_parameter = true;
+        } else if (op == spv::Op::OpFunctionParameter && is_first_parameter) {
+            Check(calls == (w[1] == address_type), "only the helpers of global memory are called");
+            is_first_parameter = false;
+        }
+    });
+    Check(num_helpers == 6 && num_functions > num_helpers + 1 && num_changes == num_helpers,
+          "nothing else changes");
+    for (size_t i = 5; i < final_build.words.size(); i += final_build.words[i] >> 16) {
+        const spv::Op op{static_cast<spv::Op>(final_build.words[i] & 0xffff)};
+        if (op == spv::Op::OpTypeInt || op == spv::Op::OpFunction ||
+            op == spv::Op::OpFunctionParameter || op == spv::Op::OpFunctionCall) {
+            std::vector<uint32_t> cut{final_build.words};
+            cut.resize(i + 1);
+            cut.back() = (cut.back() & 0xffff) | 1 << 16;
+            Check(QuickBuildModule(cut, 1'000'000).empty(), "a cut instruction is refused");
+        }
+    }
+    quick.words[5] = 0;
+    Check(QuickBuildModule(quick.words, 4).empty(), "a broken module is refused");
+}
+
 void Barriers() {
     // BAR: compute and tessellation control, the stages that allow a control barrier
     for (const Shader::Stage stage : {Shader::Stage::Compute, Shader::Stage::TessellationControl}) {
@@ -623,6 +702,7 @@ int main(int argc, char** argv) {
         }
     }};
     run("buffers", StorageBufferArray);
+    run("quick", QuickBuild);
     run("barriers", Barriers);
     run("indexed", IndexedStores);
     run("levels", TessellationLevels);

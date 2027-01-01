@@ -34,6 +34,7 @@
     <ClInclude Include="backend\bindings.h" />
     <ClInclude Include="backend\spirv\emit_spirv.h" />
     <ClInclude Include="backend\spirv\emit_spirv_instructions.h" />
+    <ClInclude Include="backend\spirv\quick_build.h" />
     <ClInclude Include="backend\spirv\spirv_emit_context.h" />
     <ClInclude Include="ir_opt\bindless_descriptor.h" />
     <ClInclude Include="environment.h" />

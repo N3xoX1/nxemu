@@ -56,7 +56,8 @@ public:
                              PipelineStatistics* pipeline_statistics,
                              VideoCore::ShaderNotify* shader_notify, const Shader::Info& info,
                              vk::ShaderModule spv_module, StagingBufferPool& staging_pool,
-                             NativePipelineBuildQueue* inline_limit = nullptr);
+                             NativePipelineBuildQueue* inline_limit = nullptr,
+                             vk::ShaderModule quick_module = {});
 
     ComputePipeline& operator=(ComputePipeline&&) noexcept = delete;
     ComputePipeline(ComputePipeline&&) noexcept = delete;
@@ -109,6 +110,7 @@ private:
                                                  TextureCache& texture_cache,
                                                  ComputeDispatchAccesses& out_accesses,
                                                  bool reject_on_mismatch);
+    [[nodiscard]] vk::Pipeline BuildPipeline(VkShaderModule module, VkPipelineCache cache) const;
 
     const Device& device;
     vk::PipelineCache& pipeline_cache;
@@ -136,6 +138,9 @@ private:
     VkPipelineLayout pipeline_layout{}; ///< Owned by the PipelineLayoutCache
     vk::DescriptorUpdateTemplate descriptor_update_template;
     vk::Pipeline pipeline;
+    /// Built in the background while `pipeline`, built from the quick module, already runs
+    vk::Pipeline final_pipeline;
+    std::atomic_bool is_final_built{false};
 
     /// Set 1: the TIC/TSC tables indexed by direct textures and runtime samplers
     RuntimeTextureSet* texture_set{};

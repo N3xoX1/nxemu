@@ -24,6 +24,7 @@ add_library(shader_recompiler STATIC
     backend/spirv/emit_spirv_special.cpp
     backend/spirv/emit_spirv_undefined.cpp
     backend/spirv/emit_spirv_warp.cpp
+    backend/spirv/quick_build.h
     backend/spirv/spirv_emit_context.cpp
     backend/spirv/spirv_emit_context.h
     environment.h

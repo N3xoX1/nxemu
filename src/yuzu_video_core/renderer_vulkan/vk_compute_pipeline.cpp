@@ -35,7 +35,8 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
                                  PipelineStatistics* pipeline_statistics,
                                  VideoCore::ShaderNotify* shader_notify, const Shader::Info& info_,
                                  vk::ShaderModule spv_module_, StagingBufferPool& staging_pool_,
-                                 NativePipelineBuildQueue* inline_limit)
+                                 NativePipelineBuildQueue* inline_limit,
+                                 vk::ShaderModule quick_module_)
     : device{device_},
       pipeline_cache(pipeline_cache_), guest_descriptor_queue{guest_descriptor_queue_}, info{info_},
       build_info{std::make_unique<Shader::Info>(info_)}, staging_pool{staging_pool_},
@@ -78,7 +79,9 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
     std::copy_n(build_info->constant_buffer_used_sizes.begin(), uniform_buffer_sizes.size(),
                 uniform_buffer_sizes.begin());
 
-    auto func{[this, &descriptor_pool, shader_notify, pipeline_statistics, runtime_event=VideoCommon::ShaderProfile::Runtime::current] {
+    // Without workers, nothing can build the final pipeline later
+    const bool is_quick{thread_worker && quick_module_};
+    auto func{[this, &descriptor_pool, quick_module = is_quick ? std::move(quick_module_) : vk::ShaderModule{}, shader_notify, pipeline_statistics, runtime_event=VideoCommon::ShaderProfile::Runtime::current]() mutable {
         VideoCommon::ShaderProfile::Runtime::Span runtime_timer(runtime_event,VideoCommon::ShaderProfile::Runtime::Work::Native);
         try {
             const Shader::Info& stage_info{*build_info};
@@ -96,35 +99,11 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
             descriptor_update_template =
                 builder.CreateTemplate(descriptor_set_layout, pipeline_layout, false);
             descriptor_allocator = descriptor_pool.Allocator(descriptor_set_layout, stage_info);
-            const VkPipelineShaderStageRequiredSubgroupSizeCreateInfoEXT subgroup_size_ci{
-                .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO_EXT,
-                .pNext = nullptr,
-                .requiredSubgroupSize = GuestWarpSize,
-            };
-            VkPipelineCreateFlags flags{};
-            if (device.IsKhrPipelineExecutablePropertiesEnabled()) {
-                flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
-            }
-            pipeline = Timing::Measure(Timing::current, Timing::Phase::NativeCompute, [&] { return device.GetLogical().CreateComputePipeline(
-                {
-                    .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-                    .pNext = nullptr,
-                    .flags = flags,
-                    .stage{
-                        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                        .pNext =
-                            device.CanRequestComputeSubgroupSize() ? &subgroup_size_ci : nullptr,
-                        .flags = 0,
-                        .stage = VK_SHADER_STAGE_COMPUTE_BIT,
-                        .module = *spv_module,
-                        .pName = "main",
-                        .pSpecializationInfo = nullptr,
-                    },
-                    .layout = pipeline_layout,
-                    .basePipelineHandle = 0,
-                    .basePipelineIndex = 0,
-                },
-                *pipeline_cache); });
+            // The quick pipeline is not kept on disk: the next start builds the final one
+            pipeline = Timing::Measure(Timing::current, Timing::Phase::NativeCompute, [&] {
+                return quick_module ? BuildPipeline(*quick_module, VK_NULL_HANDLE)
+                                    : BuildPipeline(*spv_module, *pipeline_cache);
+            });
 
             if (pipeline_statistics) {
                 pipeline_statistics->Collect(*pipeline);
@@ -135,12 +114,16 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
         }
         // The module and full compile-time Shader::Info are not required after
         // vkCreateComputePipelines returns. Release them on both success and failure.
-        spv_module.reset();
+        if (quick_module) {
+            quick_module.reset();
+        } else {
+            spv_module.reset();
+        }
         build_info.reset();
         VideoCommon::ShaderProfile::Runtime::NativeResult(runtime_event,!build_failed);
         std::scoped_lock lock{build_mutex};
         is_built = true;
-        build_condvar.notify_one();
+        build_condvar.notify_all();
         if (shader_notify) {
             shader_notify->MarkShaderComplete();
         }
@@ -148,6 +131,24 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
     if (thread_worker) {
         build_queue = thread_worker;
         queued_build = thread_worker->QueueWork(std::move(func));
+        if (is_quick) {
+            // Queued after the quick build, so a single worker never waits for itself
+            (void)thread_worker->QueueWork([this] {
+                {
+                    std::unique_lock lock{build_mutex};
+                    build_condvar.wait(lock, [this] { return is_built.load(std::memory_order::relaxed); });
+                }
+                try {
+                    if (pipeline_layout) {
+                        final_pipeline = BuildPipeline(*spv_module, *pipeline_cache);
+                        is_final_built.store(true, std::memory_order::release);
+                    }
+                } catch (const std::exception& exception) {
+                    LOG_ERROR(Render_Vulkan, "Final compute pipeline build failed: {}", exception.what());
+                }
+                spv_module.reset();
+            }, false);
+        }
     } else if (inline_limit) {
         inline_limit->RunInTurn(func);
     } else {
@@ -158,6 +159,38 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
 static_assert(Shader::Backend::SPIRV::MAX_WRITE_TRACK_SLOTS ==
               BufferCache::MAX_WRITE_TRACK_SLOTS);
 static_assert(Shader::Backend::SPIRV::WRITE_TRACK_PAGE_BITS == BufferCache::WRITE_TRACK_PAGE_BITS);
+
+vk::Pipeline ComputePipeline::BuildPipeline(VkShaderModule module, VkPipelineCache cache) const {
+    const VkPipelineShaderStageRequiredSubgroupSizeCreateInfoEXT subgroup_size_ci{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO_EXT,
+        .pNext = nullptr,
+        .requiredSubgroupSize = GuestWarpSize,
+    };
+    VkPipelineCreateFlags flags{};
+    if (device.IsKhrPipelineExecutablePropertiesEnabled()) {
+        flags |= VK_PIPELINE_CREATE_CAPTURE_STATISTICS_BIT_KHR;
+    }
+    return device.GetLogical().CreateComputePipeline(
+        {
+            .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+            .pNext = nullptr,
+            .flags = flags,
+            .stage{
+                .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                .pNext =
+                    device.CanRequestComputeSubgroupSize() ? &subgroup_size_ci : nullptr,
+                .flags = 0,
+                .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+                .module = module,
+                .pName = "main",
+                .pSpecializationInfo = nullptr,
+            },
+            .layout = pipeline_layout,
+            .basePipelineHandle = 0,
+            .basePipelineIndex = 0,
+        },
+        cache);
+}
 
 ComputePipeline* ComputePipeline::Configure(const VideoCommon::IR::ComputeCommand& qmd,
                                             Tegra::MemoryManager& gpu_memory, Scheduler& scheduler,
@@ -451,7 +484,8 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
         if (build_failed) {
             return;
         }
-        cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE, *pipeline);
+        cmdbuf.BindPipeline(VK_PIPELINE_BIND_POINT_COMPUTE,
+                            is_final_built.load(std::memory_order::acquire) ? *final_pipeline : *pipeline);
         if (!descriptor_set_layout) {
             return;
         }
