@@ -183,8 +183,8 @@ bool Write(const GuestPipelineState & state, Maxwell & regs, uint32_t & topology
         for (size_t i = 0; i < s.xfb_state.layouts.size(); ++i)
         {
             Maxwell::TransformFeedback::Control & control = regs.transform_feedback.controls[i];
-            control.stream = s.xfb_state.layouts[i].stream;
-            control.varying_count = s.xfb_state.layouts[i].varying_count;
+            control.stream.Assign(s.xfb_state.layouts[i].stream);
+            control.varying_count.Assign(s.xfb_state.layouts[i].varying_count);
             control.stride = s.xfb_state.layouts[i].stride;
         }
         std::memcpy(&regs.stream_out_layout, &s.xfb_state.varyings, sizeof(regs.stream_out_layout));

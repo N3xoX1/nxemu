@@ -13,6 +13,7 @@
 #include "core/hle/service/nvdrv/devices/nvhost_gpu.h"
 #include "core/hle/service/nvdrv/nvdrv.h"
 #include "core/memory.h"
+#include "core/save_state/archive.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
 #include "os_settings.h"
@@ -457,6 +458,24 @@ Kernel::KEvent* nvhost_gpu::QueryEvent(uint32_t event_id) {
         LOG_CRITICAL(Service_NVDRV, "Unknown Ctrl GPU Event {}", event_id);
         return nullptr;
     }
+}
+
+void nvhost_gpu::Serialize(SaveState::Archive& ar) {
+    int32_t bind_id = channel_state->BindId();
+    ar(bind_id);
+    if (ar.IsLoading()) {
+        channel_state = system.GetVideo().OpenChannel(bind_id);
+        if (!channel_state) {
+            throw Common::StateError("The state is damaged: a GPU channel is missing");
+        }
+    }
+    ar(nvmap_fd, user_data, zcull_params.gpu_va, zcull_params.mode, channel_priority);
+    ar(channel_timeout, channel_timeslice, error_notifier_enabled, address_space_bound);
+    ar(channel_syncpoint);
+    core.SerializeReferences(ar, sessions);
+    ar.Own(*sm_exception_breakpoint_int_report_event);
+    ar.Own(*sm_exception_breakpoint_pause_report_event);
+    ar.Own(*error_notifier_event);
 }
 
 } // namespace Service::Nvidia::Devices

@@ -12,7 +12,6 @@
 #include "core/hle/service/am/service/storage.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include "hid_core/hid_core.h"
 #include "hid_core/hid_types.h"
 

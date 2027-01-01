@@ -31,7 +31,7 @@ extern IModuleSettings * g_settings;
 namespace
 {
 constexpr uint32_t CacheMagic = 0x4C47584E; // "NXGL"
-constexpr uint32_t CacheVersion = 6; // Add-on directories are no longer cached.
+constexpr uint32_t CacheVersion = 7;
 constexpr const char * CacheFileName = "game_list.bin";
 
 std::string GetLowerExtension(const std::string & path)
@@ -1447,6 +1447,10 @@ void GameListCache::Load()
     {
         return;
     }
+    if ((reader.U32() != 0) != loaderSettings.nxPlatform2Applications)
+    {
+        return;
+    }
 
     GameFiles gameFiles;
 
@@ -1509,6 +1513,7 @@ bool GameListCache::Save() const
     writer.U32(CacheMagic);
     writer.U32(CacheVersion);
     writer.U32((uint32_t)loaderSettings.languageIndex);
+    writer.U32(loaderSettings.nxPlatform2Applications ? 1 : 0);
 
     const auto writeAddOns = [&writer](const AddOnEntries & entries) {
         writer.U32((uint32_t)entries.size());

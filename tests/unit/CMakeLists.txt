@@ -45,7 +45,8 @@ add_executable(test_gpu_ir gpu_ir/gpu_ir.cpp
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_frontend.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/maxwell_lowering.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/ir/state_changes.cpp"
-    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp")
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/surface.cpp"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/transform_feedback.cpp")
 target_include_directories(test_gpu_ir PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/fmt/include"
     "${CMAKE_SOURCE_DIR}/external/boost")
@@ -109,6 +110,13 @@ target_include_directories(test_audio_compressor PRIVATE "${CMAKE_SOURCE_DIR}/sr
 target_link_libraries(test_audio_compressor PRIVATE fmt::fmt)
 nxemu_unit_test(test_audio_compressor LINUX)
 
+add_executable(test_audio_limiter audio_limiter/limiter.cpp)
+target_include_directories(test_audio_limiter PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_audio_limiter PRIVATE fmt::fmt)
+nxemu_unit_test(test_audio_limiter LINUX)
+
 # The SIMD versions of the audio commands against plain code.
 add_executable(test_audio_kernels audio_kernels/kernels.cpp)
 target_include_directories(test_audio_kernels PRIVATE "${CMAKE_SOURCE_DIR}/src"
@@ -148,9 +156,11 @@ if(NOT MSVC)
 endif()
 nxemu_unit_test(test_audio_renderer_bounds LINUX)
 
-add_executable(test_lot1_lifecycle eden_lot1/lifecycle.cpp)
+add_executable(test_lot1_lifecycle eden_lot1/lifecycle.cpp
+    "${CMAKE_SOURCE_DIR}/src/common/state_archive.cpp")
 target_include_directories(test_lot1_lifecycle PRIVATE "${CMAKE_SOURCE_DIR}/src"
-    "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/fmt/include")
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
 target_link_libraries(test_lot1_lifecycle PRIVATE nxemu_test_support fmt::fmt)
 nxemu_unit_test(test_lot1_lifecycle LINUX)
 
@@ -672,6 +682,14 @@ target_include_directories(test_surface_clip PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_surface_clip PRIVATE Vulkan::Headers)
 nxemu_unit_test(test_surface_clip)
 
+add_executable(test_astc_view_formats astc_view_formats/astc_view_formats.cpp
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/compatible_formats.cpp")
+target_include_directories(test_astc_view_formats PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-video" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_astc_view_formats PRIVATE nxemu_test_support)
+nxemu_unit_test(test_astc_view_formats)
+
 add_executable(test_image_rescaling image_rescaling/image_rescaling.cpp)
 target_include_directories(test_image_rescaling PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/fmt/include" "${CMAKE_SOURCE_DIR}/external/boost")
@@ -830,10 +848,11 @@ nxemu_unit_test(test_fragment_color_rounding)
 # SHF, SHR, HMUL2 and HFMA2 edge cases against PTX, under SPIR-V's rules for undefined results.
 add_executable(test_shader_funnel_shift shader_alu_edge_cases/shf.cpp)
 add_executable(test_shader_shift_right shader_alu_edge_cases/shr.cpp)
+add_executable(test_shader_integer_multiply shader_alu_edge_cases/imad.cpp)
 add_executable(test_shader_half_fmz shader_alu_edge_cases/half_fmz.cpp)
 add_executable(test_shader_numeric_backports shader_alu_edge_cases/numeric_backports.cpp)
-foreach(_test test_shader_funnel_shift test_shader_shift_right test_shader_half_fmz
-        test_shader_numeric_backports)
+foreach(_test test_shader_funnel_shift test_shader_shift_right test_shader_integer_multiply
+        test_shader_half_fmz test_shader_numeric_backports)
     target_include_directories(${_test} PRIVATE "${CMAKE_SOURCE_DIR}/src")
     target_link_libraries(${_test} PRIVATE nxemu_test_support shader_recompiler yuzu_common)
     nxemu_unit_test(${_test})
@@ -1199,6 +1218,16 @@ target_link_libraries(test_mapping_continuity PRIVATE nxemu_test_support
     $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common>
     fmt bc_decoder stb_dxt)
 nxemu_unit_test(test_mapping_continuity)
+
+add_executable(test_mapping_changes mapping_changes/mapping_changes.cpp)
+target_include_directories(test_mapping_changes PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/external/fmt/include"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+add_dependencies(test_mapping_changes video_core yuzu_common common)
+target_link_libraries(test_mapping_changes PRIVATE nxemu_test_support
+    $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common>
+    fmt bc_decoder stb_dxt)
+nxemu_unit_test(test_mapping_changes)
 
 add_executable(test_range_containers range_containers/ranges.cpp)
 target_include_directories(test_range_containers PRIVATE "${CMAKE_SOURCE_DIR}/src"

@@ -21,6 +21,10 @@ class KEvent;
 class KSharedMemory;
 } // namespace Kernel
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::HID {
 struct SharedMemoryFormat;
 class AppletResource;
@@ -113,6 +117,8 @@ public:
 
     Result RegisterCoreAppletResource();
     Result UnregisterCoreAppletResource();
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     uint64_t active_aruid{};

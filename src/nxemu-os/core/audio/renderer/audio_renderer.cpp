@@ -45,6 +45,10 @@ void Renderer::Finalize() {
         manager.RemoveSystem(system);
         system_registered = false;
     }
+    {
+        const SystemManager::Hold hold{manager.GetSystemManager()};
+        system.ReleaseEffects();
+    }
 
     manager.ReleaseSessionId(session_id);
 }
@@ -64,6 +68,11 @@ void Renderer::Stop() {
 Result Renderer::RequestUpdate(std::span<const uint8_t> input, std::span<uint8_t> performance,
                                std::span<uint8_t> output) {
     return system.Update(input, performance, output);
+}
+
+void Renderer::Serialize(Common::StateArchive& ar) {
+    const SystemManager::Hold hold{manager.GetSystemManager()};
+    system.Serialize(ar);
 }
 
 } // namespace AudioCore::Renderer

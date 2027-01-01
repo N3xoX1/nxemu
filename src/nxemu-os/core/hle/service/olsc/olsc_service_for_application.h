@@ -12,6 +12,8 @@ public:
     explicit IOlscServiceForApplication(Core::System& system_);
     ~IOlscServiceForApplication() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result Initialize(ClientProcessId process_id);
     Result GetSaveDataBackupSetting(Out<uint8_t> out_save_data_backup_setting);

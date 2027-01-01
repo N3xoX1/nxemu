@@ -9,6 +9,10 @@
 #include "common/alignment.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace AudioCore::Renderer {
 /**
  * An edge matrix, holding the connections for each node to every other node in the graph.
@@ -71,6 +75,8 @@ public:
      * @return Number of nodes.
      */
     uint32_t GetNodeCount() const;
+
+    void Serialize(Common::StateArchive& ar);
 
 private:
     /// Edges for the current graph

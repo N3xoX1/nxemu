@@ -10,6 +10,7 @@
 #include "core/hle/service/nim/nim.h"
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::NIM {
@@ -324,6 +325,10 @@ public:
 
     ~IEnsureNetworkClockAvailabilityService() override {
         service_context.CloseEvent(finished_event);
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar.Own(*finished_event);
     }
 
 private:

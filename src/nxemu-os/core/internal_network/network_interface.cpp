@@ -10,8 +10,8 @@
 #include "common/bit_cast.h"
 #include <cstdint>
 #include "common/polyfill_ranges.h"
+#include "common/std_string.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include "core/internal_network/network_interface.h"
 
 #ifdef _WIN32
@@ -82,7 +82,7 @@ std::vector<NetworkInterface> GetAvailableNetworkInterfaces() {
         }
 
         result.emplace_back(NetworkInterface{
-            .name{Common::UTF16ToUTF8(std::wstring{current_address->FriendlyName})},
+            .name{stdstr().FromUTF16(current_address->FriendlyName)},
             .ip_address{ip_addr},
             .subnet_mask = in_addr{.S_un{.S_addr{mask}}},
             .gateway = gateway});

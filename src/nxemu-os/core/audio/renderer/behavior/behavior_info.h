@@ -13,6 +13,10 @@
 #include <cstdint>
 #include "core/hle/service/audio/errors.h"
 
+namespace Common {
+class StateArchive;
+}
+
 namespace AudioCore::Renderer {
 /**
  * Holds host and user revisions, checks whether render features can be enabled, and reports errors.
@@ -416,6 +420,8 @@ public:
     std::array<ErrorInfo, MaxErrors> errors{};
     /// Error count
     uint32_t error_count{};
+
+    void Serialize(Common::StateArchive& ar);
 };
 
 } // namespace AudioCore::Renderer

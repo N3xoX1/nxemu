@@ -153,6 +153,18 @@
     <ClInclude Include="stack_thread.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="parallel_for.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="state_archive.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="state_block.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="state_file.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="steady_clock.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -240,6 +252,12 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="spin_lock.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="state_archive.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="state_file.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="stb.cpp">

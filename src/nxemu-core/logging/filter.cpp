@@ -5,7 +5,6 @@
 #include <nxemu-module-spec/base.h>
 #include "module_common/log.h"
 #include "nxemu-core/logging/filter.h"
-#include "yuzu_common/string_util.h"
 
 namespace Common::Log {
 
@@ -13,10 +12,20 @@ LogLevel g_classLevel[(uint8_t)LogClass::Count];
 
 namespace {
 template <typename It>
+bool RangeEquals(It begin, It end, const char* other) {
+    for (; begin != end && *other != '\0'; ++begin, ++other) {
+        if (*begin != *other) {
+            return false;
+        }
+    }
+    return (begin == end) == (*other == '\0');
+}
+
+template <typename It>
 LogLevel GetLevelByName(const It begin, const It end) {
     for (uint8_t i = 0; i < static_cast<uint8_t>(LogLevel::Count); ++i) {
         const char* level_name = GetLevelName(static_cast<LogLevel>(i));
-        if (Common::ComparePartialString(begin, end, level_name)) {
+        if (RangeEquals(begin, end, level_name)) {
             return static_cast<LogLevel>(i);
         }
     }
@@ -27,7 +36,7 @@ template <typename It>
 LogClass GetClassByName(const It begin, const It end) {
     for (uint8_t i = 0; i < static_cast<uint8_t>(LogClass::Count); ++i) {
         const char* level_name = GetLogClassName(static_cast<LogClass>(i));
-        if (Common::ComparePartialString(begin, end, level_name)) {
+        if (RangeEquals(begin, end, level_name)) {
             return static_cast<LogClass>(i);
         }
     }
@@ -49,7 +58,7 @@ bool ParseFilterRule(Filter& instance, Iterator begin, Iterator end) {
         return false;
     }
 
-    if (Common::ComparePartialString(begin, level_separator, "*")) {
+    if (RangeEquals(begin, level_separator, "*")) {
         instance.ResetAll(level);
         return true;
     }

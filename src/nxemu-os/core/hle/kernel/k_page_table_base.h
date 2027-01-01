@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <compare>
+#include <functional>
 #include <map>
 #include <unordered_map>
 #include <memory>
@@ -225,6 +227,26 @@ private:
     };
     std::map<uint64_t, HostAlignedAlias> m_host_aligned_aliases;
 
+    /// The block is 0 when there is no memory left for it.
+    HostAlignedAlias AllocateHostAlignedAlias(KProcessAddress dst_address,
+                                              KProcessAddress src_address, size_t size);
+    void SerializeHostAlignedAliases(Common::StateArchive& ar);
+
+    struct StateMapping {
+        uint64_t address;
+        uint64_t physical_address;
+        uint64_t num_pages;
+        uint32_t permission;
+        bool is_separate_heap;
+
+        std::strong_ordering operator<=>(const StateMapping&) const = default;
+        void Serialize(Common::StateArchive& ar);
+    };
+    std::vector<StateMapping> StateMappings(const std::function<bool(const KMemoryInfo&)>& is_wanted);
+    bool IsMapped(KProcessAddress address) const;
+    bool IsMappedByOwner(const KMemoryInfo& info) const;
+    static Common::MemoryPermission ConvertToMemoryPermission(KMemoryPermission perm);
+
     // Physical memory mapped by MapPhysicalMemory on host pages larger than the guest page: each
     // host page it touches gets its own block of one host page, opened once, so the pages map
     // directly and the guest pages left free on it belong to this process. Keyed by host page.
@@ -264,6 +286,25 @@ public:
 
     Result FinalizeProcess();
     void Finalize();
+
+    /// The mappings of the pages of the process, and all its memory blocks. The pages of others
+    /// (shared memory, thread local pages) are unmapped before a load, and their owners map them
+    /// again with MapLoadedPages after it.
+    void UnmapPagesOfOthers();
+    void Serialize(SaveState::Archive& ar);
+    /// The addresses of the regions, which are the same as long as the process lives
+    void ExpectRegions(Common::StateArchive& ar) const;
+    void MapLoadedPages(KProcessAddress address, KPhysicalAddress physical_address, size_t num_pages);
+    /// The physical pages of the code and data of the modules that the loader mapped
+    std::vector<std::pair<KPhysicalAddress, size_t>> LoadedCode();
+    void FindLoadedPages(KPageGroup& out, KProcessAddress address, size_t num_pages);
+
+    struct SharedMapping {
+        KProcessAddress address;
+        KPhysicalAddress physical_address;
+        size_t num_pages;
+    };
+    std::vector<SharedMapping> SharedMappings();
 
     bool IsKernel() const {
         return m_is_kernel;

@@ -84,6 +84,10 @@ void DelayInfo::UpdateForCommandGeneration() {
     params->state = ParameterState::Updated;
 }
 
+void DelayInfo::Restart() {
+    reinterpret_cast<ParameterVersion1*>(parameter.data())->state = ParameterState::Initialized;
+}
+
 void DelayInfo::InitializeResultState(EffectResultState& result_state) {}
 
 void DelayInfo::UpdateResultState(EffectResultState& cpu_state, EffectResultState& dsp_state) {}

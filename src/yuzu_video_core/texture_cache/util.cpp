@@ -1250,14 +1250,13 @@ boost::container::small_vector<BufferImageCopy, 16> UnswizzleImage(Tegra::Memory
 }
 
 namespace {
-/// Largest block of a 2D image: one GOB wide, 32 GOBs tall
-constexpr uint32_t MAX_BLOCK_BYTES = GOB_SIZE << 5;
-
 void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo& info, uint64_t begin,
                          uint64_t end) {
     // Port of Lichii 073b877965 (chunked staging uploads of large 2D images).
-    if (info.type != ImageType::e2D || info.size.depth != 1 || info.block.depth != 0 ||
-        info.num_samples != 1 || begin >= end) {
+    const bool is_2d =
+        info.type == ImageType::e2D && info.size.depth == 1 && info.block.depth == 0;
+    const bool is_3d = info.type == ImageType::e3D && info.resources.layers == 1;
+    if ((!is_2d && !is_3d) || info.num_samples != 1 || begin >= end) {
         plan.layout_valid = false;
         return;
     }
@@ -1282,11 +1281,15 @@ void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo
         const Extent3D num_tiles = AdjustTileSize(level_size, tile_size);
         const Extent3D block =
             AdjustMipBlockSize(num_tiles, level_info.block, level, level_info.num_levels);
-        // Each block (one GOB wide, GOB height << block height tall) is contiguous, and blocks
-        // are stored left to right, one block row (band) after the other.
+        // Each block (one GOB wide, GOB height << block height tall, 1 << block depth deep) is
+        // contiguous, and blocks are stored left to right, one block row (band) after the other,
+        // then one group of slices after the other.
         const uint32_t rows_per_band = GOB_SIZE_Y << block.height;
-        const uint32_t block_bytes = GOB_SIZE << block.height;
-        const uint32_t num_bands = Common::DivCeil(num_tiles.height, rows_per_band);
+        const uint32_t slices_per_group = 1U << block.depth;
+        const uint32_t block_bytes = GOB_SIZE << (block.height + block.depth);
+        const uint32_t bands_per_group = Common::DivCeil(num_tiles.height, rows_per_band);
+        const uint32_t num_bands =
+            bands_per_group * Common::DivCeil(num_tiles.depth, slices_per_group);
         if (num_bands == 0 || level_sizes[level] % num_bands != 0 ||
             (level_sizes[level] / num_bands) % block_bytes != 0) {
             plan.layout_valid = false;
@@ -1297,6 +1300,11 @@ void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo
         // Whole bands without padding at their end follow each other in both layouts
         const bool can_join_bands =
             Common::DivCeil(num_tiles.width, gob_tiles) == blocks_per_band;
+        if (is_3d && !can_join_bands) {
+            // The size can count blocks larger than the ones the slices are stored in
+            plan.layout_valid = false;
+            return;
+        }
         for (int32_t layer = 0; layer < info.resources.layers; ++layer) {
             const uint64_t segment_begin = static_cast<uint64_t>(layer) * layer_stride + level_offset;
             const uint64_t segment_end = segment_begin + level_sizes[level];
@@ -1317,23 +1325,35 @@ void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo
                     static_cast<uint32_t>(std::max(first_block, band_first) - band_first);
                 const uint32_t last = static_cast<uint32_t>(
                     std::min(last_block, band_first + blocks_per_band) - band_first);
+                const uint32_t group = band / bands_per_group;
+                const uint32_t group_band = band % bands_per_group;
+                uint32_t joined_groups = 1;
                 joined_bands = 1;
                 if (can_join_bands && first == 0 && last == blocks_per_band) {
                     joined_bands = static_cast<uint32_t>(last_block / blocks_per_band) - band;
+                    if (group_band == 0 && joined_bands > bands_per_group) {
+                        joined_groups = joined_bands / bands_per_group;
+                        joined_bands = joined_groups * bands_per_group;
+                    } else {
+                        joined_bands = std::min(joined_bands, bands_per_group - group_band);
+                    }
                 }
                 const uint32_t first_tile = first * gob_tiles;
                 if (first_tile >= num_tiles.width) {
                     continue; // only padding blocks past the width of the image
                 }
-                const uint32_t first_row = band * rows_per_band;
-                const uint32_t tile_rows =
-                    std::min(joined_bands * rows_per_band, num_tiles.height - first_row);
+                const uint32_t first_row = group_band * rows_per_band;
+                const uint32_t tile_rows = std::min(joined_bands / joined_groups * rows_per_band,
+                                                    num_tiles.height - first_row);
+                const uint32_t first_slice = group * slices_per_group;
+                const uint32_t slices =
+                    std::min(joined_groups * slices_per_group, num_tiles.depth - first_slice);
                 const uint32_t remaining_tiles = num_tiles.width - first_tile;
                 const uint32_t num_blocks =
                     std::min(last - first, Common::DivCeil(remaining_tiles, gob_tiles));
                 const uint32_t run_tiles = std::min(num_blocks * gob_tiles, remaining_tiles);
                 const size_t guest_bytes = size_t{joined_bands} * num_blocks * block_bytes;
-                const size_t host_bytes = (size_t{tile_rows} * run_tiles) << bpp_log2;
+                const size_t host_bytes = (size_t{tile_rows} * run_tiles * slices) << bpp_log2;
                 plan.runs.push_back(UnswizzleRowRun{
                     .src_addr = gpu_addr + segment_begin + uint64_t{band} * band_bytes +
                                 uint64_t{first} * block_bytes,
@@ -1342,6 +1362,7 @@ void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo
                     .host_bytes = host_bytes,
                     .run_tiles = run_tiles,
                     .tile_rows = tile_rows,
+                    .slices = slices,
                     .block = block,
                     .run_alignment = run_alignment,
                 });
@@ -1358,10 +1379,11 @@ void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo
                             .base_layer = layer,
                             .num_layers = 1,
                         },
-                    .image_offset = {static_cast<int32_t>(x), static_cast<int32_t>(y), 0},
+                    .image_offset = {static_cast<int32_t>(x), static_cast<int32_t>(y),
+                                     static_cast<int32_t>(first_slice)},
                     .image_extent = {std::min(run_tiles * tile_size.width, level_size.width - x),
                                      std::min(tile_rows * tile_size.height, level_size.height - y),
-                                     1},
+                                     slices},
                 });
                 plan.total_host_bytes = host_offset + host_bytes;
                 host_offset = Common::AlignUp(plan.total_host_bytes, host_alignment);
@@ -1370,7 +1392,22 @@ void AppendUnswizzleRows(UnswizzlePlan& plan, GPUVAddr gpu_addr, const ImageInfo
         level_offset += level_sizes[level];
     }
 }
-} // Anonymous namespace
+
+/// Joins the sorted ranges closer than a block: they can be in the same one, to copy once
+template <typename Func>
+void ForEachBlockSpan(const ImageInfo& info, std::span<const DirtyByteSpan> spans, Func&& func) {
+    // The blocks of the smaller levels are never larger
+    const uint32_t block_bytes = GOB_SIZE << (info.block.height + info.block.depth);
+    for (size_t i = 0; i < spans.size();) {
+        const uint32_t begin = spans[i].begin;
+        uint32_t end = spans[i].end;
+        while (++i < spans.size() && spans[i].begin - end < block_bytes) {
+            end = spans[i].end;
+        }
+        func(begin, end);
+    }
+}
+} // namespace
 
 UnswizzlePlan PlanUnswizzleImageRows(GPUVAddr gpu_addr, const ImageInfo& info, uint64_t begin,
                                      uint64_t end) {
@@ -1382,15 +1419,105 @@ UnswizzlePlan PlanUnswizzleImageRows(GPUVAddr gpu_addr, const ImageInfo& info, u
 UnswizzlePlan PlanUnswizzleImageSpans(GPUVAddr gpu_addr, const ImageInfo& info,
                                       std::span<const DirtyByteSpan> spans) {
     UnswizzlePlan plan;
-    for (size_t i = 0; i < spans.size() && plan.layout_valid;) {
-        const uint32_t begin = spans[i].begin;
-        uint32_t end = spans[i].end;
-        // Ranges closer than a block can be in the same one, which must be copied once
-        while (++i < spans.size() && spans[i].begin - end < MAX_BLOCK_BYTES) {
-            end = spans[i].end;
-        }
+    ForEachBlockSpan(info, spans, [&](uint32_t begin, uint32_t end) {
         AppendUnswizzleRows(plan, gpu_addr, info, begin, end);
+    });
+    return plan;
+}
+
+namespace {
+/// What sorted ranges cover that other sorted ranges do not
+std::vector<DirtyByteSpan> SubtractSpans(std::span<const DirtyByteSpan> spans,
+                                         std::span<const DirtyByteSpan> removed) {
+    std::vector<DirtyByteSpan> result;
+    size_t first = 0;
+    for (const DirtyByteSpan& span : spans) {
+        while (first < removed.size() && removed[first].end <= span.begin) {
+            ++first;
+        }
+        uint32_t begin = span.begin;
+        // The last one can also overlap the next span
+        for (size_t i = first; i < removed.size() && removed[i].begin < span.end; ++i) {
+            if (removed[i].begin > begin) {
+                result.push_back({begin, removed[i].begin});
+            }
+            begin = std::max(begin, removed[i].end);
+        }
+        if (begin < span.end) {
+            result.push_back({begin, span.end});
+        }
     }
+    return result;
+}
+
+/// Copies always write whole blocks
+DirtySpanTracker ExtendToBlocks(const ImageInfo& info, uint32_t guest_size_bytes,
+                                const DirtySpanTracker& spans) {
+    // A multiple of the blocks of the smaller levels
+    const uint64_t block_bytes = uint64_t{GOB_SIZE} << (info.block.height + info.block.depth);
+    DirtySpanTracker blocks;
+    blocks.Clear();
+    for (const DirtyByteSpan& span : spans.Spans()) {
+        const uint64_t end = Common::AlignUp(uint64_t{span.end}, block_bytes);
+        blocks.Add(static_cast<uint32_t>(Common::AlignDown(uint64_t{span.begin}, block_bytes)),
+                   static_cast<uint32_t>(std::min<uint64_t>(end, guest_size_bytes)));
+    }
+    return blocks;
+}
+} // Anonymous namespace
+
+SparseUploadPlan PlanSparseUpload(const ImageInfo& info, uint32_t guest_size_bytes,
+                                  const DirtySpanTracker& changed,
+                                  std::span<const DirtyByteSpan> mapped,
+                                  const std::optional<std::vector<DirtyByteSpan>>& previous) {
+    SparseUploadPlan plan;
+    if (previous) {
+        plan.cleared = SubtractSpans(*previous, mapped);
+    } else if (mapped.empty() || mapped.front().begin != 0 ||
+               mapped.front().end < guest_size_bytes) {
+        // Fewer copies than one for each hole
+        plan.cleared.push_back({0, guest_size_bytes});
+    }
+    if (!previous || changed.IsFull()) {
+        plan.uploaded.assign(mapped.begin(), mapped.end());
+        return plan;
+    }
+    // A clear also covers what shares a block with a hole
+    DirtySpanTracker written = changed;
+    for (const DirtyByteSpan& hole : plan.cleared) {
+        written.Add(hole.begin, hole.end);
+    }
+    written = ExtendToBlocks(info, guest_size_bytes, written);
+    for (const DirtyByteSpan& span : written.Spans()) {
+        for (const DirtyByteSpan& part : mapped) {
+            const uint32_t begin = std::max(span.begin, part.begin);
+            const uint32_t end = std::min(span.end, part.end);
+            if (begin < end) {
+                plan.uploaded.push_back({begin, end});
+            }
+        }
+    }
+    return plan;
+}
+
+UnswizzlePlan PlanClearImageSpans(const ImageInfo& info, std::span<const DirtyByteSpan> spans) {
+    // Limits the size of the buffer. A multiple of the size of every block.
+    constexpr uint64_t max_step = 4ULL << 20;
+    UnswizzlePlan plan;
+    ForEachBlockSpan(info, spans, [&](uint64_t begin, uint64_t end) {
+        while (begin < end) {
+            const uint64_t step_end = std::min(Common::AlignDown(begin, max_step) + max_step, end);
+            UnswizzlePlan step;
+            AppendUnswizzleRows(step, 0, info, begin, step_end);
+            plan.layout_valid &= step.layout_valid;
+            for (BufferImageCopy& copy : step.copies) {
+                copy.buffer_offset = 0;
+                plan.total_host_bytes = std::max(plan.total_host_bytes, copy.buffer_size);
+                plan.copies.push_back(copy);
+            }
+            begin = step_end;
+        }
+    });
     return plan;
 }
 
@@ -1445,8 +1572,8 @@ void ExecuteUnswizzlePlan(Tegra::MemoryManager& gpu_memory, const UnswizzlePlan&
         const Tegra::Memory::GpuGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead> guest(
             gpu_memory, run.src_addr, run.guest_bytes, &scratch);
         UnswizzleTexture(output.subspan(run.host_offset, run.host_bytes), guest,
-                         1U << plan.bpp_log2, run.run_tiles, run.tile_rows, 1, run.block.height,
-                         run.block.depth, run.run_alignment);
+                         1U << plan.bpp_log2, run.run_tiles, run.tile_rows, run.slices,
+                         run.block.height, run.block.depth, run.run_alignment);
     }
 }
 
@@ -1487,10 +1614,11 @@ void ConvertImage(std::span<const uint8_t> input, const ImageInfo & info, std::s
         else if (astc)
         {
             // BC1 uses 0.5 bytes per texel
-            // BC3 uses 1 byte per texel
+            // BC3 and BC7 use 1 byte per texel
             void (*const compress)(std::span<const uint8_t>, uint32_t, uint32_t, uint32_t, std::span<uint8_t>) =
-                recompression_setting == AstcRecompression::Bc1 ? Tegra::Texture::BCN::CompressBC1
-                                                                : Tegra::Texture::BCN::CompressBC3;
+                recompression_setting == AstcRecompression::Bc1   ? Tegra::Texture::BCN::CompressBC1
+                : recompression_setting == AstcRecompression::Bc3 ? Tegra::Texture::BCN::CompressBC3
+                                                                  : Tegra::Texture::BCN::CompressBC7;
             const int bpp_div = recompression_setting == AstcRecompression::Bc1 ? 2 : 1;
 
             const uint32_t plane_dim = copy.image_extent.width * copy.image_extent.height;
@@ -1532,8 +1660,11 @@ void ConvertImage(std::span<const uint8_t> input, const ImageInfo & info, std::s
                              ConvertedBytesPerBlock(info.format);
         }
 
-        copy.buffer_row_length = mip_size.width;
-        copy.buffer_image_height = mip_size.height;
+        // The decoders above need those of the input. A copy of blocks takes whole ones.
+        const uint32_t output_alignment =
+            astc && recompression_setting != AstcRecompression::Uncompressed ? 4 : 1;
+        copy.buffer_row_length = Common::AlignUp(mip_size.width, output_alignment);
+        copy.buffer_image_height = Common::AlignUp(mip_size.height, output_alignment);
     }
 }
 

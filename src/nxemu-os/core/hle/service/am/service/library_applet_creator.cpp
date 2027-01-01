@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core/hle/kernel/k_transfer_memory.h"
+#include "core/hle/service/am/applet.h"
 #include "core/hle/service/am/applet_data_broker.h"
 #include "core/hle/service/am/applet_manager.h"
 #include "core/hle/service/am/frontend/applets.h"
@@ -13,6 +14,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/sm/sm.h"
 #include "core/hle/service/set/system_settings_server.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 #include "os_settings.h"
 #include "os_types.h"
@@ -305,6 +307,10 @@ Result ILibraryAppletCreator::CreateHandleStorage(Out<SharedPointer<IStorage>> o
 
     *out_storage = std::make_shared<IStorage>(system, AM::CreateHandleStorage(transfer_memory_handle->GetOwner()->GetCoreMemory(), transfer_memory_handle.Get(), size));
     R_SUCCEED();
+}
+
+void ILibraryAppletCreator::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*m_applet);
 }
 
 } // namespace Service::AM

@@ -36,6 +36,12 @@
 namespace Common
 {
 class Fiber;
+class StateArchive;
+}
+
+namespace SaveState
+{
+class Archive;
 }
 
 namespace Core
@@ -78,6 +84,8 @@ enum class SuspendType : uint32_t
     System = 5,
     // The cheat engine stops the application while it rewrites code that native code execution runs
     CheatCode = 6,
+    // The thread waits before its next instruction while a state is saved or loaded
+    SaveState = 7,
 
     Count,
 };
@@ -99,8 +107,9 @@ enum class ThreadState : uint16_t
     InitSuspended = (1 << (4 + SuspendShift)),
     SystemSuspended = (1 << (5 + SuspendShift)),
     CheatCodeSuspended = (1 << (6 + SuspendShift)),
+    SaveStateSuspended = (1 << (7 + SuspendShift)),
 
-    SuspendFlagMask = ((1 << 7) - 1) << SuspendShift,
+    SuspendFlagMask = ((1 << 8) - 1) << SuspendShift,
 };
 DECLARE_ENUM_FLAG_OPERATORS(ThreadState);
 
@@ -619,8 +628,9 @@ public:
         return this->GetStackParameters().is_in_exception_handler;
     }
 
-    void SetIsCallingSvc()
+    void SetIsCallingSvc(uint32_t svc_id)
     {
+        this->GetStackParameters().current_svc_id = static_cast<uint8_t>(svc_id);
         this->GetStackParameters().is_calling_svc = true;
     }
 
@@ -694,6 +704,43 @@ public:
     KThread * RemoveKernelWaiterByKey(bool * out_has_waiters, KProcessAddress key)
     {
         return this->RemoveWaiterByKey(out_has_waiters, key, true);
+    }
+
+    /// The thread is where a save state can hold it: before an instruction, in a system call that
+    /// can start again after a load (see KThread::ResumeSystemCall), or not started yet. The
+    /// caller holds the scheduler lock.
+    bool IsAtSaveStatePoint();
+
+    /// A thread of the game without its state, which Serialize loads
+    static KThread * CreateToLoad(Core::System & system, KProcess & owner);
+    void Serialize(SaveState::Archive & ar);
+    /// Starts a loaded thread. When it waited, it waits again. Else the stop point holds it.
+    void StartLoaded();
+    /// Suspends a loaded thread that the game had suspended. All the threads have to wait again
+    /// before that.
+    void FinishLoading();
+
+    /// Calls the system call that a loaded thread waited in again. Runs on the thread itself.
+    void ResumeSystemCall();
+
+    /// The deadline of the wait that the system call starts again, or 0 for a new wait.
+    int64_t TakeResumedDeadline()
+    {
+        return std::exchange(m_resumed.deadline, 0);
+    }
+
+    /// How a wait on a user space address goes on after a load. What the system call did before
+    /// it waited is already in the guest memory, so it must not happen again.
+    enum class ResumedWait : uint8_t
+    {
+        None,
+        Waiting,
+        /// The condition variable was signaled, but another thread holds the lock
+        WaitingForLock,
+    };
+    ResumedWait TakeResumedWait()
+    {
+        return std::exchange(m_resumed.wait, ResumedWait::None);
     }
 
     /// Finds a user lock that still has waiters on this thread. Used by the abandoned lock
@@ -1063,6 +1110,20 @@ private:
     uintptr_t m_argument{};
     KProcessAddress m_stack_top{};
     NativeExecutionParameters m_native_execution_parameters{};
+
+    /// What a loaded thread still has to do. All zero for the others.
+    struct ResumedState
+    {
+        ThreadState thread_state{};
+        uint32_t suspend_flags{};
+        bool is_in_svc{};
+        uint8_t svc_id{};
+        ResumedWait wait{};
+        int64_t deadline{};
+
+        void Serialize(Common::StateArchive & ar);
+    };
+    ResumedState m_resumed{};
 
 public:
     using ConditionVariableThreadTreeType = ConditionVariableThreadTree;

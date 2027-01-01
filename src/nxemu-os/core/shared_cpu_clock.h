@@ -163,6 +163,24 @@ public:
         sequence.fetch_add(1, std::memory_order_release);
     }
 
+    // Moves the paused clock to another time, also back.
+    void SetTime(uint64_t time) {
+        std::scoped_lock lock{writers};
+        const uint64_t host = HostNow();
+        sequence.fetch_add(1, std::memory_order_acq_rel);
+        std::atomic_thread_fence(std::memory_order_release);
+        idle_base.store(time, std::memory_order_relaxed);
+        idle_anchor.store(host, std::memory_order_relaxed);
+        pace_base.store(time, std::memory_order_relaxed);
+        pace_anchor.store(host, std::memory_order_relaxed);
+        for (Slot& slot : slots) {
+            slot.base_ns.store(time, std::memory_order_relaxed);
+            slot.anchor.store(host, std::memory_order_relaxed);
+        }
+        published.store(time, std::memory_order_relaxed);
+        sequence.fetch_add(1, std::memory_order_release);
+    }
+
     // Apply one scheduler snapshot after migrations. A CPU leaves only after
     // its JIT run has also returned; a newly ready CPU starts at common time.
     void SetRunnableMask(uint32_t mask) {

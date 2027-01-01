@@ -15,7 +15,7 @@
 #include <vector>
 #elif defined(_WIN32)
 #include "common/scope_exit.h"
-#include "yuzu_common/string_util.h"
+#include "common/std_string.h"
 #include <cstring>
 #include <mmdeviceapi.h>
 #include <mmreg.h>
@@ -267,7 +267,7 @@ ComPtr<IMMDevice> FindEndpoint(IMMDeviceEnumerator & enumerator, std::string_vie
         const ComPtr<IPropertyStore> store{raw_store};
         PROPVARIANT value;
         PropVariantInit(&value);
-        const bool match = SUCCEEDED(store->GetValue(FriendlyNameKey, &value)) && value.vt == VT_LPWSTR && value.pwszVal != nullptr && Common::UTF16ToUTF8(std::wstring_view{value.pwszVal}) == name;
+        const bool match = SUCCEEDED(store->GetValue(FriendlyNameKey, &value)) && value.vt == VT_LPWSTR && value.pwszVal != nullptr && stdstr().FromUTF16(value.pwszVal) == name;
         PropVariantClear(&value);
         if (match)
         {

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <utility>
 
 #include "module_common/log.h"
 #include "video_settings.h"
@@ -14,6 +15,7 @@
 #include <cstdint>
 #include "common/asserts.h"
 #include "common/alignment.h"
+#include "common/state_archive.h"
 #include "yuzu_video_core/engines/engine_upload.h"
 #include "yuzu_video_core/engines/fermi_2d.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"
@@ -49,6 +51,42 @@ DmaPusher::DmaPusher(GPU & gpu_, MemoryManager & memory_manager_, Control::Chann
 }
 
 DmaPusher::~DmaPusher() = default;
+
+void DmaPusher::SerializeHeldWrites(Common::StateArchive & ar)
+{
+    std::vector<std::pair<uint32_t, uint32_t>> puller_writes;
+    for (const Engines::Puller::MethodCall & call : pending_puller)
+    {
+        puller_writes.emplace_back(call.method, call.argument);
+    }
+    ar(puller_writes, front_puller_regs, front_upload, front_copy, front_blit);
+    if (ar.IsLoading())
+    {
+        pending_puller.clear();
+        for (const auto & [method, argument] : puller_writes)
+        {
+            puller.CallPullerMethod(Engines::Puller::MethodCall{method, argument});
+        }
+    }
+
+    for (uint32_t i = 0; i < max_subchannels; ++i)
+    {
+        Engines::EngineInterface * const engine = subchannels[i];
+        if (!engine)
+        {
+            continue;
+        }
+        ar(engine->method_sink, front_sinks[i]);
+        // Maxwell3D takes them on the decode side, with its next method.
+        if (ar.IsLoading() && engine != maxwell3d_engine)
+        {
+            engine->ConsumeSink();
+            ApplyFrontSink(i);
+            engine->method_sink = std::exchange(front_sinks[i], {});
+            engine->ConsumeSink();
+        }
+    }
+}
 
 void DmaPusher::DispatchCalls()
 {

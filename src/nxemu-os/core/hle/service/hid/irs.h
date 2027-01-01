@@ -11,6 +11,10 @@
 #include "hid_core/irsensor/processor_base.h"
 #include "module_common/log.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Core::HID {
 class EmulatedController;
 } // namespace Core::HID
@@ -21,6 +25,8 @@ class IRS final : public ServiceFramework<IRS> {
 public:
     explicit IRS(Core::System& system_);
     ~IRS() override;
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     // This is nn::irsensor::detail::AruidFormat

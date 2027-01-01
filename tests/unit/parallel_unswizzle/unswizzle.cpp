@@ -23,9 +23,12 @@ int main(int argc, char** argv) {
 
     for (uint32_t test = 0; test < (benchmark ? 6U : 400U); ++test) {
         const uint32_t bytes_per_pixel = 1U << (benchmark ? 4U : random() % 5);
-        const uint32_t width = benchmark ? 128U << (test / 2) : 1 + random() % 1100;
-        const uint32_t height = benchmark ? 256U << (test / 2) : 1 + random() % 1100;
-        const uint32_t depth = benchmark || random() % 8 != 0 ? 1 : 1 + random() % 4;
+        const bool deep = !benchmark && random() % 4 == 0;
+        const uint32_t max_size = deep ? 220 : 1100;
+        const uint32_t width = benchmark ? 128U << (test / 2) : 1 + random() % max_size;
+        const uint32_t height = benchmark ? 256U << (test / 2) : 1 + random() % max_size;
+        const uint32_t depth = deep ? 1 + random() % 70
+                               : benchmark || random() % 8 != 0 ? 1 : 1 + random() % 4;
         const uint32_t block_height = benchmark ? 4 : random() % 6;
         const uint32_t block_depth = benchmark ? 0 : random() % 3;
         const uint32_t stride_alignment = benchmark ? 2 : random() % 4;

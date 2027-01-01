@@ -6,6 +6,7 @@
 #include "core/hle/service/vi/application_display_service.h"
 #include "core/hle/service/vi/container.h"
 #include "core/hle/service/vi/vi_types.h"
+#include "core/save_state/archive.h"
 #include "os_settings.h"
 #include "os_settings_identifiers.h"
 #include <module_common/log.h>
@@ -194,6 +195,10 @@ Result ISystemDisplayService::CancelSharedFrameBuffer(uint64_t layer_id, int64_t
 {
     LOG_DEBUG(Service_VI, "called");
     R_RETURN(m_container->GetSharedBufferManager()->CancelSharedFrameBuffer(layer_id, slot));
+}
+
+void ISystemDisplayService::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*m_container);
 }
 
 } // namespace Service::VI

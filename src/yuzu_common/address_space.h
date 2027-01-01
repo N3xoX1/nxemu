@@ -10,6 +10,8 @@
 
 #include <cstdint>
 
+#include "common/state_archive.h"
+
 namespace Common {
 template <typename VaType, size_t AddressSpaceBits>
 concept AddressSpaceValid = std::is_unsigned_v<VaType> && sizeof(VaType) * 8 >=
@@ -80,6 +82,13 @@ protected:
         bool operator<(const VaType& p_virt) const {
             return virt < p_virt;
         }
+
+        void Serialize(Common::StateArchive& ar) {
+            ar(virt, phys);
+            if constexpr (!std::is_empty_v<ExtraBlockInfo>) {
+                ar(extra_info);
+            }
+        }
     };
 
     /**
@@ -136,6 +145,14 @@ public:
 
     VaType GetVAStart() const {
         return virt_start;
+    }
+
+    /**
+     * @brief Saves or loads what is allocated. The limits are those of the constructor.
+     */
+    void Serialize(Common::StateArchive& ar) {
+        std::scoped_lock lock(this->block_mutex);
+        ar(this->blocks, current_linear_alloc_end);
     }
 
 private:

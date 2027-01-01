@@ -25,6 +25,8 @@ public:
                                Kernel::KProcess* process);
     ~IApplicationProxy();
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result GetAudioController(Out<SharedPointer<IAudioController>> out_audio_controller);
     Result GetDisplayController(Out<SharedPointer<IDisplayController>> out_display_controller);

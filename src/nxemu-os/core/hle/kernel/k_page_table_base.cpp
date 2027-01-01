@@ -138,7 +138,9 @@ Result FlushDataCache(AddressType addr, uint64_t size)
     R_SUCCEED();
 }
 
-constexpr Common::MemoryPermission ConvertToMemoryPermission(KMemoryPermission perm)
+} // namespace
+
+Common::MemoryPermission KPageTableBase::ConvertToMemoryPermission(KMemoryPermission perm)
 {
     Common::MemoryPermission perms{};
     if (True(perm & KMemoryPermission::UserRead))
@@ -157,8 +159,6 @@ constexpr Common::MemoryPermission ConvertToMemoryPermission(KMemoryPermission p
 #endif
     return perms;
 }
-
-} // namespace
 
 void KPageTableBase::MemoryRange::Open()
 {
@@ -1096,6 +1096,22 @@ Result KPageTableBase::QueryMappingImpl(KProcessAddress* out, KPhysicalAddress a
     R_SUCCEED();
 }
 
+KPageTableBase::HostAlignedAlias KPageTableBase::AllocateHostAlignedAlias(
+    KProcessAddress dst_address, KProcessAddress src_address, size_t size) {
+    const size_t host_ratio = KMemoryManager::GuestPagesPerHostPage();
+    const size_t host_page_size = host_ratio * PageSize;
+    const KProcessAddress block_address =
+        Common::AlignDown(dst_address.GetValue(), host_page_size);
+    const size_t block_pages = (Common::AlignUp(dst_address.GetValue() + size, host_page_size) -
+                                block_address.GetValue()) /
+                               PageSize;
+    const KPhysicalAddress block = m_kernel.MemoryManager().AllocateAndOpenContinuous(
+        block_pages, host_ratio,
+        KMemoryManager::EncodeOption(KMemoryManager::Pool::System,
+                                     KMemoryManager::Direction::FromBack));
+    return {src_address, size, block, block_pages, block + (dst_address - block_address)};
+}
+
 Result KPageTableBase::MapMemory(KProcessAddress dst_address, KProcessAddress src_address,
                                  size_t size) {
 #if defined(__APPLE__)
@@ -1112,23 +1128,14 @@ Result KPageTableBase::MapMemory(KProcessAddress dst_address, KProcessAddress sr
     // copied back on unmap. If the allocation fails, the stack aliases the source as before.
     const size_t host_ratio = KMemoryManager::GuestPagesPerHostPage();
     const size_t host_page_size = host_ratio * PageSize;
-    KProcessAddress block_address = 0;
-    size_t block_pages = 0;
-    KPhysicalAddress block = 0;
+    HostAlignedAlias alias{};
     bool keep_block = false;
     if (host_ratio > 1 && size != 0) {
-        block_address = Common::AlignDown(dst_address.GetValue(), host_page_size);
-        block_pages = (Common::AlignUp(dst_address.GetValue() + size, host_page_size) -
-                       block_address.GetValue()) /
-                      PageSize;
-        block = m_kernel.MemoryManager().AllocateAndOpenContinuous(
-            block_pages, host_ratio,
-            KMemoryManager::EncodeOption(KMemoryManager::Pool::System,
-                                         KMemoryManager::Direction::FromBack));
+        alias = this->AllocateHostAlignedAlias(dst_address, src_address, size);
     }
     SCOPE_EXIT {
-        if (block != 0 && !keep_block) {
-            m_kernel.MemoryManager().Close(block, block_pages);
+        if (alias.block != 0 && !keep_block) {
+            m_kernel.MemoryManager().Close(alias.block, alias.block_pages);
         }
     };
 
@@ -1178,16 +1185,15 @@ Result KPageTableBase::MapMemory(KProcessAddress dst_address, KProcessAddress sr
 
         // Use the host-aligned pages unless the source is already one block at the right offset
         // covering whole host pages: otherwise the rest of those host pages belongs to others.
-        const KPhysicalAddress stack_phys = block + (dst_address - block_address);
         const bool source_aligned =
             pg.begin() != pg.end() && std::next(pg.begin()) == pg.end() &&
             ((pg.begin()->GetAddress().GetValue() - dst_address.GetValue()) % host_page_size) == 0;
         const bool whole_host_pages = Common::IsAligned(dst_address.GetValue(), host_page_size) &&
                                       Common::IsAligned(size, host_page_size);
-        const bool use_block = block != 0 && !(source_aligned && whole_host_pages);
+        const bool use_block = alias.block != 0 && !(source_aligned && whole_host_pages);
         KPageGroup block_pg(m_kernel, m_block_info_manager);
         if (use_block) {
-            R_TRY(block_pg.AddBlock(stack_phys, num_pages));
+            R_TRY(block_pg.AddBlock(alias.stack_phys, num_pages));
         }
 
         // We're going to perform an update, so create a helper.
@@ -1214,8 +1220,8 @@ Result KPageTableBase::MapMemory(KProcessAddress dst_address, KProcessAddress sr
         // Fill the host-aligned pages: the stack gets the source data, the rest of the host pages
         // it touches is cleared.
         if (use_block) {
-            ClearBackingRegion(m_system, block, block_pages * PageSize, 0);
-            CopyPageGroupToPhysical(m_system, stack_phys, pg);
+            ClearBackingRegion(m_system, alias.block, alias.block_pages * PageSize, 0);
+            CopyPageGroupToPhysical(m_system, alias.stack_phys, pg);
         }
 
         // Map the alias pages.
@@ -1235,8 +1241,7 @@ Result KPageTableBase::MapMemory(KProcessAddress dst_address, KProcessAddress sr
             KMemoryBlockDisableMergeAttribute::Normal, KMemoryBlockDisableMergeAttribute::None);
 
         if (use_block) {
-            m_host_aligned_aliases[dst_address.GetValue()] = {src_address, size, block,
-                                                               block_pages, stack_phys};
+            m_host_aligned_aliases[dst_address.GetValue()] = alias;
             keep_block = true;
         }
     }
@@ -3032,10 +3037,11 @@ Result KPageTableBase::MaterializeNativeCode(std::unique_ptr<NativeCodeBacking>&
     R_SUCCEED_IF(ratio == 1 || size == 0);
     auto backing = std::unique_ptr<NativeCodeBacking>(new NativeCodeBacking(*this, address, size));
     KScopedLightLock lock(m_general_lock);
-    // Called after RO has validated/locked every source and before publishing permissions.
+    // Called after RO has validated/locked every source. The module can have its permissions
+    // already, when a save state has been saved or loaded.
     R_TRY(this->CheckMemoryStateContiguous(nullptr, address, size,
         KMemoryState::FlagCanCodeAlias, KMemoryState::FlagCanCodeAlias,
-        KMemoryPermission::All, KMemoryPermission::KernelRead | KMemoryPermission::NotMapped,
+        KMemoryPermission::None, KMemoryPermission::None,
         KMemoryAttribute::All, KMemoryAttribute::None));
     R_TRY(this->MakePageGroup(*backing->original, address, size / PageSize));
 
@@ -3071,14 +3077,11 @@ Result KPageTableBase::MaterializeNativeCode(std::unique_ptr<NativeCodeBacking>&
     KPageGroup replacement(m_kernel, m_block_info_manager);
     R_TRY(replacement.AddBlock(physical, size / PageSize));
     KScopedPageTableUpdater updater(this);
-    const KPageProperties properties = {KMemoryPermission::KernelRead | KMemoryPermission::NotMapped,
-                                        false, false, DisableMergeAttribute::DisableHead};
+    const KPageProperties properties = {KMemoryPermission::None, false, false,
+                                        DisableMergeAttribute::None};
     R_TRY(this->Operate(updater.GetPageList(), address, size / PageSize, 0, false,
                         properties, OperationType::Unmap, false));
-    ON_RESULT_FAILURE {
-        this->RemapPageGroup(updater.GetPageList(), address, size, *backing->original);
-    };
-    R_TRY(this->MapPageGroupImpl(updater.GetPageList(), address, replacement, properties, false));
+    this->RemapPageGroup(updater.GetPageList(), address, size, replacement);
     backing->installed = true;
     out = std::move(backing);
     R_SUCCEED();

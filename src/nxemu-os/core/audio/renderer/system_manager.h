@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <condition_variable>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -58,6 +59,18 @@ public:
      */
     bool Remove(System& system);
 
+    /// Keeps the DSP from running between two audio frames, for as long as it exists.
+    class Hold {
+    public:
+        explicit Hold(SystemManager& manager);
+        ~Hold();
+        Hold(const Hold&) = delete;
+        Hold& operator=(const Hold&) = delete;
+
+    private:
+        SystemManager& manager;
+    };
+
 private:
     /**
      * Main thread responsible for command generation.
@@ -74,6 +87,12 @@ private:
     std::mutex mutex1{};
     /// Mutex for adding/removing systems
     std::mutex mutex2{};
+    /// Is the DSP between the start and the end of a frame?
+    bool in_frame{};
+    /// Number of Hold objects
+    uint32_t holds{};
+    std::mutex frame_mutex{};
+    std::condition_variable_any frame_changed{};
     /// Is the system manager thread active?
     std::atomic<bool> active{};
     IAudioRenderer& audio_renderer;

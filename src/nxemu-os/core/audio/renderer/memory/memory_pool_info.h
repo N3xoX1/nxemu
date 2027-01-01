@@ -8,6 +8,10 @@
 #include "nxemu-audio/common/common.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace AudioCore::Renderer {
 /**
  * CPU pools are mapped in user memory with the supplied process_handle (see PoolMapper).
@@ -153,6 +157,8 @@ public:
      * @return True if in use, otherwise false.
      */
     bool IsUsed() const;
+
+    void Serialize(Common::StateArchive& ar);
 
 private:
     /// Base address for the CPU-side memory

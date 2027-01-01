@@ -13,6 +13,10 @@
 #include "core/audio/device/device_session.h"
 #include "core/hle/service/audio/errors.h"
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Core {
 class System;
 }
@@ -242,6 +246,8 @@ public:
      */
     bool IsUac() const;
 
+    void Serialize(Common::StateArchive& ar);
+
 private:
     /// Core system
     Core::System& system;
@@ -255,6 +261,8 @@ private:
     size_t session_id{};
     /// Device session for this system
     std::unique_ptr<DeviceSession> session;
+    /// Samples played before the state was loaded that the game runs from
+    uint64_t played_before_load{};
     /// Audio buffers in use by this system
     AudioBuffers<BufferCount> buffers{BufferCount};
     /// Sample rate of this system

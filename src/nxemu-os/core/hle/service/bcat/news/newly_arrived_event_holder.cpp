@@ -3,6 +3,7 @@
 
 #include "core/hle/service/bcat/news/newly_arrived_event_holder.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::News {
@@ -30,6 +31,10 @@ Result INewlyArrivedEventHolder::Get(OutCopyHandle<Kernel::KReadableEvent> out_e
 
     *out_event = &arrived_event->GetReadableEvent();
     R_SUCCEED();
+}
+
+void INewlyArrivedEventHolder::Serialize(SaveState::Archive& ar) {
+    ar.Own(*arrived_event);
 }
 
 } // namespace Service::News

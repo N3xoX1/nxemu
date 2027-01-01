@@ -26,6 +26,9 @@ public:
         return nvdrv;
     }
 
+    void Serialize(SaveState::Archive& ar);
+    void ForgetRequest(const HLERequestContext& ctx) override;
+
 private:
     void Open(HLERequestContext& ctx);
     void Ioctl1(HLERequestContext& ctx);

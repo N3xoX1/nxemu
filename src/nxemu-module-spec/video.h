@@ -24,6 +24,7 @@ enum class AstcRecompression : uint32_t
     Uncompressed = 0,
     Bc1,
     Bc3,
+    Bc7,
 };
 
 enum class VSyncMode : uint32_t
@@ -360,6 +361,17 @@ nxinterface IVideo
     // How much longer than 1/60 s the emulated display refresh must last to stay with the host
     // display, in parts per million; 0 when it need not
     virtual uint32_t DisplayStretchPpm() = 0;
+    // Runs what was submitted and signals its fences, while the game submits nothing. False when some of it still
+    // waits for the game at the end of the timeout.
+    virtual bool WaitGpuIdle(uint32_t timeoutMs) = 0;
+    // The state of the GPU as one block of bytes, for a save state. The GPU has to be idle. Saving also writes what the
+    // GPU caches hold to the memory of the game. On failure they return false, with the reason in error.
+    virtual bool SaveGpuState(void (*write)(const uint8_t * data, uint64_t size, void * userData), void * userData, char * error, uint32_t errorSize) = 0;
+    virtual bool LoadGpuState(const uint8_t * data, uint64_t size, char * error, uint32_t errorSize) = 0;
+    // Removes everything that the GPU maps, before the memory of the game is replaced and LoadGpuState is called
+    virtual void ResetGpuState() = 0;
+    // A channel that LoadGpuState made; null when there is none
+    virtual IChannelState * OpenChannel(int32_t bindId) = 0;
 };
 
 EXPORT IVideo * CALL CreateVideo(IRenderWindow & renderWindow, ISystemModules & modules);

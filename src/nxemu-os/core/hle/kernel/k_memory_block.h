@@ -14,6 +14,10 @@
 #include "core/hle/kernel/memory_types.h"
 #include "core/hle/kernel/svc_types.h"
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Kernel {
 
 enum class KMemoryState : uint32_t {
@@ -386,6 +390,8 @@ public:
 
 public:
     explicit KMemoryBlock() = default;
+
+    void Serialize(Common::StateArchive& ar);
 
     constexpr KMemoryBlock(KProcessAddress addr, size_t np, KMemoryState ms, KMemoryPermission p,
                            KMemoryAttribute attr)

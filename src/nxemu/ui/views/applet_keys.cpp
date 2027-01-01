@@ -4,7 +4,7 @@
 #include <nxemu/ui/applets/software_keyboard.h>
 #include <nxemu/ui/host/sdl_input.h>
 #include <cstring>
-#include <yuzu_common/string_util.h>
+#include "common/std_string.h"
 
 // The applets' answers to the host keyboard, which only the desktop has.
 
@@ -194,7 +194,7 @@ bool SoftwareKeyboard::HandleEvent(const SDL_Event & event, ISystemModules * mod
         }
         if (!m_dialogShown && !m_waiting && !m_layoutsShown && event.text.text != nullptr)
         {
-            Insert(Common::UTF8ToUTF16(event.text.text));
+            Insert(stdstr(event.text.text).ToU16String());
         }
         return true;
     }

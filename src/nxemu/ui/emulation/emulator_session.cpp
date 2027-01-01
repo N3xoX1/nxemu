@@ -14,8 +14,10 @@
 #include <nxemu/ui/host/sdl_input.h>
 #include <nxemu/ui/host/ui_notification.h>
 #include <nxemu/ui/i18n/translation.h>
+#include <utility>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 #include <yuzu_common/fs/fs_util.h>
+#include <yuzu_common/fs/path_util.h>
 #ifdef __APPLE__
 #include <malloc/malloc.h>
 #endif
@@ -34,6 +36,7 @@ EmulatorSession::~EmulatorSession()
 
 void EmulatorSession::ShutDown()
 {
+    FinishStateWork();
     // As in ReleaseModules: the window lets go of the video module and the library stops its threads before the modules are freed.
     if (m_listener != nullptr)
     {
@@ -106,19 +109,66 @@ void EmulatorSession::Stop()
     {
         return;
     }
+    FinishStateWork();
     m_currentProgramIndex = 0;
     m_previousProgramIndex = -1;
     SettingsStore::GetInstance().SetBool(NXCoreSetting::EmulationRunning, false);
 }
 
+void EmulatorSession::StopAfterStateWork()
+{
+    if (m_stateWork == StateWork::None)
+    {
+        Stop();
+        return;
+    }
+    m_stopAfterStateWork = true;
+}
+
 void EmulatorSession::TogglePause()
 {
-    if (!m_modules.IsValid() || !IsRunning())
+    if (!m_modules.IsValid() || !IsRunning() || m_stateWork != StateWork::None)
     {
         return;
     }
     IOperatingSystem & os = m_modules.Modules().OperatingSystem();
     os.SetEmulationPaused(!os.IsEmulationPaused());
+}
+
+void EmulatorSession::StartStateWork(StateWork work, const std::filesystem::path & path)
+{
+    if (!m_modules.IsValid() || !IsRunning() || m_stateWork != StateWork::None)
+    {
+        return;
+    }
+    m_stateWork = work;
+    m_stateDone = false;
+    m_stateError.clear();
+    m_stateThread = std::thread([this, work, file = Common::FS::PathToUTF8String(path)] {
+        char error[256] = {};
+        IOperatingSystem & os = m_modules.Modules().OperatingSystem();
+        const bool done = work == StateWork::Saving ? os.SaveState(file.c_str(), error, sizeof(error)) : os.LoadState(file.c_str(), error, sizeof(error));
+        if (!done)
+        {
+            m_stateError = error;
+        }
+        m_stateDone = true;
+    });
+}
+
+void EmulatorSession::FinishStateWork()
+{
+    if (m_stateWork == StateWork::None)
+    {
+        return;
+    }
+    m_stateThread.join();
+    m_stopAfterStateWork = false;
+    const StateWork work = std::exchange(m_stateWork, StateWork::None);
+    if (m_listener != nullptr)
+    {
+        m_listener->OnStateWorkFinished(work, m_stateError);
+    }
 }
 
 bool EmulatorSession::IsRunning() const
@@ -161,6 +211,16 @@ EmulatorSession::Phase EmulatorSession::CurrentPhase() const
 void EmulatorSession::Update(bool releaseStoppedResources)
 {
     m_notification.Pump();
+    if (m_stateDone)
+    {
+        m_stateDone = false;
+        const bool stop = m_stopAfterStateWork;
+        FinishStateWork();
+        if (stop)
+        {
+            Stop();
+        }
+    }
     if (m_modules.IsLaunching())
     {
         if (m_modules.LaunchDone())
@@ -396,6 +456,7 @@ void EmulatorSession::EndShaderImport()
 
 void EmulatorSession::ReleaseModules()
 {
+    FinishStateWork();
     // Stopping or failing a launch ends an import session too.
     EndShaderImport();
     m_releasePending = false;

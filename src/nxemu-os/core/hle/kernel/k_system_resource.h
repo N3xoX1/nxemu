@@ -116,6 +116,9 @@ public:
         return m_dynamic_page_manager;
     }
 
+    /// The pages of the game's memory that hold the objects of this resource
+    std::pair<KPhysicalAddress, size_t> GetPages() const;
+
 public:
     static size_t CalculateRequiredSecureMemorySize(size_t size, KMemoryManager::Pool pool);
 

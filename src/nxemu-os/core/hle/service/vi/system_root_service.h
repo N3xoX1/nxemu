@@ -21,6 +21,8 @@ public:
     explicit ISystemRootService(Core::System& system_, std::shared_ptr<Container> container);
     ~ISystemRootService() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result GetDisplayService(
         Out<SharedPointer<IApplicationDisplayService>> out_application_display_service,

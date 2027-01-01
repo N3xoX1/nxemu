@@ -3,6 +3,7 @@
 
 #include "core/hle/service/bcat/news/overwrite_event_holder.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::News {
@@ -29,6 +30,10 @@ Result IOverwriteEventHolder::Get(OutCopyHandle<Kernel::KReadableEvent> out_even
 
     *out_event = &overwrite_event->GetReadableEvent();
     R_SUCCEED();
+}
+
+void IOverwriteEventHolder::Serialize(SaveState::Archive& ar) {
+    ar.Own(*overwrite_event);
 }
 
 } // namespace Service::News

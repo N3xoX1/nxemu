@@ -51,6 +51,9 @@ public:
         RegisterHandlers(functions);
     }
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     void CreateShim(HLERequestContext& ctx) {
         if (!system_scope) {

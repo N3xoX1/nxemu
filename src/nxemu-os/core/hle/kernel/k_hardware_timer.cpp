@@ -52,6 +52,15 @@ void KHardwareTimer::DoTask() {
     //                                              GetCurrentCoreId());
 }
 
+void KHardwareTimer::ShiftTime(int64_t shift) {
+    KScopedSchedulerLock slk{m_kernel};
+    KScopedSpinLock lk(this->GetLock());
+    this->ShiftTasks(shift);
+    if (this->GetInterruptEnabled()) {
+        m_wakeup_time += shift;
+    }
+}
+
 void KHardwareTimer::EnableInterrupt(int64_t wakeup_time) {
     // Move the queued event, if any, instead of removing it and queueing a new one: one lock,
     // and the timing thread is woken only when this becomes its earliest deadline.

@@ -8,6 +8,7 @@
 // - A program that stores attributes by index keeps the attributes it also stores directly as
 //   outputs, even when the header's output map leaves them out, and the indexed store function
 //   only switches over the outputs the map lists.
+// - A program can read the tessellation levels.
 // If NXEMU_SPIRV_VAL names spirv-val, each module is also validated with it. An optional argument
 // runs only the section of that name.
 
@@ -275,6 +276,66 @@ void IndexedStores() {
     });
     Check(cases == 1, "the indexed store switch has one case, got " + std::to_string(cases));
 }
+
+// The tessellation levels are outputs that a control program can read back, and inputs of the
+// evaluation program.
+void TessellationLevels() {
+    const auto emit{[](Shader::Stage stage, IR::Patch patch, bool writes, const char* name) {
+        HeaderEnvironment env{stage};
+        Program source{stage};
+        IR::IREmitter ir{*source.block};
+        if (writes) {
+            ir.SetPatch(patch, ir.Imm32(2.0f));
+        }
+        const IR::F32 level{ir.GetPatch(patch)};
+        if (stage == Shader::Stage::TessellationControl) {
+            ir.SetPatch(IR::Patch::Component0, level);
+        } else {
+            ir.SetAttribute(IR::Attribute::PositionX, level, ir.Imm32(0));
+        }
+        source.Finish();
+        Shader::Optimization::CollectShaderInfoPass(env, source.program);
+        return Emit(source.program, name);
+    }};
+    const auto count{[](const Module& module, spv::BuiltIn built_in, spv::StorageClass storage) {
+        std::map<uint32_t, uint32_t> variables;
+        ForEach(module, [&](spv::Op op, const uint32_t* w) {
+            if (op == spv::Op::OpVariable) {
+                variables[w[2]] = w[3];
+            }
+        });
+        int found{};
+        ForEach(module, [&](spv::Op op, const uint32_t* w) {
+            if (op == spv::Op::OpDecorate &&
+                w[2] == static_cast<uint32_t>(spv::Decoration::BuiltIn) &&
+                w[3] == static_cast<uint32_t>(built_in)) {
+                found += variables.at(w[1]) == static_cast<uint32_t>(storage) ? 1 : 100;
+            }
+        });
+        return found;
+    }};
+    using spv::BuiltIn;
+    using spv::StorageClass;
+    const Module control{emit(Shader::Stage::TessellationControl, IR::Patch::TessellationLodRight,
+                              true, "tess_control_outer")};
+    Check(count(control, BuiltIn::TessLevelOuter, StorageClass::Output) == 1,
+          "a control program reads its outer levels from one output");
+    Check(count(control, BuiltIn::TessLevelInner, StorageClass::Output) == 0,
+          "levels that are not used are not declared");
+    const Module unwritten{emit(Shader::Stage::TessellationControl,
+                                IR::Patch::TessellationLodInteriorV, false, "tess_control_inner")};
+    Check(count(unwritten, BuiltIn::TessLevelInner, StorageClass::Output) == 1,
+          "a control program can read a level it does not write");
+    const Module outer{emit(Shader::Stage::TessellationEval, IR::Patch::TessellationLodLeft, false,
+                            "tess_eval_outer")};
+    Check(count(outer, BuiltIn::TessLevelOuter, StorageClass::Input) == 1,
+          "an evaluation program reads the outer levels from an input");
+    const Module inner{emit(Shader::Stage::TessellationEval, IR::Patch::TessellationLodInteriorU,
+                            false, "tess_eval_inner")};
+    Check(count(inner, BuiltIn::TessLevelInner, StorageClass::Input) == 1,
+          "an evaluation program reads the inner levels from an input");
+}
+
 } // Anonymous namespace
 
 int main(int argc, char** argv) {
@@ -289,6 +350,7 @@ int main(int argc, char** argv) {
     }};
     run("barriers", Barriers);
     run("indexed", IndexedStores);
+    run("levels", TessellationLevels);
     if (failures != 0) {
         std::printf("barrier outputs: %u failures\n", failures);
         return 1;

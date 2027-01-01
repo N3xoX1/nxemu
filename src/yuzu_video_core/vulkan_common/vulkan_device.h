@@ -57,6 +57,7 @@ VK_DEFINE_HANDLE(VmaAllocator)
     FEATURE(EXT, IndexTypeUint8, INDEX_TYPE_UINT8, index_type_uint8)                               \
     FEATURE(EXT, LineRasterization, LINE_RASTERIZATION, line_rasterization)                        \
     FEATURE(KHR, PortabilitySubset, PORTABILITY_SUBSET, portability_subset)                        \
+    FEATURE(EXT, PrimitiveRestartIndex, PRIMITIVE_RESTART_INDEX, primitive_restart_index)          \
     FEATURE(EXT, PrimitiveTopologyListRestart, PRIMITIVE_TOPOLOGY_LIST_RESTART,                    \
             primitive_topology_list_restart)                                                       \
     FEATURE(EXT, MemoryPriority, MEMORY_PRIORITY, memory_priority)                                 \
@@ -177,6 +178,7 @@ VK_DEFINE_HANDLE(VmaAllocator)
     FEATURE_NAME(extended_dynamic_state, extendedDynamicState)                                     \
     FEATURE_NAME(format_a4b4g4r4, formatA4B4G4R4)                                                  \
     FEATURE_NAME(index_type_uint8, indexTypeUint8)                                                 \
+    FEATURE_NAME(primitive_restart_index, primitiveRestartIndex)                                   \
     FEATURE_NAME(primitive_topology_list_restart, primitiveTopologyListRestart)                    \
     FEATURE_NAME(provoking_vertex, provokingVertexLast)                                            \
     FEATURE_NAME(robustness2, nullDescriptor)                                                      \
@@ -655,6 +657,11 @@ public:
         return extensions.image_format_list || instance_version >= VK_API_VERSION_1_2;
     }
 
+    /// Returns true if the device supports VK_EXT_primitive_restart_index.
+    bool IsExtPrimitiveRestartIndexSupported() const {
+        return features.primitive_restart_index.primitiveRestartIndex;
+    }
+
     /// Returns true if the device supports VK_EXT_primitive_topology_list_restart.
     bool IsTopologyListPrimitiveRestartSupported() const {
         return features.primitive_topology_list_restart.primitiveTopologyListRestart;
@@ -901,6 +908,11 @@ public:
     }
 
     uint64_t GetDeviceMemoryUsage() const;
+
+    /// True if GetDeviceMemoryUsage counts the memory of this heap
+    bool CountsMemoryHeap(size_t heap) const {
+        return std::ranges::find(valid_heap_memory, heap) != valid_heap_memory.end();
+    }
 
     uint32_t GetSetsPerPool() const {
         return sets_per_pool;

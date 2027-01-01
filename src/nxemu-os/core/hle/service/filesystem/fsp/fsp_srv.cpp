@@ -10,6 +10,7 @@
 
 #include "core/core.h"
 #include "core/file_sys/errors.h"
+#include "core/hle/kernel/k_process.h"
 #include "core/hle/result.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/filesystem/filesystem.h"
@@ -22,10 +23,10 @@
 #include "core/hle/service/filesystem/fsp/save_data_transfer_prohibiter.h"
 #include "core/hle/service/hle_ipc.h"
 #include "core/hle/service/ipc_helpers.h"
+#include "core/save_state/archive.h"
 #include <cstdint>
 #include "common/hex_util.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include "common/asserts.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
@@ -180,9 +181,12 @@ FSP_SRV::~FSP_SRV() = default;
 
 Result FSP_SRV::SetCurrentProcess(ClientProcessId pid)
 {
-    const uint64_t next_process_id = *pid;
-    LOG_DEBUG(Service_FS, "called. current_process_id=0x{:016X}", next_process_id);
+    LOG_DEBUG(Service_FS, "called. current_process_id=0x{:016X}", *pid);
+    R_RETURN(BindProcess(*pid));
+}
 
+Result FSP_SRV::BindProcess(uint64_t next_process_id)
+{
     uint64_t next_program_id{};
     SaveDataFactoryPtr next_save_data_controller;
     RomFsControllerPtr next_romfs_controller;
@@ -204,13 +208,27 @@ Result FSP_SRV::SetCurrentProcess(ClientProcessId pid)
     R_SUCCEED();
 }
 
+Result FSP_SRV::EnsureProcess()
+{
+    // A save state sends the requests that opened something again, but not those that only set something.
+    if (romfs_controller && save_data_controller)
+    {
+        R_SUCCEED();
+    }
+    Kernel::KProcess * const process = system.ApplicationProcess();
+    R_UNLESS(process != nullptr, FileSys::ResultTargetNotFound);
+    R_TRY(BindProcess(process->GetProcessId()));
+    R_UNLESS(romfs_controller && save_data_controller, FileSys::ResultTargetNotFound);
+    R_SUCCEED();
+}
+
 Result FSP_SRV::OpenFileSystemWithPatch(OutInterface<IFileSystem> out_interface, FileSystemProxyType type, uint64_t open_program_id)
 {
     LOG_DEBUG(Service_FS, "called with type={}, program_id={:016X}", type, open_program_id);
 
     R_UNLESS(type == FileSystemProxyType::Manual, FileSys::ResultTargetNotFound);
 
-    R_UNLESS(romfs_controller, FileSys::ResultTargetNotFound);
+    R_TRY(EnsureProcess());
     IVirtualFilePtr manual_romfs(romfs_controller->OpenRomFS(open_program_id, StorageId::None, LoaderContentRecordType::HtmlDocument));
 
     IVirtualFilePtr patched_romfs;
@@ -253,7 +271,7 @@ Result FSP_SRV::CreateSaveDataFileSystem(CreateSaveDataFileSystemRequest request
     LOG_DEBUG(Service_FS, "called save_struct = {}", DebugInfo(request.attribute));
 
     IVirtualDirectoryPtr save_data_dir;
-    R_UNLESS(save_data_controller, FileSys::ResultTargetNotFound);
+    R_TRY(EnsureProcess());
     R_RETURN(save_data_controller->CreateSaveData(save_data_dir.GetAddressForSet(), request.creation_info.space_id, request.attribute) ? ResultSuccess : FileSys::ResultTargetNotFound);
 }
 
@@ -262,7 +280,7 @@ Result FSP_SRV::CreateSaveDataFileSystemBySystemSaveDataId(SaveDataAttribute sav
     LOG_DEBUG(Service_FS, "called save_struct = {}", DebugInfo(save_struct));
 
     IVirtualDirectoryPtr save_data_dir;
-    R_UNLESS(save_data_controller, FileSys::ResultTargetNotFound);
+    R_TRY(EnsureProcess());
     R_RETURN(save_data_controller->CreateSaveData(save_data_dir.GetAddressForSet(), SaveDataSpaceId::System, save_struct) ? ResultSuccess : FileSys::ResultTargetNotFound);
 }
 
@@ -280,7 +298,7 @@ Result FSP_SRV::OpenSaveDataFileSystem(OutInterface<IFileSystem> out_interface, 
     LOG_INFO(Service_FS, "called.");
 
     IVirtualDirectoryPtr dir;
-    R_UNLESS(save_data_controller, FileSys::ResultTargetNotFound);
+    R_TRY(EnsureProcess());
     R_TRY(save_data_controller->OpenSaveData(dir.GetAddressForSet(), space_id, attribute) ? ResultSuccess : FileSys::ResultTargetNotFound);
 
     StorageId id{};
@@ -404,9 +422,9 @@ Result FSP_SRV::OpenDataFileSystemByCurrentProcess(OutInterface<IFileSystem> out
 {
     LOG_DEBUG(Service_FS, "called");
 
-    R_UNLESS(romfs_controller, FileSys::ResultTargetNotFound);
     if (!romfs)
     {
+        R_TRY(EnsureProcess());
         IVirtualFilePtr current_romfs(romfs_controller->OpenRomFSCurrentProcess());
         R_UNLESS(current_romfs, FileSys::ResultTargetNotFound);
         romfs = std::move(current_romfs);
@@ -425,7 +443,7 @@ Result FSP_SRV::OpenDataStorageByCurrentProcess(OutInterface<IStorage> out_inter
 
     if (!romfs)
     {
-        R_UNLESS(romfs_controller, FileSys::ResultTargetNotFound);
+        R_TRY(EnsureProcess());
         IVirtualFilePtr current_romfs(romfs_controller->OpenRomFSCurrentProcess());
         if (!current_romfs)
         {
@@ -442,7 +460,7 @@ Result FSP_SRV::OpenDataStorageByCurrentProcess(OutInterface<IStorage> out_inter
 Result FSP_SRV::OpenDataStorageByDataId(OutInterface<IStorage> out_interface, StorageId storage_id, uint32_t unknown, uint64_t title_id)
 {
     LOG_DEBUG(Service_FS, "called with storage_id={:02X}, unknown={:08X}, title_id={:016X}", storage_id, unknown, title_id);
-    R_UNLESS(romfs_controller, FileSys::ResultTargetNotFound);
+    R_TRY(EnsureProcess());
     IVirtualFilePtr data(romfs_controller->OpenRomFS(title_id, storage_id, LoaderContentRecordType::Data));
     if (!data)
     {
@@ -472,10 +490,11 @@ Result FSP_SRV::OpenDataStorageWithProgramIndex(OutInterface<IStorage> out_inter
 {
     LOG_DEBUG(Service_FS, "called, program_index={}", program_index);
 
+    // This also sets program_id.
+    R_TRY(EnsureProcess());
     constexpr uint64_t BaseTitleIdMask = 0xFFFFFFFFFFFFE000ULL;
     const uint64_t target_program_id = (program_id & BaseTitleIdMask) + program_index;
 
-    R_UNLESS(romfs_controller, FileSys::ResultTargetNotFound);
     IVirtualFilePtr base_romfs(romfs_controller->OpenRomFS(target_program_id, StorageId::None, LoaderContentRecordType::Program));
     if (!base_romfs)
     {
@@ -497,7 +516,7 @@ Result FSP_SRV::OpenDataStorageWithProgramIndex(OutInterface<IStorage> out_inter
 Result FSP_SRV::DisableAutoSaveDataCreation()
 {
     LOG_DEBUG(Service_FS, "called");
-    R_UNLESS(save_data_controller, FileSys::ResultTargetNotFound);
+    R_TRY(EnsureProcess());
     save_data_controller->SetAutoCreate(false);
     R_SUCCEED();
 }
@@ -560,6 +579,16 @@ Result FSP_SRV::OpenMultiCommitManager(OutInterface<IMultiCommitManager> out_int
     LOG_DEBUG(Service_FS, "called");
     *out_interface = std::make_shared<IMultiCommitManager>(system);
     R_SUCCEED();
+}
+
+void FSP_SRV::Serialize(SaveState::Archive& ar) {
+    ar(current_process_id, access_log_program_index, access_log_mode, program_id);
+    if (ar.IsLoading() && current_process_id != 0 &&
+        !fsc.OpenProcess(&program_id, save_data_controller.GetAddressForSet(),
+                         romfs_controller.GetAddressForSet(), current_process_id))
+    {
+        throw Common::StateError("The files of the game cannot be opened");
+    }
 }
 
 } // namespace Service::FileSystem

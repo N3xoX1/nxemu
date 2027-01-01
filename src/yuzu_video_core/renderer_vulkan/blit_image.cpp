@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <bit>
 
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 
@@ -40,7 +41,9 @@
 #include "yuzu_video_core/host_shaders/vulkan_color_clear_uint_frag_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_color_clear_vert_spv.h"
 #include "yuzu_video_core/host_shaders/vulkan_depthstencil_clear_frag_spv.h"
+#include "yuzu_video_core/host_shaders/vulkan_draw_texture_alpha_frag_spv.h"
 #include "yuzu_video_core/renderer_vulkan/blit_image.h"
+#include "yuzu_video_core/renderer_vulkan/ir_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/maxwell_to_vk.h"
 #include "yuzu_video_core/renderer_vulkan/vk_render_pass_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
@@ -72,6 +75,12 @@ size_t FindCachedKey(const std::vector<Key> & keys, const Key & key, size_t & la
 struct PushConstants {
     std::array<float, 2> tex_scale;
     std::array<float, 2> tex_offset;
+};
+
+/// Of vulkan_draw_texture_alpha.frag, after the constants of the vertex stage
+struct AlphaTestConstants {
+    uint32_t compare; ///< an IR::CompareOp
+    float reference;
 };
 
 struct MSAACopyPushConstants {
@@ -768,8 +777,12 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
 void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView src_image_view,
                                 VkImage src_image, VkSampler src_sampler,
                                 const Region2D& dst_region, const Region2D& src_region,
-                                const Extent3D& src_size,
-                                const std::optional<VkRect2D>& scissor) {
+                                const Extent3D& src_size, const std::optional<VkRect2D>& scissor,
+                                const VideoCommon::IR::DrawTextureState& state) {
+    const bool alpha_test = state.alpha_compare != VideoCommon::IR::CompareOp::Always;
+    using BlendTarget = VideoCommon::IR::BlendBlock::Target;
+    static_assert(sizeof(BlendTarget) == sizeof(uint64_t));
+    const bool plain_copy = state.blend.enable == 0 && state.blend.write_mask == 0xf;
     const uint32_t color_scratch_mask = dst_framebuffer->ColorScratchMask(1U);
     const bool is_moltenvk = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK;
     const BlitImagePipelineKey key{
@@ -778,9 +791,12 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
         .samples = dst_framebuffer->Samples(),
         .color_attachment_count =
             static_cast<uint8_t>(is_moltenvk ? dst_framebuffer->NumColorAttachments() : 1),
+        .alpha_test = alpha_test,
+        .blend = plain_copy ? 0 : std::bit_cast<uint64_t>(state.blend),
     };
-    const VkPipelineLayout layout = *one_texture_pipeline_layout;
     const VkPipeline pipeline = FindOrEmplaceColorPipeline(key);
+    const VkPipelineLayout layout =
+        alpha_test ? *alpha_test_pipeline_layout : *one_texture_pipeline_layout;
     const VkRenderPass render_pass = key.renderpass;
     const VkFramebuffer framebuffer_handle = dst_framebuffer->HandleVariant(color_scratch_mask);
     const VkExtent2D render_area = dst_framebuffer->RenderArea();
@@ -808,8 +824,11 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
     scheduler.RequestOutsideRenderPassOperationContext();
     dst_framebuffer->LoadMixedSamplesColor();
     scheduler.Record([this, render_pass, framebuffer_handle, render_area, src_image_view, src_image,
-                      src_sampler, dst_region, src_region, src_size, pipeline,
-                      layout, clip](vk::CommandBuffer cmdbuf) {
+                      src_sampler, dst_region, src_region, src_size, pipeline, layout, clip,
+                      alpha_test, blends = state.blend.enable != 0,
+                      constants = state.blend_constants,
+                      alpha = AlphaTestConstants{static_cast<uint32_t>(state.alpha_compare),
+                                                 state.alpha_reference}](vk::CommandBuffer cmdbuf) {
         SynchronizeBlitSource(cmdbuf, src_image);
         BeginRenderPass(cmdbuf, render_pass, framebuffer_handle, render_area);
         const VkDescriptorSet descriptor_set = one_texture_descriptor_allocator.Commit();
@@ -820,6 +839,13 @@ void BlitImageHelper::BlitColor(const Framebuffer* dst_framebuffer, VkImageView 
         BindBlitState(cmdbuf, layout, dst_region, src_region, src_size);
         if (clip) {
             cmdbuf.SetScissor(0, *clip);
+        }
+        if (blends) {
+            cmdbuf.SetBlendConstants(constants.data());
+        }
+        if (alpha_test) {
+            cmdbuf.PushConstants(layout, VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(PushConstants),
+                                 sizeof(alpha), &alpha);
         }
         cmdbuf.Draw(3, 1, 0, 0);
         cmdbuf.EndRenderPass();
@@ -1678,15 +1704,43 @@ VkPipeline BlitImageHelper::FindOrEmplaceColorPipeline(const BlitImagePipelineKe
     }
     blit_color_keys.push_back(key);
 
-    const std::array stages = MakeStages(*full_screen_vert, *blit_color_to_color_frag);
+    if (key.alpha_test && !alpha_test_pipeline_layout) {
+        constexpr std::array push_constants{
+            PUSH_CONSTANT_RANGE<VK_SHADER_STAGE_VERTEX_BIT, sizeof(PushConstants)>,
+            VkPushConstantRange{
+                .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+                .offset = sizeof(PushConstants),
+                .size = sizeof(AlphaTestConstants),
+            },
+        };
+        alpha_test_pipeline_layout = device.GetLogical().CreatePipelineLayout(
+            PipelineLayoutCreateInfo(one_texture_set_layout.address(), push_constants));
+        draw_texture_alpha_frag = BuildShader(device, VULKAN_DRAW_TEXTURE_ALPHA_FRAG_SPV);
+    }
+    const std::array stages =
+        MakeStages(*full_screen_vert,
+                   key.alpha_test ? *draw_texture_alpha_frag : *blit_color_to_color_frag);
     std::array<VkPipelineColorBlendAttachmentState, NUM_RT> blend_attachments{};
     blend_attachments[0] = PIPELINE_COLOR_BLEND_ATTACHMENT_STATE;
+    if (key.blend != 0) {
+        const VideoCommon::IR::BlendBlock::Target target =
+            std::bit_cast<VideoCommon::IR::BlendBlock::Target>(key.blend);
+        blend_attachments[0] = VkPipelineColorBlendAttachmentState{
+            .blendEnable = target.enable != 0,
+            .srcColorBlendFactor = IrToVK::BlendFactor(target.src_color),
+            .dstColorBlendFactor = IrToVK::BlendFactor(target.dst_color),
+            .colorBlendOp = IrToVK::BlendOp(target.color_op),
+            .srcAlphaBlendFactor = IrToVK::BlendFactor(target.src_alpha),
+            .dstAlphaBlendFactor = IrToVK::BlendFactor(target.dst_alpha),
+            .alphaBlendOp = IrToVK::BlendOp(target.alpha_op),
+            .colorWriteMask = IrToVK::ColorMask(target),
+        };
+    }
     const VkPipelineMultisampleStateCreateInfo multisample = MultisampleState(key.samples, false);
     VkPipelineDepthStencilStateCreateInfo depth_stencil = PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
     depth_stencil.depthTestEnable = VK_FALSE;
     depth_stencil.depthWriteEnable = VK_FALSE;
     // Only location 0 is written. Keep the remaining subpass slots explicitly disabled.
-    // TODO: programmable blending
     const VkPipelineColorBlendStateCreateInfo color_blend_create_info{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
         .pNext = nullptr,
@@ -1702,7 +1756,7 @@ VkPipeline BlitImageHelper::FindOrEmplaceColorPipeline(const BlitImagePipelineKe
         .multisample = &multisample,
         .depth_stencil = device.GetDriverID() == VK_DRIVER_ID_MOLTENVK ? &depth_stencil : nullptr,
         .color_blend = &color_blend_create_info,
-        .layout = *one_texture_pipeline_layout,
+        .layout = key.alpha_test ? *alpha_test_pipeline_layout : *one_texture_pipeline_layout,
         .render_pass = key.renderpass,
     }));
     return *blit_color_pipelines.back();

@@ -13,6 +13,8 @@
 #include "core/hle/service/nvnflinger/buffer_queue_consumer.h"
 #include "core/hle/service/nvnflinger/buffer_queue_core.h"
 #include "core/hle/service/nvnflinger/buffer_queue_producer.h"
+#include "core/hle/service/nvnflinger/graphic_buffer_table.h"
+#include "core/save_state/archive.h"
 
 namespace Service::Nvnflinger {
 
@@ -164,6 +166,64 @@ void SurfaceFlinger::CreateBufferQueue(int32_t* out_consumer_binder_id, int32_t*
 void SurfaceFlinger::DestroyBufferQueue(int32_t consumer_binder_id, int32_t producer_binder_id) {
     m_server.UnregisterBinder(producer_binder_id);
     m_server.UnregisterBinder(consumer_binder_id);
+}
+
+void SurfaceFlinger::SerializeLayer(SaveState::Archive& ar, android::GraphicBufferTable& buffers,
+                                    const BufferQueueIds& ids) {
+    // The game can have released its end already.
+    std::shared_ptr<android::BufferQueueProducer> producer = std::static_pointer_cast<android::BufferQueueProducer>(
+        m_server.TryGetBinder(ids.producer));
+    bool has_producer = producer != nullptr;
+    ar(has_producer);
+    if (ar.IsLoading()) {
+        std::shared_ptr<android::BufferQueueCore> core = std::make_shared<android::BufferQueueCore>();
+        m_server.RestoreBinder(ids.consumer, std::make_shared<android::BufferQueueConsumer>(core));
+        if (has_producer) {
+            producer = std::make_shared<android::BufferQueueProducer>(
+                m_context, std::move(core), nvdrv->GetContainer().GetNvMapFile());
+            m_server.RestoreBinder(ids.producer, producer);
+        }
+        this->CreateLayer(ids.consumer);
+    }
+
+    const std::shared_ptr<Layer> layer = this->FindLayer(ids.consumer);
+    layer->buffer_item_consumer->Serialize(ar, buffers);
+    if (has_producer) {
+        producer->Serialize(ar);
+    }
+    ar(layer->blending, layer->z_index, layer->visible);
+}
+
+void SurfaceFlinger::Serialize(SaveState::Archive& ar, std::span<const BufferQueueIds> queues) {
+    // The buffers of the queues and the display device are in the state of the devices.
+    ar.Shared(*nvdrv);
+    ar(disp_fd);
+    if (ar.IsLoading()) {
+        m_nvdisp = nvdrv->GetDevice<Nvidia::Devices::nvdisp_disp0>(disp_fd);
+        if (!m_nvdisp) {
+            throw Common::StateError("The state is damaged: the display device is missing");
+        }
+    }
+
+    android::GraphicBufferTable buffers{ar, nvdrv->GetContainer().GetNvMapFile()};
+    for (const BufferQueueIds& ids : queues) {
+        SerializeLayer(ar, buffers, ids);
+    }
+    m_composer.Serialize(ar, buffers);
+    ar(m_server);
+
+    for (Display& display : m_displays) {
+        std::vector<int32_t> stack;
+        for (const std::shared_ptr<Layer>& layer : display.stack.layers) {
+            stack.push_back(layer->consumer_id);
+        }
+        ar(stack);
+        if (ar.IsLoading()) {
+            for (const int32_t consumer_id : stack) {
+                this->AddLayerToDisplayStack(display.id, consumer_id);
+            }
+        }
+    }
 }
 
 } // namespace Service::Nvnflinger

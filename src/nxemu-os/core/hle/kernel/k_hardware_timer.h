@@ -35,6 +35,9 @@ public:
         if (timeout_ns <= 0) {
             return timeout_ns;
         }
+        if (const int64_t deadline = GetCurrentThread(m_kernel).TakeResumedDeadline()) {
+            return deadline;
+        }
 
         constexpr int64_t max_deadline = (std::numeric_limits<int64_t>::max)();
         if (timeout_ns > max_deadline - DefaultTimeIncrementNanoseconds) {
@@ -61,6 +64,9 @@ public:
             }
         }
     }
+
+    /// Moves the deadlines when the time of the kernel is moved.
+    void ShiftTime(int64_t shift);
 
 private:
     void EnableInterrupt(int64_t wakeup_time);

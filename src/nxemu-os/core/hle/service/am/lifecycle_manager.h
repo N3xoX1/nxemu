@@ -11,6 +11,10 @@
 #include "core/hle/service/am/am_types.h"
 #include "core/hle/service/os/event.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Core {
 class System;
 }
@@ -68,6 +72,8 @@ public:
     bool IsRunnable() const;
     bool UpdateRequestedFocusState();
     void SignalSystemEventIfNeeded();
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     FocusState GetFocusStateWhileForegroundObscured() const;

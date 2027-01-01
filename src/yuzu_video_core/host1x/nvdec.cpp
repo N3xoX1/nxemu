@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2020 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "common/state_archive.h"
 #include "module_common/assert_format.h"
 #include "yuzu_video_core/host1x/host1x.h"
 #include "yuzu_video_core/host1x/nvdec.h"
@@ -30,6 +31,15 @@ void Nvdec::ProcessMethod(uint32_t method, uint32_t argument) {
 
 std::unique_ptr<FFmpeg::Frame> Nvdec::GetFrame() {
     return codec->GetCurrentFrame();
+}
+
+void Nvdec::Serialize(Common::StateArchive& ar) {
+    // The images that the codec keeps are not saved. It starts again with the next full image.
+    NvdecCommon::VideoCodec codec_id = codec->GetCurrentCodec();
+    ar(state.reg_array, codec_id);
+    if (ar.IsLoading()) {
+        codec->SetTargetCodec(codec_id);
+    }
 }
 
 void Nvdec::Execute()

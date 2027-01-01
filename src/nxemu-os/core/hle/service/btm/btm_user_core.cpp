@@ -7,6 +7,7 @@
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/btm/btm_user_core.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::BTM {
@@ -98,6 +99,13 @@ Result IBtmUserCore::AcquireBleMtuConfigEvent(Out<bool> out_is_valid,
     *out_is_valid = true;
     *out_event = &config_event->GetReadableEvent();
     R_SUCCEED();
+}
+
+void IBtmUserCore::Serialize(SaveState::Archive& ar) {
+    ar.Own(*scan_event);
+    ar.Own(*connection_event);
+    ar.Own(*service_discovery_event);
+    ar.Own(*config_event);
 }
 
 } // namespace Service::BTM

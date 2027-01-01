@@ -4,6 +4,7 @@
 #include <algorithm>
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/filesystem/fsp/fs_i_save_data_info_reader.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::FileSystem {
@@ -34,6 +35,11 @@ Result ISaveDataInfoReader::ReadSaveDataInfo(
     *out_count = to_copy;
 
     R_SUCCEED();
+}
+
+void ISaveDataInfoReader::Serialize(SaveState::Archive& ar) {
+    ar(next_entry_index);
+    next_entry_index = std::min<uint64_t>(next_entry_index, info.size());
 }
 
 } // namespace Service::FileSystem

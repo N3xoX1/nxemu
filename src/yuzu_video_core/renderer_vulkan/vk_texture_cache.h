@@ -61,6 +61,9 @@ public:
         return bindless_heap.get();
     }
 
+    /// In device memory: large clears would otherwise read all their zeros over the bus
+    [[nodiscard]] StagingBufferRef ZeroStagingBuffer(size_t size);
+
     void ReleaseBindlessView(VideoCommon::ImageViewId id, bool immediate) {
         if (bindless_heap) {
             bindless_heap->ReleaseImageView(id.index, immediate);
@@ -105,9 +108,8 @@ public:
 
     void ConvertImage(Framebuffer* dst, ImageView& dst_view, ImageView& src_view);
 
-    bool CanAccelerateImageUpload(Image&) const noexcept {
-        return false;
-    }
+    /// Gets the memory that an accelerated upload of this image needs. False if there is none
+    bool CanAccelerateImageUpload(const Image& image);
 
     bool CanUploadMSAA(const Image& image) const noexcept;
 
@@ -157,21 +159,32 @@ public:
 
     [[nodiscard]] VkBuffer GetTemporaryBuffer(size_t needed_size);
 
-    std::span<const VkFormat> ViewFormats(PixelFormat format) {
-        return view_formats[static_cast<std::size_t>(format)];
+    [[nodiscard]] bool LimitsViewFormats() const noexcept
+    {
+        return limits_view_formats;
     }
+
+    [[nodiscard]] std::span<const VkFormat> ViewFormats(const VideoCommon::ImageInfo & info) const;
+
+    [[nodiscard]] bool HasLimitedViewFormats(const VideoCommon::ImageInfo & info) const;
+
+    [[nodiscard]] bool CanView(const VideoCommon::ImageInfo & info, VkFormat view_format) const;
+    [[nodiscard]] bool CanView(const VideoCommon::ImageInfo & info, PixelFormat view_format) const;
 
     const Device& device;
     MemoryAllocator& memory_allocator;
     BlitImageHelper& blit_image_helper;
     RenderPassCache& render_pass_cache;
     std::optional<ASTCDecoderPass> astc_decoder_pass;
+    std::optional<BcEncoderPass> bc_encoder_pass;
     std::optional<BlockLinearUnswizzle2DBufferPass> bl2d_buffer_unswizzle_pass;
     std::optional<DepthStencilPackPass> depth_stencil_pack_pass;
     std::unique_ptr<MSAACopyPass> msaa_copy_pass;
     std::unique_ptr<BindlessHeap> bindless_heap;
     const Settings::ResolutionScalingInfo& resolution;
     std::array<std::vector<VkFormat>, VideoCore::Surface::MaxPixelFormat> view_formats;
+    std::array<std::vector<VkFormat>, VideoCore::Surface::MaxPixelFormat> compressed_view_formats;
+    bool limits_view_formats{};
 
     struct MsaaScratchKey {
         VkFormat format{};
@@ -195,6 +208,40 @@ public:
     };
 
     std::vector<MsaaScratchImage> msaa_scratch_images;
+
+    /// Decodes an ASTC texture into a temporary RGBA8 image, compresses it to BC1, BC3 or BC7 and
+    /// copies the blocks into the image, all on the GPU
+    void TranscodeAstcToBcn(Image& image, const StagingBufferRef& map,
+                            std::span<const VideoCommon::SwizzleParameters> swizzles);
+
+    /// Temporary image and buffer of TranscodeAstcToBcn. The next texture of the same size uses
+    /// them again at once: barriers order the two on the GPU
+    struct AstcScratch {
+        uint32_t width;
+        uint32_t height;
+        uint32_t levels;
+        uint32_t layers;
+        uint64_t blocks_size;
+        uint64_t size;                    ///< Bytes of the texels and the blocks
+        vk::Image image;                  ///< The decoded texture, RGBA8
+        std::vector<vk::ImageView> views; ///< One storage view for each level
+        vk::Buffer blocks;                ///< The BC blocks of every level
+        uint64_t counted_bytes;           ///< Size of both in the memory usage of the device
+        bool is_initialized;
+        uint64_t tick;
+        uint32_t unused_frames;
+    };
+
+    /// Finds or creates the temporary memory for this image. Null if there is no memory for it
+    AstcScratch* AcquireAstcScratch(const Image& image);
+
+    /// Frees the temporary memory that the GPU has finished with
+    void ReleaseAstcScratches();
+
+    /// Tells the allocator the size of all temporary memory, which the garbage collectors leave out
+    void CountAstcScratches();
+
+    std::vector<AstcScratch> astc_scratches;
 
     struct DimensionsStorage {
         vk::Image image;
@@ -279,7 +326,13 @@ public:
 
     bool ScaleDown(bool ignore = false);
 
+    /// Moves the contents to storage with the full view format list. Returns the old storage
+    [[nodiscard]] Image AllowAllViewFormats();
+
 private:
+    [[nodiscard]] vk::Image CloneStorage(VkImage source, const VideoCommon::ImageInfo & storage_info,
+                                         bool has_contents);
+
     [[nodiscard]] VkFormat PackedDepthStencilHostFormat() const;
 
     struct ScaleHelperTarget {
@@ -344,6 +397,8 @@ public:
 
     [[nodiscard]] VkImageView StorageView(Shader::TextureType texture_type,
                                           Shader::ImageFormat image_format);
+
+    [[nodiscard]] VkFormat StorageFormat(Shader::ImageFormat image_format) const;
 
     [[nodiscard]] bool IsRescaled() const noexcept;
 

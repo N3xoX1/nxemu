@@ -10,8 +10,11 @@
 #include "core/hle/service/nvdrv/core/container.h"
 #include "core/hle/service/nvdrv/core/heap_mapper.h"
 #include "core/hle/service/nvdrv/core/nvmap.h"
+#include "common/state_block.h"
 #include "core/hle/service/nvdrv/core/syncpoint_manager.h"
 #include "core/memory.h"
+#include "core/save_state/archive.h"
+#include "core/save_state/object_graph.h"
 
 #include <module_common/log.h>
 #include <nxemu-module-spec/video.h>
@@ -227,6 +230,110 @@ SyncpointManager & Container::GetSyncpointManager()
 const SyncpointManager & Container::GetSyncpointManager() const
 {
     return impl->manager;
+}
+
+void Container::ResetToLoad()
+{
+    impl->video.ResetGpuState();
+    impl->file.ResetToLoad();
+    std::scoped_lock lk(impl->session_guard);
+    impl->sessions.clear();
+    impl->id_pool.clear();
+    impl->new_ids = 0;
+}
+
+void Container::SerializeReference(SaveState::Archive & ar, std::shared_ptr<Session> & session)
+{
+    std::optional<uint64_t> number;
+    if (session && session->id.id < impl->sessions.size() && impl->sessions[session->id.id] == session)
+    {
+        number = session->id.id;
+    }
+    ar(number);
+    if (ar.IsLoading())
+    {
+        session = number ? impl->sessions.at(*number) : nullptr;
+    }
+}
+
+void Container::SerializeReferences(SaveState::Archive & ar, std::unordered_map<DeviceFD, std::weak_ptr<Session>> & sessions)
+{
+    std::set<DeviceFD> files;
+    for (const auto & [fd, session] : sessions)
+    {
+        files.insert(fd);
+    }
+    ar(files);
+    for (const DeviceFD fd : files)
+    {
+        std::shared_ptr<Session> session = sessions[fd].lock();
+        SerializeReference(ar, session);
+        sessions[fd] = session;
+    }
+}
+
+// The address space number that a saved session had. Its mappings name it.
+static Core::Asid RegisterProcessAs(IVideo & video, Kernel::KProcess & process, uint64_t wanted)
+{
+    constexpr size_t MaxProcesses = 256;
+    std::vector<uint64_t> others;
+    uint64_t asid = video.Host1xRegisterProcess(&process.GetCoreMemory());
+    while (asid != wanted && others.size() < MaxProcesses)
+    {
+        others.push_back(asid);
+        asid = video.Host1xRegisterProcess(&process.GetCoreMemory());
+    }
+    for (const uint64_t other : others)
+    {
+        video.Host1xUnregisterProcess(other);
+    }
+    if (asid != wanted)
+    {
+        throw Common::StateError("The GPU address space of the state is in use");
+    }
+    return Core::Asid{asid};
+}
+
+void Container::Serialize(SaveState::Archive & ar)
+{
+    IVideo & video = impl->video;
+    Kernel::KProcess & process = ar.Graph().Process();
+    ar(impl->new_ids, impl->id_pool);
+    impl->sessions.resize(ar.Count(impl->sessions.size()));
+    for (size_t id = 0; id < impl->sessions.size(); ++id)
+    {
+        std::shared_ptr<Session> & session = impl->sessions[id];
+        bool is_open = session != nullptr;
+        ar(is_open);
+        if (!is_open)
+        {
+            continue;
+        }
+        if (ar.IsSaving() && session->process != &process)
+        {
+            ar.Refuse("The game keeps a window of the console open, such as the keyboard. It may be hidden.");
+        }
+        uint64_t asid = ar.IsSaving() ? session->asid.id : 0;
+        ar(asid);
+        if (ar.IsLoading())
+        {
+            session = std::make_shared<Session>(SessionId{id}, &process, RegisterProcessAs(video, process, asid), video);
+            session->is_active = true;
+        }
+        ar(session->ref_count, session->has_preallocated_area);
+        if (session->has_preallocated_area)
+        {
+            HeapMapper::Serialize(ar, session->mapper, session->asid, video);
+        }
+    }
+
+    // The mappings of the sessions are in the state of the GPU.
+    Common::SerializeStateBlock(
+        ar, [&](auto... arguments) { return video.SaveGpuState(arguments...); },
+        [&](auto... arguments) { return video.LoadGpuState(arguments...); });
+
+    impl->file.Serialize(ar);
+    ar(impl->manager, impl->device_file_data, impl->zbc_state);
 }
 
 } // namespace Service::Nvidia::NvCore

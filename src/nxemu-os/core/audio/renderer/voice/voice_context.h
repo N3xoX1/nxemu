@@ -10,6 +10,10 @@
 #include "nxemu-audio/renderer/voice/voice_state.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace AudioCore::Renderer {
 /**
  * Contains all voices, with utility functions for managing them.
@@ -112,6 +116,8 @@ public:
      * Update all voice states, copying AudioRenderer-side states to host-side states.
      */
     void UpdateStateByDspShared();
+
+    void Serialize(Common::StateArchive& ar, std::span<MemoryPoolInfo> pools);
 
 private:
     /// Sorted voices

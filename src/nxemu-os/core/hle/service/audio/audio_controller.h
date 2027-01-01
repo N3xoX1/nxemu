@@ -22,6 +22,8 @@ public:
     explicit IAudioController(Core::System& system_);
     ~IAudioController() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     enum class ForceMutePolicy {
         Disable,

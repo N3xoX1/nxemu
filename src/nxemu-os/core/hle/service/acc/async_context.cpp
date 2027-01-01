@@ -5,6 +5,7 @@
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/service/acc/async_context.h"
 #include "core/hle/service/ipc_helpers.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::Account {
@@ -66,6 +67,11 @@ void IAsyncContext::GetResult(HLERequestContext& ctx) {
 void IAsyncContext::MarkComplete() {
     is_complete.store(true);
     completion_event->Signal();
+}
+
+void IAsyncContext::Serialize(SaveState::Archive& ar) {
+    ar(is_complete);
+    ar.Own(*completion_event);
 }
 
 } // namespace Service::Account

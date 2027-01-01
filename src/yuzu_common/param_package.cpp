@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <array>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include "yuzu_common/param_package.h"
+#include "common/std_string.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 
 namespace Common {
 
@@ -24,26 +25,33 @@ constexpr char ESCAPE_CHARACTER_ESCAPE[] = "$2";
 /// (they may be recognized as "not set" by some frontend libraries like qt)
 constexpr char EMPTY_PLACEHOLDER[] = "[empty]";
 
+static std::vector<std::string> SplitString(const std::string& str, char delim) {
+    std::vector<std::string> output;
+    std::istringstream stream(str);
+    for (std::string part; std::getline(stream, part, delim);) {
+        output.push_back(std::move(part));
+    }
+    return output;
+}
+
 ParamPackage::ParamPackage(const std::string& serialized) {
     if (serialized == EMPTY_PLACEHOLDER) {
         return;
     }
 
-    std::vector<std::string> pairs;
-    Common::SplitString(serialized, PARAM_SEPARATOR, pairs);
+    const std::vector<std::string> pairs = SplitString(serialized, PARAM_SEPARATOR);
 
     for (const std::string& pair : pairs) {
-        std::vector<std::string> key_value;
-        Common::SplitString(pair, KEY_VALUE_SEPARATOR, key_value);
+        std::vector<std::string> key_value = SplitString(pair, KEY_VALUE_SEPARATOR);
         if (key_value.size() != 2) {
             LOG_ERROR(Common, "invalid key pair {}", pair);
             continue;
         }
 
         for (std::string& part : key_value) {
-            part = Common::ReplaceAll(part, KEY_VALUE_SEPARATOR_ESCAPE, {KEY_VALUE_SEPARATOR});
-            part = Common::ReplaceAll(part, PARAM_SEPARATOR_ESCAPE, {PARAM_SEPARATOR});
-            part = Common::ReplaceAll(part, ESCAPE_CHARACTER_ESCAPE, {ESCAPE_CHARACTER});
+            part = stdstr(part).Replace(KEY_VALUE_SEPARATOR_ESCAPE, std::string{KEY_VALUE_SEPARATOR});
+            part = stdstr(part).Replace(PARAM_SEPARATOR_ESCAPE, std::string{PARAM_SEPARATOR});
+            part = stdstr(part).Replace(ESCAPE_CHARACTER_ESCAPE, std::string{ESCAPE_CHARACTER});
         }
 
         Set(key_value[0], std::move(key_value[1]));
@@ -66,9 +74,9 @@ const char * ParamPackage::Serialize() const {
     for (const auto& pair : data) {
         std::array<std::string, 2> key_value{{pair.first, pair.second}};
         for (std::string& part : key_value) {
-            part = Common::ReplaceAll(part, {ESCAPE_CHARACTER}, ESCAPE_CHARACTER_ESCAPE);
-            part = Common::ReplaceAll(part, {PARAM_SEPARATOR}, PARAM_SEPARATOR_ESCAPE);
-            part = Common::ReplaceAll(part, {KEY_VALUE_SEPARATOR}, KEY_VALUE_SEPARATOR_ESCAPE);
+            part = stdstr(part).Replace(std::string{ESCAPE_CHARACTER}, ESCAPE_CHARACTER_ESCAPE);
+            part = stdstr(part).Replace(std::string{PARAM_SEPARATOR}, PARAM_SEPARATOR_ESCAPE);
+            part = stdstr(part).Replace(std::string{KEY_VALUE_SEPARATOR}, KEY_VALUE_SEPARATOR_ESCAPE);
         }
         result += key_value[0] + KEY_VALUE_SEPARATOR + key_value[1] + PARAM_SEPARATOR;
     }

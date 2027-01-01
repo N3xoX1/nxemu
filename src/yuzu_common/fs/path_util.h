@@ -312,4 +312,8 @@ enum class DirectorySeparator {
 // Gets the extension of the filename
 [[nodiscard]] std::string_view GetExtensionFromFilename(std::string_view name);
 
+// "C:/Windows/winhelp.exe" to "C:/Windows/", "winhelp", ".exe"
+bool SplitPath(const std::string& full_path, std::string* _pPath, std::string* _pFilename,
+               std::string* _pExtension);
+
 } // namespace Common::FS
