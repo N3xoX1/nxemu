@@ -28,8 +28,8 @@
 #include "nxemu-core/logging/log_entry.h"
 #include "nxemu-core/logging/text_formatter.h"
 #ifdef _WIN32
+#include "common/std_string.h"
 #include "nxemu-core/crash_dump.h"
-#include "yuzu_common/string_util.h"
 #endif
 #include "common/bounded_threadsafe_queue.h"
 
@@ -118,7 +118,7 @@ std::string DescribeCodeAddress(uint64_t address)
     wchar_t module_path[MAX_PATH] = {};
     GetModuleFileNameW(module, module_path, MAX_PATH);
     const uint64_t offset = address - reinterpret_cast<uint64_t>(module);
-    std::string description = fmt::format("{}+{:#x}", UTF16ToUTF8(std::wstring_view{module_path}), offset);
+    std::string description = fmt::format("{}+{:#x}", stdstr().FromUTF16(module_path), offset);
     uint64_t distance = 0;
     if (const char * name = NearestExport(module, offset, distance))
     {
@@ -265,7 +265,7 @@ public:
         // Without a debugger nothing reads it, and formatting and converting every line costs
         if (::IsDebuggerPresent())
         {
-            ::OutputDebugStringW(UTF8ToUTF16W(FormatLogMessage(entry).append(1, '\n')).c_str());
+            ::OutputDebugStringW(stdstr(FormatLogMessage(entry).append(1, '\n')).ToUTF16().c_str());
         }
 #endif
     }
@@ -549,7 +549,7 @@ private:
 
     __declspec(noinline) static void LogDump(const CrashedThread & crashed)
     {
-        instance->WriteCrashEntry(crashed.dump != nullptr ? fmt::format("Crash dump: {}", UTF16ToUTF8(std::wstring_view{crashed.dump})) : fmt::format("No crash dump was written, error {:#x}", Common::CrashDumpError()));
+        instance->WriteCrashEntry(crashed.dump != nullptr ? fmt::format("Crash dump: {}", stdstr().FromUTF16(crashed.dump)) : fmt::format("No crash dump was written, error {:#x}", Common::CrashDumpError()));
     }
 
     // The crashing thread may hold the queue or thread lock, or be the logger thread itself, so

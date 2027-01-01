@@ -4,8 +4,8 @@
 #include <cstring>
 #include <string_view>
 
+#include "common/std_string.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include "core/hle/service/bcat/bcat_result.h"
 #include "core/hle/service/bcat/bcat_util.h"
 #include "core/hle/service/bcat/delivery_cache_directory_service.h"
@@ -32,7 +32,7 @@ IDeliveryCacheDirectoryService::~IDeliveryCacheDirectoryService() = default;
 
 Result IDeliveryCacheDirectoryService::Open(const DirectoryName& dir_name_raw)
 {
-    const auto dir_name = Common::StringFromFixedZeroTerminatedBuffer(dir_name_raw.data(), dir_name_raw.size());
+    const std::string dir_name = stdstr().FromNulTerminated(dir_name_raw);
 
     LOG_DEBUG(Service_BCAT, "called, dir_name={}", dir_name);
 

@@ -4,8 +4,8 @@
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/sockets/nsd.h"
 
+#include "common/std_string.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 
 namespace Service::Sockets {
 
@@ -101,7 +101,7 @@ void NSD::SetChangeEnvironmentIdentifierDisabled(HLERequestContext& ctx) {
 }
 
 void NSD::Resolve(HLERequestContext& ctx) {
-    const std::string fqdn_in = Common::StringFromBuffer(ctx.ReadBuffer(0));
+    const std::string fqdn_in = stdstr().FromNulTerminated(ctx.ReadBuffer(0));
 
     std::array<char, 0x100> fqdn_out{};
     const Result res = ResolveCommon(fqdn_in, fqdn_out);
@@ -112,7 +112,7 @@ void NSD::Resolve(HLERequestContext& ctx) {
 }
 
 void NSD::ResolveEx(HLERequestContext& ctx) {
-    const std::string fqdn_in = Common::StringFromBuffer(ctx.ReadBuffer(0));
+    const std::string fqdn_in = stdstr().FromNulTerminated(ctx.ReadBuffer(0));
 
     std::array<char, 0x100> fqdn_out;
     const Result res = ResolveCommon(fqdn_in, fqdn_out);
