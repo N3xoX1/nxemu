@@ -5,8 +5,8 @@
 
 #include <string_view>
 
+#include "common/std_string.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 
 static JavaVM * s_java_vm = nullptr;
 static jobject s_native_library_global = nullptr;
@@ -218,7 +218,7 @@ std::string GetJString(JNIEnv * env, jstring jstr)
     const jsize length = env->GetStringLength(jstr);
     const std::u16string_view string_view(reinterpret_cast<const char16_t *>(jchars),
                                           static_cast<uint32_t>(length));
-    const std::string converted_string = Common::UTF16ToUTF8(string_view);
+    const std::string converted_string = stdstr().FromUTF16(string_view);
     env->ReleaseStringChars(jstr, jchars);
 
     return converted_string;
@@ -226,14 +226,14 @@ std::string GetJString(JNIEnv * env, jstring jstr)
 
 jstring ToJString(JNIEnv * env, std::string_view str)
 {
-    const std::u16string converted_string = Common::UTF8ToUTF16(str);
+    const std::u16string converted_string = stdstr(std::string(str)).ToU16String();
     return env->NewString(reinterpret_cast<const jchar *>(converted_string.data()),
                           static_cast<jint>(converted_string.size()));
 }
 
 jstring ToJString(JNIEnv * env, std::u16string_view str)
 {
-    return ToJString(env, Common::UTF16ToUTF8(str));
+    return ToJString(env, stdstr().FromUTF16(str));
 }
 
 double GetJDouble(JNIEnv * env, jobject jdouble)

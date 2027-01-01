@@ -15,7 +15,7 @@
 #include "nxemu-os/os_settings_identifiers.h"
 #include <nxemu-core/settings/identifiers.h>
 #ifndef _WIN32
-#include "yuzu_common/string_util.h"
+#include "common/std_string.h"
 #endif
 
 #include "core/file_sys/common_funcs.h"
@@ -152,7 +152,7 @@ VirtualDir FindSubdirectoryCaseless(const VirtualDir dir, std::string_view name)
     const std::vector<VirtualDir> subdirs = dir->GetSubdirectories();
     for (const VirtualDir & subdir : subdirs)
     {
-        std::string dir_name = Common::ToLower(subdir->GetName());
+        std::string dir_name = stdstr(subdir->GetName()).ToLower();
         if (dir_name == name)
         {
             return subdir;

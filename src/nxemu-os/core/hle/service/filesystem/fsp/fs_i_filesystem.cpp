@@ -3,7 +3,6 @@
 
 #include "core/file_sys/errors.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include "core/file_sys/fssrv/fssrv_sf_path.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/filesystem/fsp/fs_i_directory.h"
