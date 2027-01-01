@@ -8,8 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include "common/std_string.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include "common/swap.h"
 #include <cstdint>
 #include "core/core.h"
@@ -153,7 +153,7 @@ static std::pair<uint32_t, GetAddrInfoError> GetHostByNameRequestImpl(HLERequest
         parameters.use_nsd_resolve, parameters.cancel_handle, parameters.process_id);
 
     const auto host_buffer = ctx.ReadBuffer(0);
-    std::string host = Common::StringFromBuffer(host_buffer);
+    std::string host = stdstr().FromNulTerminated(host_buffer);
     if (parameters.use_nsd_resolve) {
         host = ResolveNsdFqdn(host);
     }
@@ -289,7 +289,7 @@ static std::pair<uint32_t, GetAddrInfoError> GetAddrInfoRequestImpl(HLERequestCo
     // A game that wants a local address sends a service and no host
     std::string host;
     if (ctx.CanReadBuffer(0)) {
-        host = Common::StringFromBuffer(ctx.ReadBuffer(0));
+        host = stdstr().FromNulTerminated(ctx.ReadBuffer(0));
     }
     if (parameters.use_nsd_resolve && !host.empty()) {
         host = ResolveNsdFqdn(host);
@@ -298,7 +298,7 @@ static std::pair<uint32_t, GetAddrInfoError> GetAddrInfoRequestImpl(HLERequestCo
     std::optional<std::string> service = std::nullopt;
     if (ctx.CanReadBuffer(1)) {
         const std::span<const uint8_t> service_buffer = ctx.ReadBuffer(1);
-        service = Common::StringFromBuffer(service_buffer);
+        service = stdstr().FromNulTerminated(service_buffer);
     }
 
     const bool is_local = host == "localhost" || (host.empty() && service.has_value());

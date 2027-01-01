@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "yuzu_common/fs/fs.h"
-#include "yuzu_common/string_util.h"
 #include "core/core.h"
 #include "core/file_sys/registered_cache.h"
 #include "core/file_sys/vfs/vfs_concat.h"
 #include "core/file_sys/vfs/vfs.h"
+#include "yuzu_common/fs/path_util.h"
 #include <algorithm>
 #include <cctype>
 #include <fmt/format.h>
@@ -18,7 +18,7 @@ FileSys::VirtualFile GetGameFileFromPath(const FileSys::VirtualFilesystem& vfs,
     // To account for split 00+01+etc files.
     std::string dir_name;
     std::string filename;
-    Common::SplitPath(path, &dir_name, &filename, nullptr);
+    Common::FS::SplitPath(path, &dir_name, &filename, nullptr);
 
     if (filename == "00") {
         const FileSys::VirtualDir dir = vfs->OpenDirectory(dir_name, VirtualFileOpenMode::Read);

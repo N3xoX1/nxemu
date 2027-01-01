@@ -7,7 +7,6 @@
 
 #include "common/asserts.h"
 #include <cstdint>
-#include "yuzu_common/string_util.h"
 #include "common/swap.h"
 #include "core/file_sys/fsmitm_romfsbuild.h"
 #include "core/file_sys/romfs.h"

@@ -16,7 +16,7 @@ bool ShellOpen(const char * target_utf8, const void * owner_window)
 
 #ifdef _WIN32
     bool converted = false;
-    const std::wstring wide_target = stdstr(target_utf8).ToUTF16(stdstr::CODEPAGE_UTF8, &converted);
+    const std::wstring wide_target = stdstr(target_utf8).ToUTF16(&converted);
     if (!converted || wide_target.empty())
     {
         return false;
