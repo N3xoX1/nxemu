@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: Copyright 2021 yuzu Emulator Project
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
 
 #version 450
 
@@ -20,10 +21,6 @@ UNIFORM(5) uint block_height;
 UNIFORM(6) uint block_height_mask;
 UNIFORM(7) uint is_srgb;
 END_PUSH_CONSTANTS
-
-struct EncodingData {
-    uint data;
-};
 
 layout(binding = BINDING_INPUT_BUFFER, std430) readonly restrict buffer InputBufferU32 {
     uvec4 astc_data[];
@@ -55,105 +52,35 @@ const uint encoding_values[22] = uint[](
 int total_bitsread = 0;
 uvec4 local_buff;
 
-// Color data globals
-uvec4 color_endpoint_data;
-int color_bitsread = 0;
+#define MAX_WEIGHT_VALUES 64
+// The unquantized values of the current sequence, one byte each. Every invocation has its own 16
+// words. They are in shared memory because RADV turns private arrays indexed by a variable into
+// long branch trees.
+shared uint result_vector[gl_WorkGroupSize.x * gl_WorkGroupSize.y * MAX_WEIGHT_VALUES / 4];
 
-// Global "vector" to be pushed into when decoding
-// At most will require BLOCK_WIDTH x BLOCK_HEIGHT in single plane mode
-// At most will require BLOCK_WIDTH x BLOCK_HEIGHT x 2 in dual plane mode
-// So the maximum would be 144 (12 x 12) elements, x 2 for two planes
-#define DIVCEIL(number, divisor) (number + divisor - 1) / divisor
-#define ARRAY_NUM_ELEMENTS 144
-#define VECTOR_ARRAY_SIZE DIVCEIL(ARRAY_NUM_ELEMENTS * 2, 4)
-uint result_vector[ARRAY_NUM_ELEMENTS * 2];
+// What the texels of each block need besides the weights. Colours have the order alpha, red, green
+// and blue.
+// The endpoints of up to 4 partitions with 16 bits, the first in the low half
+shared uvec4 block_endpoints[gl_WorkGroupSize.x * gl_WorkGroupSize.y * 4];
+// x, y, z: PartitionPattern with 8 bits for each partition
+// w: grid width | grid height << 4 | channel of the second weight plane << 8 (4: no such plane) |
+//    INFO_CONSTANT
+shared uvec4 block_infos[gl_WorkGroupSize.x * gl_WorkGroupSize.y];
+const uint INFO_CONSTANT = 1u << 12;
 
-int result_index = 0;
-uint result_vector_max_index;
-bool result_limit_reached = false;
-
-// EncodingData helpers
-uint Encoding(EncodingData val) {
-    return bitfieldExtract(val.data, 0, 8);
-}
-uint NumBits(EncodingData val) {
-    return bitfieldExtract(val.data, 8, 8);
-}
-uint BitValue(EncodingData val) {
-    return bitfieldExtract(val.data, 16, 8);
-}
-uint QuintTritValue(EncodingData val) {
-    return bitfieldExtract(val.data, 24, 8);
+// Sets the next value. word collects the bytes, so that nothing has to be read back.
+void AppendResult(uint index, uint value, inout uint word) {
+    word = index % 4 == 0 ? value : word | (value << (index % 4 * 8));
+    result_vector[gl_LocalInvocationIndex * (MAX_WEIGHT_VALUES / 4) + index / 4] = word;
 }
 
-void Encoding(inout EncodingData val, uint v) {
-    val.data = bitfieldInsert(val.data, v, 0, 8);
-}
-void NumBits(inout EncodingData val, uint v) {
-    val.data = bitfieldInsert(val.data, v, 8, 8);
-}
-void BitValue(inout EncodingData val, uint v) {
-    val.data = bitfieldInsert(val.data, v, 16, 8);
-}
-void QuintTritValue(inout EncodingData val, uint v) {
-    val.data = bitfieldInsert(val.data, v, 24, 8);
-}
-
-EncodingData CreateEncodingData(uint encoding, uint num_bits, uint bit_val, uint quint_trit_val) {
-    return EncodingData(((encoding) << 0u) | ((num_bits) << 8u) |
-                        ((bit_val) << 16u) | ((quint_trit_val) << 24u));
-}
-
-
-void ResultEmplaceBack(EncodingData val) {
-    if (result_index >= result_vector_max_index) {
-        // Alert callers to avoid decoding more than needed by this phase
-        result_limit_reached = true;
-        return;
-    }
-    result_vector[result_index] = val.data;
-    ++result_index;
+uint GetResult(uint index) {
+    const uint word = gl_LocalInvocationIndex * (MAX_WEIGHT_VALUES / 4) + index / 4;
+    return bitfieldExtract(result_vector[word], int(index % 4) * 8, 8);
 }
 
 uvec4 ReplicateByteTo16(uvec4 value) {
     return value * 0x101;
-}
-
-uint ReplicateBitTo7(uint value) {
-    return value * 127;
-}
-
-uint ReplicateBitTo9(uint value) {
-    return value * 511;
-}
-
-uint ReplicateBits(uint value, uint num_bits, uint to_bit) {
-    if (value == 0 || num_bits == 0) {
-        return 0;
-    }
-    if (num_bits >= to_bit) {
-        return value;
-    }
-    const uint v = value & uint((1 << num_bits) - 1);
-    uint res = v;
-    uint reslen = num_bits;
-    while (reslen < to_bit) {
-        const uint num_dst_bits_to_shift_up = min(num_bits, to_bit - reslen);
-        const uint num_src_bits_to_shift_down = num_bits - num_dst_bits_to_shift_up;
-
-        res <<= num_dst_bits_to_shift_up;
-        res |= (v >> num_src_bits_to_shift_down);
-        reslen += num_bits;
-    }
-    return res;
-}
-
-uint FastReplicateTo8(uint value, uint num_bits) {
-    return ReplicateBits(value, num_bits, 8);
-}
-
-uint FastReplicateTo6(uint value, uint num_bits) {
-    return ReplicateBits(value, num_bits, 6);
 }
 
 uint Div3Floor(uint v) {
@@ -186,91 +113,46 @@ uint Hash52(uint p) {
     return p;
 }
 
-// What Select2DPartition derives from the seed and the partition count alone, once per block.
-struct PartitionSetup {
-    uvec4 x_scale;
-    uvec4 y_scale;
-    uvec4 offset;
+// The partition of a texel is the largest of four sums (ASTC spec C.2.21). Each component holds a
+// sum above 3 minus the number of its partition, so that the first of equal sums is the largest.
+struct PartitionPattern {
+    uvec4 start;
+    uvec4 step_x;
+    uvec4 step_y;
 };
 
-PartitionSetup SetupPartition(uint seed, uint partition_count) {
-    seed += (partition_count - 1) * 1024;
-
-    const uint rnum = Hash52(uint(seed));
-    uint seed1 = uint(rnum & 0xF);
-    uint seed2 = uint((rnum >> 4) & 0xF);
-    uint seed3 = uint((rnum >> 8) & 0xF);
-    uint seed4 = uint((rnum >> 12) & 0xF);
-    uint seed5 = uint((rnum >> 16) & 0xF);
-    uint seed6 = uint((rnum >> 20) & 0xF);
-    uint seed7 = uint((rnum >> 24) & 0xF);
-    uint seed8 = uint((rnum >> 28) & 0xF);
-
-    seed1 = (seed1 * seed1);
-    seed2 = (seed2 * seed2);
-    seed3 = (seed3 * seed3);
-    seed4 = (seed4 * seed4);
-    seed5 = (seed5 * seed5);
-    seed6 = (seed6 * seed6);
-    seed7 = (seed7 * seed7);
-    seed8 = (seed8 * seed8);
-
-    uint sh1, sh2;
-    if ((seed & 1) > 0) {
-        sh1 = (seed & 2) > 0 ? 4 : 5;
-        sh2 = (partition_count == 3) ? 6 : 5;
-    } else {
-        sh1 = (partition_count == 3) ? 6 : 5;
-        sh2 = (seed & 2) > 0 ? 4 : 5;
+PartitionPattern GetPartitionPattern(uint seed, uint partition_count) {
+    const uvec4 numbers = uvec4(3, 2, 1, 0);
+    if (partition_count == 1) {
+        return PartitionPattern(numbers, uvec4(0), uvec4(0));
     }
-    seed1 >>= sh1;
-    seed2 >>= sh2;
-    seed3 >>= sh1;
-    seed4 >>= sh2;
-    seed5 >>= sh1;
-    seed6 >>= sh2;
-    seed7 >>= sh1;
-    seed8 >>= sh2;
-
-    PartitionSetup setup;
-    setup.x_scale = uvec4(seed1, seed3, seed5, seed7);
-    setup.y_scale = uvec4(seed2, seed4, seed6, seed8);
-    setup.offset = uvec4(rnum >> 14, rnum >> 10, rnum >> 6, rnum >> 2);
-    // The unused partitions always compare as 0.
-    if (partition_count < 4) {
-        setup.x_scale.w = 0;
-        setup.y_scale.w = 0;
-        setup.offset.w = 0;
-    }
-    if (partition_count < 3) {
-        setup.x_scale.z = 0;
-        setup.y_scale.z = 0;
-        setup.offset.z = 0;
-    }
-    return setup;
+    const uint rnum = Hash52(seed + (partition_count - 1) * 1024);
+    const uint seed_shift = (seed & 2) != 0 ? 4 : 5;
+    const uint count_shift = partition_count == 3 ? 6 : 5;
+    const bool is_odd = (seed & 1) != 0;
+    uvec4 step_x = (uvec4(rnum) >> uvec4(0, 8, 16, 24)) & 0xF;
+    uvec4 step_y = (uvec4(rnum) >> uvec4(4, 12, 20, 28)) & 0xF;
+    step_x = (step_x * step_x) >> (is_odd ? seed_shift : count_shift);
+    step_y = (step_y * step_y) >> (is_odd ? count_shift : seed_shift);
+    // The sums of partitions that the block does not have stay zero
+    const uvec4 used = uvec4(1, 1, partition_count > 2 ? 1 : 0, partition_count > 3 ? 1 : 0);
+    const uint shift = block_dims.y * block_dims.x < 32 ? 3 : 2;
+    const uvec4 start = (uvec4(rnum) >> uvec4(14, 10, 6, 2)) & 0x3F;
+    return PartitionPattern((start * used) << 2 | numbers, (step_x * used) << shift,
+                            (step_y * used) << shift);
 }
 
-uint Select2DPartition(PartitionSetup setup, uint x, uint y) {
-    if ((block_dims.y * block_dims.x) < 32) {
-        x <<= 1;
-        y <<= 1;
-    }
+uint SelectPartition(uvec4 sums) {
+    sums &= 0xFF;
+    return 3 - (max(max(sums.x, sums.y), max(sums.z, sums.w)) & 3);
+}
 
-    const uvec4 abcd = (setup.x_scale * x + setup.y_scale * y + setup.offset) & 0x3Fu;
-    const uint a = abcd.x;
-    const uint b = abcd.y;
-    const uint c = abcd.z;
-    const uint d = abcd.w;
+uint PackBytes(uvec4 value) {
+    return value.x | (value.y << 8) | (value.z << 16) | (value.w << 24);
+}
 
-    if (a >= b && a >= c && a >= d) {
-        return 0;
-    } else if (b >= c && b >= d) {
-        return 1;
-    } else if (c >= d) {
-        return 2;
-    } else {
-        return 3;
-    }
+uvec4 UnpackBytes(uint value) {
+    return (uvec4(value) >> uvec4(0, 8, 16, 24)) & 0xFF;
 }
 
 uint ExtractBits(uvec4 payload, int offset, int bits) {
@@ -303,23 +185,9 @@ void SkipBits(uint num_bits) {
     total_bitsread += int_bits;
 }
 
-uint StreamColorBits(uint num_bits) {
-    const int int_bits = int(num_bits);
-    const uint ret = ExtractBits(color_endpoint_data, color_bitsread, int_bits);
-    color_bitsread += int_bits;
-    return ret;
-}
-
-EncodingData GetEncodingFromVector(uint index) {
-    const uint data = result_vector[index];
-    return EncodingData(data);
-}
-
-// Returns the number of bits required to encode n_vals values.
 uint GetBitLength(uint n_vals, uint encoding_index) {
-    const EncodingData encoding_value = EncodingData(encoding_values[encoding_index]);
-    const uint encoding = Encoding(encoding_value);
-    uint total_bits = NumBits(encoding_value) * n_vals;
+    const uint encoding = encoding_values[encoding_index] & 0xFF;
+    uint total_bits = (encoding_values[encoding_index] >> 8) * n_vals;
     if (encoding == TRIT) {
         total_bits += Div5Ceil(n_vals * 8);
     } else if (encoding == QUINT) {
@@ -341,237 +209,182 @@ uint GetPackedBitSize(uvec2 size, bool dual_plane, uint max_weight) {
     return GetBitLength(n_vals, max_weight);
 }
 
-uint BitsBracket(uint bits, uint pos) {
-    return ((bits >> pos) & 1);
+// count is 1 to 31
+uvec4 ShiftRight(uvec4 value, uint count) {
+    return (value >> count) | (uvec4(value.yzw, 0) << (32 - count));
 }
 
-uint BitsOp(uint bits, uint start, uint end) {
-    const uint mask = (1 << (end - start + 1)) - 1;
-    return ((bits >> start) & mask);
+// Clears all bits from count (0 to 127) on
+uvec4 KeepBits(uvec4 value, uint count) {
+    const ivec4 left = int(count) - ivec4(0, 32, 64, 96);
+    const uvec4 part = value & ((uvec4(1) << uvec4(clamp(left, 0, 31))) - 1);
+    return mix(part, value, greaterThanEqual(left, ivec4(32)));
 }
 
-void DecodeQuintBlock(uint num_bits) {
-    uvec3 m;
-    uvec4 qQ;
-    m[0] = StreamColorBits(num_bits);
-    qQ.w = StreamColorBits(3);
-    m[1] = StreamColorBits(num_bits);
-    qQ.w |= StreamColorBits(2) << 3;
-    m[2] = StreamColorBits(num_bits);
-    qQ.w |= StreamColorBits(2) << 5;
-    if (BitsOp(qQ.w, 1, 2) == 3 && BitsOp(qQ.w, 5, 6) == 0) {
-        qQ.x = 4;
-        qQ.y = 4;
-        qQ.z = (BitsBracket(qQ.w, 0) << 2) | ((BitsBracket(qQ.w, 4) & ~BitsBracket(qQ.w, 0)) << 1) |
-              (BitsBracket(qQ.w, 3) & ~BitsBracket(qQ.w, 0));
-    } else {
-        uint C = 0;
-        if (BitsOp(qQ.w, 1, 2) == 3) {
-            qQ.z = 4;
-            C = (BitsOp(qQ.w, 3, 4) << 3) | ((~BitsOp(qQ.w, 5, 6) & 3) << 1) | BitsBracket(qQ.w, 0);
-        } else {
-            qQ.z = BitsOp(qQ.w, 5, 6);
-            C = BitsOp(qQ.w, 0, 4);
-        }
-        if (BitsOp(C, 0, 2) == 5) {
-            qQ.y = 4;
-            qQ.x = BitsOp(C, 3, 4);
-        } else {
-            qQ.y = BitsOp(C, 3, 4);
-            qQ.x = BitsOp(C, 0, 2);
-        }
+// The five trits in 8 bits, 3 bits for each (ASTC spec C.2.14)
+uint TritDigits(uint t) {
+    uint c = t & 0x1F;
+    uint high = ((t >> 5) & 3) | ((t >> 7) << 3);
+    if ((t & 0x1C) == 0x1C) {
+        c = ((t >> 5) << 2) | (t & 3);
+        high = 2 | (2 << 3);
+    } else if ((t & 0x60) == 0x60) {
+        high = (t >> 7) | (2 << 3);
     }
-    for (uint i = 0; i < 3; i++) {
-        const EncodingData val = CreateEncodingData(QUINT, num_bits, m[i], qQ[i]);
-        ResultEmplaceBack(val);
+    uint low = (c & 3) | ((c & 0xC) << 1) | ((c >> 4) << 6);
+    if ((c & 3) == 3) {
+        low = min((c >> 2) & 3, 2) | ((c >> 4) << 3) | (2 << 6);
+    } else if ((c & 0xC) == 0xC) {
+        low = (c & 3) | (2 << 3) | (2 << 6);
+    }
+    return low | (high << 9);
+}
+
+// The three quints in 7 bits, 3 bits for each (ASTC spec C.2.15)
+uint QuintDigits(uint q) {
+    if ((q & 0x66) == 0x06) {
+        return 4 | (4 << 3) | (((q & 1) != 0 ? 4 : (q >> 3) & 3) << 6);
+    }
+    uint c = q & 0x1F;
+    uint high = q >> 5;
+    if ((q & 0x06) == 0x06) {
+        c = (q & 0x18) | ((~(q >> 5) & 3) << 1) | (q & 1);
+        high = 4;
+    }
+    const uint low = (c & 7) == 5 ? (c >> 3) | (4 << 3) : (c & 7) | ((c >> 3) << 3);
+    return low | (high << 6);
+}
+
+// An integer sequence consists of groups: values with some low bits each and behind them pieces of
+// a number that holds the trits or quints of all values of the group (ASTC spec C.2.12)
+struct Sequence {
+    uint encoding;
+    uint num_bits;
+    uint group_size;
+    uint group_bits;
+    uvec4 steps;    // 1 to 4 times num_bits
+    uvec4 offsets;  // Where values 1 to 4 begin
+    uvec4 masks;    // The pieces behind values 0 to 3
+    uint last_mask; // and behind value 4
+};
+
+Sequence GetSequence(uint range, uint bits_group_size) {
+    Sequence s;
+    s.encoding = encoding_values[range] & 0xFF;
+    s.num_bits = encoding_values[range] >> 8;
+    s.steps = s.num_bits * uvec4(1, 2, 3, 4);
+    s.group_size = bits_group_size;
+    s.group_bits = bits_group_size * s.num_bits;
+    s.offsets = s.steps;
+    s.masks = uvec4(0);
+    s.last_mask = 0;
+    if (s.encoding == TRIT) {
+        s.group_size = 5;
+        s.group_bits = 5 * s.num_bits + 8;
+        s.offsets += uvec4(2, 4, 5, 7);
+        s.masks = uvec4(0x03, 0x0C, 0x10, 0x60);
+        s.last_mask = 0x80;
+    } else if (s.encoding == QUINT) {
+        s.group_size = 3;
+        s.group_bits = 3 * s.num_bits + 7;
+        s.offsets += uvec4(3, 5, 0, 0);
+        s.masks = uvec4(0x07, 0x18, 0x60, 0);
+    }
+    return s;
+}
+
+// The trits or quints of a group, 3 bits for each
+uint GetDigits(Sequence s, uvec2 group) {
+    const uvec4 pieces =
+        ((uvec4(group.x) >> s.steps) | (uvec4(group.y) << (32 - s.steps))) & s.masks;
+    const uint last_step = (s.steps.x + s.steps.w) & 31;
+    const uint last_piece =
+        ((group.x >> last_step) | (group.y << ((32 - last_step) & 31))) & s.last_mask;
+    const uint number = pieces.x | pieces.y | pieces.z | pieces.w | last_piece;
+    return s.encoding == TRIT ? TritDigits(number) : s.encoding == QUINT ? QuintDigits(number) : 0;
+}
+
+// How to widen a weight of each range to 6 bits: factor of the trit or quint | factor of the bits
+// << 8 | right shift << 16 | rounding << 20 | 1 << 24 if the lowest bit inverts the others (ASTC
+// spec C.2.17)
+const uint WEIGHT_SCALES[13] = uint[](
+    0u, 0x00003F00u, 0x0011003Fu, 0x00001500u, 0x0022003Fu, 0x01020032u, 0x00000900u, 0x0102001Cu,
+    0x01024517u, 0x00021100u, 0x0102420Du, 0x0102210Bu, 0x00042100u);
+
+// Decodes the weights to 0 to 64
+void DecodeWeights(uvec4 data, uint range, uint count) {
+    const Sequence s = GetSequence(range, 5);
+    const uint scales = WEIGHT_SCALES[range];
+    const uint low = scales >> 24;
+    uint word = 0;
+    for (uint first = 0; first < count; first += s.group_size) {
+        // A group has at most 25 bits
+        const uint group = data.x;
+        const uint digits = GetDigits(s, uvec2(group, 0));
+        data = ShiftRight(data, s.group_bits);
+        for (uint i = 0; i < 5; ++i) {
+            if (i < s.group_size && first + i < count) {
+                const uint offset = i == 0 ? 0 : s.offsets[i - 1];
+                const uint value = bitfieldExtract(group, int(offset), int(s.num_bits));
+                const uint digit = (digits >> (3 * i)) & 7;
+                const uint invert = (value & low) * 0x7F;
+                const uint wide = (digit * (scales & 0xFF) +
+                                   (value >> low) * ((scales >> 8) & 0xFF) +
+                                   ((scales >> 20) & 0xF)) ^ invert;
+                const uint weight = (invert & 0x20) | (wide >> ((scales >> 16) & 0xF));
+                AppendResult(first + i, weight + (weight > 32 ? 1 : 0), word);
+            }
+        }
     }
 }
 
-void DecodeTritBlock(uint num_bits) {
-    uvec4 m;
-    uvec4 t;
-    uvec3 Tm5t5;
-    m[0] = StreamColorBits(num_bits);
-    Tm5t5.x = StreamColorBits(2);
-    m[1] = StreamColorBits(num_bits);
-    Tm5t5.x |= StreamColorBits(2) << 2;
-    m[2] = StreamColorBits(num_bits);
-    Tm5t5.x |= StreamColorBits(1) << 4;
-    m[3] = StreamColorBits(num_bits);
-    Tm5t5.x |= StreamColorBits(2) << 5;
-    Tm5t5.y = StreamColorBits(num_bits);
-    Tm5t5.x |= StreamColorBits(1) << 7;
-    uint C = 0;
-    if (BitsOp(Tm5t5.x, 2, 4) == 7) {
-        C = (BitsOp(Tm5t5.x, 5, 7) << 2) | BitsOp(Tm5t5.x, 0, 1);
-        Tm5t5.z = 2;
-        t[3] = 2;
-    } else {
-        C = BitsOp(Tm5t5.x, 0, 4);
-        if (BitsOp(Tm5t5.x, 5, 6) == 3) {
-            Tm5t5.z = 2;
-            t[3] = BitsBracket(Tm5t5.x, 7);
-        } else {
-            Tm5t5.z = BitsBracket(Tm5t5.x, 7);
-            t[3] = BitsOp(Tm5t5.x, 5, 6);
-        }
-    }
-    if (BitsOp(C, 0, 1) == 3) {
-        t[2] = 2;
-        t[1] = BitsBracket(C, 4);
-        t[0] = (BitsBracket(C, 3) << 1) | (BitsBracket(C, 2) & ~BitsBracket(C, 3));
-    } else if (BitsOp(C, 2, 3) == 3) {
-        t[2] = 2;
-        t[1] = 2;
-        t[0] = BitsOp(C, 0, 1);
-    } else {
-        t[2] = BitsBracket(C, 4);
-        t[1] = BitsOp(C, 2, 3);
-        t[0] = (BitsBracket(C, 1) << 1) | (BitsBracket(C, 0) & ~BitsBracket(C, 1));
-    }
-    for (uint i = 0; i < 4; i++) {
-        const EncodingData val = CreateEncodingData(TRIT, num_bits, m[i], t[i]);
-        ResultEmplaceBack(val);
-    }
-    const EncodingData val = CreateEncodingData(TRIT, num_bits, Tm5t5.y, Tm5t5.z);
-    ResultEmplaceBack(val);
+// The same for 8 bits: factor of the trit or quint | factor of the bits << 8 | right shift of the
+// bits << 17 | right shift << 21 | 1 << 24 if the lowest bit inverts the others (ASTC spec C.2.13)
+const uint COLOR_SCALES[22] = uint[](
+    0u, 0u, 0u, 0u, 0u, 0x015E00CCu, 0x003E4900u, 0x015E0071u, 0x015F165Du, 0x001E1100u,
+    0x015F0C36u, 0x015E852Cu, 0x005E2100u, 0x0142821Au, 0x015E4116u, 0x009E4100u, 0x0142400Du,
+    0x0144200Bu, 0x00DE8100u, 0x01462006u, 0x01481005u, 0x001E0100u);
+
+// The largest range whose sequence of count values fits into num_bits, 5 to 21. A value takes a
+// whole number of 1/15 bits: 15 for each bit, 24 for a trit and 35 for a quint.
+uint GetColorRange(uint num_bits, uint count) {
+    const uint budget = uint((float(15 * num_bits) + 0.5f) / float(count));
+    const uint whole = budget / 15;
+    const uint rest = budget - 15 * whole;
+    return min(3 * whole + (rest >= 9 ? 2 : rest >= 5 ? 1 : 0) - 3, 21);
 }
 
-void DecodeIntegerSequence(uint max_range, uint num_values) {
-    EncodingData val = EncodingData(encoding_values[max_range]);
-    const uint encoding = Encoding(val);
-    const uint num_bits = NumBits(val);
-    uint vals_decoded = 0;
-    while (vals_decoded < num_values && !result_limit_reached) {
-        switch (encoding) {
-        case QUINT:
-            DecodeQuintBlock(num_bits);
-            vals_decoded += 3;
-            break;
-        case TRIT:
-            DecodeTritBlock(num_bits);
-            vals_decoded += 5;
-            break;
-        case JUST_BITS:
-            BitValue(val, StreamColorBits(num_bits));
-            ResultEmplaceBack(val);
-            vals_decoded++;
-            break;
+// Decodes the colour values to 0 to 255
+void DecodeColorValues(uvec4 data, uint num_bits, uint count) {
+    const uint range = GetColorRange(num_bits, count);
+    // Bits behind the end of the sequence count as zero
+    data = KeepBits(data, GetBitLength(count, range));
+    const Sequence s = GetSequence(range, 3);
+    const uint scales = COLOR_SCALES[range];
+    const uint low = scales >> 24;
+    uint word = 0;
+    for (uint first = 0; first < count; first += s.group_size) {
+        // A group has at most 38 bits
+        const uvec2 group = data.xy;
+        const uint digits = GetDigits(s, group);
+        if (s.group_bits > 32) {
+            data = uvec4(data.yzw, 0);
         }
-    }
-}
-
-void DecodeColorValues(uvec4 modes, uint num_partitions, uint color_data_bits, out uint color_values[32]) {
-    uint num_values = 0;
-    for (uint i = 0; i < num_partitions; i++) {
-        num_values += ((modes[i] >> 2) + 1) << 1;
-    }
-    // Find the largest encoding that's within color_data_bits. The bit length never decreases
-    // with the encoding index, so the first one past color_data_bits is found by bisection.
-    int range_low = 1;
-    int range_high = encoding_values.length();
-    while (range_low < range_high) {
-        const int range_middle = (range_low + range_high) >> 1;
-        if (GetBitLength(num_values, uint(range_middle)) > color_data_bits) {
-            range_high = range_middle;
-        } else {
-            range_low = range_middle + 1;
-        }
-    }
-    DecodeIntegerSequence(range_low - 1, num_values);
-    uint out_index = 0;
-    for (int itr = 0; itr < result_index; ++itr) {
-        if (out_index >= num_values) {
-            break;
-        }
-        const EncodingData val = GetEncodingFromVector(itr);
-        const uint encoding = Encoding(val);
-        const uint bitlen = NumBits(val);
-        const uint bitval = BitValue(val);
-        uint A = 0, B = 0, C = 0, D = 0;
-        A = ReplicateBitTo9((bitval & 1));
-        switch (encoding) {
-        case JUST_BITS:
-            color_values[++out_index] = FastReplicateTo8(bitval, bitlen);
-            break;
-        case TRIT: {
-            D = QuintTritValue(val);
-            switch (bitlen) {
-            case 1:
-                C = 204;
-                break;
-            case 2: {
-                C = 93;
-                const uint b = (bitval >> 1) & 1;
-                B = (b << 8) | (b << 4) | (b << 2) | (b << 1);
-                break;
+        data = ShiftRight(data, s.group_bits & 31);
+        for (uint i = 0; i < 5; ++i) {
+            if (i < s.group_size && first + i < count) {
+                const uint offset = i == 0 ? 0 : s.offsets[i - 1];
+                const uint raw =
+                    i == 0 ? group.x : (group.x >> offset) | (group.y << (32 - offset));
+                const uint value = bitfieldExtract(raw, 0, int(s.num_bits));
+                const uint digit = (digits >> (3 * i)) & 7;
+                const uint invert = (value & low) * 0x1FF;
+                const uint bits = value >> low;
+                const uint wide = (digit * (scales & 0xFF) +
+                                   ((bits * ((scales >> 8) & 0x1FF)) |
+                                    (bits >> ((scales >> 17) & 0xF)))) ^ invert;
+                AppendResult(first + i, (invert & 0x80) | (wide >> ((scales >> 21) & 7)), word);
             }
-            case 3: {
-                C = 44;
-                const uint cb = (bitval >> 1) & 3;
-                B = (cb << 7) | (cb << 2) | cb;
-                break;
-            }
-            case 4: {
-                C = 22;
-                const uint dcb = (bitval >> 1) & 7;
-                B = (dcb << 6) | dcb;
-                break;
-            }
-            case 5: {
-                C = 11;
-                const uint edcb = (bitval >> 1) & 0xF;
-                B = (edcb << 5) | (edcb >> 2);
-                break;
-            }
-            case 6: {
-                C = 5;
-                const uint fedcb = (bitval >> 1) & 0x1F;
-                B = (fedcb << 4) | (fedcb >> 4);
-                break;
-            }
-            }
-            break;
-        }
-        case QUINT: {
-            D = QuintTritValue(val);
-            switch (bitlen) {
-            case 1:
-                C = 113;
-                break;
-            case 2: {
-                C = 54;
-                const uint b = (bitval >> 1) & 1;
-                B = (b << 8) | (b << 3) | (b << 2);
-                break;
-            }
-            case 3: {
-                C = 26;
-                const uint cb = (bitval >> 1) & 3;
-                B = (cb << 7) | (cb << 1) | (cb >> 1);
-                break;
-            }
-            case 4: {
-                C = 13;
-                const uint dcb = (bitval >> 1) & 7;
-                B = (dcb << 6) | (dcb >> 1);
-                break;
-            }
-            case 5: {
-                C = 6;
-                const uint edcb = (bitval >> 1) & 0xF;
-                B = (edcb << 5) | (edcb >> 3);
-                break;
-            }
-            }
-            break;
-        }
-        }
-        if (encoding != JUST_BITS) {
-            uint T = (D * C) + B;
-            T ^= A;
-            T = (A & 0x80) | (T >> 2);
-            color_values[++out_index] = T;
         }
     }
 }
@@ -596,287 +409,110 @@ ivec4 BlueContract(int a, int r, int g, int b) {
     return ivec4(a, (r + b) >> 1, (g + b) >> 1, b);
 }
 
-void ComputeEndpoints(out uvec4 ep1, out uvec4 ep2, uint color_endpoint_mode, uint color_values[32],
+// The LDR profile has no HDR endpoint modes
+bool IsHDRColorEndpointMode(uint cem) {
+    return ((0xC88Cu >> cem) & 1) != 0; // 2, 3, 7, 11, 14 and 15
+}
+
+// The components of an endpoint are alpha, red, green and blue. Modes that only differ in their
+// alpha share the code, because a subgroup runs every case that one of its blocks needs. HDR modes
+// do not get here.
+void ComputeEndpoints(out uvec4 ep1, out uvec4 ep2, uint color_endpoint_mode,
                       inout uint colvals_index) {
-#define READ_UINT_VALUES(N)                                                                        \
-    uvec4 V[2];                                                                                    \
-    for (uint i = 0; i < N; i++) {                                                                 \
-        V[i / 4][i % 4] = color_values[++colvals_index];                      \
+    uvec4 v;
+    uvec4 u;
+    for (uint i = 0; i < 4; i++) {
+        v[i] = GetResult(colvals_index + i);
+        u[i] = GetResult(colvals_index + 4 + i);
     }
-#define READ_INT_VALUES(N)                                                                         \
-    ivec4 V[2];                                                                                    \
-    for (uint i = 0; i < N; i++) {                                                                 \
-        V[i / 4][i % 4] = int(color_values[++colvals_index]);                      \
-    }
+    colvals_index += ((color_endpoint_mode >> 2) + 1) * 2;
 
     switch (color_endpoint_mode) {
-    case 0: {
-        READ_UINT_VALUES(2)
-        ep1 = uvec4(0xFF, V[0].x, V[0].x, V[0].x);
-        ep2 = uvec4(0xFF, V[0].y, V[0].y, V[0].y);
+    case 0:
+    case 4: {
+        const uvec2 alpha = color_endpoint_mode == 4 ? v.zw : uvec2(0xFF);
+        ep1 = uvec4(alpha.x, v.xxx);
+        ep2 = uvec4(alpha.y, v.yyy);
         break;
     }
     case 1: {
-        READ_UINT_VALUES(2)
-        const uint L0 = (V[0].x >> 2) | (V[0].y & 0xC0);
-        const uint L1 = min(L0 + (V[0].y & 0x3F), 0xFFU);
-        ep1 = uvec4(0xFF, L0, L0, L0);
-        ep2 = uvec4(0xFF, L1, L1, L1);
-        break;
-    }
-    case 4: {
-        READ_UINT_VALUES(4)
-        ep1 = uvec4(V[0].z, V[0].x, V[0].x, V[0].x);
-        ep2 = uvec4(V[0].w, V[0].y, V[0].y, V[0].y);
+        const uint l0 = (v.x >> 2) | (v.y & 0xC0);
+        ep1 = uvec4(0xFF, uvec3(l0));
+        ep2 = uvec4(0xFF, uvec3(min(l0 + (v.y & 0x3F), 0xFF)));
         break;
     }
     case 5: {
-        READ_INT_VALUES(4)
-        ivec2 transferred = BitTransferSigned(V[0].y, V[0].x);
-        V[0].y = transferred.x;
-        V[0].x = transferred.y;
-        transferred = BitTransferSigned(V[0].w, V[0].z);
-        V[0].w = transferred.x;
-        V[0].z = transferred.y;
-        ep1 = ClampByte(ivec4(V[0].z, V[0].x, V[0].x, V[0].x));
-        ep2 = ClampByte(ivec4(V[0].z + V[0].w, V[0].x + V[0].y, V[0].x + V[0].y, V[0].x + V[0].y));
+        const ivec2 l = BitTransferSigned(int(v.y), int(v.x));
+        const ivec2 a = BitTransferSigned(int(v.w), int(v.z));
+        ep1 = ClampByte(ivec4(a.y, ivec3(l.y)));
+        ep2 = ClampByte(ivec4(a.y + a.x, ivec3(l.y + l.x)));
         break;
     }
-    case 6: {
-        READ_UINT_VALUES(4)
-        ep1 = uvec4(0xFF, (V[0].x * V[0].w) >> 8, (V[0].y * V[0].w) >> 8, (V[0].z * V[0].w) >> 8);
-        ep2 = uvec4(0xFF, V[0].x, V[0].y, V[0].z);
-        break;
-    }
-    case 8: {
-        READ_UINT_VALUES(6)
-        if ((V[0].y + V[0].w + V[1].y) >= (V[0].x + V[0].z + V[1].x)) {
-            ep1 = uvec4(0xFF, V[0].x, V[0].z, V[1].x);
-            ep2 = uvec4(0xFF, V[0].y, V[0].w, V[1].y);
-        } else {
-            ep1 = uvec4(BlueContract(0xFF, int(V[0].y), int(V[0].w), int(V[1].y)));
-            ep2 = uvec4(BlueContract(0xFF, int(V[0].x), int(V[0].z), int(V[1].x)));
-        }
-        break;
-    }
-    case 9: {
-        READ_INT_VALUES(6)
-        ivec2 transferred = BitTransferSigned(V[0].y, V[0].x);
-        V[0].y = transferred.x;
-        V[0].x = transferred.y;
-        transferred = BitTransferSigned(V[0].w, V[0].z);
-        V[0].w = transferred.x;
-        V[0].z = transferred.y;
-        transferred = BitTransferSigned(V[1].y, V[1].x);
-        V[1].y = transferred.x;
-        V[1].x = transferred.y;
-        if ((V[0].y + V[0].w + V[1].y) >= 0) {
-            ep1 = ClampByte(ivec4(0xFF, V[0].x, V[0].z, V[1].x));
-            ep2 = ClampByte(ivec4(0xFF, V[0].x + V[0].y, V[0].z + V[0].w, V[1].x + V[1].y));
-        } else {
-            ep1 = ClampByte(BlueContract(0xFF, V[0].x + V[0].y, V[0].z + V[0].w, V[1].x + V[1].y));
-            ep2 = ClampByte(BlueContract(0xFF, V[0].x, V[0].z, V[1].x));
-        }
-        break;
-    }
+    case 6:
     case 10: {
-        READ_UINT_VALUES(6)
-        ep1 = uvec4(V[1].x, (V[0].x * V[0].w) >> 8, (V[0].y * V[0].w) >> 8, (V[0].z * V[0].w) >> 8);
-        ep2 = uvec4(V[1].y, V[0].x, V[0].y, V[0].z);
+        const uvec2 alpha = color_endpoint_mode == 10 ? u.xy : uvec2(0xFF);
+        ep1 = uvec4(alpha.x, (v.xyz * v.w) >> 8);
+        ep2 = uvec4(alpha.y, v.xyz);
         break;
     }
+    case 8:
     case 12: {
-        READ_UINT_VALUES(8)
-        if ((V[0].y + V[0].w + V[1].y) >= (V[0].x + V[0].z + V[1].x)) {
-            ep1 = uvec4(V[1].z, V[0].x, V[0].z, V[1].x);
-            ep2 = uvec4(V[1].w, V[0].y, V[0].w, V[1].y);
-        } else {
-            ep1 = uvec4(BlueContract(int(V[1].w), int(V[0].y), int(V[0].w), int(V[1].y)));
-            ep2 = uvec4(BlueContract(int(V[1].z), int(V[0].x), int(V[0].z), int(V[1].x)));
+        const uvec2 alpha = color_endpoint_mode == 12 ? u.zw : uvec2(0xFF);
+        ep1 = uvec4(alpha.x, v.x, v.z, u.x);
+        ep2 = uvec4(alpha.y, v.y, v.w, u.y);
+        if (v.y + v.w + u.y < v.x + v.z + u.x) {
+            const ivec4 swapped = ivec4(ep2);
+            ep2 = uvec4(BlueContract(int(ep1.x), int(ep1.y), int(ep1.z), int(ep1.w)));
+            ep1 = uvec4(BlueContract(swapped.x, swapped.y, swapped.z, swapped.w));
         }
         break;
     }
-    case 13: {
-        READ_INT_VALUES(8)
-        ivec2 transferred = BitTransferSigned(V[0].y, V[0].x);
-        V[0].y = transferred.x;
-        V[0].x = transferred.y;
-        transferred = BitTransferSigned(V[0].w, V[0].z);
-        V[0].w = transferred.x;
-        V[0].z = transferred.y;
-
-        transferred = BitTransferSigned(V[1].y, V[1].x);
-        V[1].y = transferred.x;
-        V[1].x = transferred.y;
-
-        transferred = BitTransferSigned(V[1].w, V[1].z);
-        V[1].w = transferred.x;
-        V[1].z = transferred.y;
-
-        if ((V[0].y + V[0].w + V[1].y) >= 0) {
-            ep1 = ClampByte(ivec4(V[1].z, V[0].x, V[0].z, V[1].x));
-            ep2 = ClampByte(ivec4(V[1].w + V[1].z, V[0].x + V[0].y, V[0].z + V[0].w, V[1].x + V[1].y));
-        } else {
-            ep1 = ClampByte(BlueContract(V[1].z + V[1].w, V[0].x + V[0].y, V[0].z + V[0].w, V[1].x + V[1].y));
-            ep2 = ClampByte(BlueContract(V[1].z, V[0].x, V[0].z, V[1].x));
+    default: { // 9 and 13
+        // The offset is in x, the base in y
+        const ivec2 r = BitTransferSigned(int(v.y), int(v.x));
+        const ivec2 g = BitTransferSigned(int(v.w), int(v.z));
+        const ivec2 b = BitTransferSigned(int(u.y), int(u.x));
+        const ivec2 a = color_endpoint_mode == 13 ? BitTransferSigned(int(u.w), int(u.z))
+                                                  : ivec2(0, 0xFF);
+        ivec4 e0 = ivec4(a.y, r.y, g.y, b.y);
+        ivec4 e1 = e0 + ivec4(a.x, r.x, g.x, b.x);
+        if (r.x + g.x + b.x < 0) {
+            const ivec4 swapped = e1;
+            e1 = BlueContract(e0.x, e0.y, e0.z, e0.w);
+            e0 = BlueContract(swapped.x, swapped.y, swapped.z, swapped.w);
         }
+        ep1 = ClampByte(e0);
+        ep2 = ClampByte(e1);
         break;
     }
-    default: {
-        // HDR mode, or more likely a bug computing the color_endpoint_mode
-        ep1 = uvec4(0xFF, 0xFF, 0, 0);
-        ep2 = uvec4(0xFF, 0xFF, 0, 0);
-        break;
-    }
-    }
-#undef READ_UINT_VALUES
-#undef READ_INT_VALUES
-}
-
-uint UnquantizeTexelWeight(EncodingData val) {
-    const uint encoding = Encoding(val);
-    const uint bitlen = NumBits(val);
-    const uint bitval = BitValue(val);
-    const uint A = ReplicateBitTo7((bitval & 1));
-    uint B = 0, C = 0, D = 0;
-    uint result = 0;
-    const uint bitlen_0_results[5] = {0, 16, 32, 48, 64};
-    switch (encoding) {
-    case JUST_BITS:
-        // Bit replication to 6 bits, then [0,63] moves to [0,64] below (ASTC spec C.2.17)
-        result = FastReplicateTo6(bitval, bitlen);
-        break;
-    case TRIT: {
-        D = QuintTritValue(val);
-        switch (bitlen) {
-        case 0:
-            return bitlen_0_results[D * 2];
-        case 1: {
-            C = 50;
-            break;
-        }
-        case 2: {
-            C = 23;
-            const uint b = (bitval >> 1) & 1;
-            B = (b << 6) | (b << 2) | b;
-            break;
-        }
-        case 3: {
-            C = 11;
-            const uint cb = (bitval >> 1) & 3;
-            B = (cb << 5) | cb;
-            break;
-        }
-        default:
-            break;
-        }
-        break;
-    }
-    case QUINT: {
-        D = QuintTritValue(val);
-        switch (bitlen) {
-        case 0:
-            return bitlen_0_results[D];
-        case 1: {
-            C = 28;
-            break;
-        }
-        case 2: {
-            C = 13;
-            const uint b = (bitval >> 1) & 1;
-            B = (b << 6) | (b << 1);
-            break;
-        }
-        }
-        break;
-    }
-    }
-    if (encoding != JUST_BITS && bitlen > 0) {
-        result = D * C + B;
-        result ^= A;
-        result = (A & 0x20) | (result >> 2);
-    }
-    if (result > 32) {
-        result += 1;
-    }
-    return result;
-}
-
-void UnquantizeTexelWeights(uvec2 size, bool is_dual_plane) {
-    const uint num_planes = is_dual_plane ? 2 : 1;
-    const uint area = size.x * size.y;
-    const uint loop_count = min(result_index, area * num_planes);
-    for (uint itr = 0; itr < loop_count; ++itr) {
-        result_vector[itr] =
-            UnquantizeTexelWeight(GetEncodingFromVector(itr));
     }
 }
 
-uint GetUnquantizedTexelWeight(uint offset_base, uint plane, bool is_dual_plane) {
-    const uint offset = is_dual_plane ? 2 * offset_base + plane : offset_base;
-    return result_vector[offset];
+// The weight of the first plane in the low, of the second in the high 16 bits
+uint GetTexelWeights(uint block, uint index, bool is_dual_plane) {
+    // Next to the last row or column the index may be too large. The weight counts zero times then.
+    const uint offset = (is_dual_plane ? 2 * index : index) % MAX_WEIGHT_VALUES;
+    const uint word = block * (MAX_WEIGHT_VALUES / 4) + offset / 4;
+    const uint weights = result_vector[word] >> (offset % 4 * 8);
+    return is_dual_plane ? (weights & 0xFF) | ((weights & 0xFF00) << 8) : weights & 0xFF;
 }
 
-// Scale from a texel position to the weight grid; they depend only on the block size.
-uint weight_scale_s;
-uint weight_scale_t;
-
-uvec4 GetUnquantizedWeightVector(uint t, uint s, uvec2 size, uint plane_index, bool is_dual_plane) {
-    const uint Ds = weight_scale_s;
-    const uint Dt = weight_scale_t;
-    const uint area = size.x * size.y;
-
-    const uint cs = Ds * s;
-    const uint ct = Dt * t;
-    const uint gs = (cs * (size.x - 1) + 32) >> 6;
-    const uint gt = (ct * (size.y - 1) + 32) >> 6;
-    const uint js = gs >> 4;
+// Both weights of a texel, packed like GetTexelWeights. gs and gt are the position in the grid of
+// weights with 4 fraction bits. The masks change nothing, they tell the compiler that the factors
+// are small enough for a 24 bit multiplication.
+uint InterpolateWeights(uint block, uint gt, uint gs, uint grid_width, bool is_dual_plane) {
     const uint fs = gs & 0xF;
-    const uint jt = gt >> 4;
-    const uint ft = gt & 0x0F;
+    const uint ft = gt & 0xF;
     const uint w11 = (fs * ft + 8) >> 4;
-    const uint w10 = ft - w11;
-    const uint w01 = fs - w11;
-    const uint w00 = 16 - fs - ft + w11;
-    const uvec4 w = uvec4(w00, w01, w10, w11);
-    const uint v0 = jt * size.x + js;
-
-    uvec4 p0 = uvec4(0);
-    uvec4 p1 = uvec4(0);
-
-    if (v0 < area) {
-        const uint offset_base = v0;
-        p0.x = GetUnquantizedTexelWeight(offset_base, 0, is_dual_plane);
-        p1.x = GetUnquantizedTexelWeight(offset_base, 1, is_dual_plane);
-    }
-    if ((v0 + 1) < (area)) {
-        const uint offset_base = v0 + 1;
-        p0.y = GetUnquantizedTexelWeight(offset_base, 0, is_dual_plane);
-        p1.y = GetUnquantizedTexelWeight(offset_base, 1, is_dual_plane);
-    }
-    if ((v0 + size.x) < (area)) {
-        const uint offset_base = v0 + size.x;
-        p0.z = GetUnquantizedTexelWeight(offset_base, 0, is_dual_plane);
-        p1.z = GetUnquantizedTexelWeight(offset_base, 1, is_dual_plane);
-    }
-    if ((v0 + size.x + 1) < (area)) {
-        const uint offset_base = v0 + size.x + 1;
-        p0.w = GetUnquantizedTexelWeight(offset_base, 0, is_dual_plane);
-        p1.w = GetUnquantizedTexelWeight(offset_base, 1, is_dual_plane);
-    }
-
-    const uint primary_weight = (uint(dot(p0, w)) + 8) >> 4;
-
-    uvec4 weight_vec = uvec4(primary_weight);
-
-    if (is_dual_plane) {
-        const uint secondary_weight = (uint(dot(p1, w)) + 8) >> 4;
-        for (uint c = 0; c < 4; c++) {
-            const bool is_secondary = ((plane_index + 1u) & 3u) == c;
-            weight_vec[c] = is_secondary ? secondary_weight : primary_weight;
-        }
-    }
-    return weight_vec;
+    const uint w10 = (ft - w11) & 0x1F;
+    const uint w01 = (fs - w11) & 0x1F;
+    const uint w00 = (16 - fs - ft + w11) & 0x1F;
+    const uint v0 = (gt >> 4) * grid_width + (gs >> 4);
+    const uint sum = GetTexelWeights(block, v0, is_dual_plane) * w00 +
+                     GetTexelWeights(block, v0 + 1, is_dual_plane) * w01 +
+                     GetTexelWeights(block, v0 + grid_width, is_dual_plane) * w10 +
+                     GetTexelWeights(block, v0 + grid_width + 1, is_dual_plane) * w11;
+    return ((sum + 0x00080008) >> 4) & 0x007F007F;
 }
 
 int FindLayout(uint mode) {
@@ -910,29 +546,24 @@ int FindLayout(uint mode) {
     return 5;
 }
 
-
-void FillError(ivec3 coord) {
-    for (uint j = 0; j < block_dims.y; j++) {
-        for (uint i = 0; i < block_dims.x; i++) {
-            // Opaque magenta, the LDR profile's error color (ASTC spec C.2.24)
-            imageStore(dest_image, coord + ivec3(i, j, 0), vec4(1.0, 0.0, 1.0, 1.0));
-        }
-    }
+// All texels of the block get one colour with 16 bits for each channel
+void StoreConstant(uvec4 color) {
+    block_endpoints[gl_LocalInvocationIndex * 4] = color;
+    block_infos[gl_LocalInvocationIndex] = uvec4(0x00010203, 0, 0, INFO_CONSTANT);
 }
 
-void FillVoidExtentLDR(ivec3 coord) {
+// Opaque magenta, the LDR profile's error colour (ASTC spec C.2.24)
+void FillError() {
+    StoreConstant(uvec4(0xFFFF, 0xFFFF, 0, 0xFFFF));
+}
+
+void FillVoidExtentLDR() {
     SkipBits(52);
     const uint r_u = StreamBits(16);
     const uint g_u = StreamBits(16);
     const uint b_u = StreamBits(16);
     const uint a_u = StreamBits(16);
-    // The top 8 bits of the 16-bit color, like interpolated texels
-    const vec4 color = vec4(uvec4(r_u, g_u, b_u, a_u) >> 8u) / 255.0f;
-    for (uint j = 0; j < block_dims.y; j++) {
-        for (uint i = 0; i < block_dims.x; i++) {
-            imageStore(dest_image, coord + ivec3(i, j, 0), color);
-        }
-    }
+    StoreConstant(uvec4(a_u, r_u, g_u, b_u));
 }
 
 bool IsError(uint mode) {
@@ -1012,32 +643,50 @@ uint DecodeMaxWeight(uint mode) {
     return weight_index + 1;
 }
 
-void DecompressBlock(ivec3 coord) {
+// Widens an endpoint to 16 bits. For sRGB the low byte is 0x80 (ASTC spec C.2.19).
+uvec4 WidenEndpoint(uvec4 endpoint) {
+    return is_srgb != 0 ? (endpoint << 8) | 0x80 : ReplicateByteTo16(endpoint);
+}
+
+// Decodes the block of this invocation into shared memory
+void DecompressBlock() {
     uint mode = StreamBits(11);
     if (IsError(mode)) {
-        FillError(coord);
+        FillError();
         return;
     }
     if ((mode & 0x1ff) == 0x1fc) {
-        // params.void_extent_ldr = true;
-        FillVoidExtentLDR(coord);
+        // The extent is all ones or not empty (ASTC spec C.2.23)
+        const uint s0 = ExtractBits(local_buff, 12, 13);
+        const uint s1 = ExtractBits(local_buff, 25, 13);
+        const uint t0 = ExtractBits(local_buff, 38, 13);
+        const uint t1 = ExtractBits(local_buff, 51, 13);
+        const bool all_ones = (s0 & s1 & t0 & t1) == 0x1FFFu;
+        if (!all_ones && (s0 >= s1 || t0 >= t1)) {
+            FillError();
+            return;
+        }
+        FillVoidExtentLDR();
         return;
     }
     const uvec2 size_params = DecodeBlockSize(mode);
     if ((size_params.x > block_dims.x) || (size_params.y > block_dims.y)) {
-        FillError(coord);
+        FillError();
         return;
     }
     const uint num_partitions = StreamBits(2) + 1;
     const uint mode_layout = FindLayout(mode);
     const bool dual_plane = (mode_layout != 9) && ((mode & 0x400) != 0);
     if (num_partitions > 4 || (num_partitions == 4 && dual_plane)) {
-        FillError(coord);
+        FillError();
+        return;
+    }
+    if (GetNumWeightValues(size_params, dual_plane) > MAX_WEIGHT_VALUES) {
+        FillError();
         return;
     }
     uint partition_index = 1;
     uvec4 color_endpoint_mode = uvec4(0);
-    uint ced_pointer = 0;
     uint base_cem = 0;
     if (num_partitions == 1) {
         color_endpoint_mode.x = StreamBits(4);
@@ -1049,10 +698,8 @@ void DecompressBlock(ivec3 coord) {
     const uint base_mode = base_cem & 3;
     const uint max_weight = DecodeMaxWeight(mode);
     const uint weight_bits = GetPackedBitSize(size_params, dual_plane, max_weight);
-    // More than 64 weights, or fewer than 24 or more than 96 weight bits, is an illegal block
-    if (size_params.x * size_params.y * (dual_plane ? 2 : 1) > 64 || weight_bits < 24 ||
-        weight_bits > 96) {
-        FillError(coord);
+    if (weight_bits < 24 || weight_bits > 96) {
+        FillError();
         return;
     }
     uint remaining_bits = 128 - weight_bits - total_bitsread;
@@ -1069,7 +716,7 @@ void DecompressBlock(ivec3 coord) {
             extra_cem_bits += 8;
             break;
         default:
-            FillError(coord);
+            FillError();
             return;
         }
     }
@@ -1077,20 +724,15 @@ void DecompressBlock(ivec3 coord) {
     const uint plane_selector_bits = dual_plane ? 2 : 0;
     remaining_bits -= plane_selector_bits;
     if (remaining_bits > 128) {
-        // The header and the weights take more than the block
-        FillError(coord);
+        // Bad data, more remaining bits than 4 bytes
+        // return early
+        FillError();
         return;
     }
-    // Read color data, the bits past it read as zero
+    // Read color data...
     const uint color_data_bits = remaining_bits;
-    color_endpoint_data = uvec4(0);
-    while (remaining_bits > 0) {
-        const int nb = int(min(remaining_bits, 32U));
-        const uint b = StreamBits(nb);
-        color_endpoint_data[ced_pointer] = uint(bitfieldExtract(b, 0, nb));
-        ++ced_pointer;
-        remaining_bits -= nb;
-    }
+    const uvec4 color_data = ShiftRight(local_buff, total_bitsread);
+    SkipBits(color_data_bits);
     const uint plane_index = uint(StreamBits(plane_selector_bits));
     if (base_mode > 0) {
         const uint extra_cem = StreamBits(extra_cem_bits);
@@ -1121,97 +763,75 @@ void DecompressBlock(ivec3 coord) {
         }
     }
 
-    // More than 18 color values, or fewer color bits than the smallest range needs, is an
-    // illegal block (ASTC spec C.2.22). HDR endpoint modes decode to the error color in the
-    // LDR profile; they are not decoded here.
-    // (vector form: a loop over the partitions makes 4x4 decoding 15 % slower)
-    const bvec4 used = lessThan(uvec4(0, 1, 2, 3), uvec4(num_partitions));
-    const uvec4 cem = color_endpoint_mode;
-    const uvec4 values = mix(uvec4(0), ((cem >> 2) + 1) << 1, used);
-    const uint num_color_values = values.x + values.y + values.z + values.w;
-    // HDR modes are 2, 3, 7, 11, 14 and 15
-    const uvec4 hdr_bits = (uvec4(0xC88Cu) >> cem) & uvec4(1);
-    const bool hdr_endpoints = any(notEqual(mix(uvec4(0), hdr_bits, used), uvec4(0)));
-    if (hdr_endpoints || num_color_values > 18 || color_data_bits < (13 * num_color_values + 4) / 5) {
-        FillError(coord);
+    // More than 18 colour values, or fewer colour bits than the smallest range needs, is an
+    // illegal block (ASTC spec C.2.22). HDR endpoint modes decode to the error colour in the LDR
+    // profile.
+    uint num_color_values = 0;
+    bool has_hdr = false;
+    for (uint i = 0; i < num_partitions; i++) {
+        num_color_values += ((color_endpoint_mode[i] >> 2) + 1) << 1;
+        has_hdr = has_hdr || IsHDRColorEndpointMode(color_endpoint_mode[i]);
+    }
+    if (has_hdr || num_color_values > 18 || color_data_bits < (13 * num_color_values + 4) / 5) {
+        FillError();
         return;
     }
 
-    uvec4 endpoints0[4];
-    uvec4 endpoints1[4];
-    {
-        // This decode phase should at most push 32 elements into the vector
-        result_vector_max_index = 32;
-        uint color_values[32];
-        uint colvals_index = 0;
-        DecodeColorValues(color_endpoint_mode, num_partitions, color_data_bits, color_values);
-        for (uint i = 0; i < num_partitions; i++) {
-            ComputeEndpoints(endpoints0[i], endpoints1[i], color_endpoint_mode[i], color_values,
-                             colvals_index);
-        }
+    const uint info = size_params.x | (size_params.y << 4) |
+                ((dual_plane ? (plane_index + 1) & 3 : 4) << 8);
+    uint colvals_index = 0;
+    DecodeColorValues(color_data, color_data_bits, num_color_values);
+    for (uint i = 0; i < num_partitions; i++) {
+        uvec4 e0, e1;
+        ComputeEndpoints(e0, e1, color_endpoint_mode[i], colvals_index);
+        block_endpoints[gl_LocalInvocationIndex * 4 + i] =
+            WidenEndpoint(e0) | (WidenEndpoint(e1) << 16);
     }
-    color_endpoint_data = local_buff;
-    color_endpoint_data = bitfieldReverse(color_endpoint_data).wzyx;
-    const uint clear_byte_start = (weight_bits >> 3) + 1;
+    // The weights are at the end of the block in reverse order
+    DecodeWeights(KeepBits(bitfieldReverse(local_buff).wzyx, weight_bits), max_weight,
+                  GetNumWeightValues(size_params, dual_plane));
+    const PartitionPattern pattern = GetPartitionPattern(partition_index, num_partitions);
+    block_infos[gl_LocalInvocationIndex] =
+        uvec4(PackBytes(pattern.start), PackBytes(pattern.step_x), PackBytes(pattern.step_y), info);
+}
 
-    const uint byte_insert = ExtractBits(color_endpoint_data, int(clear_byte_start - 1) * 8, 8) &
-                             uint(((1 << (weight_bits % 8)) - 1));
-    const uint vec_index = (clear_byte_start - 1) >> 2;
-    color_endpoint_data[vec_index] = bitfieldInsert(color_endpoint_data[vec_index], byte_insert,
-                                                    int((clear_byte_start - 1) % 4) * 8, 8);
-    for (uint i = clear_byte_start; i < 16; ++i) {
-        const uint idx = i >> 2;
-        color_endpoint_data[idx] = bitfieldInsert(color_endpoint_data[idx], 0, int(i % 4) * 8, 8);
+// texel is the position in the block, grid_scale the factor from texels to 1/1024 of the block
+vec4 DecodeTexel(uint block, uvec2 texel, uvec2 grid_scale) {
+    const uvec4 block_info = block_infos[block];
+    const uint info = block_info.w;
+    const uvec4 sums = UnpackBytes(block_info.x) + UnpackBytes(block_info.y) * texel.x +
+                       UnpackBytes(block_info.z) * texel.y;
+    const uint partition_index = SelectPartition(sums);
+    const uvec4 both = block_endpoints[block * 4 + partition_index];
+    const uvec4 C0 = both & 0xFFFF;
+    if ((info & INFO_CONSTANT) != 0) {
+        return vec4(C0 >> 8) / 255.0f;
     }
-
-    // Re-init vector variables for next decode phase
-    result_index = 0;
-    color_bitsread = 0;
-    result_limit_reached = false;
-
-    // The limit for the Unquantize phase, avoids decoding more data than needed.
-    result_vector_max_index = size_params.x * size_params.y;
-    if (dual_plane) {
-        result_vector_max_index *= 2;
-    }
-    DecodeIntegerSequence(max_weight, GetNumWeightValues(size_params, dual_plane));
-
-    UnquantizeTexelWeights(size_params, dual_plane);
-    weight_scale_s = uint((block_dims.x * 0.5f + 1024) / (block_dims.x - 1));
-    weight_scale_t = uint((block_dims.y * 0.5f + 1024) / (block_dims.y - 1));
-    PartitionSetup partition_setup;
-    if (num_partitions > 1) {
-        partition_setup = SetupPartition(partition_index, num_partitions);
-    }
-    for (uint j = 0; j < block_dims.y; j++) {
-        for (uint i = 0; i < block_dims.x; i++) {
-            uint local_partition = 0;
-            if (num_partitions > 1) {
-                local_partition = Select2DPartition(partition_setup, i, j);
-            }
-            // Endpoints widen to 16 bits (sRGB: the low byte is 0x80) and the texel is the top 8
-            // bits of the interpolation (ASTC spec C.2.19)
-            const uvec4 e0 = endpoints0[local_partition];
-            const uvec4 e1 = endpoints1[local_partition];
-            const uvec4 C0 = is_srgb != 0u ? ((e0 << 8u) | uvec4(0x80u)) : ReplicateByteTo16(e0);
-            const uvec4 C1 = is_srgb != 0u ? ((e1 << 8u) | uvec4(0x80u)) : ReplicateByteTo16(e1);
-            const uvec4 weight_vec = GetUnquantizedWeightVector(j, i, size_params, plane_index, dual_plane);
-            const uvec4 C = (C0 * (uvec4(64) - weight_vec) + C1 * weight_vec + uvec4(32)) / 64u;
-            const vec4 p = vec4(C >> 8u) / 255.0f;
-            imageStore(dest_image, coord + ivec3(i, j, 0), p.gbar);
-        }
-    }
+    const uvec4 C1 = both >> 16;
+    const uvec2 grid_size = uvec2(info & 0xF, (info >> 4) & 0xF);
+    const uvec2 grid_pos = (grid_scale * texel * (grid_size - 1) + 32) >> 6;
+    const uint second_channel = (info >> 8) & 7;
+    const uint weights =
+        InterpolateWeights(block, grid_pos.y, grid_pos.x, grid_size.x, second_channel != 4);
+    const uvec4 weight_shift =
+        mix(uvec4(0), uvec4(16), equal(uvec4(0, 1, 2, 3), uvec4(second_channel)));
+    const uvec4 weight_vec = (uvec4(weights) >> weight_shift) & 0x7F;
+    const uvec4 C = (C0 * ((64 - weight_vec) & 0x7F) + C1 * weight_vec + 32) / 64;
+    // The texel is the top 8 bits of the interpolation (ASTC spec C.2.19)
+    return vec4(C >> 8) / 255.0f;
 }
 
 uint SwizzleOffset(uvec2 pos) {
-    const uint x = pos.x;
-    const uint y = pos.y;
-    return ((x % 64) / 32) * 256 + ((y % 8) / 2) * 64 +
-            ((x % 32) / 16) * 32 + (y % 2) * 16 + (x % 16);
+    return ((pos.x & 32u) << 3u) |
+           ((pos.y & 6u)  << 5u) |
+           ((pos.x & 16u) << 1u) |
+           ((pos.y & 1u)  << 4u) |
+           (pos.x & 15u);
 }
 
 void main() {
-    uvec3 pos = gl_GlobalInvocationID;
+    const uvec3 block_pos = gl_GlobalInvocationID;
+    uvec3 pos = block_pos;
     pos.x <<= BYTES_PER_BLOCK_LOG2;
     const uint swizzle = SwizzleOffset(pos.xy);
     const uint block_y = pos.y >> GOB_SIZE_Y_SHIFT;
@@ -1223,10 +843,27 @@ void main() {
     offset += (pos.x >> GOB_SIZE_X_SHIFT) << x_shift;
     offset += swizzle;
 
-    const ivec3 coord = ivec3(gl_GlobalInvocationID * uvec3(block_dims, 1));
-    if (any(greaterThanEqual(coord, imageSize(dest_image)))) {
-        return;
+    const ivec3 coord = ivec3(block_pos * uvec3(block_dims, 1));
+    // Texels outside of the image are not written, whatever their block holds
+    if (all(lessThan(coord, imageSize(dest_image)))) {
+        local_buff = astc_data[offset / 16];
+        DecompressBlock();
     }
-    local_buff = astc_data[offset / 16];
-    DecompressBlock(coord);
+    barrier();
+
+    // The invocations write whole tiles of 8x8 texels together, across the borders of the blocks.
+    // If each one wrote its own block, all blocks would stay half written for a long time.
+    const uvec2 grid_scale =
+        uvec2((vec2(block_dims) * 0.5f + 1024.0f) / vec2(block_dims - 1));
+    const uvec2 reciprocal = (block_dims + 4095) / block_dims;
+    const ivec3 origin = ivec3(gl_WorkGroupID * gl_WorkGroupSize * uvec3(block_dims, 1));
+    for (uint y = gl_LocalInvocationID.y; y < 8 * block_dims.y; y += 8) {
+        for (uint x = gl_LocalInvocationID.x; x < 8 * block_dims.x; x += 8) {
+            // Position of the block in the workgroup: a division by 4 to 12, exact up to 95
+            const uvec2 block = (uvec2(x, y) * reciprocal) >> 12;
+            const vec4 p = DecodeTexel(block.y * gl_WorkGroupSize.x + block.x,
+                                       uvec2(x, y) - block * block_dims, grid_scale);
+            imageStore(dest_image, origin + ivec3(x, y, 0), p.gbar);
+        }
+    }
 }
