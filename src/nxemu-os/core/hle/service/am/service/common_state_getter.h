@@ -25,6 +25,8 @@ public:
     explicit ICommonStateGetter(Core::System& system_, std::shared_ptr<Applet> applet_);
     ~ICommonStateGetter() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result GetEventHandle(OutCopyHandle<Kernel::KReadableEvent> out_event);
     Result ReceiveMessage(Out<AppletMessage> out_applet_message);

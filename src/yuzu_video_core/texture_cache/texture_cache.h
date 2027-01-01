@@ -1732,6 +1732,28 @@ void TextureCache<P>::SynchronizeGraphicsDescriptors()
         ClearGraphicsDescriptorCleanBits();
         clean_mapping_generation = mapping_gen;
     }
+    // A draw only binds its targets after it wrote its descriptors: storage must not change there
+    PrepareTargetViewFormats();
+}
+
+template <class P>
+void TextureCache<P>::PrepareTargetViewFormats()
+{
+    if constexpr (requires { runtime.LimitsViewFormats(); })
+    {
+        const VideoCommon::IR::DirtyState::Flags & dirty = graphics->dirty.flags;
+        if (!runtime.LimitsViewFormats() || !dirty[Dirty::RenderTargets])
+        {
+            return;
+        }
+        for (size_t index = 0; index < NUM_RT; ++index)
+        {
+            if (dirty[Dirty::ColorBuffer0 + index] || dirty[Dirty::RenderTargetControl])
+            {
+                static_cast<void>(FindColorBuffer(index, nullptr));
+            }
+        }
+    }
 }
 
 template <class P>
@@ -2554,6 +2576,17 @@ void TextureCache<P>::FillImageViews(DescriptorTable<TICEntry> & table,
             else
             {
                 view.id = VisitImageView(table, cached_image_view_ids, view.index);
+            }
+            if constexpr (has_blacklists && requires { runtime.LimitsViewFormats(); })
+            {
+                const ImageView & image_view = slot_image_views[view.id];
+                if (view.storage_format && runtime.LimitsViewFormats() &&
+                    image_view.image_id != NULL_IMAGE_ID &&
+                    !runtime.CanView(slot_images[image_view.image_id].info,
+                                     image_view.StorageFormat(*view.storage_format)))
+                {
+                    AllowAllViewFormats(image_view.image_id);
+                }
             }
             if constexpr (has_blacklists)
             {
@@ -4489,9 +4522,20 @@ void TextureCache<P>::RefreshContents(Image & image, ImageId image_id)
              !UploadPartialImageContents(image, pending_dirty, pending_serial) &&
              !UploadInChunks(image))
     {
+        // Without memory for it on the GPU now, the CPU converts the image this time
+        const bool cpu_converts = True(image.flags & ImageFlagBits::AcceleratedUpload) &&
+                                  !runtime.CanAccelerateImageUpload(image);
+        if (cpu_converts)
+        {
+            image.flags &= ~ImageFlagBits::AcceleratedUpload;
+        }
         AsyncBuffer staging = runtime.UploadStagingBuffer(MapSizeBytes(image));
         UploadImageContents(image, staging);
         runtime.InsertUploadMemoryBarrier();
+        if (cpu_converts)
+        {
+            image.flags |= ImageFlagBits::AcceleratedUpload;
+        }
     }
     MarkHostContents(image);
 }
@@ -5327,6 +5371,11 @@ ImageId TextureCache<P>::JoinImages(const ImageInfo & info, GPUVAddr gpu_addr, D
                 new_info.layer_stride = overlap.info.layer_stride;
                 new_info.maybe_unaligned_layer_stride = overlap.info.maybe_unaligned_layer_stride;
             }
+            if constexpr (requires { runtime.LimitsViewFormats(); })
+            {
+                new_info.all_view_formats |= overlap.info.all_view_formats ||
+                                             !runtime.CanView(new_info, overlap.info.format);
+            }
             join_overlap_ids.push_back(overlap_id);
             join_copies_to_do.emplace_back(JoinCopy{false, overlap_id});
             return;
@@ -5805,7 +5854,7 @@ bool TextureCache<P>::CanDiscardOnClear(const ImageInfo & info, bool is_color, s
     else
     {
         // A partial stencil write mask keeps the other stencil bits.
-        const bool full_stencil = clear.stencil && (ir_draw->depth_stencil->front.write_mask & 0xFF) == 0xFF;
+        const bool full_stencil = clear.stencil_mask == 0xFF;
         switch (GetFormatType(info.format))
         {
         case SurfaceType::Depth:
@@ -6217,10 +6266,43 @@ ImageViewId TextureCache<P>::FindOrEmplaceImageView(ImageId image_id, const Imag
         return image_view_id;
     }
     KeepNativeIfLevelIsMissing(image_id, info.range.base.level);
+    if constexpr (requires { runtime.LimitsViewFormats(); })
+    {
+        if (!runtime.CanView(image.info, info.format))
+        {
+            AllowAllViewFormats(image_id);
+        }
+    }
     const ImageViewId image_view_id =
         slot_image_views.insert(runtime, info, image_id, image, slot_images);
     image.InsertView(info, image_view_id);
     return image_view_id;
+}
+
+template <class P>
+void TextureCache<P>::AllowAllViewFormats(ImageId image_id)
+{
+    if constexpr (requires { runtime.LimitsViewFormats(); })
+    {
+        Image & image = slot_images[image_id];
+        sentenced_images.Push(image.AllowAllViewFormats(), image.guest_size_bytes);
+        MarkHostContents(image);
+        RemoveFramebuffers(image.image_view_ids);
+        for (size_t index = 0; index < image.image_view_ids.size(); ++index)
+        {
+            const ImageViewId view_id = image.image_view_ids[index];
+            ImageView & view = slot_image_views[view_id];
+            const ImageViewFlagBits view_flags = view.flags;
+            sentenced_image_view.Push(std::move(view));
+            ReleaseBindlessSlot(view_id);
+            view = ImageView(runtime, image.image_view_infos[index], image_id, image, slot_images);
+            view.flags = view_flags;
+        }
+        ++image_view_epoch;
+        view_binding_signal.Raise();
+        // A lookup in progress returns a null view when the epoch changes, so it must run again
+        has_deleted_images = true;
+    }
 }
 
 template <class P>

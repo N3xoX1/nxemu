@@ -35,6 +35,10 @@ void CompressorInfo::UpdateForCommandGeneration() {
     params->state = ParameterState::Updated;
 }
 
+void CompressorInfo::Restart() {
+    reinterpret_cast<ParameterVersion1*>(parameter.data())->state = ParameterState::Initialized;
+}
+
 uint64_t CompressorInfo::GetWorkbuffer(int32_t index) {
     return GetSingleBuffer(index);
 }

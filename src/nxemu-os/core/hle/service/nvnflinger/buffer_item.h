@@ -13,9 +13,14 @@
 #include "core/hle/service/nvnflinger/ui/fence.h"
 #include "core/hle/service/nvnflinger/window.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::android {
 
 class GraphicBuffer;
+class GraphicBufferTable;
 
 class BufferItem final {
 public:
@@ -41,6 +46,8 @@ public:
     bool acquire_called{};
     bool transform_to_display_inverse{};
     int32_t swap_interval{};
+
+    void Serialize(SaveState::Archive& ar, GraphicBufferTable& buffers);
 };
 
 } // namespace Service::android

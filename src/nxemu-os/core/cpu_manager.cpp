@@ -10,6 +10,7 @@
 #include "core/core_timing.h"
 #include "core/cpu_manager.h"
 #include "core/hle/kernel/k_interrupt_manager.h"
+#include "core/hle/kernel/k_process.h"
 #include "core/hle/kernel/k_scheduler.h"
 #include "core/hle/kernel/k_thread.h"
 #include "core/hle/kernel/kernel.h"
@@ -75,10 +76,17 @@ void CpuManager::MultiCoreRunGuestThread() {
     auto& kernel = system.Kernel();
     auto* thread = Kernel::GetCurrentThreadPointer(kernel);
     kernel.CurrentScheduler()->OnThreadStart();
+    thread->ResumeSystemCall();
+    SaveState::StopPoint& stop_point = thread->GetOwnerKProcess()->SaveStateStopPoint();
 
     while (true) {
         auto* physical_core = &kernel.CurrentPhysicalCore();
         while (!physical_core->IsInterrupted()) {
+            // A thread that has to end does so in RunThread.
+            if (stop_point.IsClosed() && !thread->IsTerminationRequested() &&
+                stop_point.Hold(*thread)) [[unlikely]] {
+                break;
+            }
             physical_core->RunThread(thread);
             physical_core = &kernel.CurrentPhysicalCore();
         }
@@ -113,8 +121,13 @@ void CpuManager::SingleCoreRunGuestThread() {
     auto& kernel = system.Kernel();
     auto* thread = Kernel::GetCurrentThreadPointer(kernel);
     kernel.CurrentScheduler()->OnThreadStart();
+    thread->ResumeSystemCall();
+    SaveState::StopPoint& stop_point = thread->GetOwnerKProcess()->SaveStateStopPoint();
 
     while (true) {
+        if (stop_point.IsClosed()) [[unlikely]] {
+            stop_point.Hold(*thread);
+        }
         auto* physical_core = &kernel.CurrentPhysicalCore();
         if (!physical_core->IsInterrupted()) {
             physical_core->RunThread(thread);

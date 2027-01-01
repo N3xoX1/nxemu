@@ -5,8 +5,9 @@
 #include "core/core.h"
 #include "core/hle/service/nvdrv/core/container.h"
 #include "core/hle/service/nvdrv/devices/ioctl_serialization.h"
-#include "module_common/assert_format.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
+#include "module_common/assert_format.h"
 
 namespace Service::Nvidia::Devices
 {
@@ -92,6 +93,10 @@ void nvhost_vic::OnClose(DeviceFD fd)
         system.GetVideo().ClearCdmaInstance(iter->second);
     }
     sessions.erase(fd);
+}
+
+void nvhost_vic::Serialize(SaveState::Archive& ar) {
+    SerializeCommon(ar);
 }
 
 } // namespace Service::Nvidia::Devices

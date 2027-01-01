@@ -87,6 +87,7 @@ Result System::Start() {
                         applet_resource_user_id, AudioStreamType::Out);
     session->SetVolume(volume);
     session->Start();
+    played_before_load = 0;
     state = State::Started;
 
     boost::container::static_vector<AudioBuffer, BufferCount> buffers_to_flush{};
@@ -213,7 +214,23 @@ uint32_t System::GetBufferCount() const {
 }
 
 uint64_t System::GetPlayedSampleCount() const {
-    return session->GetPlayedSampleCount();
+    return played_before_load + session->GetPlayedSampleCount();
+}
+
+void System::Serialize(Common::StateArchive& ar) {
+    State saved_state{state};
+    uint64_t played{GetPlayedSampleCount()};
+    uint64_t played_before{played_before_load};
+    ar(saved_state, volume, played, played_before);
+    buffers.Serialize(ar);
+    if (ar.IsSaving()) {
+        return;
+    }
+    if (saved_state == State::Started) {
+        played = played_before + buffers.Restart();
+        Start();
+    }
+    played_before_load = played;
 }
 
 } // namespace AudioCore::AudioOut

@@ -3,6 +3,7 @@
 
 // What a backend receives for each draw, whatever frontend made it.
 
+#include <array>
 #include <cstdint>
 
 #include "yuzu_video_core/ir/ir_types.h"
@@ -27,6 +28,30 @@ struct DrawBlocks {
     const ProgramTable* program_table; ///< names the programs of the programs block
     DrawCommand command;
 };
+
+/// Draw state that a DrawTexture command follows, for color target 0
+struct DrawTextureState {
+    BlendBlock::Target blend{};
+    std::array<float, 4> blend_constants{};
+    CompareOp alpha_compare{CompareOp::Always};
+    float alpha_reference{};
+};
+
+[[nodiscard]] inline DrawTextureState StateOfDrawTexture(const DrawBlocks& draw) {
+    const BlendBlock& blend = *draw.blend;
+    DrawTextureState state{};
+    state.alpha_compare = blend.alpha_compare;
+    state.alpha_reference = blend.alpha_reference;
+    // Integer targets do not blend, and a backend copies with one color output
+    if (blend.targets[0].enable != 0 && !UsesSecondSource(blend.targets[0]) &&
+        !VideoCore::Surface::IsPixelFormatInteger(draw.targets->output_formats[0])) {
+        state.blend = blend.targets[0];
+        state.blend_constants = blend.constants;
+    } else {
+        state.blend.write_mask = blend.targets[0].write_mask;
+    }
+    return state;
+}
 
 /// To look for a bug, NXEMU_GPU_IR=verify rebuilds every block from the registers on every draw,
 /// computes the backend state from the registers too, and counts the differences.

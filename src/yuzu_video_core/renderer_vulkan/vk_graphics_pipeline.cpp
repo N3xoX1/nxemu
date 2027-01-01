@@ -1339,11 +1339,13 @@ GraphicsPipeline* GraphicsPipeline::ConfigureImpl(bool is_indexed, bool is_indir
         StageHandleReader handles{*gpu_memory, buffer_cache, stage,
                                   graphics->constant_buffers[stage],
                                   via_header_index};
-        const auto add_image{[&](const auto& desc, bool blacklist) LAMBDA_FORCEINLINE {
+        const auto add_image{[&](const auto& desc, bool blacklist,
+                                 std::optional<Shader::ImageFormat> storage_format = std::nullopt) LAMBDA_FORCEINLINE {
             handles.ForEach(desc, [&](std::pair<uint32_t, uint32_t> handle) {
                 views[view_index++] = {
                     .index = handle.first,
                     .blacklist = blacklist,
+                    .storage_format = storage_format,
                     .id = {},
                 };
             });
@@ -1395,7 +1397,7 @@ GraphicsPipeline* GraphicsPipeline::ConfigureImpl(bool is_indexed, bool is_indir
         {
             for (const Shader::ImageDescriptor & desc : info.image_descriptors)
             {
-                add_image(desc, desc.is_written);
+                add_image(desc, desc.is_written, desc.format);
             }
         }
     }};
@@ -2331,9 +2333,11 @@ bool GraphicsPipeline::ReadTextureHandles() {
         StageHandleReader handles{*gpu_memory, buffer_cache, stage,
                                   graphics->constant_buffers[stage],
                                   via_header_index};
-        const auto read_images = [&](const auto& desc, bool blacklist) {
+        const auto read_images = [&](const auto& desc, bool blacklist,
+                                     std::optional<Shader::ImageFormat> storage_format = std::nullopt) {
             handles.ForEach(desc, [&](std::pair<uint32_t, uint32_t> handle) {
-                views[view_index++] = {.index = handle.first, .blacklist = blacklist};
+                views[view_index++] = {.index = handle.first, .blacklist = blacklist,
+                                       .storage_format = storage_format};
             });
         };
         const auto read_textures = [&](const auto& desc, bool dimensions_only, bool proxy) {
@@ -2371,7 +2375,7 @@ bool GraphicsPipeline::ReadTextureHandles() {
             }
         }
         for (const Shader::ImageDescriptor& desc : info.image_descriptors) {
-            read_images(desc, desc.is_written);
+            read_images(desc, desc.is_written, desc.format);
         }
     }
     return view_index == views.size() && sampler_index == cache.descriptor_samplers.size();
@@ -2492,12 +2496,14 @@ GraphicsPipeline* GraphicsPipeline::ConfigureVtg(bool is_indexed, bool is_indire
             }
             return TexturePair(gpu_memory->Read<uint32_t>(addr), via_header_index);
         }};
-        const auto add_image{[&](const auto& desc, bool blacklist) {
+        const auto add_image{[&](const auto& desc, bool blacklist,
+                                 std::optional<Shader::ImageFormat> storage_format = std::nullopt) {
             for (uint32_t index = 0; index < desc.count; ++index) {
                 const std::pair<uint32_t, uint32_t> handle{read_handle(desc, index)};
                 views[view_index++] = {
                     .index = handle.first,
                     .blacklist = blacklist,
+                    .storage_format = storage_format,
                     .id = {},
                 };
             }
@@ -2526,7 +2532,7 @@ GraphicsPipeline* GraphicsPipeline::ConfigureVtg(bool is_indexed, bool is_indire
             }
         }
         for (const Shader::ImageDescriptor& desc : info.image_descriptors) {
-            add_image(desc, desc.is_written);
+            add_image(desc, desc.is_written, desc.format);
         }
     }
     ASSERT(view_index == views.size());

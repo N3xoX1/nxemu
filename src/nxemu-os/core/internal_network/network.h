@@ -9,7 +9,7 @@
 
 #include "yuzu_common/common_funcs.h"
 #include <cstdint>
-#include "yuzu_common/socket_types.h"
+#include "core/internal_network/socket_types.h"
 
 #ifdef _WIN32
 #include <winsock2.h>

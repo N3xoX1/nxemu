@@ -23,7 +23,7 @@
 #include <stb_image.h>
 #include <vector>
 #include <yuzu_common/fs/fs_util.h>
-#include <yuzu_common/string_util.h>
+#include "common/std_string.h"
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -612,7 +612,7 @@ void UiWindow::SetTitle(const std::string & title)
 {
     // Cocoa cannot construct an NSString from malformed UTF-8. Validate at the
     // native boundary too, including titles read from an older library cache.
-    SDL_SetWindowTitle(m_window, Common::IsValidUTF8(title) ? title.c_str() : "NXEmu");
+    SDL_SetWindowTitle(m_window, stdstr(title).IsValidUTF8() ? title.c_str() : "NXEmu");
 }
 
 void UiWindow::SetTheme(const std::string & choice)

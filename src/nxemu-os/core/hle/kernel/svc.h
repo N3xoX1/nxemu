@@ -532,6 +532,10 @@ void SvcWrap_SendSyncRequestLight64(Core::System& system, std::span<uint64_t, 8>
 void SvcWrap_CallSecureMonitor64From32(Core::System& system, std::span<uint64_t, 8> args);
 void SvcWrap_CallSecureMonitor64(Core::System& system, std::span<uint64_t, 8> args);
 
+// The supervisor call waits first and has no effect before that a second call would repeat, so that a
+// loaded thread can call it again (see KThread::ResumeSystemCall).
+bool CanStartAgain(uint32_t imm);
+
 // Perform a supervisor call by index.
 void Call(Core::System& system, uint32_t imm);
 

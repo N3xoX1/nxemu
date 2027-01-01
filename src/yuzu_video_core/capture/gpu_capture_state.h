@@ -23,6 +23,7 @@ class StateAccess {
 public:
     /// Payload of a ChannelState record, after its bind id
     static void SaveChannel(Tegra::Control::ChannelState& channel, std::vector<uint8_t>& out);
+    /// The channel has to be the bound one
     static bool LoadChannel(Tegra::Control::ChannelState& channel, std::span<const uint8_t> data);
 
     /// Payload of a SyncpointState record

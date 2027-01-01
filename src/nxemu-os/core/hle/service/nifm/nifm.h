@@ -9,10 +9,6 @@ namespace Core {
 class System;
 }
 
-namespace Network {
-class RoomNetwork;
-}
-
 namespace Service::NIFM {
 
 void LoopProcess(Core::System& system);
@@ -21,6 +17,9 @@ class IGeneralService final : public ServiceFramework<IGeneralService> {
 public:
     explicit IGeneralService(Core::System& system_);
     ~IGeneralService() override;
+
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     void GetClientId(HLERequestContext& ctx);
@@ -37,8 +36,6 @@ private:
     void IsEthernetCommunicationEnabled(HLERequestContext& ctx);
     void IsAnyInternetRequestAccepted(HLERequestContext& ctx);
     void IsAnyForegroundRequestAccepted(HLERequestContext& ctx);
-
-    Network::RoomNetwork& network;
 };
 
 } // namespace Service::NIFM

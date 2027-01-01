@@ -20,6 +20,10 @@
 #include "core/hle/service/am/hid_registration.h"
 #include "core/hle/service/am/process.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::AM {
 
 class IStorage;
@@ -144,6 +148,8 @@ struct Applet {
     void UpdateSuspensionStateLocked(bool force_message);
     void SetInteractibleLocked(bool pad_interactible, bool touch_interactible);
     void SetAppletResourceUserId(AppletResourceUserId new_aruid);
+
+    void Serialize(SaveState::Archive& ar);
 };
 
 } // namespace Service::AM

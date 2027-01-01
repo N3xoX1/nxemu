@@ -10,6 +10,10 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Core {
 class System;
 }
@@ -28,6 +32,8 @@ public:
     Result GetSystemClockContext(Out<SystemClockContext> out_context);
     Result SetSystemClockContext(const SystemClockContext& context);
     Result GetOperationEventReadableHandle(OutCopyHandle<Kernel::KReadableEvent> out_event);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     Core::System& m_system;

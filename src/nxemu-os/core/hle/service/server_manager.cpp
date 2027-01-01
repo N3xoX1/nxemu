@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2023 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+#include <utility>
 #include "common/scope_exit.h"
 #include "module_common/formatter.h"
 #include <cstdint>
@@ -32,8 +34,10 @@ enum class UserDataTag {
 
 class Port : public MultiWaitHolder, public Common::IntrusiveListBaseNode<Port> {
 public:
-    explicit Port(Kernel::KServerPort* server_port, SessionRequestHandlerFactory&& handler_factory)
-        : MultiWaitHolder(server_port), m_handler_factory(std::move(handler_factory)) {
+    explicit Port(Kernel::KServerPort* server_port, const std::string& service_name,
+                  SessionRequestHandlerFactory&& handler_factory)
+        : MultiWaitHolder(server_port), m_service_name(service_name),
+          m_handler_factory(std::move(handler_factory)) {
         this->SetUserData(static_cast<uintptr_t>(UserDataTag::Port));
     }
 
@@ -42,10 +46,15 @@ public:
     }
 
     SessionRequestHandlerPtr CreateHandler() {
-        return m_handler_factory();
+        SessionRequestHandlerPtr handler = m_handler_factory();
+        if (handler) {
+            SaveState::OriginLog::SetConnected(*handler, m_service_name);
+        }
+        return handler;
     }
 
 private:
+    const std::string m_service_name;
     const SessionRequestHandlerFactory m_handler_factory;
 };
 
@@ -100,6 +109,7 @@ ServerManager::~ServerManager() {
     // Wait for processing to stop.
     m_stopped.Wait();
     m_threads.clear();
+    m_system.Origins().RemoveServers(this);
 
     // Clean up ports.
     auto port_it = m_servers.begin();
@@ -163,8 +173,10 @@ Result ServerManager::RegisterNamedService(const std::string& service_name,
     R_ASSERT(m_system.ServiceManager().RegisterService(std::addressof(server_port), service_name,
                                                        max_sessions, handler_factory));
 
+    m_system.Origins().AddServer(service_name, {this, handler_factory});
+
     // We are taking ownership of the server port, so don't open it.
-    auto* server = new Port(server_port, std::move(handler_factory));
+    Port* server = new Port(server_port, service_name, std::move(handler_factory));
 
     // Begin tracking the server port.
     {
@@ -211,8 +223,11 @@ Result ServerManager::ManageNamedPort(const std::string& service_name,
     // Open a new reference to the server port.
     port->GetServerPort().Open();
 
+    m_system.Origins().AddServer(service_name, {this, handler_factory});
+
     // Transfer ownership into a new port object.
-    auto* server = new Port(std::addressof(port->GetServerPort()), std::move(handler_factory));
+    Port* server =
+        new Port(std::addressof(port->GetServerPort()), service_name, std::move(handler_factory));
 
     // Begin tracking the port.
     {
@@ -298,8 +313,10 @@ MultiWaitHolder* ServerManager::WaitSignaled() {
         if (selected == std::addressof(*m_wakeup_holder)) {
             // Clear and restart if we were woken up.
             m_wakeup_event->Clear();
+            this->RunTasks();
         } else {
             // Unlink and handle the event.
+            ++m_busy_threads;
             selected->UnlinkFromMultiWait();
             return selected;
         }
@@ -322,6 +339,7 @@ Result ServerManager::Process(MultiWaitHolder* holder) {
 bool ServerManager::WaitAndProcessImpl() {
     if (auto* signaled_holder = this->WaitSignaled(); signaled_holder != nullptr) {
         R_ASSERT(this->Process(signaled_holder));
+        --m_busy_threads;
         return true;
     } else {
         return false;
@@ -361,7 +379,8 @@ Result ServerManager::OnSessionEvent(Session* session) {
 
     // Try to receive a message.
     auto* server_session = static_cast<Kernel::KServerSession*>(session->GetNativeHandle());
-    res = server_session->ReceiveRequestHLE(&session->GetContext(), session->GetManager());
+    std::shared_ptr<HLERequestContext> context;
+    res = server_session->ReceiveRequestHLE(&context, session->GetManager());
 
     // The signaled queue can become empty when all sync clients cancelled.
     if (res == Kernel::ResultNotFound) {
@@ -376,9 +395,16 @@ Result ServerManager::OnSessionEvent(Session* session) {
     }
 
     R_ASSERT(res);
+    this->SetContext(*session, std::move(context));
 
     // Complete the sync request with deferral handling.
     R_RETURN(this->CompleteSyncRequest(session));
+}
+
+// Save states look at the requests of all sessions from another thread.
+void ServerManager::SetContext(Session& session, std::shared_ptr<HLERequestContext> context) {
+    std::scoped_lock lk{m_deferred_list_mutex};
+    session.GetContext().swap(context);
 }
 
 Result ServerManager::CompleteSyncRequest(Session* session) {
@@ -447,7 +473,7 @@ Result ServerManager::CompleteSyncRequest(Session* session) {
 
     // Send the reply.
     res = server_session->SendReplyHLE(*session->GetContext());
-    session->GetContext().reset();
+    this->SetContext(*session, nullptr);
 
     // If the session has been closed, we're done.
     if (res == Kernel::ResultSessionClosed) {
@@ -469,8 +495,12 @@ Result ServerManager::OnDeferralEvent() {
     m_deferral_event->Clear();
 
     // Get and clear list.
-    const auto deferrals = [&] {
+    const auto deferrals = [&]() -> std::list<Session*> {
         std::scoped_lock lk{m_deferred_list_mutex};
+        if (m_deferrals_held) {
+            m_deferral_missed = true;
+            return {};
+        }
         m_deferral_generation.fetch_add(1, std::memory_order_relaxed);
         return std::move(m_deferred_sessions);
     }();
@@ -484,6 +514,110 @@ Result ServerManager::OnDeferralEvent() {
     }
 
     R_SUCCEED();
+}
+
+bool ServerManager::IsIdle() {
+    std::scoped_lock ll{m_deferred_list_mutex};
+    Kernel::KScopedSchedulerLock sl{m_system.Kernel()};
+    if (m_deferral_event && !m_deferrals_held &&
+        m_deferral_event->GetReadableEvent().IsSignaled()) {
+        return false;
+    }
+    const auto is_signaled = [](MultiWaitHolder& holder) {
+        return holder.GetNativeHandle()->IsSignaled();
+    };
+    return std::none_of(m_servers.begin(), m_servers.end(), is_signaled) &&
+           std::none_of(m_sessions.begin(), m_sessions.end(), [&](Session& session) {
+               return !session.GetContext() && is_signaled(session);
+           }) &&
+           m_busy_threads == 0; // Last: a thread counts itself before it takes a signal away.
+}
+
+void ServerManager::HoldDeferrals(bool is_held) {
+    {
+        std::scoped_lock ll{m_deferred_list_mutex};
+        m_deferrals_held = is_held;
+        if (is_held || !std::exchange(m_deferral_missed, false)) {
+            return;
+        }
+    }
+    m_deferral_event->Signal();
+}
+
+void ServerManager::LogRequests() {
+    std::scoped_lock ll{m_deferred_list_mutex};
+    for (Session& session : m_sessions) {
+        const std::shared_ptr<HLERequestContext> context = session.GetContext();
+        const std::shared_ptr<SessionRequestManager> manager = session.GetManager();
+        if (context && manager->HasSessionHandler()) {
+            LOG_WARNING(Service, "A request is not finished: command {} of {}",
+                        context->GetCommand(), manager->SessionHandler().StateName());
+        }
+    }
+}
+
+void ServerManager::DropClosedRequests() {
+    const auto is_closed = [](Session* session) {
+        return static_cast<Kernel::KServerSession*>(session->GetNativeHandle())
+            ->GetParent()
+            ->IsClientClosed();
+    };
+    {
+        std::scoped_lock ll{m_deferred_list_mutex};
+        if (std::ranges::none_of(m_deferred_sessions, is_closed)) {
+            return;
+        }
+    }
+    this->Run([&] {
+        std::list<Session*> closed;
+        {
+            std::scoped_lock ll{m_deferred_list_mutex};
+            for (Session* const session : m_deferred_sessions) {
+                if (is_closed(session)) {
+                    closed.push_back(session);
+                }
+            }
+            m_deferred_sessions.remove_if(is_closed);
+        }
+        for (Session* const session : closed) {
+            if (session->GetManager()->HasSessionHandler()) {
+                session->GetManager()->SessionHandler().ForgetRequest(*session->GetContext());
+            }
+            this->DestroySession(session);
+        }
+    });
+}
+
+void ServerManager::Run(const std::function<void()>& task) {
+    std::future<void> result;
+    {
+        std::scoped_lock ll{m_deferred_list_mutex};
+        result = m_tasks.emplace_back(task).get_future();
+    }
+    m_wakeup_event->Signal();
+    result.get();
+}
+
+void ServerManager::RunTasks() {
+    std::vector<std::packaged_task<void()>> tasks;
+    {
+        std::scoped_lock ll{m_deferred_list_mutex};
+        tasks = std::move(m_tasks);
+        m_tasks.clear();
+    }
+    for (std::packaged_task<void()>& task : tasks) {
+        task();
+    }
+}
+
+void ServerManager::VisitSessions(
+    const std::function<void(Kernel::KServerSession&,
+                             const std::shared_ptr<SessionRequestManager>&)>& visit) {
+    std::scoped_lock ll{m_deferred_list_mutex};
+    for (Session& session : m_sessions) {
+        visit(*static_cast<Kernel::KServerSession*>(session.GetNativeHandle()),
+              session.GetManager());
+    }
 }
 
 void ServerManager::DestroySession(Session* session) {

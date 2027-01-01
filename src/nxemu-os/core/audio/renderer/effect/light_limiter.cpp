@@ -61,6 +61,10 @@ void LightLimiterInfo::UpdateForCommandGeneration() {
     params->statistics_reset_required = false;
 }
 
+void LightLimiterInfo::Restart() {
+    reinterpret_cast<ParameterVersion1*>(parameter.data())->state = ParameterState::Initialized;
+}
+
 void LightLimiterInfo::InitializeResultState(EffectResultState& result_state) {
     auto result_state_{reinterpret_cast<StatisticsInternal*>(result_state.state.data())};
 

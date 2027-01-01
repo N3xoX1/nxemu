@@ -8,6 +8,10 @@
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::Audio {
 
 class IAudioIn final : public ServiceFramework<IAudioIn> {
@@ -41,6 +45,8 @@ public:
     Result SetDeviceGain(float device_gain);
     Result GetDeviceGain(Out<float> out_device_gain);
     Result FlushAudioInBuffers(Out<bool> out_flushed);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     Kernel::KProcess* process;

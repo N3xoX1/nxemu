@@ -29,6 +29,18 @@
       <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
       <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
     </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\bc7_encoder.comp">
+      <FileType>Document</FileType>
+      <Message>Compiling %(Filename)%(Extension)</Message>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
+    </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\bc_encoder.comp">
+      <FileType>Document</FileType>
+      <Message>Compiling %(Filename)%(Extension)</Message>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_comp_spv.h</Outputs>
+    </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\blit_color_float.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
@@ -277,6 +289,12 @@ call "$(SolutionDir)src\script\generate_smaa_high_spc_header.cmd" "$(IntDir)" "%
       <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\vulkan_color_clear_sint.frag">
+      <FileType>Document</FileType>
+      <Message>Compiling %(Filename)%(Extension)</Message>
+      <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>
+      <Outputs>$(SolutionDir)src\yuzu_video_core\host_shaders\%(Filename)_frag_spv.h</Outputs>
+    </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\vulkan_draw_texture_alpha.frag">
       <FileType>Document</FileType>
       <Message>Compiling %(Filename)%(Extension)</Message>
       <Command>call "$(SolutionDir)src\script\generate_spc_header.cmd" "$(OutDir)" "%(FullPath)"</Command>

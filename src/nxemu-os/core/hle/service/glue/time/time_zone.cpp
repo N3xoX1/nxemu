@@ -14,6 +14,7 @@
 #include "core/hle/service/psc/time/time_zone_service.h"
 #include "core/hle/service/set/system_settings_server.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::Glue::Time {
@@ -169,18 +170,20 @@ Result TimeZoneService::GetDeviceLocationNameOperationEventReadableHandle(
     LOG_DEBUG(Service_Time, "called.");
 
     if (!operation_event_initialized) {
-        operation_event_initialized = false;
-
-        m_operation_event.m_ctx.CloseEvent(m_operation_event.m_event);
-        m_operation_event.m_event =
-            m_operation_event.m_ctx.CreateEvent("Psc:TimeZoneService:OperationEvent");
-        operation_event_initialized = true;
-        std::scoped_lock l{m_mutex};
-        g_list_nodes.push_back(m_operation_event);
+        MakeOperationEvent();
     }
 
     *out_event = &m_operation_event.m_event->GetReadableEvent();
     R_SUCCEED();
+}
+
+void TimeZoneService::MakeOperationEvent() {
+    m_operation_event.m_ctx.CloseEvent(m_operation_event.m_event);
+    m_operation_event.m_event =
+        m_operation_event.m_ctx.CreateEvent("Psc:TimeZoneService:OperationEvent");
+    operation_event_initialized = true;
+    std::scoped_lock l{m_mutex};
+    g_list_nodes.push_back(m_operation_event);
 }
 
 Result TimeZoneService::ToCalendarTime(
@@ -231,6 +234,18 @@ Result TimeZoneService::ToPosixTimeWithMyRule(
     };
 
     R_RETURN(m_wrapped_service->ToPosixTimeWithMyRule(out_count, out_times, calendar_time));
+}
+
+void TimeZoneService::Serialize(SaveState::Archive& ar) {
+    bool has_operation_event = operation_event_initialized;
+    ar(has_operation_event);
+    if (!has_operation_event) {
+        return;
+    }
+    if (!operation_event_initialized) {
+        MakeOperationEvent();
+    }
+    ar.Own(*m_operation_event.m_event);
 }
 
 } // namespace Service::Glue::Time

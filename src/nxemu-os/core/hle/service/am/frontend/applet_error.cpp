@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core/hle/service/am/frontend/applet_error.h"
+#include "common/std_string.h"
 #include "core/core.h"
 #include "core/hle/service/am/am.h"
 #include "core/hle/service/am/service/storage.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -222,9 +222,9 @@ void Error::Execute()
         const std::array<char, 0x800> & detail_text = is_system ? args->system_error.detail_text : args->application_error.detail_text;
         // A text that fills its array has no NUL: the view is bounded by the array.
         const std::string main_text_string =
-            Common::StringFromFixedZeroTerminatedBuffer(std::string_view(main_text.data(), main_text.size()), main_text.size());
+            stdstr().FromNulTerminated(main_text);
         const std::string detail_text_string =
-            Common::StringFromFixedZeroTerminatedBuffer(std::string_view(detail_text.data(), detail_text.size()), detail_text.size());
+            stdstr().FromNulTerminated(detail_text);
         frontend.ShowCustomErrorText(error_category, error_number, main_text_string.c_str(), detail_text_string.c_str(), this, ErrorFinished);
         break;
     }

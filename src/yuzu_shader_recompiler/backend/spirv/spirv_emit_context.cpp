@@ -428,7 +428,7 @@ bool IsStorageWrite(IR::Opcode opcode) {
 
 void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
                  Id StorageDefinitions::*member_type, const Info& info, uint32_t binding, Id type,
-                 uint32_t stride) {
+                 uint32_t stride, bool is_aliased) {
     const Id array_type{ctx.TypeStridedRuntimeArray(type, stride)};
     const Id struct_type{ctx.TypeBlock(array_type)};
 
@@ -445,6 +445,10 @@ void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
         if (ctx.ssbo_read_only[index]) {
             // Lets the driver read it through its read-only caches
             ctx.Decorate(id, spv::Decoration::NonWritable);
+        } else if (is_aliased) {
+            // Without it, the driver may assume that a write through one type does not change what
+            // the others read
+            ctx.Decorate(id, spv::Decoration::Aliased);
         }
         for (size_t i = 0; i < desc.count; ++i) {
             ctx.ssbos[index + i].*member_type = id;
@@ -1965,37 +1969,49 @@ void EmitContext::DefineStorageBuffers(const Info& info, uint32_t& binding) {
         (!profile.SupportsNativeStorage16Bit() && True(used_types & IR::Type::U16))) {
         used_types |= IR::Type::U32;
     }
-    if (profile.SupportsNativeStorage8Bit() && True(used_types & IR::Type::U8)) {
-        DefineSsbos(*this, storage_types.U8, &StorageDefinitions::U8, info, binding, U8,
-                    sizeof(uint8_t));
-        DefineSsbos(*this, storage_types.S8, &StorageDefinitions::S8, info, binding, S8,
-                    sizeof(uint8_t));
+    // One binding is declared once per type that the program uses. The 8 and 16-bit types always
+    // come as a signed and an unsigned one.
+    const bool has_native_8bit{profile.SupportsNativeStorage8Bit() &&
+                               True(used_types & IR::Type::U8)};
+    const bool has_native_16bit{profile.SupportsNativeStorage16Bit() &&
+                                True(used_types & IR::Type::U16)};
+    uint32_t num_types{};
+    for (const IR::Type type : {IR::Type::U32, IR::Type::F32, IR::Type::U64, IR::Type::U32x2,
+                                IR::Type::U32x4}) {
+        num_types += True(used_types & type) ? 1 : 0;
     }
-    if (profile.SupportsNativeStorage16Bit() && True(used_types & IR::Type::U16)) {
+    const bool is_aliased{has_native_8bit || has_native_16bit || num_types > 1};
+    if (has_native_8bit) {
+        DefineSsbos(*this, storage_types.U8, &StorageDefinitions::U8, info, binding, U8,
+                    sizeof(uint8_t), is_aliased);
+        DefineSsbos(*this, storage_types.S8, &StorageDefinitions::S8, info, binding, S8,
+                    sizeof(uint8_t), is_aliased);
+    }
+    if (has_native_16bit) {
         DefineSsbos(*this, storage_types.U16, &StorageDefinitions::U16, info, binding, U16,
-                    sizeof(uint16_t));
+                    sizeof(uint16_t), is_aliased);
         DefineSsbos(*this, storage_types.S16, &StorageDefinitions::S16, info, binding, S16,
-                    sizeof(uint16_t));
+                    sizeof(uint16_t), is_aliased);
     }
     if (True(used_types & IR::Type::U32)) {
         DefineSsbos(*this, storage_types.U32, &StorageDefinitions::U32, info, binding, U32[1],
-                    sizeof(uint32_t));
+                    sizeof(uint32_t), is_aliased);
     }
     if (True(used_types & IR::Type::F32)) {
         DefineSsbos(*this, storage_types.F32, &StorageDefinitions::F32, info, binding, F32[1],
-                    sizeof(float));
+                    sizeof(float), is_aliased);
     }
     if (True(used_types & IR::Type::U64)) {
         DefineSsbos(*this, storage_types.U64, &StorageDefinitions::U64, info, binding, U64,
-                    sizeof(uint64_t));
+                    sizeof(uint64_t), is_aliased);
     }
     if (True(used_types & IR::Type::U32x2)) {
         DefineSsbos(*this, storage_types.U32x2, &StorageDefinitions::U32x2, info, binding, U32[2],
-                    sizeof(uint32_t[2]));
+                    sizeof(uint32_t[2]), is_aliased);
     }
     if (True(used_types & IR::Type::U32x4)) {
         DefineSsbos(*this, storage_types.U32x4, &StorageDefinitions::U32x4, info, binding, U32[4],
-                    sizeof(uint32_t[4]));
+                    sizeof(uint32_t[4]), is_aliased);
     }
     for (const StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         binding += desc.count;
@@ -2427,6 +2443,16 @@ void EmitContext::DefineInputs(const IR::Program& program) {
         }
     }
     if (stage == Stage::TessellationEval) {
+        if (info.loads_tess_level_outer) {
+            const Id type{TypeArray(F32[1], Const(4U))};
+            input_tess_level_outer = DefineInput(*this, type, false, spv::BuiltIn::TessLevelOuter);
+            Decorate(input_tess_level_outer, spv::Decoration::Patch);
+        }
+        if (info.loads_tess_level_inner) {
+            const Id type{TypeArray(F32[1], Const(2U))};
+            input_tess_level_inner = DefineInput(*this, type, false, spv::BuiltIn::TessLevelInner);
+            Decorate(input_tess_level_inner, spv::Decoration::Patch);
+        }
         for (size_t index = 0; index < info.uses_patches.size(); ++index) {
             if (!info.uses_patches[index]) {
                 continue;
@@ -2499,13 +2525,13 @@ void EmitContext::DefineOutputs(const IR::Program& program) {
     }
     switch (stage) {
     case Stage::TessellationControl:
-        if (info.stores_tess_level_outer) {
+        if (info.stores_tess_level_outer || info.loads_tess_level_outer) {
             const Id type{TypeArray(F32[1], Const(4U))};
             output_tess_level_outer =
                 DefineOutput(*this, type, std::nullopt, spv::BuiltIn::TessLevelOuter);
             Decorate(output_tess_level_outer, spv::Decoration::Patch);
         }
-        if (info.stores_tess_level_inner) {
+        if (info.stores_tess_level_inner || info.loads_tess_level_inner) {
             const Id type{TypeArray(F32[1], Const(2U))};
             output_tess_level_inner =
                 DefineOutput(*this, type, std::nullopt, spv::BuiltIn::TessLevelInner);

@@ -57,6 +57,7 @@ msgstr ""
 #: src/nxemu/ui/applets/applet_message.cpp
 #: src/nxemu/ui/applets/software_keyboard.cpp
 #: src/nxemu/ui/views/message_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
 #: src/android/app/src/main/java/org/nxemu/ui/main/GameDataActions.kt
 #: src/android/app/src/main/java/org/nxemu/ui/main/MainActivity.kt
@@ -432,6 +433,20 @@ msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
 msgid "What decodes the videos of games."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Copy back textures the game reads"
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+#: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
+msgid "Fixes games whose CPU reads textures the GPU drew, such as missing grass."
+msgstr ""
+
+#: src/nxemu/ui/assets/advanced_dialog.rml
+msgid "Needs Vulkan. Does nothing while reactive flushing is on. Takes effect when a game starts."
 msgstr ""
 
 #: src/nxemu/ui/assets/advanced_dialog.rml
@@ -1098,6 +1113,7 @@ msgstr ""
 #: src/nxemu/ui/assets/shader_profile_dialog.rml
 #: src/nxemu/ui/applets/software_keyboard.cpp
 #: src/nxemu/ui/views/shader_import_dialog.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
 #: src/android/app/src/main/java/org/nxemu/ui/main/FirmwareInstallFlow.kt
 #: src/android/app/src/main/java/org/nxemu/ui/main/MainActivity.kt
 #: src/android/app/src/main/java/org/nxemu/ui/settings/InputMappingSession.kt
@@ -2134,6 +2150,14 @@ msgid "Less memory."
 msgstr ""
 
 #: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "BC7 (high quality)"
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
+msgid "As much memory as BC3, with a picture closer to the original."
+msgstr ""
+
+#: src/nxemu/ui/views/advanced_dialog.cpp
 msgid "Conservative"
 msgstr ""
 
@@ -2896,6 +2920,17 @@ msgstr ""
 msgid "Change speed"
 msgstr ""
 
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
+msgid "Quick save"
+msgstr ""
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick load"
+msgstr ""
+
 #: src/nxemu/ui/views/loading_screen.cpp
 msgid "Opening the game..."
 msgstr ""
@@ -3037,6 +3072,62 @@ msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid "GPU · Capture interrupted, check the log"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
+msgid "The state of the game could not be saved."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
+msgid "The state of the game could not be loaded."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
+msgid "State saved"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
+msgid "State loaded"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
+msgid "No saved states for this game"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open states folder"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
+msgid "Load recent state"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
+msgid "Saving the state..."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Load the state of %1?\n"
+"\n"
+"What you did in the game since then will be lost."
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
+msgid "Load state"
+msgstr ""
+
+#: src/nxemu/ui/views/main_window.cpp
+#: src/android/app/src/main/java/org/nxemu/ui/emulation/EmulationActivity.kt
+msgid "Loading the state..."
 msgstr ""
 
 #: src/nxemu/ui/views/main_window.cpp

@@ -3,11 +3,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <utility>
+#include "common/std_string.h"
 #include "core/hle/service/nvdrv/nvdata.h"
 #include "module_common/log.h"
 #include "common/scope_exit.h"
 #include <cstdint>
-#include "yuzu_common/string_util.h"
 #include "core/core.h"
 #include "core/hle/kernel/k_event.h"
 #include "core/hle/kernel/k_process.h"
@@ -16,6 +16,7 @@
 #include "core/hle/service/nvdrv/nvdrv.h"
 #include "core/hle/service/nvdrv/core/syncpoint_wait.h"
 #include "core/hle/service/nvdrv/nvdrv_interface.h"
+#include "core/save_state/archive.h"
 
 namespace Service::Nvidia {
 
@@ -44,7 +45,7 @@ void NVDRV::Open(HLERequestContext& ctx) {
     }
 
     const auto& buffer = ctx.ReadBuffer();
-    const std::string device_name(Common::StringFromBuffer(buffer));
+    const std::string device_name(stdstr().FromNulTerminated(buffer));
 
     if (device_name == "/dev/nvhost-prof-gpu") {
         rb.Push<DeviceFD>(0);
@@ -328,6 +329,15 @@ NVDRV::~NVDRV() {
         auto& container = nvdrv->GetContainer();
         container.CloseSession(session_id);
     }
+}
+
+void NVDRV::ForgetRequest(const HLERequestContext& ctx) {
+    deferred_ioctls.erase(&ctx);
+}
+
+void NVDRV::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*nvdrv);
+    ar(pid, is_initialized, session_id.id);
 }
 
 } // namespace Service::Nvidia

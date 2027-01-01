@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "common/std_string.h"
 #include "core/audio/audio_core.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include "core/hle/service/audio/audio_device.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/core.h"
 #include "core/core_timing.h"
 #include "core/hle/kernel/k_event.h"
+#include "core/save_state/archive.h"
 
 namespace Service::Audio {
 using namespace AudioCore::Renderer;
@@ -118,7 +119,7 @@ Result IAudioDevice::SetAudioDeviceOutputVolumeAuto(
     InArray<AudioDevice::AudioDeviceName, BufferAttr_HipcAutoSelect> name, float volume) {
     R_UNLESS(!name.empty(), Audio::ResultInsufficientBuffer);
 
-    const std::string device_name = Common::StringFromBuffer(name[0].name);
+    const std::string device_name = stdstr().FromNulTerminated(name[0].name);
     LOG_DEBUG(Service_Audio, "called. name={}, volume={}", device_name, volume);
 
     if (device_name == "AudioTvOutput") {
@@ -132,7 +133,7 @@ Result IAudioDevice::GetAudioDeviceOutputVolumeAuto(
     Out<float> out_volume, InArray<AudioDevice::AudioDeviceName, BufferAttr_HipcAutoSelect> name) {
     R_UNLESS(!name.empty(), Audio::ResultInsufficientBuffer);
 
-    const std::string device_name = Common::StringFromBuffer(name[0].name);
+    const std::string device_name = stdstr().FromNulTerminated(name[0].name);
     LOG_DEBUG(Service_Audio, "called. Name={}", device_name);
 
     *out_volume = 1.0f;
@@ -226,6 +227,17 @@ Result IAudioDevice::IsAudioDeviceOutputVolumeAutoTuneEnabled(Out<bool> out_enab
     LOG_WARNING(Service_Audio, "(STUBBED) called");
     *out_enabled = false;
     R_SUCCEED();
+}
+
+void IAudioDevice::Serialize(SaveState::Archive& ar) {
+    ar.Own(*event);
+    ar.Own(*notification_event);
+    IAudio& audio = system.AudioCore().Audio();
+    float volume = audio.DeviceVolume();
+    ar(volume);
+    if (ar.IsLoading()) {
+        audio.SetDeviceVolume(volume);
+    }
 }
 
 } // namespace Service::Audio

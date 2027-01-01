@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include <bit>
+#include "common/state_archive.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
 #include "yuzu_video_core/cdma_pusher.h"
@@ -12,6 +13,9 @@
 #include "yuzu_video_core/host1x/sync_manager.h"
 #include "yuzu_video_core/host1x/vic.h"
 #include "yuzu_video_core/memory_manager.h"
+
+template <>
+inline constexpr bool Common::IsStatePlain<Tegra::ThiRegisters> = true;
 
 namespace Tegra {
 CDmaPusher::CDmaPusher(Host1x::Host1x& host1x_, std::stop_token stop_) : stop{stop_},
@@ -73,6 +77,12 @@ void CDmaPusher::ProcessEntries(ChCommandHeaderList&& entries)
             break;
         }
     }
+}
+
+void CDmaPusher::Serialize(Common::StateArchive & ar)
+{
+    ar(*nvdec_processor, *vic_processor, *host1x_processor);
+    ar(current_class, vic_thi_state, nvdec_thi_state, count, offset, mask, incrementing);
 }
 
 void CDmaPusher::ExecuteCommand(uint32_t state_offset, uint32_t data)

@@ -20,6 +20,9 @@ public:
     explicit IServiceCreator(Core::System& system_, const char* name_);
     ~IServiceCreator() override;
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     Result CreateBcatService(ClientProcessId process_id, OutInterface<IBcatService> out_interface);
     Result CreateDeliveryCacheStorageService(ClientProcessId process_id, OutInterface<IDeliveryCacheStorageService> out_interface);

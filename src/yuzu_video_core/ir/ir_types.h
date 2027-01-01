@@ -347,6 +347,7 @@ struct ClearCommand {
     std::uint32_t target;
     std::uint32_t target_count;
     std::uint32_t color_mask; ///< RGBA, low bit first
+    std::uint8_t stencil_mask; ///< stencil bits that the clear writes, 0 without stencil
     bool depth;
     bool stencil;
     bool use_scissor;

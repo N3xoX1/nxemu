@@ -12,6 +12,7 @@
 #include "audio_buffer.h"
 #include "core/audio/device/device_session.h"
 #include "core/core_timing.h"
+#include "common/state_archive.h"
 
 namespace AudioCore {
 
@@ -301,6 +302,43 @@ public:
             index += append_limit;
         }
         return buffers[index].end_timestamp;
+    }
+
+    // The device starts from zero after a load. So what it had not played goes back to the buffers that
+    // are not registered yet, with the time counted from there. Returns the time that was taken off.
+    uint64_t Restart() {
+        std::scoped_lock l{lock};
+        appended_count += registered_count;
+        registered_count = 0;
+        registered_index = (appended_index + static_cast<int32_t>(append_limit) - appended_count) %
+                           static_cast<int32_t>(append_limit);
+        const uint64_t played{appended_count > 0 ? buffers[registered_index].start_timestamp
+                                                 : GetNextTimestamp()};
+        for (AudioBuffer& buffer : buffers) {
+            buffer.start_timestamp -= std::min(buffer.start_timestamp, played);
+            buffer.end_timestamp -= std::min(buffer.end_timestamp, played);
+        }
+        return played;
+    }
+
+    void Serialize(Common::StateArchive& ar) {
+        std::scoped_lock l{lock};
+        for (AudioBuffer& buffer : buffers) {
+            ar(buffer.start_timestamp, buffer.end_timestamp, buffer.played_timestamp, buffer.samples,
+               buffer.tag, buffer.size);
+        }
+        ar(released_index, released_count, registered_index, registered_count, appended_index,
+           appended_count);
+        for (const int32_t index : {released_index, registered_index, appended_index}) {
+            if (index < 0 || index >= static_cast<int32_t>(append_limit)) {
+                throw Common::StateError("The state of the audio buffers is damaged");
+            }
+        }
+        for (const int32_t count : {released_count, registered_count, appended_count}) {
+            if (count < 0 || count > static_cast<int32_t>(append_limit)) {
+                throw Common::StateError("The state of the audio buffers is damaged");
+            }
+        }
     }
 
 private:

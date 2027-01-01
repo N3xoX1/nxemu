@@ -112,6 +112,9 @@ public:
     /// Returns false where the platform cannot do it without a cost (then nothing changed).
     bool ReleaseFreeBacking(size_t physical_offset);
     bool ReleaseFreeBackingRange(size_t physical_offset, size_t length);
+    /// Whether the host knows, without a read, that this range was never written and so is zero. A
+    /// read would give RAM to it.
+    [[nodiscard]] bool IsUntouched(size_t physical_offset, size_t length) const;
 
     /// Ensure physical backing is accessible before a kernel allocation is used.
     /// On Windows with lazy guest commitment this commits the corresponding section pages;

@@ -155,6 +155,29 @@ int main() {
                               copies);
     check(converted == std::array<float, 8>{1, 2, 3, 1, 7, 8, 9, 1} && copies[0].buffer_size == 32,
           "three component texels are converted after their rows are merged");
+    // The rows of blocks of the guest are whole, also when the texels stop inside a block
+    for (const uint32_t width : {6U, 2U}) {
+        VideoCommon::ImageInfo blocks{};
+        blocks.type = VideoCommon::ImageType::e2D;
+        blocks.format = VideoCore::Surface::PixelFormat::BC4_UNORM;
+        blocks.size = {.width = width, .height = 8, .depth = 1};
+        const uint32_t blocks_in_row = (width + 3) / 4;
+        // Each block has one color
+        std::array<uint8_t, 4 * 8> encoded{};
+        for (uint32_t i = 0; i < blocks_in_row * 2; ++i) {
+            encoded[i * 8] = encoded[i * 8 + 1] = static_cast<uint8_t>(10 * (i + 1));
+        }
+        copies[0] = {.buffer_row_length = blocks_in_row * 4, .buffer_image_height = 8,
+                     .image_subresource = {.num_layers = 1}, .image_extent = blocks.size};
+        std::array<uint8_t, 6 * 8> texels{};
+        VideoCommon::ConvertImage(encoded, blocks, texels, copies);
+        bool matches = copies[0].buffer_row_length == width && copies[0].buffer_image_height == 8;
+        for (uint32_t i = 0; i < width * 8; ++i) {
+            const uint32_t block = i / width / 4 * blocks_in_row + i % width / 4;
+            matches &= texels[i] == 10 * (block + 1);
+        }
+        check(matches, "a texture that ends inside a block is decoded whole");
+    }
     tall.type = VideoCommon::ImageType::e2D;
     check(VideoCommon::HostRowScale(tall, 3) == 1 && !VideoCommon::FitsHostImage(tall, 3),
           "other images are refused instead");

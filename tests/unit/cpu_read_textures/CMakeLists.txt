@@ -1,5 +1,6 @@
 add_executable(test_cpu_read_textures
     cpu_read_textures.cpp
+    "${CMAKE_SOURCE_DIR}/src/common/state_archive.cpp"
     "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/texture_cache/cpu_read_textures.cpp")
 target_include_directories(test_cpu_read_textures PRIVATE "${CMAKE_SOURCE_DIR}/src")
 if(NOT MSVC)

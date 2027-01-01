@@ -27,6 +27,10 @@ public:
         return m_shared_memory;
     }
 
+    constexpr size_t GetReferenceCount() const {
+        return m_reference_count;
+    }
+
     constexpr void Open() {
         ++m_reference_count;
         ASSERT(m_reference_count > 0);

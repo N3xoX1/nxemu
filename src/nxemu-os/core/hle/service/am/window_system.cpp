@@ -285,6 +285,43 @@ bool WindowSystem::PruneTerminatedAppletsLocked(
     return removed_any;
 }
 
+void WindowSystem::TerminateLibraryApplets(const std::vector<std::shared_ptr<Applet>>& applets) {
+    for (const std::shared_ptr<Applet>& child : applets) {
+        // A later pruning pass may already have collected a normally exited child.
+        if (child->lifecycle_process != nullptr && child->lifecycle_process->IsTerminated()) {
+            continue;
+        }
+        if (child->caller_applet_broker->IsCompleted()) {
+            continue;
+        }
+        {
+            std::scoped_lock child_lk{child->lock};
+            child->terminate_result = AM::ResultLibraryAppletTerminated;
+        }
+        if (child->lifecycle_process != nullptr && !child->lifecycle_process->IsTerminated()) {
+            child->lifecycle_process->Terminate();
+        }
+        if (child->frontend) {
+            child->frontend->RequestExit();
+            // HLE applets have no process event, and RequestExit may only close the UI.
+            child->caller_applet_broker->SignalCompletion();
+        }
+    }
+}
+
+bool WindowSystem::CloseLibraryApplets() {
+    std::vector<std::shared_ptr<Applet>> applets;
+    {
+        std::scoped_lock lk{m_lock};
+        if (m_application != nullptr) {
+            std::scoped_lock applet_lk{m_application->lock};
+            applets.assign(m_application->child_applets.begin(), m_application->child_applets.end());
+        }
+    }
+    TerminateLibraryApplets(applets);
+    return applets.empty();
+}
+
 void WindowSystem::Update() {
     std::vector<std::shared_ptr<AppletDataBroker>> completed_brokers;
     std::vector<std::shared_ptr<Applet>> children_to_terminate;
@@ -317,27 +354,7 @@ void WindowSystem::Update() {
         should_exit = removed_any && m_applets.empty();
     }
 
-    for (const auto& child : children_to_terminate) {
-        // A later pruning pass may already have collected a normally exited child.
-        if (child->lifecycle_process != nullptr && child->lifecycle_process->IsTerminated()) {
-            continue;
-        }
-        if (child->caller_applet_broker->IsCompleted()) {
-            continue;
-        }
-        {
-            std::scoped_lock child_lk{child->lock};
-            child->terminate_result = AM::ResultLibraryAppletTerminated;
-        }
-        if (child->lifecycle_process != nullptr && !child->lifecycle_process->IsTerminated()) {
-            child->lifecycle_process->Terminate();
-        }
-        if (child->frontend) {
-            child->frontend->RequestExit();
-            // HLE applets have no process event, and RequestExit may only close the UI.
-            child->caller_applet_broker->SignalCompletion();
-        }
-    }
+    TerminateLibraryApplets(children_to_terminate);
 
     for (const auto& broker : completed_brokers) {
         broker->SignalCompletion(false);

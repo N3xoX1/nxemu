@@ -7,6 +7,10 @@
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::Audio {
 
 class IHardwareOpusDecoder final : public ServiceFramework<IHardwareOpusDecoder> {
@@ -19,6 +23,10 @@ public:
                       Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size);
     Result Initialize(const AudioCore::OpusDecoder::OpusMultiStreamParametersEx& params,
                       Kernel::KTransferMemory* transfer_memory, uint64_t transfer_memory_size);
+
+    // The decoder starts again as after a reset: it is right again after a few packets, and its state is
+    // private to libopus.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     Result DecodeInterleavedOld(OutBuffer<BufferAttr_HipcMapAlias> out_pcm_data,

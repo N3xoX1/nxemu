@@ -9,7 +9,9 @@
 #include "core/hle/service/nvnflinger/buffer_queue_consumer.h"
 #include "core/hle/service/nvnflinger/buffer_queue_core.h"
 #include "core/hle/service/nvnflinger/consumer_base.h"
+#include "core/hle/service/nvnflinger/graphic_buffer_table.h"
 #include "core/hle/service/nvnflinger/ui/graphic_buffer.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::android {
@@ -156,6 +158,15 @@ bool ConsumerBase::StillTracking(int32_t slot,
 
     return (slots[slot].graphic_buffer != nullptr &&
             slots[slot].graphic_buffer->Handle() == graphic_buffer->Handle());
+}
+
+void ConsumerBase::Serialize(SaveState::Archive& ar, GraphicBufferTable& buffers) {
+    std::scoped_lock lock{mutex};
+    consumer->GetCore().Serialize(ar, buffers);
+    for (Slot& slot : slots) {
+        buffers.Serialize(slot.graphic_buffer);
+        ar(slot.fence, slot.frame_number);
+    }
 }
 
 } // namespace Service::android

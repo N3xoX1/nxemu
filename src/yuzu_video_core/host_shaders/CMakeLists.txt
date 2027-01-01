@@ -23,6 +23,8 @@ set(SHADER_FILES
     vulkan_indirect_count.comp
     vulkan_vtg_indirect.comp
     astc_decoder.comp
+    bc7_encoder.comp
+    bc_encoder.comp
     blit_color_float.frag
     blit_color_msaa.frag
     blit_color_msaa_sint.frag
@@ -71,6 +73,7 @@ set(SHADER_FILES
     vulkan_blit_depth_stencil.frag
     vulkan_color_clear.frag
     vulkan_color_clear_sint.frag
+    vulkan_draw_texture_alpha.frag
     vulkan_color_clear_uint.frag
     vulkan_color_clear.vert
     vulkan_depthstencil_clear.frag

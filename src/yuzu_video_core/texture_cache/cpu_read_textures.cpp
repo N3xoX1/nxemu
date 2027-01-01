@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <iterator>
 
+#include "common/state_archive.h"
+
 namespace VideoCommon {
 
 namespace {
@@ -44,6 +46,45 @@ uint64_t CpuReadTextures::LastReadHint(uint64_t image_address, uint64_t image_si
         last_call = std::max(last_call, it->second.number);
     }
     return last_call > texture.hints_before ? last_call : texture.made_for_cpu;
+}
+
+void CpuReadTextures::Range::Serialize(Common::StateArchive& ar) {
+    ar(begin, end);
+}
+
+void CpuReadTextures::Pool::Serialize(Common::StateArchive& ar) {
+    ar(memory, cpu_access);
+}
+
+void CpuReadTextures::TextureStorage::Serialize(Common::StateArchive& ar) {
+    ar(address, pool_end, cpu_access);
+}
+
+void CpuReadTextures::Texture::Serialize(Common::StateArchive& ar) {
+    ar(pool_end, hints_before, made_for_cpu);
+}
+
+void CpuReadTextures::CacheCall::Serialize(Common::StateArchive& ar) {
+    ar(end, number);
+}
+
+void CpuReadTextures::Serialize(Common::StateArchive& ar) {
+    std::scoped_lock lock{mutex};
+    const uint64_t hints_of_this_run = hint_count;
+    ar(pool_builders, pools, texture_builders, textures, cache_calls, hint_count);
+    if (ar.IsLoading()) {
+        // No loaded hint may look like one that an image of this run was already copied for.
+        for (auto& [address, texture] : textures) {
+            texture.hints_before += hints_of_this_run;
+            if (texture.made_for_cpu != NoReadHint) {
+                texture.made_for_cpu += hints_of_this_run;
+            }
+        }
+        for (auto& [address, call] : cache_calls) {
+            call.number += hints_of_this_run;
+        }
+        hint_count += hints_of_this_run;
+    }
 }
 
 void CpuReadTextures::OnPoolBuilderSetDefaults(const uint64_t* arguments) {

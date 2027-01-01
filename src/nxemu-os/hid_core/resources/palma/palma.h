@@ -25,6 +25,10 @@ namespace Core::HID {
 class EmulatedController;
 } // namespace Core::HID
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::HID {
 class Palma final : public ControllerBase {
 public:
@@ -156,6 +160,8 @@ public:
     void SetIsPalmaAllConnectable(bool is_all_connectable);
     Result PairPalma(const PalmaConnectionHandle& handle);
     void SetPalmaBoostMode(bool boost_mode);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     void ReadPalmaApplicationSection();

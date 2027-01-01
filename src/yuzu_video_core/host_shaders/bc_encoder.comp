@@ -1,0 +1,262 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Compresses one level of an RGBA8 image (the ASTC decoder's output) to BC1 or BC3, one 4x4 block
+// per invocation, so re-compressed ASTC never round-trips through the CPU. Colour end points are
+// the ends of the block's main axis or a least squares fit, whichever has the smaller error; a
+// block of nearly one colour takes the pair with the closest entry between the two. Values are
+// encoded as stored (sRGB data stays sRGB, like the CPU path).
+
+#version 460 core
+
+layout (local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout (set = 0, binding = 0, rgba8) uniform readonly image2DArray source;
+
+layout (std430, set = 0, binding = 1) writeonly buffer Output {
+    uvec2 blocks[];
+};
+
+layout (push_constant) uniform PushConstants {
+    uint blocks_x;
+    uint blocks_y;
+    uint width;
+    uint height;
+    uint bc3;
+    uint out_offset; // in 8-byte units
+};
+
+const vec3 MAX_565 = vec3(31.0, 63.0, 31.0);
+
+uvec3 Quantize565(vec3 color) {
+    return uvec3(floor(clamp(color, 0.0, 1.0) * MAX_565 + 0.5));
+}
+
+uint Join565(uvec3 q) {
+    return (q.r << 11) | (q.g << 5) | q.b;
+}
+
+// The colour that a GPU reads for 5:6:5 values
+vec3 Expand565(uvec3 q) {
+    const uint r = (q.r << 3) | (q.r >> 2);
+    const uint g = (q.g << 2) | (q.g >> 4);
+    const uint b = (q.b << 3) | (q.b >> 2);
+    return vec3(r, g, b) / 255.0;
+}
+
+vec3 Unpack565(uint value) {
+    return Expand565(uvec3((value >> 11) & 31u, (value >> 5) & 63u, value & 31u));
+}
+
+// End points for one colour: per channel the pair whose entry one step from the first end comes
+// closest to it. That is about three times finer than the 5:6:5 values themselves.
+uvec2 FlatEndpoints(vec3 color, float steps) {
+    const vec3 sum = floor(color * MAX_565 * steps + 0.5);
+    const vec3 center = floor(sum / steps + 0.5);
+    vec3 best = vec3(8.0);
+    uvec3 end0 = uvec3(0u);
+    uvec3 end1 = uvec3(0u);
+    for (int i = -1; i <= 1; ++i) {
+        const vec3 a = clamp(center + float(i), vec3(0.0), MAX_565);
+        const vec3 b = clamp(sum - a * (steps - 1.0), vec3(0.0), MAX_565);
+        const vec3 entry = (Expand565(uvec3(a)) * (steps - 1.0) + Expand565(uvec3(b))) / steps;
+        const vec3 error = abs(entry - color);
+        const bvec3 closer = lessThan(error, best);
+        best = min(best, error);
+        end0 = mix(end0, uvec3(a), closer);
+        end1 = mix(end1, uvec3(b), closer);
+    }
+    return uvec2(Join565(end0), Join565(end1));
+}
+
+// Squared error, without the part that is the same for every pair, when texel i becomes
+// b + weight[i] * (a - b). All colours are relative to the mean; weights, squares and products are
+// the sums of weight, weight * weight and weight * colour over the count texels.
+float PairError(vec3 a, vec3 b, float count, float weights, float squares, vec3 products) {
+    const vec3 d = a - b;
+    return count * dot(b, b) + 2.0 * weights * dot(b, d) + squares * dot(d, d) -
+           2.0 * dot(d, products);
+}
+
+// BC1 colour block. With punch_through (BC1 only), texels with alpha < 0.5 use the transparent
+// index of the three-colour mode; otherwise the four-colour mode is used (BC3 always decodes so).
+uvec2 EncodeColor(in vec4 texels[16], bool punch_through) {
+    const float steps = punch_through ? 2.0 : 3.0;
+    vec3 mean = vec3(0.0);
+    float count = 0.0;
+    for (int i = 0; i < 16; ++i) {
+        if (!punch_through || texels[i].a >= 0.5) {
+            mean += texels[i].rgb;
+            count += 1.0;
+        }
+    }
+    if (count == 0.0) {
+        // Every texel transparent: colour0 == colour1 selects three-colour mode, index 3.
+        return uvec2(0u, 0xFFFFFFFFu);
+    }
+    mean /= count;
+
+    // Covariance of the colours: rr, gg, bb and rg, gb, br
+    vec3 diagonal = vec3(0.0);
+    vec3 mixed = vec3(0.0);
+    for (int i = 0; i < 16; ++i) {
+        if (!punch_through || texels[i].a >= 0.5) {
+            const vec3 d = texels[i].rgb - mean;
+            diagonal += d * d;
+            mixed += d * d.gbr;
+        }
+    }
+    const float spread = diagonal.r + diagonal.g + diagonal.b;
+    uvec2 ends = uvec2(0u);
+    if (spread > 1.0e-6) {
+        diagonal /= spread;
+        mixed /= spread;
+        const vec3 row_r = vec3(diagonal.r, mixed.r, mixed.b);
+        const vec3 row_g = vec3(mixed.r, diagonal.g, mixed.g);
+        const vec3 row_b = vec3(mixed.b, mixed.g, diagonal.b);
+        // Main axis: power iterations from the row of the channel with the largest variance
+        vec3 axis = row_g;
+        if (diagonal.r > diagonal.g && diagonal.r >= diagonal.b) {
+            axis = row_r;
+        } else if (diagonal.b > diagonal.g) {
+            axis = row_b;
+        }
+        for (int i = 0; i < 3; ++i) {
+            axis = vec3(dot(row_r, axis), dot(row_g, axis), dot(row_b, axis));
+        }
+
+        float low = 1.0e9;
+        float high = -1.0e9;
+        for (int i = 0; i < 16; ++i) {
+            if (!punch_through || texels[i].a >= 0.5) {
+                const float position = dot(texels[i].rgb - mean, axis);
+                low = min(low, position);
+                high = max(high, position);
+            }
+        }
+        const vec3 unit = axis / dot(axis, axis);
+        const uvec3 line0 = Quantize565(mean + unit * high);
+        const uvec3 line1 = Quantize565(mean + unit * low);
+        ends = uvec2(Join565(line0), Join565(line1));
+        if (ends.x != ends.y) {
+            // Least squares fit to the entries that this pair gives
+            const vec3 a = Expand565(line0) - mean;
+            const vec3 b = Expand565(line1) - mean;
+            const vec3 slope = (a - b) * (steps / dot(a - b, a - b));
+            const float offset = 0.5 - dot(b + mean, slope);
+            float weights = 0.0;
+            float squares = 0.0;
+            vec3 products = vec3(0.0);
+            for (int i = 0; i < 16; ++i) {
+                if (!punch_through || texels[i].a >= 0.5) {
+                    const float entry =
+                        clamp(floor(dot(texels[i].rgb, slope) + offset), 0.0, steps);
+                    weights += entry;
+                    squares += entry * entry;
+                    products += (texels[i].rgb - mean) * entry;
+                }
+            }
+            weights /= steps;
+            squares /= steps * steps;
+            products /= steps;
+            const float divisor = count * squares - weights * weights;
+            if (divisor > 1.0e-3) {
+                const vec3 fit = products / divisor;
+                const uvec3 fit0 = Quantize565(mean + fit * (count - weights));
+                const uvec3 fit1 = Quantize565(mean - fit * weights);
+                const float line_error = PairError(a, b, count, weights, squares, products);
+                const float fit_error = PairError(Expand565(fit0) - mean, Expand565(fit1) - mean,
+                                                  count, weights, squares, products);
+                if (fit_error < line_error) {
+                    ends = uvec2(Join565(fit0), Join565(fit1));
+                }
+            } else {
+                // One entry for every texel
+                ends = uvec2(0u);
+            }
+        }
+    }
+    if (ends.x == ends.y) {
+        ends = FlatEndpoints(mean, steps);
+    }
+    // Four-colour mode needs colour0 > colour1, three-colour mode colour0 <= colour1.
+    if (punch_through ? ends.x > ends.y : ends.x < ends.y) {
+        ends = uvec2(ends.y, ends.x);
+    }
+
+    // The entries lie on a line, so the closest one follows from the position on it
+    const vec3 origin = Unpack565(ends.y);
+    const vec3 direction = Unpack565(ends.x) - origin;
+    const vec3 slope = direction * (steps / max(dot(direction, direction), 1.0e-9));
+    const float offset = 0.5 - dot(origin, slope);
+    const uint order = punch_through ? 0x09u : 0x2Du; // Index of each entry, from colour1 up
+    uint indices = 0u;
+    for (int i = 0; i < 16; ++i) {
+        uint index = 3u;
+        if (!punch_through || texels[i].a >= 0.5) {
+            const float entry = clamp(floor(dot(texels[i].rgb, slope) + offset), 0.0, steps);
+            index = (order >> (2u * uint(entry))) & 3u;
+        }
+        indices |= index << (2 * i);
+    }
+    return uvec2(ends.x | (ends.y << 16), indices);
+}
+
+// BC3 alpha block: eight-value mode (alpha0 > alpha1), indices 0 = alpha0, 1 = alpha1, 2..7 the
+// ramp from alpha0 to alpha1.
+uvec2 EncodeAlpha(in vec4 texels[16]) {
+    float lo = 1.0;
+    float hi = 0.0;
+    for (int i = 0; i < 16; ++i) {
+        lo = min(lo, texels[i].a);
+        hi = max(hi, texels[i].a);
+    }
+    const uint a0 = uint(floor(hi * 255.0 + 0.5));
+    const uint a1 = uint(floor(lo * 255.0 + 0.5));
+    uint bits_lo = a0 | (a1 << 8);
+    uint bits_hi = 0u;
+    if (a0 == a1) {
+        return uvec2(bits_lo, bits_hi);
+    }
+    const float scale = 7.0 / (hi - lo);
+    for (uint i = 0u; i < 16u; ++i) {
+        const uint q = uint(clamp(floor((texels[i].a - lo) * scale + 0.5), 0.0, 7.0));
+        const uint index = q == 7u ? 0u : (q == 0u ? 1u : 8u - q);
+        const uint bit = 16u + 3u * i;
+        if (bit < 32u) {
+            bits_lo |= index << bit;
+            if (bit > 29u) {
+                bits_hi |= index >> (32u - bit);
+            }
+        } else {
+            bits_hi |= index << (bit - 32u);
+        }
+    }
+    return uvec2(bits_lo, bits_hi);
+}
+
+void main() {
+    const uvec3 id = gl_GlobalInvocationID;
+    if (id.x >= blocks_x || id.y >= blocks_y) {
+        return;
+    }
+    vec4 texels[16];
+    const ivec2 base = ivec2(id.xy) * 4;
+    const ivec2 last = ivec2(width, height) - 1;
+    bool any_transparent = false;
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            // Edge blocks repeat the last row/column so padding doesn't widen the endpoints.
+            const ivec2 coord = min(base + ivec2(x, y), last);
+            texels[y * 4 + x] = imageLoad(source, ivec3(coord, int(id.z)));
+            any_transparent = any_transparent || texels[y * 4 + x].a < 0.5;
+        }
+    }
+    const uint block = (id.z * blocks_y + id.y) * blocks_x + id.x;
+    if (bc3 != 0u) {
+        blocks[out_offset + block * 2u] = EncodeAlpha(texels);
+        blocks[out_offset + block * 2u + 1u] = EncodeColor(texels, false);
+    } else {
+        blocks[out_offset + block] = EncodeColor(texels, any_transparent);
+    }
+}

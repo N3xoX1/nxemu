@@ -6,6 +6,7 @@
 #include "core/hle/service/audio/audio_in.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/ipc_helpers.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::Audio {
@@ -143,6 +144,11 @@ Result IAudioIn::FlushAudioInBuffers(Out<bool> out_flushed) {
     *out_flushed = impl->FlushAudioInBuffers();
     LOG_DEBUG(Service_Audio, "called. Were any buffers flushed? {}", *out_flushed);
     R_SUCCEED();
+}
+
+void IAudioIn::Serialize(SaveState::Archive& ar) {
+    ar.Own(*event);
+    impl->Serialize(ar);
 }
 
 } // namespace Service::Audio

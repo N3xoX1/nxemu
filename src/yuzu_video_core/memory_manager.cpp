@@ -1397,4 +1397,160 @@ std::shared_ptr<Tegra::MemoryManager> MemoryManagerRegistry::GetMemoryManager(ui
     return (it != m_memoryManagers.end()) ? it->second : nullptr;
 }
 
+uint32_t MemoryManagerRegistry::IdOf(const Tegra::MemoryManager * gmmu) const
+{
+    for (const auto & [id, memory_manager] : m_memoryManagers)
+    {
+        if (memory_manager.get() == gmmu)
+        {
+            return id;
+        }
+    }
+    return 0;
+}
+
+void MemoryManagerRegistry::UnmapAll()
+{
+    for (const auto & [id, memory_manager] : m_memoryManagers)
+    {
+        memory_manager->UnmapAll();
+    }
+}
+
+void MemoryManagerRegistry::Serialize(Common::StateArchive & ar, MaxwellDeviceMemoryManager & memory, VideoCore::RasterizerInterface * rasterizer)
+{
+    uint32_t next = m_nextMemoryManager;
+    std::vector<uint32_t> ids;
+    for (const auto & [id, memory_manager] : m_memoryManagers)
+    {
+        ids.push_back(id);
+    }
+    std::sort(ids.begin(), ids.end());
+    ar(next, ids);
+    if (ar.IsLoading())
+    {
+        // An id is never given twice.
+        m_nextMemoryManager = std::max<uint32_t>(m_nextMemoryManager, next);
+    }
+    for (const uint32_t id : ids)
+    {
+        std::shared_ptr<Tegra::MemoryManager> & memory_manager = m_memoryManagers[id];
+        MemoryManager::Layout layout = memory_manager ? memory_manager->GetLayout() : MemoryManager::Layout{};
+        ar(layout);
+        if (ar.IsLoading())
+        {
+            if (layout.address_space_bits > 40 || layout.page_bits < 12 || layout.big_page_bits < layout.page_bits || layout.big_page_bits > 17)
+            {
+                throw Common::StateError("The state is damaged: wrong GPU address space");
+            }
+            if (!memory_manager || memory_manager->GetLayout() != layout)
+            {
+                if (memory_manager)
+                {
+                    m_replaced.push_back(std::move(memory_manager));
+                }
+                memory_manager = std::make_shared<Tegra::MemoryManager>(memory, layout.address_space_bits, layout.split_address, layout.big_page_bits, layout.page_bits);
+                memory_manager->BindRasterizer(rasterizer);
+            }
+        }
+        memory_manager->Serialize(ar);
+    }
+}
+
+std::vector<MemoryManager::Run> MemoryManager::Runs() const
+{
+    std::vector<Run> runs;
+    const auto add = [&](GPUVAddr gpu_addr, DAddr dev_addr, uint64_t size, EntryType type, bool is_big_pages) {
+        const PTEKind kind = kind_map.GetValueAt(gpu_addr);
+        if (!runs.empty())
+        {
+            Run & last = runs.back();
+            if (last.gpu_addr + last.size == gpu_addr && last.type == type && last.kind == kind &&
+                last.is_big_pages == is_big_pages &&
+                (type != EntryType::Mapped || last.dev_addr + last.size == dev_addr))
+            {
+                last.size += size;
+                return;
+            }
+        }
+        runs.push_back({gpu_addr, dev_addr, size, kind, type, is_big_pages});
+    };
+
+    const uint64_t big_pages = address_space_size >> big_page_bits;
+    for (uint64_t big_page = 0; big_page < big_pages; ++big_page)
+    {
+        // A word holds the entries of 32 pages, and most of them are empty.
+        if (big_page % 32 == 0 && big_entries[big_page / 32] == 0)
+        {
+            big_page += 31;
+            continue;
+        }
+        const GPUVAddr big_addr = big_page << big_page_bits;
+        const EntryType big_entry = GetEntry<true>(big_addr);
+        if (big_entry == EntryType::Mapped)
+        {
+            add(big_addr, static_cast<DAddr>(big_page_table_dev[big_page]) << cpu_page_bits, big_page_size, big_entry, true);
+        }
+        else if (big_entry == EntryType::Reserved)
+        {
+            add(big_addr, 0, big_page_size, big_entry, true);
+        }
+        else if (big_entry == EntryType::SmallPages)
+        {
+            for (GPUVAddr addr = big_addr; addr < big_addr + big_page_size; addr += page_size)
+            {
+                const EntryType entry = GetEntry<false>(addr);
+                if (entry == EntryType::Mapped)
+                {
+                    add(addr, static_cast<DAddr>(page_table[PageEntryIndex<false>(addr)]) << cpu_page_bits, page_size, entry, false);
+                }
+                else if (entry == EntryType::Reserved)
+                {
+                    add(addr, 0, page_size, entry, false);
+                }
+            }
+        }
+    }
+    return runs;
+}
+
+void MemoryManager::UnmapAll()
+{
+    for (const Run & run : Runs())
+    {
+        Unmap(run.gpu_addr, run.size);
+    }
+}
+
+void MemoryManager::Serialize(Common::StateArchive & ar)
+{
+    std::vector<Run> runs = Runs();
+    ar(runs, sparse_regions);
+    if (!ar.IsLoading())
+    {
+        return;
+    }
+    has_sparse_regions.store(!sparse_regions.empty(), std::memory_order_release);
+    for (const Run & run : runs)
+    {
+        if (run.gpu_addr >= address_space_size || run.size > address_space_size - run.gpu_addr)
+        {
+            throw Common::StateError("The state is damaged: wrong GPU mapping");
+        }
+        if (run.type == EntryType::Mapped)
+        {
+            Map(run.gpu_addr, run.dev_addr, run.size, run.kind, run.is_big_pages);
+        }
+        else if (run.is_big_pages)
+        {
+            BigPageTableOp<EntryType::Reserved>(run.gpu_addr, 0, run.size, PTEKind::INVALID);
+        }
+        else
+        {
+            PrepareSmallPageMapping(run.gpu_addr, run.size);
+            PageTableOp<EntryType::Reserved>(run.gpu_addr, 0, run.size, PTEKind::INVALID);
+        }
+    }
+}
+
 } // namespace Tegra

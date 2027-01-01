@@ -246,13 +246,6 @@ if(NOT TARGET minizip::minizip)
     add_library(minizip::minizip ALIAS minizip)
 endif()
 
-# ENet
-if (NOT TARGET enet::enet)
-    add_subdirectory(enet)
-    target_include_directories(enet INTERFACE ./enet/include)
-    add_library(enet::enet ALIAS enet)
-endif()
-
 # Sirit
 add_subdirectory(sirit)
 nxemu_apply_dependency_cache_settings(sirit)

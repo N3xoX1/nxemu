@@ -22,6 +22,7 @@ public:
 
     void OnOpen(NvCore::SessionId session_id, DeviceFD fd) override;
     void OnClose(DeviceFD fd) override;
+    void Serialize(SaveState::Archive& ar) override;
 };
 
 } // namespace Service::Nvidia::Devices

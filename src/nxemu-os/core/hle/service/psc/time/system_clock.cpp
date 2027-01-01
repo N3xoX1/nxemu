@@ -6,6 +6,7 @@
 #include "core/core.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/psc/time/system_clock.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::PSC::Time {
@@ -82,6 +83,19 @@ Result SystemClock::GetOperationEventReadableHandle(
 
     *out_event = &m_operation_event->m_event->GetReadableEvent();
     R_SUCCEED();
+}
+
+void SystemClock::Serialize(SaveState::Archive& ar) {
+    bool has_operation_event = m_operation_event != nullptr;
+    ar(has_operation_event);
+    if (!has_operation_event) {
+        return;
+    }
+    if (!m_operation_event) {
+        m_operation_event = std::make_unique<OperationEvent>(m_system);
+        m_clock_core.LinkOperationEvent(*m_operation_event);
+    }
+    ar.Own(*m_operation_event->m_event);
 }
 
 } // namespace Service::PSC::Time

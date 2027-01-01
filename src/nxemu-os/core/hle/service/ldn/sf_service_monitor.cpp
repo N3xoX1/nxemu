@@ -4,6 +4,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/ldn/ldn_types.h"
 #include "core/hle/service/ldn/sf_service_monitor.h"
+#include "module_common/log.h"
 
 namespace Service::LDN {
 

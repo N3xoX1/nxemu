@@ -84,6 +84,10 @@ void ReverbInfo::UpdateForCommandGeneration() {
     params->state = ParameterState::Updated;
 }
 
+void ReverbInfo::Restart() {
+    reinterpret_cast<ParameterVersion1*>(parameter.data())->state = ParameterState::Initialized;
+}
+
 void ReverbInfo::InitializeResultState(EffectResultState& result_state) {}
 
 void ReverbInfo::UpdateResultState(EffectResultState& cpu_state, EffectResultState& dsp_state) {}

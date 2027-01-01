@@ -3,8 +3,8 @@
 
 #include "common/hex_util.h"
 #include <cstdint>
+#include "common/std_string.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include "core/core.h"
 #include "nxemu-loader/core/file_sys/errors.h"
 #include "core/hle/service/bcat/backend/backend.h"
@@ -80,7 +80,7 @@ Result IBcatService::RequestSyncDeliveryCache(
 
 Result IBcatService::RequestSyncDeliveryCacheWithDirectoryName(
     const DirectoryName& name_raw, OutInterface<IDeliveryCacheProgressService> out_interface) {
-    const auto name = Common::StringFromFixedZeroTerminatedBuffer(name_raw.data(), name_raw.size());
+    const std::string name = stdstr().FromNulTerminated(name_raw);
 
     LOG_DEBUG(Service_BCAT, "called, name={}", name);
 

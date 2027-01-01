@@ -19,6 +19,9 @@ void Event::Signal() {}
 void Event::Clear() {}
 } // namespace Service
 
+// Save states are not used here.
+void SaveState::Archive::Own(Service::Event&) {}
+
 namespace {
 using namespace Service::AM;
 

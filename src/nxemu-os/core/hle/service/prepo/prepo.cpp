@@ -9,6 +9,7 @@
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
+#include "core/save_state/archive.h"
 #include "common/hex_util.h"
 #include "module_common/log.h"
 #include <array>
@@ -96,6 +97,10 @@ public:
         // clang-format on
 
         RegisterHandlers(functions);
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar(immediate_transmission_enabled, user_agreement_check_enabled, system_session_id);
     }
 
 private:

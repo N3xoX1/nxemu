@@ -39,6 +39,8 @@ public:
     Result CreatePermanentEcPurchasedEventManager(
         OutInterface<IPurchaseEventManager> out_interface);
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     std::vector<uint64_t> add_on_content;
     KernelHelpers::ServiceContext service_context;

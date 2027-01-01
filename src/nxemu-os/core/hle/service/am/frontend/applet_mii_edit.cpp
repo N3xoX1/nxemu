@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <string_view>
 #include "applets/mii_edit.h"
+#include "common/std_string.h"
 #include "core/hle/service/am/frontend/applet_mii_edit.h"
 #include "core/core.h"
 #include "core/hle/service/acc/profile_manager.h"
@@ -14,7 +15,6 @@
 #include "core/hle/service/sm/sm.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
-#include "yuzu_common/string_util.h"
 #include <optional>
 
 namespace Service::AM::Frontend
@@ -99,17 +99,10 @@ std::optional<Mii::Nickname> ProfileNickname()
         return std::nullopt;
     }
     // The name fills the whole array when it has 32 bytes: no NUL to stop at.
-    const std::string name = Common::StringFromFixedZeroTerminatedBuffer(
-        std::string_view(reinterpret_cast<const char *>(profile.username.data()), profile.username.size()),
-        profile.username.size());
-    std::u16string text;
-    try
+    bool valid = false;
+    const std::u16string text = stdstr().FromNulTerminated(profile.username).ToU16String(&valid);
+    if (!valid)
     {
-        text = Common::UTF8ToUTF16(name);
-    }
-    catch (const std::range_error &)
-    {
-        // A stored name that is not valid UTF-8
         return std::nullopt;
     }
     Mii::Nickname nickname{};

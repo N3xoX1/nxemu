@@ -4,6 +4,7 @@
 #include "core/hle/result.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/service/am/am_results.h"
+#include "core/hle/service/am/applet.h"
 #include "core/hle/service/am/frontend/applets.h"
 #include "core/hle/service/am/service/self_controller.h"
 #include "core/hle/service/caps/caps_su.h"
@@ -11,6 +12,7 @@
 #include "core/hle/service/lbl/lbl.h"
 #include "core/hle/service/sm/sm.h"
 #include "core/hle/service/vi/vi_results.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::AM {
@@ -445,6 +447,10 @@ Result ISelfController::Unknown240(uint32_t in_val) {
     LOG_WARNING(Service_AM, "(STUBBED) called, in_val={}", in_val);
 
     R_SUCCEED();
+}
+
+void ISelfController::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*m_applet);
 }
 
 } // namespace Service::AM

@@ -4,6 +4,12 @@
     <CustomBuild Include="..\yuzu_video_core\host_shaders\astc_decoder.comp">
       <Filter>comp</Filter>
     </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\bc7_encoder.comp">
+      <Filter>comp</Filter>
+    </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\bc_encoder.comp">
+      <Filter>comp</Filter>
+    </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\blit_color_float.frag">
       <Filter>frag</Filter>
     </CustomBuild>
@@ -200,6 +206,9 @@
       <Filter>vulkan.frag</Filter>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\vulkan_color_clear_sint.frag">
+      <Filter>vulkan.frag</Filter>
+    </CustomBuild>
+    <CustomBuild Include="..\yuzu_video_core\host_shaders\vulkan_draw_texture_alpha.frag">
       <Filter>vulkan.frag</Filter>
     </CustomBuild>
     <CustomBuild Include="..\yuzu_video_core\host_shaders\vulkan_color_clear_uint.frag">

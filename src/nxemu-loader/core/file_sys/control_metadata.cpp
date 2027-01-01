@@ -6,12 +6,12 @@
 #include <zlib.h>
 
 #include "core/file_sys/control_metadata.h"
+#include "common/std_string.h"
 #include "core/file_sys/vfs/vfs.h"
 #include "loader_settings.h"
 #include <nxemu-module-spec/base.h>
 #include "nxemu-os/os_settings_identifiers.h"
 #include <nxemu-core/settings/identifiers.h>
-#include "yuzu_common/string_util.h"
 #include "common/swap.h"
 #include <array>
 #include <cstdint>
@@ -42,12 +42,12 @@ const std::array<const char *, 16> LANGUAGE_NAMES{{
 
 std::string LanguageEntry::GetApplicationName() const
 {
-    return Common::StringFromFixedZeroTerminatedBuffer(application_name.data(), application_name.size());
+    return stdstr().FromNulTerminated(application_name);
 }
 
 std::string LanguageEntry::GetDeveloperName() const
 {
-    return Common::StringFromFixedZeroTerminatedBuffer(developer_name.data(), developer_name.size());
+    return stdstr().FromNulTerminated(developer_name);
 }
 
 constexpr std::array<Language, 18> language_to_codes = {{
@@ -127,8 +127,7 @@ NACP::NACP(VirtualFile file)
     }
     const auto valid_string = [](const auto& buffer) {
         const auto end = std::find(buffer.begin(), buffer.end(), '\0');
-        return end != buffer.end() && Common::IsValidUTF8(
-            std::string_view(buffer.data(), static_cast<size_t>(end - buffer.begin())));
+        return end != buffer.end() && stdstr(std::string(buffer.begin(), end)).IsValidUTF8();
     };
     valid = valid && std::all_of(titles.begin(), titles.end(),
         [&](const auto& entry) {
@@ -139,7 +138,7 @@ NACP::NACP(VirtualFile file)
         raw = {};
         titles.clear();
     }
-    version = Common::StringFromFixedZeroTerminatedBuffer(raw.version_string.data(), raw.version_string.size());
+    version = stdstr().FromNulTerminated(raw.version_string);
 }
 
 NACP::~NACP() = default;

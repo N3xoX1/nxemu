@@ -25,6 +25,12 @@ public:
         Out<SharedPointer<IApplicationDisplayService>> out_application_display_service,
         Policy policy);
 
+    void Serialize(SaveState::Archive& ar);
+
+    const std::shared_ptr<Container>& GetContainer() const {
+        return m_container;
+    }
+
 private:
     const std::shared_ptr<Container> m_container;
 };

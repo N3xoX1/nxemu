@@ -8,6 +8,7 @@
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/ptm/psm.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::PTM {
@@ -51,6 +52,12 @@ public:
         if (should_signal && should_signal_battery_voltage) {
             state_change_event->Signal();
         }
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar(should_signal_charger_type, should_signal_power_supply, should_signal_battery_voltage,
+           should_signal);
+        ar.Own(*state_change_event);
     }
 
 private:
@@ -240,6 +247,10 @@ void PSM::GetBatteryChargeInfoFields(HLERequestContext& ctx) {
         ctx, 2 + static_cast<uint32_t>(sizeof(BatteryChargeInfoFields) / sizeof(uint32_t))};
     rb.Push(ResultSuccess);
     rb.PushRaw(fields);
+}
+
+void PSM::Serialize(SaveState::Archive& ar) {
+    ar(battery_charge_percentage, charger_type);
 }
 
 } // namespace Service::PTM

@@ -7,11 +7,11 @@
 #include <regex>
 #include <string>
 
+#include "common/std_string.h"
 #include "module_common/formatter.h"
 #include "yuzu_common/fs/path_util.h"
 #include "common/hex_util.h"
 #include <cstdint>
-#include "yuzu_common/string_util.h"
 #include "core/file_sys/content_archive.h"
 #include "core/file_sys/vfs/vfs_offset.h"
 #include "core/file_sys/xts_archive.h"
@@ -34,8 +34,8 @@ NAX::NAX(VirtualFile file_)
         return;
     }
 
-    const std::string two_dir = Common::ToUpper(match[1]);
-    const std::string nca_id = Common::ToLower(match[2]);
+    const std::string two_dir = stdstr(match[1].str()).ToUpper();
+    const std::string nca_id = stdstr(match[2].str()).ToLower();
     status = Parse(fmt::format("/registered/{}/{}.nca", two_dir, nca_id));
 }
 

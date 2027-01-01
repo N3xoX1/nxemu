@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include <cstdint>
@@ -11,6 +12,14 @@
 
 namespace Core {
 class System;
+}
+
+namespace SaveState {
+class Archive;
+}
+
+namespace Service::android {
+class GraphicBufferTable;
 }
 
 namespace Service::Nvidia {
@@ -54,6 +63,15 @@ public:
 
     std::shared_ptr<Layer> FindLayer(int32_t consumer_binder_id);
 
+    /// The two ends of the queue of a layer
+    struct BufferQueueIds {
+        int32_t consumer;
+        int32_t producer;
+    };
+    /// Saves or loads the queues of these layers and what is shown of them. When loading, the layers
+    /// are made and there may be no others.
+    void Serialize(SaveState::Archive& ar, std::span<const BufferQueueIds> queues);
+
 private:
     Display* FindDisplay(uint64_t display_id);
 
@@ -63,6 +81,9 @@ public:
     void DestroyBufferQueue(int32_t consumer_binder_id, int32_t producer_binder_id);
 
 private:
+    void SerializeLayer(SaveState::Archive& ar, android::GraphicBufferTable& buffers,
+                        const BufferQueueIds& ids);
+
     Core::System& m_system;
     HosBinderDriverServer& m_server;
     KernelHelpers::ServiceContext m_context;

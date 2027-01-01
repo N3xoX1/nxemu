@@ -15,6 +15,10 @@
 #include "core/hle/kernel/slab_helpers.h"
 #include "core/hle/result.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Kernel {
 
 class KernelCore;
@@ -38,6 +42,9 @@ public:
 
     Result Initialize(KernelCore& kernel, KProcess* process);
     Result Finalize();
+
+    /// Its content too. When loading, the page is allocated and mapped where it was.
+    void Serialize(SaveState::Archive& ar, KernelCore& kernel, KProcess& process);
 
     KProcessAddress Reserve();
     void Release(KProcessAddress addr);
@@ -99,6 +106,9 @@ private:
         ASSERT(this->Contains(addr));
         return (addr - this->GetAddress()) / Svc::ThreadLocalRegionSize;
     }
+
+    /// A host page for one page of the guest, or 0 when they have the same size or no memory is left
+    static KPhysicalAddress AllocateHostBlock(KernelCore& kernel);
 
 private:
     KProcessAddress m_virt_addr{};

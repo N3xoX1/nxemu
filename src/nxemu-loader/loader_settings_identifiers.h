@@ -8,4 +8,5 @@ constexpr const char * FirmwareInstallTotal = "nxloader:FirmwareInstallTotal";
 constexpr const char * BundledModsDirectory = "nxloader:BundledModsDirectory";
 constexpr const char * ProgramArguments = "nxloader:ProgramArguments";
 constexpr const char * FindNvnFunctions = "nxloader:FindNvnFunctions";
+constexpr const char * NxPlatform2Applications = "nxloader:NxPlatform2Applications";
 } // namespace NXLoaderSetting

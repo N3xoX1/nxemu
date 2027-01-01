@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core/hle/service/am/frontend/applet_web_browser.h"
+#include "common/std_string.h"
 #include "applets/web_browser.h"
 #include "core/core.h"
 #include "core/file_sys/fs_filesystem.h"
@@ -14,7 +15,6 @@
 #include "yuzu_common/fs/file.h"
 #include "yuzu_common/fs/fs.h"
 #include "yuzu_common/fs/path_util.h"
-#include "yuzu_common/string_util.h"
 
 namespace Service::AM::Frontend
 {
@@ -39,7 +39,7 @@ T ParseRawValue(const std::vector<uint8_t> & data)
 
 std::string ParseStringValue(const std::vector<uint8_t> & data)
 {
-    return Common::StringFromFixedZeroTerminatedBuffer((const char *)data.data(),data.size());
+    return stdstr().FromNulTerminated(data);
 }
 
 std::string GetMainURL(const std::string & url)
