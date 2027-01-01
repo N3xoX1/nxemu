@@ -38,6 +38,9 @@ public:
     explicit SM(ServiceManager& service_manager_, Core::System& system_);
     ~SM() override;
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     void Initialize(HLERequestContext& ctx);
     void GetServiceCmif(HLERequestContext& ctx);

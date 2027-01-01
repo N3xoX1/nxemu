@@ -103,12 +103,14 @@ public:
     /// callers keep asking; the first calls return 0.
     [[nodiscard]] uint64_t DuplicateResidentBytes();
 
+    /// Asks the background thread to look for zero pages, within about a minute.
+    void NotifyTrimActivity();
+
     Common::HostMemory buffer;
 
 private:
     void MaintainGuestMemory(std::stop_token stop);
     void MeasureDuplicates(std::stop_token stop);
-    void NotifyTrimActivity();
 
     std::mutex trim_wake_mutex;
     std::condition_variable_any trim_wake_cv;

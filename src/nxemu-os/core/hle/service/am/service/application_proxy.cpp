@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "core/hle/service/am/applet.h"
 #include "core/hle/service/am/service/applet_common_functions.h"
 #include "core/hle/service/am/service/application_functions.h"
 #include "core/hle/service/am/service/application_proxy.h"
@@ -13,6 +14,7 @@
 #include "core/hle/service/am/service/self_controller.h"
 #include "core/hle/service/am/service/window_controller.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::AM {
@@ -101,6 +103,10 @@ Result IApplicationProxy::GetApplicationFunctions(
     LOG_DEBUG(Service_AM, "called");
     *out_application_functions = std::make_shared<IApplicationFunctions>(system, m_applet);
     R_SUCCEED();
+}
+
+void IApplicationProxy::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*m_applet);
 }
 
 } // namespace Service::AM

@@ -96,6 +96,11 @@ namespace AudioCore {
 class AudioCore;
 } // namespace AudioCore
 
+namespace SaveState
+{
+class OriginLog;
+}
+
 namespace Core::Timing {
 class CoreTiming;
 }
@@ -323,6 +328,7 @@ public:
     [[nodiscard]] Loader::AppLoader& GetAppLoader();
     [[nodiscard]] const Loader::AppLoader& GetAppLoader() const;
 
+    [[nodiscard]] SaveState::OriginLog & Origins();
     [[nodiscard]] Service::SM::ServiceManager & ServiceManager();
     [[nodiscard]] const Service::SM::ServiceManager & ServiceManager() const;
 

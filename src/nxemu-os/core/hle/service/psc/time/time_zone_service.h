@@ -10,6 +10,10 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Core {
 class System;
 }
@@ -54,6 +58,9 @@ public:
     Result ToPosixTimeWithMyRule(Out<uint32_t> out_count,
                                  OutArray<int64_t, BufferAttr_HipcPointer> out_times,
                                  const CalendarTime& calendar_time);
+
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     Core::System& m_system;

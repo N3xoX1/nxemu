@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "core/hle/service/am/applet.h"
 #include "core/hle/service/am/frontend/applets.h"
 #include "core/hle/service/am/service/library_applet_accessor.h"
 #include "core/hle/service/am/service/process_winding_controller.h"
 #include "core/hle/service/am/service/storage.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::AM {
@@ -70,6 +72,10 @@ Result IProcessWindingController::PopContext(Out<SharedPointer<IStorage>> out_co
     *out_context = m_applet->context_stack.top();
     m_applet->context_stack.pop();
     R_SUCCEED();
+}
+
+void IProcessWindingController::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*m_applet);
 }
 
 } // namespace Service::AM

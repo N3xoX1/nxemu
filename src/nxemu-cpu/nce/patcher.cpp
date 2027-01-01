@@ -1239,6 +1239,11 @@ void Patcher::WriteCntpctHandler(ModuleDestLabel module_dest, oaknut::XReg dest_
     // Multiply high bits and add low bit result.
     c.MADD(dest_reg, dest_reg, scratch1, scratch0);
 
+    // Move it to the time of the guest.
+    this->LoadThreadParameters(scratch0);
+    c.LDR(scratch0, scratch0, offsetof(NativeExecutionParameters, clock_offset));
+    c.ADD(dest_reg, dest_reg, scratch0);
+
     // Reload scratches.
     c.LDP(scratch0, scratch1, SP, POST_INDEXED, 16);
 

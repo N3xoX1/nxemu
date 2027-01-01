@@ -38,6 +38,15 @@ public:
         return lease;
     }
 
+    // One that a state holds: the handle was loaded with this use already counted.
+    static std::shared_ptr<PinnedHandle> Loaded(NvMap & nvmap, NvMap::Handle::Id id, uint64_t address)
+    {
+        std::shared_ptr<PinnedHandle> lease(new PinnedHandle(nvmap, id));
+        lease->owns_reference = true;
+        lease->address = address;
+        return lease;
+    }
+
     ~PinnedHandle()
     {
         if (address)

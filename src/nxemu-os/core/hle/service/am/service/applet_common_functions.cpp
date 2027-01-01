@@ -4,6 +4,7 @@
 #include "core/hle/service/am/applet.h"
 #include "core/hle/service/am/service/applet_common_functions.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::AM {
@@ -102,6 +103,10 @@ Result IAppletCommonFunctions::Unknown350(Out<uint16_t> out_unknown) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     *out_unknown = 0;
     R_SUCCEED();
+}
+
+void IAppletCommonFunctions::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*applet);
 }
 
 } // namespace Service::AM

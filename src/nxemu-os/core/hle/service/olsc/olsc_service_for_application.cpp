@@ -3,6 +3,7 @@
 
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/olsc/olsc_service_for_application.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::OLSC {
@@ -59,6 +60,10 @@ Result IOlscServiceForApplication::SetSaveDataBackupSettingEnabled(bool enabled,
     LOG_WARNING(Service_OLSC, "(STUBBED) called, enabled={}, account_id={}", enabled,
                 account_id.uuid.FormattedString());
     R_SUCCEED();
+}
+
+void IOlscServiceForApplication::Serialize(SaveState::Archive& ar) {
+    ar(initialized);
 }
 
 } // namespace Service::OLSC

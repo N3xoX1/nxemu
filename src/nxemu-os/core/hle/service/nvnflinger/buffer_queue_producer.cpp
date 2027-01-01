@@ -14,6 +14,7 @@
 #include "core/hle/service/nvnflinger/parcel.h"
 #include "core/hle/service/nvnflinger/ui/graphic_buffer.h"
 #include "core/hle/service/nvnflinger/window.h"
+#include "core/save_state/archive.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
 
@@ -944,6 +945,11 @@ void BufferQueueProducer::Transact(uint32_t code, std::span<const uint8_t> parce
 
 Kernel::KReadableEvent* BufferQueueProducer::GetNativeHandle(uint32_t type_id) {
     return &buffer_wait_event->GetReadableEvent();
+}
+
+void BufferQueueProducer::Serialize(SaveState::Archive& ar) {
+    ar.Own(*buffer_wait_event);
+    ar(sticky_transform, next_callback_ticket, current_callback_ticket);
 }
 
 } // namespace Service::android

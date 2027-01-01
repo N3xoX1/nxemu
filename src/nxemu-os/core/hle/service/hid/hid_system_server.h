@@ -24,6 +24,8 @@ public:
                               std::shared_ptr<HidFirmwareSettings> settings);
     ~IHidSystemServer() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     void GetPlatformConfig(HLERequestContext& ctx);
     void ApplyNpadSystemCommonPolicy(HLERequestContext& ctx);

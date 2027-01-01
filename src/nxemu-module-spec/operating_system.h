@@ -504,6 +504,11 @@ nxinterface IOperatingSystem
                             const CheatFileText * files, uint32_t count, bool reload) = 0;
     virtual void VisitCheats(CheatEntryVisitor visitor, void * context) = 0;
     virtual bool SetCheatEnabled(uint32_t id, bool enabled) = 0;
+    // Saves or loads the state of the running game. Takes up to a few seconds: not for the thread of the
+    // interface, nor while the game is started, stopped, paused or continued. On failure returns false
+    // and writes the reason, for the user.
+    virtual bool SaveState(const char * path_utf8, char * error, uint32_t error_size) = 0;
+    virtual bool LoadState(const char * path_utf8, char * error, uint32_t error_size) = 0;
 };
 
 EXPORT IOperatingSystem * CALL CreateOperatingSystem(ISystemModules & modules);

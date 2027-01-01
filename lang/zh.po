@@ -4908,6 +4908,66 @@ msgstr ""
 "\n"
 "是否打开所在文件夹？"
 
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick save"
+msgstr "快速保存"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick load"
+msgstr "快速读取"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be saved."
+msgstr "无法保存游戏状态。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be loaded."
+msgstr "无法读取游戏状态。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State saved"
+msgstr "状态已保存"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State loaded"
+msgstr "状态已读取"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No saved states for this game"
+msgstr "此游戏没有已保存的状态"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open states folder"
+msgstr "打开状态文件夹"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load recent state"
+msgstr "读取最近的状态"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Saving the state..."
+msgstr "正在保存状态..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Load the state of %1?\n"
+"\n"
+"What you did in the game since then will be lost."
+msgstr ""
+"要读取 %1 的状态吗？\n"
+"\n"
+"此后在游戏中的进度将会丢失。"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load state"
+msgstr "读取状态"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Loading the state..."
+msgstr "正在读取状态..."
+
 #: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Restore a copy"

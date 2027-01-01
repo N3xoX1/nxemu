@@ -119,6 +119,13 @@ object NativeLibrary {
     external fun pauseEmulation()
     external fun unpauseEmulation()
     external fun isPaused(): Boolean
+
+    /** The times of the saved states of the running game, newest first: loadState takes one of them. */
+    external fun getSaveStates(): LongArray
+
+    /** Both take a few seconds and return an error, or an empty text. */
+    external fun saveState(): String
+    external fun loadState(time: Long): String
     external fun getAppletCaptureBuffer(): ByteArray
     external fun getAppletCaptureWidth(): Int
     external fun getAppletCaptureHeight(): Int

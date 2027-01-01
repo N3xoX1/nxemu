@@ -11,6 +11,7 @@
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/service.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::LBL {
@@ -65,6 +66,11 @@ public:
     bool IsAmbientLightSensorAvailableForApplet() const {
         // Keep AM consistent with lbl command 23.
         return true;
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar(vr_mode_enabled, current_brightness, ambient_light_value, current_vr_brightness, dimming,
+           backlight_enabled, update_instantly, auto_brightness);
     }
 
 private:

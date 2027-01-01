@@ -6,6 +6,7 @@
 #include "core/hle/service/vi/container.h"
 #include "core/hle/service/vi/manager_display_service.h"
 #include "core/hle/service/vi/vi_types.h"
+#include "core/save_state/archive.h"
 #include "os_settings.h"
 #include "os_settings_identifiers.h"
 #include <module_common/log.h>
@@ -166,6 +167,10 @@ Result IManagerDisplayService::AddToLayerStack(uint32_t stack_id, uint64_t layer
 Result IManagerDisplayService::SetLayerVisibility(bool visible, uint64_t layer_id) {
     LOG_DEBUG(Service_VI, "called, layer_id={}, visible={}", layer_id, visible);
     R_RETURN(m_container->SetLayerVisibility(layer_id, visible));
+}
+
+void IManagerDisplayService::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*m_container);
 }
 
 } // namespace Service::VI

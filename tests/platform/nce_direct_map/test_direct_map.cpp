@@ -80,6 +80,16 @@ int main() {
         backing[i] = static_cast<uint32_t>(i * 4); // each 4 KiB page starts with its offset
     }
 
+    // The low window is at the same address in each run, unless something else is there.
+    {
+        mach_vm_address_t other = 40 * GiB;
+        const bool is_taken = mach_vm_allocate(mach_task_self(), &other, 64 * KiB, VM_FLAGS_FIXED) == KERN_SUCCESS;
+        NceDirectMap moved(entry);
+        const bool is_reserved = is_taken && moved.Reserve(8 * GiB);
+        Check(is_reserved && !moved.Contains(40 * GiB, 64 * KiB), "Low window moves when its place is taken");
+        mach_vm_deallocate(mach_task_self(), other, 64 * KiB);
+    }
+
     NceDirectMap map(entry);
     if (!map.Reserve(8 * GiB)) {
         Check(false, "Window reservation");
@@ -87,7 +97,7 @@ int main() {
     }
     Check(true, "Window reservation");
     const auto & w = map.Windows();
-    Check(w.size() == 2 && w[1].start == 448 * GiB && w[1].end == 512 * GiB && w[0].end <= 63 * GiB,
+    Check(w.size() == 2 && w[1].start == 448 * GiB && w[1].end == 512 * GiB && w[0].start == 32 * GiB && w[0].end == 63 * GiB,
           "Windows: low [" + std::to_string(w[0].start / GiB) + ", " + std::to_string(w[0].end / GiB) +
               ") GiB, high [448, 512) GiB");
     Check(map.Contains(w[0].start, w[0].end - w[0].start) &&

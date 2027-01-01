@@ -21,6 +21,10 @@
 #include <nxemu-module-spec/operating_system.h>
 #include <nxemu-module-spec/video.h>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Core {
 class System;
 } // namespace Core
@@ -279,6 +283,16 @@ public:
 
     /// Writes every GPU-modified cache back to guest memory. GPU thread only.
     void FlushAllToGuest();
+
+    /// Runs every command pushed so far and signals its fences. Returns false when a command still
+    /// waits for the guest at the end of the timeout.
+    [[nodiscard]] bool WaitIdle(std::chrono::milliseconds timeout);
+
+    /// Save states: where each video decoder is in its commands. They have to be idle.
+    void SerializeVideoDecoders(Common::StateArchive& ar);
+
+    /// The channel of this bind id as a new one, to load its state. GPU thread only.
+    std::shared_ptr<Control::ChannelState> RemakeChannel(int32_t channel_id);
 
     /// The allocated channels, by bind id
     [[nodiscard]] std::vector<std::shared_ptr<Control::ChannelState>> ChannelStates();

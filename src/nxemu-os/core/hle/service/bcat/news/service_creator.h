@@ -22,6 +22,9 @@ public:
     explicit IServiceCreator(Core::System& system_, uint32_t permissions_, const char* name_);
     ~IServiceCreator() override;
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     Result CreateNewsService(OutInterface<INewsService> out_interface);
     Result CreateNewlyArrivedEventHolder(OutInterface<INewlyArrivedEventHolder> out_interface);

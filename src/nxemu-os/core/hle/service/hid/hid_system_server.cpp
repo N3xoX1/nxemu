@@ -4,6 +4,7 @@
 #include "core/hle/service/hid/hid_system_server.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/set/settings_types.h"
+#include "core/save_state/archive.h"
 #include "hid_core/hid_result.h"
 #include "hid_core/resource_manager.h"
 #include "hid_core/resources/hid_firmware_settings.h"
@@ -970,6 +971,14 @@ void IHidSystemServer::IsAnyCustomButtonConfigEnabled(HLERequestContext& ctx) {
 std::shared_ptr<ResourceManager> IHidSystemServer::GetResourceManager() {
     resource_manager->Initialize();
     return resource_manager;
+}
+
+void IHidSystemServer::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*GetResourceManager());
+    ar.Own(*acquire_connection_trigger_timeout_event);
+    ar.Own(*acquire_device_registered_event);
+    ar.Own(*joy_detach_event);
+    ar.Own(*unique_pad_connection_event);
 }
 
 } // namespace Service::HID

@@ -10,6 +10,10 @@
 #include "core/hle/result.h"
 #include "core/hle/service/am/am_types.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Core {
 class System;
 }
@@ -56,6 +60,8 @@ public:
     Result WriteAppletCaptureBuffer(bool* out_was_written, int32_t* out_fbshare_layer_index,
                                     VI::CaptureKind kind);
     Result ClearAppletCaptureBuffer(int32_t fbshare_layer_index, uint32_t color);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     Kernel::KProcess* m_process{};

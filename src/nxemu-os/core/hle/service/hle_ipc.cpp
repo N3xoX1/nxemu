@@ -16,6 +16,7 @@
 #include "yuzu_common/guest_memory.h"
 #include "common/scratch_buffer.h"
 #include "core/hle/kernel/k_auto_object.h"
+#include "core/hle/kernel/k_client_session.h"
 #include "core/hle/kernel/k_handle_table.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/kernel/k_session.h"
@@ -28,6 +29,7 @@
 #include "core/memory.h"
 #include "core/core.h"
 #include "core/core_timing.h"
+#include "core/save_state/archive.h"
 
 namespace Service {
 
@@ -41,6 +43,15 @@ SessionRequestManager::SessionRequestManager(Kernel::KernelCore& kernel_,
     : kernel{kernel_}, server_manager{server_manager_} {}
 
 SessionRequestManager::~SessionRequestManager() = default;
+
+void SessionRequestManager::Serialize(SaveState::Archive& ar) {
+    ar(convert_to_domain, is_domain, is_initialized_for_sm);
+    ar.Handler(session_handler);
+    domain_handlers.resize(ar.Count(domain_handlers.size()));
+    for (SessionRequestHandlerPtr& handler : domain_handlers) {
+        ar.Handler(handler);
+    }
+}
 
 bool SessionRequestManager::HasSessionRequestHandler(const HLERequestContext& context) const {
     if (IsDomain() && context.HasDomainMessageHeader()) {
@@ -68,6 +79,7 @@ Result SessionRequestManager::CompleteSyncRequest(Kernel::KServerSession* server
             // If there is no domain header, the regular session handler is used
         } else if (this->HasSessionHandler()) {
             // If this manager has an associated HLE handler, forward the request to it.
+            context.SetTarget(this->SessionHandler());
             result = this->SessionHandler().HandleSyncRequest(*server_session, context);
         }
     } else {
@@ -108,6 +120,7 @@ Result SessionRequestManager::HandleDomainSyncRequest(Kernel::KServerSession* se
             return ResultSuccess; // Ignore error if asserts are off
         }
         if (auto strong_ptr = this->DomainHandler(object_id - 1).lock()) {
+            context.SetTarget(*strong_ptr);
             return strong_ptr->HandleSyncRequest(*server_session, context);
         } else {
             ASSERT(false);
@@ -144,11 +157,75 @@ HLERequestContext::HLERequestContext(Kernel::KernelCore& kernel_, Core::Memory::
     cmd_buf[0] = 0;
 }
 
+HLERequestContext::HLERequestContext(Kernel::KernelCore& kernel_, Core::Memory::Memory& memory_,
+                                     Kernel::KServerSession* server_session_,
+                                     SaveState::Replay& replay_)
+    : server_session(server_session_), kernel{kernel_}, memory{memory_}, replay{&replay_},
+      origin_request{replay_.request} {
+    server_session->Open();
+    cmd_buf[0] = 0;
+}
+
 HLERequestContext::~HLERequestContext() {
     ClearOutgoingObjects();
-    session_request->Close();
-    thread->Close();
+    if (session_request) {
+        session_request->Close();
+    }
+    if (thread) {
+        thread->Close();
+    }
     server_session->Close();
+}
+
+std::shared_ptr<const SaveState::Request> HLERequestContext::GetOriginRequest() {
+    if (origin_request) {
+        return origin_request;
+    }
+    // The guest still has the request: the reply is only written once the handler is done.
+    const std::shared_ptr<SaveState::Request> request = std::make_shared<SaveState::Request>();
+    if (target) {
+        request->target = target->GetOrigin();
+    }
+    memory.ReadBlock(command_buffer_address, request->command.data(), sizeof(request->command));
+    request->is_domain = GetManager()->IsDomain();
+    for (std::size_t i = 0; i < buffer_a_descriptors.size(); ++i) {
+        const std::span<const uint8_t> data = ReadBufferA(i);
+        request->buffers_a.emplace_back(data.begin(), data.end());
+    }
+    for (std::size_t i = 0; i < buffer_x_descriptors.size(); ++i) {
+        const std::span<const uint8_t> data = ReadBufferX(i);
+        request->buffers_x.emplace_back(data.begin(), data.end());
+    }
+    for (const Handle handle : incoming_copy_handles) {
+        request->objects.emplace_back(GetIncomingObject(handle).GetPointerUnsafe());
+    }
+    origin_request = request;
+    return origin_request;
+}
+
+Kernel::KScopedAutoObject<Kernel::KAutoObject> HLERequestContext::GetIncomingObject(
+    Handle handle) const {
+    if (!replay) {
+        return client_handle_table->GetObjectForIpc(handle, thread);
+    }
+    const std::vector<Handle>::const_iterator found = std::ranges::find(incoming_copy_handles, handle);
+    const std::size_t index = static_cast<std::size_t>(found - incoming_copy_handles.begin());
+    return index < replay->objects.size() ? replay->objects[index] : nullptr;
+}
+
+void HLERequestContext::AddMoveObject(Kernel::KAutoObject* object) {
+    outgoing_move_objects.emplace_back(object);
+}
+
+void HLERequestContext::AddDomainObject(SessionRequestHandlerPtr object) {
+    if (replay) {
+        replay->handlers.emplace_back(object);
+    } else if (object) {
+        SaveState::OriginLog::Returned(*this, *object);
+    } else {
+        NextHandlerOutput();
+    }
+    outgoing_domain_objects.emplace_back(std::move(object));
 }
 
 void HLERequestContext::AddCopyObject(Kernel::KAutoObject* object) {
@@ -165,6 +242,10 @@ void HLERequestContext::ClearOutgoingObjects() {
     outgoing_move_objects.clear();
     outgoing_copy_objects.clear();
     outgoing_domain_objects.clear();
+    handler_outputs = 0;
+    if (replay) {
+        replay->handlers.clear();
+    }
 }
 
 void HLERequestContext::ParseCommandBuffer(u32_le* src_cmdbuf, bool incoming) {
@@ -180,7 +261,7 @@ void HLERequestContext::ParseCommandBuffer(u32_le* src_cmdbuf, bool incoming) {
     if (command_header->enable_handle_descriptor) {
         handle_descriptor_header = rp.PopRaw<IPC::HandleDescriptorHeader>();
         if (handle_descriptor_header->send_current_pid) {
-            pid = thread->GetOwnerKProcess()->GetProcessId();
+            pid = replay ? replay->process_id : thread->GetOwnerKProcess()->GetProcessId();
             rp.Skip(2, false);
         }
         if (incoming) {
@@ -289,7 +370,9 @@ void HLERequestContext::ParseCommandBuffer(u32_le* src_cmdbuf, bool incoming) {
 }
 
 Result HLERequestContext::PopulateFromIncomingCommandBuffer(u32_le* src_cmdbuf) {
-    client_handle_table = &thread->GetOwnerKProcess()->GetHandleTable();
+    if (!replay) {
+        client_handle_table = &thread->GetOwnerKProcess()->GetHandleTable();
+    }
 
     ParseCommandBuffer(src_cmdbuf, true);
 
@@ -365,6 +448,10 @@ Result HLERequestContext::WriteToOutgoingCommandBuffer() {
 }
 
 std::vector<uint8_t> HLERequestContext::ReadBufferCopy(std::size_t buffer_index) const {
+    if (replay) {
+        const std::span<const uint8_t> data = ReadBuffer(buffer_index);
+        return {data.begin(), data.end()};
+    }
     const bool is_buffer_a{BufferDescriptorA().size() > buffer_index &&
                            BufferDescriptorA()[buffer_index].Size()};
     if (is_buffer_a) {
@@ -385,6 +472,10 @@ std::vector<uint8_t> HLERequestContext::ReadBufferCopy(std::size_t buffer_index)
 }
 
 std::span<const uint8_t> HLERequestContext::ReadBufferA(std::size_t buffer_index) const {
+    if (replay) {
+        const std::vector<std::vector<uint8_t>>& buffers = replay->request->buffers_a;
+        return buffer_index < buffers.size() ? buffers[buffer_index] : std::span<const uint8_t>{};
+    }
     Core::Memory::CpuGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead> gm(memory, 0, 0);
 
     ASSERT_OR_EXECUTE_MSG(
@@ -395,6 +486,10 @@ std::span<const uint8_t> HLERequestContext::ReadBufferA(std::size_t buffer_index
 }
 
 std::span<const uint8_t> HLERequestContext::ReadBufferX(std::size_t buffer_index) const {
+    if (replay) {
+        const std::vector<std::vector<uint8_t>>& buffers = replay->request->buffers_x;
+        return buffer_index < buffers.size() ? buffers[buffer_index] : std::span<const uint8_t>{};
+    }
     Core::Memory::CpuGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead> gm(memory, 0, 0);
 
     ASSERT_OR_EXECUTE_MSG(
@@ -405,6 +500,10 @@ std::span<const uint8_t> HLERequestContext::ReadBufferX(std::size_t buffer_index
 }
 
 std::span<const uint8_t> HLERequestContext::ReadBuffer(std::size_t buffer_index) const {
+    if (replay) {
+        const std::span<const uint8_t> data = ReadBufferA(buffer_index);
+        return data.empty() ? ReadBufferX(buffer_index) : data;
+    }
     Core::Memory::CpuGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead> gm(memory, 0, 0);
 
     const bool is_buffer_a{BufferDescriptorA().size() > buffer_index &&
@@ -541,6 +640,9 @@ std::size_t HLERequestContext::WriteBufferC(Common::ScratchBuffer<uint8_t>&& buf
 
 std::size_t HLERequestContext::WriteResponseBuffer(uint64_t address, const void* buffer,
                                                  std::size_t size) const {
+    if (replay) {
+        return size;
+    }
     // Direct writes must obey cancellation too, independently of CPU/HLE timing.
     // Bound each critical section without adding a staging copy to this path.
     constexpr std::size_t MaxCopySize = 64 * 1024;
@@ -604,6 +706,10 @@ void HLERequestContext::LoadWriteBuffer(void* buffer, std::size_t size,
     if (size == 0) {
         return;
     }
+    if (replay) {
+        std::memset(buffer, 0, size);
+        return;
+    }
     const bool is_buffer_b{BufferDescriptorB().size() > buffer_index &&
                            BufferDescriptorB()[buffer_index].Size()};
     const uint64_t address{is_buffer_b ? BufferDescriptorB()[buffer_index].Address()
@@ -634,6 +740,16 @@ bool HLERequestContext::CanWriteBuffer(std::size_t buffer_index) const {
 }
 
 void HLERequestContext::AddMoveInterface(SessionRequestHandlerPtr s) {
+    if (replay) {
+        replay->handlers.emplace_back(std::move(s));
+        AddMoveObject(nullptr);
+        return;
+    }
+    if (s) {
+        SaveState::OriginLog::Returned(*this, *s);
+    } else {
+        NextHandlerOutput();
+    }
     ASSERT(Kernel::GetCurrentProcess(kernel).GetResourceLimit()->Reserve(
         Kernel::LimitableResource::SessionCountMax, 1));
 

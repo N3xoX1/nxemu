@@ -5304,6 +5304,66 @@ msgstr ""
 "\n"
 "Öppna dess mapp?"
 
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick save"
+msgstr "Snabbspara"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick load"
+msgstr "Snabbladda"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be saved."
+msgstr "Spelets tillstånd kunde inte sparas."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be loaded."
+msgstr "Spelets tillstånd kunde inte laddas."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State saved"
+msgstr "Tillstånd sparat"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State loaded"
+msgstr "Tillstånd laddat"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No saved states for this game"
+msgstr "Inga sparade tillstånd för det här spelet"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open states folder"
+msgstr "Öppna mappen med tillstånd"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load recent state"
+msgstr "Ladda ett tidigare tillstånd"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Saving the state..."
+msgstr "Sparar tillståndet..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Load the state of %1?\n"
+"\n"
+"What you did in the game since then will be lost."
+msgstr ""
+"Ladda tillståndet från %1?\n"
+"\n"
+"Det du har gjort i spelet sedan dess går förlorat."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load state"
+msgstr "Ladda tillstånd"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Loading the state..."
+msgstr "Laddar tillståndet..."
+
 #: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Restore a copy"

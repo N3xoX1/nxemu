@@ -14,6 +14,10 @@ namespace Core::Timing {
 class CoreTiming;
 }
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Kernel {
 class KernelCore;
 
@@ -47,6 +51,8 @@ public:
     void Release(LimitableResource which, int64_t value, int64_t hint);
 
     static void PostDestroy(uintptr_t arg) {}
+
+    void Serialize(Common::StateArchive& ar);
 
 private:
     using ResourceArray = std::array<int64_t, static_cast<std::size_t>(LimitableResource::Count)>;

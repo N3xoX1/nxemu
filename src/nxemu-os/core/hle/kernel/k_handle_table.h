@@ -67,6 +67,7 @@ public:
     }
 
     Result Finalize();
+    void Serialize(SaveState::Archive& ar);
     bool Remove(Handle handle);
 
     template <typename T = KAutoObject>

@@ -10,6 +10,10 @@
 #include "core/hle/service/service.h"
 #include "core/file_sys/fs_save_data_types.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::FileSystem {
 
 class ISaveDataInfoReader final : public ServiceFramework<ISaveDataInfoReader> {
@@ -34,6 +38,8 @@ public:
 
     Result ReadSaveDataInfo(Out<uint64_t> out_count,
                             OutArray<SaveDataInfo, BufferAttr_HipcMapAlias> out_entries);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     std::vector<SaveDataInfo> info;

@@ -26,6 +26,7 @@
 #include "core/hle/service/nvdrv/nvmemp.h"
 #include "core/hle/service/nvnflinger/nvnflinger.h"
 #include "core/hle/service/server_manager.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::Nvidia {
@@ -152,6 +153,7 @@ DeviceFD Module::Open(const std::string& device_name, NvCore::SessionId session_
     auto& builder = it->second;
     auto device = builder(fd)->second;
 
+    device->SetName(device_name);
     device->OnOpen(session_id, fd);
 
     return fd;
@@ -253,6 +255,51 @@ NvResult Module::QueryEvent(DeviceFD fd, uint32_t event_id, Kernel::KEvent*& eve
         return NvResult::BadParameter;
     }
     return NvResult::Success;
+}
+
+void Module::ResetToLoad() {
+    for (const auto& [fd, device] : open_files) {
+        device->OnClose(fd);
+    }
+    open_files.clear();
+    retained_nvmap_pins.clear();
+    container.ResetToLoad();
+}
+
+void Module::Serialize(SaveState::Archive& ar) {
+    std::map<DeviceFD, std::string> names;
+    for (const auto& [fd, device] : open_files) {
+        names.emplace(fd, device->Name());
+    }
+    ar(next_fd, names);
+    if (ar.IsLoading()) {
+        for (const auto& [fd, name] : names) {
+            const std::unordered_map<std::string, std::function<FilesContainerType::iterator(DeviceFD)>>::const_iterator builder =
+                builders.find(name);
+            if (builder == builders.end()) {
+                throw Common::StateError("The state uses an unknown device: " + name);
+            }
+            builder->second(fd)->second->SetName(name);
+        }
+    }
+
+    // A new device takes numbers of the container, so the container is loaded after they are all made.
+    container.Serialize(ar);
+    for (const auto& [fd, name] : names) {
+        open_files.at(fd)->Serialize(ar);
+    }
+
+    std::set<uint32_t> pins;
+    for (const auto& [handle, pin] : retained_nvmap_pins) {
+        pins.insert(handle);
+    }
+    ar(pins);
+    if (ar.IsLoading()) {
+        for (const uint32_t handle : pins) {
+            retained_nvmap_pins.emplace(
+                handle, Devices::nvhost_as_gpu::LoadedPin(container.GetNvMapFile(), handle));
+        }
+    }
 }
 
 } // namespace Service::Nvidia

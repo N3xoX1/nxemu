@@ -130,14 +130,16 @@ void PatchCollection::Relocate(int32_t patch_index, uint64_t load_base, uint8_t 
         return;
     }
 
+    const uint64_t patch_base = patch.GetPatchMode() == Core::NCE::PatchMode::PreText ? load_base : load_base + image_size_before_relocate;
+    if (IKernelProcess * process = m_modules.OperatingSystem().CurrentProcess())
+    {
+        process->RegisterNativePatch(patch_base, patch.GetSectionSize());
+    }
+
 #if defined(__APPLE__)
     if (IKernelProcess * process = m_modules.OperatingSystem().CurrentProcess();
         process != nullptr && patch.GetDynamicArenaSize() != 0)
     {
-        const uint64_t patch_base =
-            patch.GetPatchMode() == Core::NCE::PatchMode::PreText
-                ? load_base
-                : load_base + image_size_before_relocate;
         const uint64_t arena_base = patch_base + patch.GetDynamicArenaOffset();
         const uint64_t arena_size = patch.GetDynamicArenaSize();
         process->RegisterNceThunkArena(arena_base, arena_size);

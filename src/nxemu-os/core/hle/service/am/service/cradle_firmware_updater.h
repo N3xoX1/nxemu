@@ -23,6 +23,8 @@ public:
     explicit ICradleFirmwareUpdater(Core::System& system_);
     ~ICradleFirmwareUpdater() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result StartUpdate();
     Result FinishUpdate();

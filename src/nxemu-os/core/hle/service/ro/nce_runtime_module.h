@@ -14,6 +14,7 @@ public:
     static Result Prepare(std::unique_ptr<NceRuntimeModule>& out, Core::System& system,
                           Kernel::KProcess& process, uint64_t base, uint64_t text_size,
                           uint64_t total_size);
+    uint64_t GetTextSize() const { return text_size; }
     Result Publish();
     ~NceRuntimeModule();
 private:

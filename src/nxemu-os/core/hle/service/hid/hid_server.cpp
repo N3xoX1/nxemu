@@ -17,6 +17,7 @@
 #include "core/hle/service/hid/hid_server.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/memory.h"
+#include "core/save_state/archive.h"
 #include "hid_core/hid_result.h"
 #include "hid_core/hid_util.h"
 #include "hid_core/resource_manager.h"
@@ -1461,6 +1462,10 @@ std::shared_ptr<ResourceManager> IHidServer::GetResourceManager() {
 Result IHidServer::SetMouseLibraryVersion(ClientAppletResourceUserId aruid) {
     LOG_INFO(Service_HID, "(STUBBED) called, applet_resource_user_id={}", aruid.pid);
     R_SUCCEED();
+}
+
+void IHidServer::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*GetResourceManager());
 }
 
 } // namespace Service::HID

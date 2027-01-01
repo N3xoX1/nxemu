@@ -241,6 +241,12 @@ struct DeviceMemoryManagerAllocator
         ReleaseRecycled(max_recycled_bytes, max_recycled_blocks);
     }
 
+    void Serialize(Common::StateArchive & ar)
+    {
+        std::scoped_lock lock(recycle_mutex);
+        ar(main_allocator, recycled, recycled_bytes);
+    }
+
 private:
     /// Returns the oldest blocks to the main allocator until the limits hold.
     void ReleaseRecycled(size_t max_bytes, size_t max_blocks)
@@ -506,6 +512,57 @@ void DeviceMemoryManager<Traits>::Unmap(DAddr address, size_t size)
     if (num_pages != 0)
     {
         UpdateContinuityBoundary(start_page_d + num_pages);
+    }
+}
+
+template <typename Traits>
+std::vector<typename DeviceMemoryManager<Traits>::MappedRun> DeviceMemoryManager<Traits>::MappedRuns()
+{
+    std::vector<MappedRun> runs;
+    ForEachMappedDeviceRange([&](DAddr start, uint64_t size) {
+        for (DAddr address = start; address < start + size; address += DEVICE_PAGESIZE)
+        {
+            const auto [asid, virtual_address] = ExtractCPUBacking(address >> DEVICE_PAGEBITS);
+            if (!runs.empty())
+            {
+                MappedRun& last = runs.back();
+                if (last.asid == asid.id && last.address + last.size == address &&
+                    last.virtual_address + last.size == virtual_address)
+                {
+                    last.size += DEVICE_PAGESIZE;
+                    continue;
+                }
+            }
+            runs.push_back({address, virtual_address, DEVICE_PAGESIZE, asid.id});
+        }
+    });
+    return runs;
+}
+
+template <typename Traits>
+void DeviceMemoryManager<Traits>::Serialize(Common::StateArchive& ar)
+{
+    std::vector<MappedRun> runs = MappedRuns();
+    if (ar.IsLoading())
+    {
+        for (const MappedRun& run : runs)
+        {
+            Unmap(run.address, run.size);
+        }
+    }
+    ar(*impl, runs);
+    if (ar.IsLoading())
+    {
+        for (const MappedRun& run : runs)
+        {
+            const Asid asid{run.asid};
+            if (run.address >= device_as_size || run.size > device_as_size - run.address ||
+                GetRegisteredProcess(asid) == nullptr)
+            {
+                throw Common::StateError("The state is damaged: wrong device memory");
+            }
+            Map(run.address, run.virtual_address, run.size, asid);
+        }
     }
 }
 

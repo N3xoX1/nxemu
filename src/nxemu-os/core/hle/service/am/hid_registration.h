@@ -7,6 +7,10 @@
 
 #include <cstdint>
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Core {
 class System;
 }
@@ -26,6 +30,8 @@ public:
     void SetAppletResourceUserId(uint64_t aruid);
     bool EnsureRegistered();
     void EnableAppletToGetInput(bool enable_pad, bool enable_touch);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     void ApplyInputState();

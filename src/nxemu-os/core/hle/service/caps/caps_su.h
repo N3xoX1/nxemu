@@ -23,6 +23,9 @@ public:
 
     void CaptureAndSaveScreenshot(AlbumReportOption report_option);
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     static constexpr std::size_t screenshot_width = 1280;
     static constexpr std::size_t screenshot_height = 720;

@@ -9,7 +9,11 @@
 #include "core/hle/service/glue/notif.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/kernel_helpers.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
+
+template <>
+inline constexpr bool Common::IsStatePlain<Service::Glue::AlarmSetting> = true;
 
 namespace Service::Glue {
 
@@ -195,6 +199,10 @@ public:
         service_context.CloseEvent(notification_event);
     }
 
+    void Serialize(SaveState::Archive& ar) {
+        ar.Own(*notification_event);
+    }
+
 private:
     Result GetSystemEvent(OutCopyHandle<Kernel::KReadableEvent> out_readable_event) {
         LOG_WARNING(Service_NOTIF, "(STUBBED) called");
@@ -289,6 +297,18 @@ Result INotificationServices::GetNotificationPresentationSetting(
 
     *out_notification_presentation_setting = {};
     R_SUCCEED();
+}
+
+void INotificationServicesForApplication::Serialize(SaveState::Archive& ar) {
+    impl.Serialize(ar);
+}
+
+void INotificationServices::Serialize(SaveState::Archive& ar) {
+    impl.Serialize(ar);
+}
+
+void NotificationServiceImpl::Serialize(SaveState::Archive& ar) {
+    ar(alarms, last_alarm_setting_id);
 }
 
 } // namespace Service::Glue

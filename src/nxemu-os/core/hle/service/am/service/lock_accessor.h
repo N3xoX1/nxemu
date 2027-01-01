@@ -15,6 +15,8 @@ public:
     explicit ILockAccessor(Core::System& system_);
     ~ILockAccessor() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result TryLock(Out<bool> out_is_locked, OutCopyHandle<Kernel::KReadableEvent> out_handle,
                    bool return_handle);

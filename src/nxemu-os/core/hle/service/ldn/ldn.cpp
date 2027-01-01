@@ -92,6 +92,9 @@ public:
         RegisterHandlers(functions);
     }
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     Result CreateNetworkService(OutInterface<ISfService> out_interface, uint32_t input,
                                 uint64_t reserved_input) {

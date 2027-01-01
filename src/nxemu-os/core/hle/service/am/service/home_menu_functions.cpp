@@ -4,11 +4,13 @@
 #include "core/core.h"
 #include "core/hle/result.h"
 #include "core/hle/service/am/am_results.h"
+#include "core/hle/service/am/applet.h"
 #include "core/hle/service/am/applet_manager.h"
 #include "core/hle/service/am/window_system.h"
 #include "core/hle/service/am/service/home_menu_functions.h"
 #include "core/hle/service/am/service/storage.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::AM {
@@ -92,6 +94,10 @@ Result IHomeMenuFunctions::IsForceTerminateApplicationDisabledForDebug(
     LOG_INFO(Service_AM, "called");
     *out_is_force_terminate_application_disabled_for_debug = false;
     R_SUCCEED();
+}
+
+void IHomeMenuFunctions::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*m_applet);
 }
 
 } // namespace Service::AM

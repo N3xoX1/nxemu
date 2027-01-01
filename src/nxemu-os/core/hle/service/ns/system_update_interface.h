@@ -22,6 +22,8 @@ public:
     explicit ISystemUpdateInterface(Core::System& system_);
     ~ISystemUpdateInterface() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result GetBackgroundNetworkUpdateState(
         Out<BackgroundNetworkUpdateState> out_background_network_update_state);

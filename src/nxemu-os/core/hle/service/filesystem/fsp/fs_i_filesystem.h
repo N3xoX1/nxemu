@@ -14,6 +14,10 @@
 #include "core/hle/service/filesystem/fsp/fsp_types.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace FileSys::Sf {
 struct Path;
 }
@@ -47,6 +51,9 @@ public:
 
     // For IMultiCommitManager: the changes of all of them, or of none.
     Result CommitWith(std::span<const std::shared_ptr<IFileSystem>> others);
+
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     std::unique_ptr<FileSys::Fsa::IFileSystem> backend;

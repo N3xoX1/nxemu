@@ -109,6 +109,12 @@
     <ClCompile Include="shader_profile_codec.cpp"><Filter>Source Files</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <Filter Include="Header Files\gpu_state.h">
+      <UniqueIdentifier>{2edd4ef6-e6eb-4c21-9874-d10b89fe515a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\gpu_state.cpp">
+      <UniqueIdentifier>{4c49ce82-91de-44c5-b321-328d28a327e7}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Header Files\ir">
       <UniqueIdentifier>{fdae574b-ca2a-4359-9832-874c47f02a41}</UniqueIdentifier>
     </Filter>
@@ -1035,6 +1041,9 @@
     <ClInclude Include="android\performance_hint.h">
       <Filter>Header Files\android</Filter>
     </ClInclude>
+    <ClInclude Include="gpu_state.h">
+      <Filter>Header Files\gpu_state.h</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="buffer_cache\buffer_cache.cpp">
@@ -1468,6 +1477,9 @@
     </ClCompile>
     <ClCompile Include="android\performance_hint.cpp">
       <Filter>Source Files\android</Filter>
+    </ClCompile>
+    <ClCompile Include="gpu_state.cpp">
+      <Filter>Source Files\gpu_state.cpp</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

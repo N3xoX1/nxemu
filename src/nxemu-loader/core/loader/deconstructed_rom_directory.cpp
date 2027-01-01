@@ -13,6 +13,7 @@
 #include "loader_settings.h"
 #include "module_common/log.h"
 #include "system_loader.h"
+#include "common/cityhash.h"
 #include "common/interface_pointer.h"
 #include "common/interface_pointer_def.h"
 #include <cstring>
@@ -483,6 +484,9 @@ AppLoader_DeconstructedRomDirectory::LoadResult AppLoader_DeconstructedRomDirect
     if (is_application)
     {
         LogFunctionHooks(loader.GetFunctionHooks(), static_modules, module_hooks);
+        std::array<uint64_t, std::size(static_modules)> added_code{};
+        std::ranges::transform(module_hooks, added_code.begin(), &ModuleHooks::added_code_hash);
+        loader.SetAddedCodeHash(Common::CityHash64(reinterpret_cast<const char *>(added_code.data()), sizeof(added_code)));
     }
 
     if (standalone)

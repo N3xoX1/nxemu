@@ -29,6 +29,7 @@
 #include "core/hle/service/nfc/nfc_result.h"
 #include "core/hle/service/service.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 #include "nxemu-os/os_settings.h"
 #include "yuzu_common/fs/file.h"
@@ -1710,6 +1711,20 @@ Result NfcDevice::GetNpadId(NpadIdType & out_npad_id) const
     // TODO: This should get the npad id from nn::hid::system::GetXcdHandleForNpadWithNfc
     out_npad_id = npad_id;
     return ResultSuccess;
+}
+
+void NfcDevice::Serialize(SaveState::Archive& ar) {
+    if (device_state == DeviceState::SearchingForTag || device_state == DeviceState::TagFound ||
+        device_state == DeviceState::TagMounted) {
+        ar.Refuse("The game is waiting for an amiibo or reading one");
+    }
+    bool was_initialized = is_initialized;
+    ar(was_initialized, allowed_protocols);
+    if (ar.IsLoading() && was_initialized) {
+        Initialize();
+    }
+    ar.Own(*activate_event);
+    ar.Own(*deactivate_event);
 }
 
 } // namespace Service::NFC

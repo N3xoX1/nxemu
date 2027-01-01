@@ -66,6 +66,11 @@ public:
 
     Result CreateSession(Kernel::KProcess * owner_process, uint64_t * out_buffer_id, uint64_t * out_layer_handle, uint64_t display_id, bool enable_blending);
     void DestroySession(Kernel::KProcess * owner_process);
+    bool IsUsed()
+    {
+        std::scoped_lock lk{m_guard};
+        return !m_sessions.empty();
+    }
 
     Result GetSharedBufferMemoryHandleId(uint64_t * out_buffer_size, int32_t * out_nvmap_handle, SharedMemoryPoolLayout * out_pool_layout, uint64_t buffer_id, uint64_t applet_resource_user_id);
     Result AcquireSharedFrameBuffer(android::Fence * out_fence, std::array<int32_t, 4> & out_slots, int64_t * out_target_slot, uint64_t layer_id);

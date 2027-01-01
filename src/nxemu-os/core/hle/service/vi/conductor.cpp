@@ -31,14 +31,14 @@ Conductor::Conductor(Core::System & system, Container & container, DisplayList &
         m_event = Core::Timing::CreateEvent(
             "ScreenComposition",
             [this](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
-                m_signal.Set();
+                this->RequestVsync();
                 return std::chrono::nanoseconds(this->ScheduleNextFrame());
             });
     } else {
         m_event = Core::Timing::CreateEvent(
             "ScreenComposition",
             [this](int64_t, std::chrono::nanoseconds) -> std::optional<std::chrono::nanoseconds> {
-                m_signal.Set();
+                this->RequestVsync();
                 m_system.SpeedLimiter().DoSpeedLimiting(m_system.CoreTiming().GetGlobalTimeUs());
                 return std::chrono::nanoseconds(this->ScheduleNextFrame());
             });
@@ -75,6 +75,22 @@ void Conductor::UnlinkVsyncEvent(uint64_t display_id, Event * event)
     }
 }
 
+void Conductor::RequestVsync()
+{
+    m_requested_vsyncs.fetch_add(1, std::memory_order_acq_rel);
+    m_signal.Set();
+}
+
+bool Conductor::IsIdle() const
+{
+    return m_finished_vsyncs.load(std::memory_order_acquire) == m_requested_vsyncs.load(std::memory_order_acquire);
+}
+
+void Conductor::Serialize(Common::StateArchive & ar)
+{
+    ar(m_swap_interval, m_compose_speed_scale);
+}
+
 void Conductor::ProcessVsync()
 {
     for (auto & [display_id, manager] : m_vsync_managers)
@@ -107,7 +123,9 @@ void Conductor::VsyncThread(std::stop_token token)
             return;
         }
 
+        const uint64_t requested = m_requested_vsyncs.load(std::memory_order_acquire);
         this->ProcessVsync();
+        m_finished_vsyncs.store(requested, std::memory_order_release);
     }
 }
 

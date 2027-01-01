@@ -4942,6 +4942,66 @@ msgstr ""
 "\n"
 "Открыть его папку?"
 
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick save"
+msgstr "Быстрое сохранение"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick load"
+msgstr "Быстрая загрузка"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be saved."
+msgstr "Не удалось сохранить состояние игры."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be loaded."
+msgstr "Не удалось загрузить состояние игры."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State saved"
+msgstr "Состояние сохранено"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State loaded"
+msgstr "Состояние загружено"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No saved states for this game"
+msgstr "Нет сохранённых состояний для этой игры"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open states folder"
+msgstr "Открыть папку состояний"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load recent state"
+msgstr "Загрузить недавнее состояние"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Saving the state..."
+msgstr "Сохранение состояния..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Load the state of %1?\n"
+"\n"
+"What you did in the game since then will be lost."
+msgstr ""
+"Загрузить состояние от %1?\n"
+"\n"
+"Всё, что вы сделали в игре после этого, будет потеряно."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load state"
+msgstr "Загрузить состояние"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Loading the state..."
+msgstr "Загрузка состояния..."
+
 #: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Restore a copy"

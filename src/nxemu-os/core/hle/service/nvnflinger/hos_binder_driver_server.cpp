@@ -63,4 +63,15 @@ std::shared_ptr<android::IBinder> HosBinderDriverServer::TryGetBinder(int32_t id
     return {};
 }
 
+void HosBinderDriverServer::RestoreBinder(int32_t binder_id,
+                                          std::shared_ptr<android::IBinder> binder) {
+    std::scoped_lock lk{lock};
+    binders[binder_id] = std::move(binder);
+}
+
+void HosBinderDriverServer::Serialize(Common::StateArchive& ar) {
+    std::scoped_lock lk{lock};
+    ar(last_id, refcounts);
+}
+
 } // namespace Service::Nvnflinger

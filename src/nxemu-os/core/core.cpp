@@ -221,7 +221,13 @@ struct System::Impl {
         exit_locked = false;
         exit_requested = false;
 
-        stop_event.request_stop();
+        {
+            // Stop the game first: the stop event destroys its windows, and a game that still
+            // runs ends with an error when it loses them.
+            std::scoped_lock lk{suspend_guard};
+            kernel.SuspendEmulation(true);
+            stop_event.request_stop();
+        }
         {
             std::scoped_lock lock{cheat_mutex};
             cheats_started = false;
@@ -229,7 +235,6 @@ struct System::Impl {
         }
         core_timing.SyncPause(false);
         Network::CancelPendingSocketOperations();
-        kernel.SuspendEmulation(true);
         if (service_manager) {
             // A host service still starting may wait for a service that will not register.
             service_manager->Close();
@@ -282,6 +287,7 @@ struct System::Impl {
     std::atomic_bool is_paused{};
     std::atomic<bool> is_shutting_down{};
 
+    SaveState::OriginLog origins;
     Timing::CoreTiming core_timing;
     Kernel::KernelCore kernel;
     std::unique_ptr<Core::DeviceMemory> device_memory;
@@ -556,6 +562,11 @@ Kernel::KernelCore & System::Kernel()
 const Kernel::KernelCore & System::Kernel() const
 {
     return impl->kernel;
+}
+
+SaveState::OriginLog & System::Origins()
+{
+    return impl->origins;
 }
 
 HID::HIDCore & System::HIDCore()

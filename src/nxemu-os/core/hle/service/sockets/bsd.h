@@ -23,6 +23,10 @@ namespace Core {
 class System;
 }
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Network {
 class SocketBase;
 class Socket;
@@ -42,14 +46,32 @@ public:
     Errno CloseImpl(int32_t fd);
     std::optional<std::shared_ptr<Network::SocketBase>> GetSocket(int32_t fd);
 
+    void Serialize(SaveState::Archive& ar);
+    void ForgetRequest(const HLERequestContext& ctx) override;
+
 private:
     class EventFdEntry;
 
     /// Maximum number of file descriptors
     static constexpr size_t MAX_FD = 128;
 
+    /// What the game did to make a socket, to make it again when a save state is loaded.
+    struct SocketSetup {
+        void Serialize(Common::StateArchive& ar);
+
+        Domain domain{};
+        Type type{};
+        Protocol protocol{};
+        std::map<OptName, std::vector<uint8_t>> options;
+        std::optional<SockAddrIn> bound_address;
+        std::optional<int32_t> backlog;
+        /// It talks to another machine, which a state cannot bring back.
+        bool is_connected = false;
+    };
+
     struct FileDescriptor {
         std::shared_ptr<Network::SocketBase> socket;
+        SocketSetup setup;
         std::shared_ptr<EventFdEntry> event_fd;
         int32_t flags = 0;
         bool is_connection_based = false;
@@ -163,6 +185,8 @@ private:
     void ExecuteWork(HLERequestContext& ctx, Work work);
 
     std::pair<int32_t, Errno> SocketImpl(Domain domain, Type type, Protocol protocol);
+    Errno MakeSocket(FileDescriptor& descriptor, Domain domain, Type type, Protocol protocol);
+    void SerializeSocket(SaveState::Archive& ar, int32_t fd);
     std::pair<int32_t, Errno> PollImpl(std::vector<uint8_t>& write_buffer, std::span<const uint8_t> read_buffer,
                                    int32_t nfds, int32_t timeout);
     std::pair<int32_t, Errno> PollEventFdImpl(std::vector<uint8_t>& write_buffer,

@@ -4925,6 +4925,66 @@ msgstr ""
 "\n"
 "Aprire la sua cartella?"
 
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick save"
+msgstr "Salvataggio rapido"
+
+#: src/nxemu/ui/views/hotkeys.h
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Quick load"
+msgstr "Caricamento rapido"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be saved."
+msgstr "Impossibile salvare lo stato del gioco."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The state of the game could not be loaded."
+msgstr "Impossibile caricare lo stato del gioco."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State saved"
+msgstr "Stato salvato"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "State loaded"
+msgstr "Stato caricato"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No saved states for this game"
+msgstr "Nessuno stato salvato per questo gioco"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open states folder"
+msgstr "Apri la cartella degli stati"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load recent state"
+msgstr "Carica uno stato recente"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Saving the state..."
+msgstr "Salvataggio dello stato..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Load the state of %1?\n"
+"\n"
+"What you did in the game since then will be lost."
+msgstr ""
+"Caricare lo stato del %1?\n"
+"\n"
+"Quello che hai fatto nel gioco da allora andrà perso."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Load state"
+msgstr "Carica stato"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Loading the state..."
+msgstr "Caricamento dello stato..."
+
 #: src/nxemu/ui/views/main_window.cpp
 #: src/android/app/src/main/jni/ui/ui_settings_pages.cpp
 msgid "Restore a copy"

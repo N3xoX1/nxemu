@@ -16,6 +16,10 @@
 #include "core/audio/renderer/memory/address_info.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 struct VoiceState;
 
 namespace AudioCore::Renderer {
@@ -80,6 +84,8 @@ public:
                 other.context_size = 0;
             }
         }
+
+        void Serialize(Common::StateArchive& ar, std::span<MemoryPoolInfo> pools);
 
         void Initialize() {
             buffer_address.Setup(0, 0);
@@ -413,6 +419,8 @@ public:
     std::array<bool, MaxBiquadFilters> biquad_initialized{};
     /// Number of wavebuffers to flush
     uint8_t flush_buffer_count{};
+
+    void Serialize(Common::StateArchive& ar, std::span<MemoryPoolInfo> pools);
 };
 
 } // namespace AudioCore::Renderer

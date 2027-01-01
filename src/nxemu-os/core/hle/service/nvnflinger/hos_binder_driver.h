@@ -3,6 +3,7 @@
 
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
+#include "core/save_state/archive.h"
 
 namespace Kernel {
 class KReadableEvent;
@@ -26,6 +27,9 @@ public:
     std::shared_ptr<HosBinderDriverServer> GetServer() {
         return m_server;
     }
+
+    // The queues are saved with the layers of vi.
+    void Serialize(SaveState::Archive&) {}
 
 private:
     Result TransactParcel(int32_t binder_id, uint32_t transaction_id,
