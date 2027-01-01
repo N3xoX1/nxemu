@@ -400,6 +400,10 @@ BufferCacheRuntime::BufferCacheRuntime(const Device& device_, MemoryAllocator& m
       readback_shadows{GetDeviceLocalMemory()},
       readback_descriptor_queue{compute_pass_descriptor_queue},
       readback_descriptor_pool{descriptor_pool} {
+    if (device.IsIntegrated()) {
+        // Comparing saves transfers to the CPU. In shared memory it costs more than a whole copy.
+        readback_shadows.Disable();
+    }
     // vkCmdBindVertexBuffers2EXT already updates strides with extended dynamic state.
     // Without it, vkCmdSetVertexInputEXT must update strides when they actually change.
     track_vertex_input_strides =

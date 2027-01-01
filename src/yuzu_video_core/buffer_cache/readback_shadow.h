@@ -116,7 +116,7 @@ public:
     explicit ReadbackShadows(uint64_t device_local_memory)
         : budget{std::make_shared<ReadbackShadowBudget>(device_local_memory)} {}
 
-    /// Readbacks go back to whole copies for good, after the host failed one
+    /// Readbacks are whole copies from now on
     void Disable() noexcept {
         enabled = false;
     }
