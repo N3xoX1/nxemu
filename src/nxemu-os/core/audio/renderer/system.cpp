@@ -115,7 +115,7 @@ Result System::Initialize(const AudioRendererParameterInternal& params,
         return Service::Audio::ResultInsufficientBuffer;
     }
 
-    if (process_handle_ == nullptr || transfer_memory == nullptr) {
+    if (process_handle_ == nullptr) {
         return Service::Audio::ResultInvalidHandle;
     }
 
@@ -134,7 +134,12 @@ Result System::Initialize(const AudioRendererParameterInternal& params,
     render_device = params.rendering_device;
     execution_mode = params.execution_mode;
 
-    process_handle->GetCoreMemory().ZeroBlock(transfer_memory->GetSourceAddress(), transfer_memory_size);
+    // There is no memory here when the game gave a bad handle, or in a save state when the game
+    // closed it since. The work buffer below is allocated on the host anyway.
+    if (transfer_memory) {
+        process_handle->GetCoreMemory().ZeroBlock(transfer_memory->GetSourceAddress(),
+                                                  transfer_memory_size);
+    }
 
     // Note: We're not actually using the transfer memory because it's a pain to code for.
     // Allocate the memory normally instead and hope the game doesn't try to read anything back
@@ -426,6 +431,10 @@ void System::Finalize() {
         // close handle
     }
     initialized = false;
+}
+
+void System::ReleaseEffects() {
+    effect_context.ReleaseStates();
 }
 
 void System::Start() {

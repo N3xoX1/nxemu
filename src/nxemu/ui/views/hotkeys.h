@@ -18,6 +18,8 @@ enum class HotkeyId
     Stop,
     DockedMode,
     SpeedLimit,
+    QuickSave,
+    QuickLoad,
 };
 
 namespace Hotkeys
@@ -55,6 +57,8 @@ inline constexpr Info kAll[] = {
     {HotkeyId::Stop, "StopEmulation", TrMark("Stop the game"), true},
     {HotkeyId::DockedMode, "ToggleDockedMode", TrMark("Docked or handheld"), true},
     {HotkeyId::SpeedLimit, "ToggleSpeedLimit", TrMark("Change speed"), true},
+    {HotkeyId::QuickSave, "QuickSave", TrMark("Quick save"), true},
+    {HotkeyId::QuickLoad, "QuickLoad", TrMark("Quick load"), true},
 };
 
 Shortcut Default(HotkeyId id);

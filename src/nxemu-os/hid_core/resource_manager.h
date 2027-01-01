@@ -28,6 +28,10 @@ class KEvent;
 class KSharedMemory;
 } // namespace Kernel
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::HID {
 class AppletResource;
 class CaptureButton;
@@ -115,6 +119,8 @@ public:
     void UpdateNpad(std::chrono::nanoseconds ns_late);
     void UpdateMouseKeyboard(std::chrono::nanoseconds ns_late);
     void UpdateMotion(std::chrono::nanoseconds ns_late);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     Result CreateAppletResourceImpl(uint64_t aruid);

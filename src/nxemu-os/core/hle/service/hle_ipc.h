@@ -19,6 +19,7 @@
 #include "core/hle/kernel/k_handle_table.h"
 #include "core/hle/kernel/svc_common.h"
 #include "core/hle/service/ipc_reply_transaction.h"
+#include "core/save_state/origin.h"
 #include "module_common/assert_format.h"
 
 union Result;
@@ -29,6 +30,10 @@ class Memory;
 
 namespace IPC {
 class ResponseBuilder;
+}
+
+namespace SaveState {
+class Archive;
 }
 
 namespace Service {
@@ -75,8 +80,27 @@ public:
     virtual Result HandleSyncRequest(Kernel::KServerSession& session,
                                      HLERequestContext& context) = 0;
 
+    /// How the game got this handler, for save states. Empty until it is returned to the game.
+    const SaveState::Origin& GetOrigin() const {
+        return origin;
+    }
+    void SetOrigin(SaveState::Origin origin_) {
+        origin = std::move(origin_);
+    }
+
+    /// A request that this handler put off is dropped, because the game is gone.
+    virtual void ForgetRequest(const HLERequestContext& ctx) {}
+
+    /// Saves or loads what the requests changed since the handler was made (see ServiceFramework).
+    virtual void SerializeState(SaveState::Archive& ar) = 0;
+    /// Tells apart the classes of handlers in a state.
+    virtual std::string StateName() const = 0;
+
 protected:
     Kernel::KernelCore& kernel;
+
+private:
+    SaveState::Origin origin;
 };
 
 using SessionRequestHandlerWeakPtr = std::weak_ptr<SessionRequestHandler>;
@@ -173,6 +197,8 @@ public:
         is_initialized_for_sm = true;
     }
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     bool convert_to_domain{};
     bool is_domain{};
@@ -194,6 +220,9 @@ public:
     explicit HLERequestContext(Kernel::KernelCore& kernel, Core::Memory::Memory& memory,
                                Kernel::KServerSession* session, Kernel::KThread* thread,
                                uint64_t command_buffer_address, Kernel::KSessionRequest* request);
+    /// Sends a request again to rebuild what it returned, without touching the guest.
+    explicit HLERequestContext(Kernel::KernelCore& kernel, Core::Memory::Memory& memory,
+                               Kernel::KServerSession* session, SaveState::Replay& replay);
     ~HLERequestContext();
     HLERequestContext(const HLERequestContext&) = delete;
     HLERequestContext& operator=(const HLERequestContext&) = delete;
@@ -358,17 +387,13 @@ public:
         return incoming_move_handles.at(index);
     }
 
-    void AddMoveObject(Kernel::KAutoObject* object) {
-        outgoing_move_objects.emplace_back(object);
-    }
+    void AddMoveObject(Kernel::KAutoObject* object);
 
     void AddMoveInterface(SessionRequestHandlerPtr s);
 
     void AddCopyObject(Kernel::KAutoObject* object);
 
-    void AddDomainObject(SessionRequestHandlerPtr object) {
-        outgoing_domain_objects.emplace_back(std::move(object));
-    }
+    void AddDomainObject(SessionRequestHandlerPtr object);
 
     template <typename T>
     std::shared_ptr<T> GetDomainHandler(std::size_t index) const {
@@ -391,7 +416,7 @@ public:
 
     template <typename T>
     Kernel::KScopedAutoObject<T> GetObjectFromHandle(uint32_t handle) {
-        auto obj = client_handle_table->GetObjectForIpc(handle, thread);
+        Kernel::KScopedAutoObject<Kernel::KAutoObject> obj = GetIncomingObject(handle);
         if (obj.IsNotNull()) {
             return obj->DynamicCast<T*>();
         }
@@ -409,6 +434,17 @@ public:
     void SetIsDeferred(bool is_deferred_ = true) {
         is_deferred = is_deferred_;
     }
+
+    /// The handler that is about to get the request
+    void SetTarget(const SessionRequestHandler& handler) {
+        target = &handler;
+    }
+    /// This request as a save state keeps it. Made when the request returns its first object.
+    std::shared_ptr<const SaveState::Request> GetOriginRequest();
+    uint32_t NextHandlerOutput() {
+        return handler_outputs++;
+    }
+
     void SetCompletionTime(uint64_t value) { completion_time = value; }
     uint64_t GetCompletionTime() const { return completion_time; }
 
@@ -417,6 +453,7 @@ private:
 
     void ParseCommandBuffer(u32_le* src_cmdbuf, bool incoming);
     void ClearOutgoingObjects();
+    Kernel::KScopedAutoObject<Kernel::KAutoObject> GetIncomingObject(Handle handle) const;
     std::size_t WriteResponseBuffer(uint64_t address, const void* buffer, std::size_t size) const;
 
     std::array<uint32_t, IPC::COMMAND_BUFFER_LENGTH> cmd_buf;
@@ -456,6 +493,11 @@ private:
 
     std::weak_ptr<SessionRequestManager> manager{};
     bool is_deferred{false};
+
+    const SessionRequestHandler* target{};
+    SaveState::Replay* replay{};
+    std::shared_ptr<const SaveState::Request> origin_request;
+    uint32_t handler_outputs{};
 
     Kernel::KernelCore& kernel;
     Core::Memory::Memory& memory;

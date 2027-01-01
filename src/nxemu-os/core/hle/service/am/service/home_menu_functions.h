@@ -16,6 +16,8 @@ public:
     explicit IHomeMenuFunctions(Core::System& system_, std::shared_ptr<Applet> applet);
     ~IHomeMenuFunctions() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result RequestToGetForeground();
     Result LockForeground();

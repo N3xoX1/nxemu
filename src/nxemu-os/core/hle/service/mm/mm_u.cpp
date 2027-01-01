@@ -7,6 +7,7 @@
 #include "core/hle/service/mm/mm_u.h"
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::MM {
@@ -18,6 +19,10 @@ struct Session {
     uint32_t request_id{};
     uint32_t requested_clock_rate{};
     bool has_active_request{};
+
+    void Serialize(Common::StateArchive& ar) {
+        ar(module, request_id, requested_clock_rate, has_active_request);
+    }
 
     void SetAndWait(uint32_t clock_rate) {
         if (clock_rate == 0 || (clock_rate & 0x80000000U) != 0) {
@@ -50,6 +55,10 @@ public:
         // clang-format on
 
         RegisterHandlers(functions);
+    }
+
+    void Serialize(SaveState::Archive& ar) {
+        ar(sessions, next_request_id);
     }
 
 private:

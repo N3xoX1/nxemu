@@ -205,8 +205,8 @@ Result KLightServerSession::ReplyAndReceive(uint32_t* data) {
 
             // Wait for a request to come in.
             m_server_thread = GetCurrentThreadPointer(m_kernel);
-            GetCurrentThread(m_kernel).SetWaitReasonForDebugging(ThreadWaitReasonForDebugging::IPC);
             GetCurrentThread(m_kernel).BeginWait(std::addressof(wait_queue));
+            GetCurrentThread(m_kernel).SetWaitReasonForDebugging(ThreadWaitReasonForDebugging::IPC);
         }
 
         // We waited to receive a request; if our wait failed, return the failing result.

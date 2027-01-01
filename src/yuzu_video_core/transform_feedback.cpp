@@ -82,7 +82,9 @@ std::pair<std::array<Shader::TransformFeedbackVarying, 256>, uint32_t> MakeTrans
     for (size_t buffer = 0; buffer < state.layouts.size(); ++buffer) {
         const TransformFeedbackState::Varyings& locations = state.varyings[buffer];
         const TransformFeedbackState::Layout& layout = state.layouts[buffer];
-        const uint32_t varying_count = layout.varying_count;
+        // The count goes up to 255, but the layout names 128 outputs per buffer
+        const uint32_t varying_count =
+            (std::min)(layout.varying_count, static_cast<uint32_t>(locations.size()));
         uint32_t highest = 0;
         for (uint32_t offset = 0; offset < varying_count; ++offset) {
             const auto get_attribute = [&locations](uint32_t index) -> uint32_t {
@@ -102,7 +104,9 @@ std::pair<std::array<Shader::TransformFeedbackVarying, 256>, uint32_t> MakeTrans
                 UNIMPLEMENTED_IF_MSG(attribute % 4 != 0, "Unaligned TFB {}", attribute);
 
                 const uint32_t base_index = attribute / 4;
-                while (offset + 1 < varying_count && base_index == get_attribute(offset + 1) / 4) {
+                // A layout can name an output twice, a vector still has four components
+                while (offset + 1 < varying_count && varying.components < 4 - attribute % 4 &&
+                       base_index == get_attribute(offset + 1) / 4) {
                     ++offset;
                     ++varying.components;
                 }

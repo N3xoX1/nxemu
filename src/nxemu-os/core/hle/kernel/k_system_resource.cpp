@@ -97,4 +97,9 @@ size_t KSecureSystemResource::CalculateRequiredSecureMemorySize(size_t size,
     return KSystemControl::CalculateRequiredSecureMemorySize(size, static_cast<uint32_t>(pool));
 }
 
+std::pair<KPhysicalAddress, size_t> KSecureSystemResource::GetPages() const {
+    return {KPageTable::GetHeapPhysicalAddress(m_kernel, m_resource_address),
+            m_resource_size / PageSize};
+}
+
 } // namespace Kernel

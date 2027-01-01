@@ -20,6 +20,9 @@ public:
                                    std::shared_ptr<AlbumManager> album_manager);
     ~IAlbumAccessorService() override;
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     Result GetAlbumFileList(Out<uint64_t> out_count, AlbumStorage storage,
                             OutArray<AlbumEntry, BufferAttr_HipcMapAlias> out_entries);

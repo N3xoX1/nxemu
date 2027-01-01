@@ -195,6 +195,7 @@ struct DeviceDispatch : InstanceDispatch {
     PFN_vkCmdBeginTransformFeedbackEXT vkCmdBeginTransformFeedbackEXT{};
     PFN_vkCmdBindDescriptorSets vkCmdBindDescriptorSets{};
     PFN_vkCmdBindIndexBuffer vkCmdBindIndexBuffer{};
+    PFN_vkCmdSetPrimitiveRestartIndexEXT vkCmdSetPrimitiveRestartIndexEXT{};
     PFN_vkCmdBindPipeline vkCmdBindPipeline{};
     PFN_vkCmdBindTransformFeedbackBuffersEXT vkCmdBindTransformFeedbackBuffersEXT{};
     PFN_vkCmdBindVertexBuffers vkCmdBindVertexBuffers{};
@@ -1192,6 +1193,11 @@ public:
     void BindIndexBuffer(VkBuffer buffer, VkDeviceSize offset,
                          VkIndexType index_type) const noexcept {
         dld->vkCmdBindIndexBuffer(handle, buffer, offset, index_type);
+    }
+
+    /// Lasts until the next BindIndexBuffer
+    void SetPrimitiveRestartIndexEXT(uint32_t index) const noexcept {
+        dld->vkCmdSetPrimitiveRestartIndexEXT(handle, index);
     }
 
     void BindVertexBuffers(uint32_t first, uint32_t count, const VkBuffer* buffers,

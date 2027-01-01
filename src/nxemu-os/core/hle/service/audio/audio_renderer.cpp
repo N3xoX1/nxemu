@@ -3,6 +3,7 @@
 
 #include "core/hle/service/audio/audio_renderer.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::Audio {
@@ -142,6 +143,11 @@ Result IAudioRenderer::GetVoiceDropParameter(Out<float> out_voice_drop_parameter
     LOG_DEBUG(Service_Audio, "called");
     *out_voice_drop_parameter = impl->GetSystem().GetVoiceDropParameter();
     R_SUCCEED();
+}
+
+void IAudioRenderer::Serialize(SaveState::Archive& ar) {
+    ar.Own(*rendered_event);
+    impl->Serialize(ar);
 }
 
 } // namespace Service::Audio

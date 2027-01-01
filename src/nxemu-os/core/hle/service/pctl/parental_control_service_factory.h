@@ -22,6 +22,9 @@ public:
     Result CreateServiceWithoutInitialize(Out<SharedPointer<IParentalControlService>> out_service,
                                           ClientProcessId process_id);
 
+    // It has nothing that changes after it is made.
+    void Serialize(SaveState::Archive&) {}
+
 private:
     Capability capability{};
 };

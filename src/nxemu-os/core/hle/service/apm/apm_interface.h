@@ -16,6 +16,8 @@ public:
                  const char* name);
     ~APM() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     void OpenSession(HLERequestContext& ctx);
     void GetPerformanceMode(HLERequestContext& ctx);
@@ -31,6 +33,8 @@ public:
     ~APM_Sys() override;
 
     void SetCpuBoostMode(HLERequestContext& ctx);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     void GetPerformanceEvent(HLERequestContext& ctx);

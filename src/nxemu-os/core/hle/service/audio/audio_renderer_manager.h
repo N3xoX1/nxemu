@@ -7,6 +7,10 @@
 #include "core/hle/service/cmif_types.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::Audio {
 
 class IAudioDevice;
@@ -16,6 +20,8 @@ class IAudioRendererManager final : public ServiceFramework<IAudioRendererManage
 public:
     explicit IAudioRendererManager(Core::System& system_);
     ~IAudioRendererManager() override;
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     Result OpenAudioRenderer(Out<SharedPointer<IAudioRenderer>> out_audio_renderer,

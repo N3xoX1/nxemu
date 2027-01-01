@@ -24,6 +24,7 @@
 
 #include "core/core_timing.h"
 #include "core/hardware_properties.h"
+#include "common/asserts.h"
 #include "module_common/log.h"
 
 namespace Core::Timing {
@@ -134,6 +135,7 @@ void CoreTiming::Initialize(std::function<void()>&& on_thread_init_, bool allow_
     shutting_down = false;
     cpu_ticks = 0;
     fallback_time_offset_ns.store(0, std::memory_order_relaxed);
+    native_clock_offset.store(0, std::memory_order_relaxed);
     cpu_hle_failed.store(false, std::memory_order_relaxed);
     const bool shared_clock_supported = allow_cpu_hle && is_multicore && !native_cpu_clock;
     shared_cpu_clock_enabled.store(shared_clock_supported, std::memory_order_release);
@@ -200,6 +202,33 @@ void CoreTiming::SyncPause(bool is_paused) {
 
     if (!is_paused) {
         pause_end_time = GetGlobalTimeNs().count();
+    }
+}
+
+void CoreTiming::SetTime(std::chrono::nanoseconds time) {
+    ASSERT(paused);
+    std::scoped_lock lock{advance_lock, basic_lock};
+    const std::chrono::nanoseconds shift = time - GetGlobalTimeNs();
+    if (UsesSharedCpuClock()) {
+        shared_clock.SetTime(static_cast<uint64_t>(time.count()));
+    } else if (is_multicore) {
+        fallback_time_offset_ns.fetch_add(shift.count(), std::memory_order_acq_rel);
+        if (UsesNativeCpuClock()) {
+            using GuestTicks = std::chrono::duration<int64_t, std::ratio<1, Common::WallClock::CNTFRQ>>;
+            const GuestTicks ticks = std::chrono::duration_cast<GuestTicks>(shift);
+            native_clock_offset.fetch_add(static_cast<uint64_t>(ticks.count()), std::memory_order_relaxed);
+        }
+    } else {
+        cpu_ticks += static_cast<uint64_t>(shift.count() * 51 / 50); // 1020 MHz
+    }
+    // The same shift for all the events keeps their order in the heap.
+    for (heap_t::iterator itr = event_queue.begin(); itr != event_queue.end(); ++itr) {
+        (*itr->handle).time += shift.count();
+    }
+    // Otherwise a looping event waits until the time comes back to the end of the last pause.
+    pause_end_time = time.count();
+    for (StorageReadBus& bus : storage_read_buses) {
+        bus.Reset();
     }
 }
 
@@ -319,6 +348,8 @@ void CoreTiming::ResetTicks() {
 uint64_t CoreTiming::GetClockTicks() const {
     if (UsesSharedCpuClock()) return Common::WallClock::NSToCNTPCT(shared_clock.Now());
     if (is_multicore) [[likely]] {
+        // The services and the native code of the game compare their ticks.
+        if (UsesNativeCpuClock()) return clock->GetCNTPCT() + NativeClockOffset();
         if (fallback_time_offset_ns.load(std::memory_order_acquire))
             return Common::WallClock::NSToCNTPCT(GetGlobalTimeNs().count());
         return clock->GetCNTPCT();

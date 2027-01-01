@@ -6,6 +6,7 @@
 
 #include "common/asserts.h"
 #include "core/hle/service/am/lifecycle_manager.h"
+#include "core/save_state/archive.h"
 
 namespace Service::AM {
 
@@ -261,6 +262,17 @@ bool LifecycleManager::UpdateRequestedFocusState() {
     m_requested_focus_state = new_state;
     m_has_focus_state_changed = true;
     return true;
+}
+
+void LifecycleManager::Serialize(SaveState::Archive& ar) {
+    ar.Own(m_system_event);
+    ar.Own(m_operation_mode_changed_system_event);
+    ar(m_unordered_messages, m_focus_state_changed_notification_enabled,
+       m_operation_mode_changed_notification_enabled, m_performance_mode_changed_notification_enabled,
+       m_resume_notification_enabled, m_has_resume, m_has_focus_state_changed,
+       m_shutdown_focus_override, m_has_operation_mode_changed, m_has_performance_mode_changed,
+       m_has_requested_exit, m_has_acknowledged_exit, m_applet_message_available,
+       m_focus_handling_mode, m_activity_state, m_requested_focus_state, m_acknowledged_focus_state);
 }
 
 } // namespace Service::AM

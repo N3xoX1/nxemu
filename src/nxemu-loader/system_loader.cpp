@@ -173,6 +173,7 @@ struct Systemloader::Impl
     std::unique_ptr<PreparedRom> m_preparedRom;
     std::atomic<bool> m_prepareCancelled{false};
     Loader::FunctionHooks m_functionHooks;
+    uint64_t m_addedCodeHash{};
     Systemloader & m_loader;
     ISystemModules & m_modules;
     /// RealVfsFilesystem instance
@@ -243,6 +244,16 @@ void Systemloader::SetCheatTarget(uint64_t title_id, uint64_t process_id,
         impl->cheat_target = Impl::CheatTarget{title_id, process_id, build_id, main_address, main_size};
     }
     LoadCheats(false);
+}
+
+void Systemloader::SetAddedCodeHash(uint64_t hash)
+{
+    impl->m_addedCodeHash = hash;
+}
+
+uint64_t Systemloader::AddedCodeHash() const
+{
+    return impl->m_addedCodeHash;
 }
 
 const Loader::FunctionHooks & Systemloader::GetFunctionHooks() const
@@ -388,6 +399,7 @@ bool Systemloader::LoadCheats(bool reload)
 bool Systemloader::PrepareRom(const char * fileName, uint64_t program_id, int32_t program_index, int32_t previous_program_index, ApplicationLaunchType launch_type)
 {
     impl->m_preparedRom.reset();
+    impl->m_addedCodeHash = 0;
     {
         std::scoped_lock lock{impl->cheat_mutex};
         impl->cheat_target.reset();

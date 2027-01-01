@@ -114,6 +114,7 @@ void Load(VkDevice device, DeviceDispatch& dld) noexcept {
     X(vkCmdSetStencilTestEnableEXT);
     X(vkCmdDrawMultiEXT);
     X(vkCmdDrawMultiIndexedEXT);
+    X(vkCmdSetPrimitiveRestartIndexEXT);
     X(vkCmdSetVertexInputEXT);
     X(vkCmdSetColorWriteMaskEXT);
     X(vkCmdSetColorBlendEnableEXT);

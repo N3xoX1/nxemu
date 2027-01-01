@@ -33,9 +33,8 @@ void LanStation::OverrideInfo() {
     node_info->is_connected = connected ? 1 : 0;
 }
 
-LANDiscovery::LANDiscovery(Network::RoomNetwork& room_network_)
-    : stations({{{1, this}, {2, this}, {3, this}, {4, this}, {5, this}, {6, this}, {7, this}}}),
-      room_network{room_network_} {}
+LANDiscovery::LANDiscovery()
+    : stations({{{1, this}, {2, this}, {3, this}, {4, this}, {5, this}, {6, this}, {7, this}}}) {}
 
 LANDiscovery::~LANDiscovery() {
     if (inited) {
@@ -112,7 +111,7 @@ Result LANDiscovery::Scan(std::span<NetworkInfo> out_networks, int16_t& out_coun
         std::scoped_lock lock{packet_mutex};
         scan_results.clear();
 
-        SendBroadcast(Network::LDNPacketType::Scan);
+        SendBroadcast(LDNPacketType::Scan);
     }
 
     LOG_INFO(Service_LDN, "Waiting for scan replies");
@@ -271,7 +270,7 @@ Result LANDiscovery::CreateNetwork(const SecurityConfig& security_config,
 
 Result LANDiscovery::DestroyNetwork() {
     for (auto local_ip : connected_clients) {
-        SendPacket(Network::LDNPacketType::DestroyNetwork, local_ip);
+        SendPacket(LDNPacketType::DestroyNetwork, local_ip);
     }
 
     ResetStations();
@@ -297,7 +296,7 @@ Result LANDiscovery::Connect(const NetworkInfo& network_info_, const UserConfig&
     Ipv4Address node_host = network_info_.ldn.nodes[0].ipv4_address;
     std::reverse(std::begin(node_host), std::end(node_host)); // htonl
     host_ip = node_host;
-    SendPacket(Network::LDNPacketType::Connect, node_info, *host_ip);
+    SendPacket(LDNPacketType::Connect, node_info, *host_ip);
 
     InitNodeStateChange();
 
@@ -308,7 +307,7 @@ Result LANDiscovery::Connect(const NetworkInfo& network_info_, const UserConfig&
 
 Result LANDiscovery::Disconnect() {
     if (host_ip) {
-        SendPacket(Network::LDNPacketType::Disconnect, node_info, *host_ip);
+        SendPacket(LDNPacketType::Disconnect, node_info, *host_ip);
     }
 
     SetState(State::StationOpened);
@@ -378,27 +377,10 @@ void LANDiscovery::UpdateNodes() {
     network_info.ldn.node_count = count + 1;
 
     for (auto local_ip : connected_clients) {
-        SendPacket(Network::LDNPacketType::SyncNetwork, network_info, local_ip);
+        SendPacket(LDNPacketType::SyncNetwork, network_info, local_ip);
     }
 
     OnNetworkInfoChanged();
-}
-
-void LANDiscovery::OnSyncNetwork(const NetworkInfo& info) {
-    network_info = info;
-    if (state == State::StationOpened) {
-        SetState(State::StationConnected);
-    }
-    OnNetworkInfoChanged();
-}
-
-void LANDiscovery::OnDisconnectFromHost() {
-    LOG_INFO(Service_LDN, "OnDisconnectFromHost state: {}", static_cast<int>(state));
-    host_ip = std::nullopt;
-    if (state == State::StationConnected) {
-        SetState(State::StationOpened);
-        lan_event();
-    }
 }
 
 void LANDiscovery::OnNetworkInfoChanged() {
@@ -409,19 +391,13 @@ void LANDiscovery::OnNetworkInfoChanged() {
 }
 
 Network::IPv4Address LANDiscovery::GetLocalIp() const {
-    Network::IPv4Address local_ip{0xFF, 0xFF, 0xFF, 0xFF};
-    if (auto room_member = room_network.GetRoomMember().lock()) {
-        if (room_member->IsConnected()) {
-            local_ip = room_member->GetFakeIpAddress();
-        }
-    }
-    return local_ip;
+    return {0xFF, 0xFF, 0xFF, 0xFF};
 }
 
 template <typename Data>
-void LANDiscovery::SendPacket(Network::LDNPacketType type, const Data& data,
+void LANDiscovery::SendPacket(LDNPacketType type, const Data& data,
                               Ipv4Address remote_ip) {
-    Network::LDNPacket packet;
+    LDNPacket packet;
     packet.type = type;
 
     packet.broadcast = false;
@@ -433,8 +409,8 @@ void LANDiscovery::SendPacket(Network::LDNPacketType type, const Data& data,
     SendPacket(packet);
 }
 
-void LANDiscovery::SendPacket(Network::LDNPacketType type, Ipv4Address remote_ip) {
-    Network::LDNPacket packet;
+void LANDiscovery::SendPacket(LDNPacketType type, Ipv4Address remote_ip) {
+    LDNPacket packet;
     packet.type = type;
 
     packet.broadcast = false;
@@ -444,21 +420,8 @@ void LANDiscovery::SendPacket(Network::LDNPacketType type, Ipv4Address remote_ip
     SendPacket(packet);
 }
 
-template <typename Data>
-void LANDiscovery::SendBroadcast(Network::LDNPacketType type, const Data& data) {
-    Network::LDNPacket packet;
-    packet.type = type;
-
-    packet.broadcast = true;
-    packet.local_ip = GetLocalIp();
-
-    packet.data.resize(sizeof(data));
-    std::memcpy(packet.data.data(), &data, sizeof(data));
-    SendPacket(packet);
-}
-
-void LANDiscovery::SendBroadcast(Network::LDNPacketType type) {
-    Network::LDNPacket packet;
+void LANDiscovery::SendBroadcast(LDNPacketType type) {
+    LDNPacket packet;
     packet.type = type;
 
     packet.broadcast = true;
@@ -467,101 +430,8 @@ void LANDiscovery::SendBroadcast(Network::LDNPacketType type) {
     SendPacket(packet);
 }
 
-void LANDiscovery::SendPacket(const Network::LDNPacket& packet) {
-    if (auto room_member = room_network.GetRoomMember().lock()) {
-        if (room_member->IsConnected()) {
-            room_member->SendLdnPacket(packet);
-        }
-    }
-}
-
-void LANDiscovery::ReceivePacket(const Network::LDNPacket& packet) {
-    std::scoped_lock lock{packet_mutex};
-    switch (packet.type) {
-    case Network::LDNPacketType::Scan: {
-        LOG_INFO(Frontend, "Scan packet received!");
-        if (state == State::AccessPointCreated) {
-            // Reply to the sender
-            SendPacket(Network::LDNPacketType::ScanResp, network_info, packet.local_ip);
-        }
-        break;
-    }
-    case Network::LDNPacketType::ScanResp: {
-        LOG_INFO(Frontend, "ScanResp packet received!");
-
-        NetworkInfo info{};
-        std::memcpy(&info, packet.data.data(), sizeof(NetworkInfo));
-        // Anyone on the network can send these, and only the next scan clears them.
-        constexpr std::size_t ScanResultsMax = 256;
-        if (scan_results.size() < ScanResultsMax) {
-            scan_results.insert({info.common.bssid, info});
-        }
-
-        break;
-    }
-    case Network::LDNPacketType::Connect: {
-        LOG_INFO(Frontend, "Connect packet received!");
-
-        NodeInfo info{};
-        std::memcpy(&info, packet.data.data(), sizeof(NodeInfo));
-
-        connected_clients.push_back(packet.local_ip);
-
-        for (LanStation& station : stations) {
-            if (station.status != NodeStatus::Connected) {
-                *station.node_info = info;
-                station.status = NodeStatus::Connected;
-                break;
-            }
-        }
-
-        UpdateNodes();
-
-        break;
-    }
-    case Network::LDNPacketType::Disconnect: {
-        LOG_INFO(Frontend, "Disconnect packet received!");
-
-        connected_clients.erase(
-            std::remove(connected_clients.begin(), connected_clients.end(), packet.local_ip),
-            connected_clients.end());
-
-        NodeInfo info{};
-        std::memcpy(&info, packet.data.data(), sizeof(NodeInfo));
-
-        for (LanStation& station : stations) {
-            if (station.status == NodeStatus::Connected &&
-                station.node_info->mac_address == info.mac_address) {
-                station.OnClose();
-                break;
-            }
-        }
-
-        break;
-    }
-    case Network::LDNPacketType::DestroyNetwork: {
-        ResetStations();
-        OnDisconnectFromHost();
-        break;
-    }
-    case Network::LDNPacketType::SyncNetwork: {
-        if (state == State::StationOpened || state == State::StationConnected) {
-            LOG_INFO(Frontend, "SyncNetwork packet received!");
-            NetworkInfo info{};
-            std::memcpy(&info, packet.data.data(), sizeof(NetworkInfo));
-
-            OnSyncNetwork(info);
-        } else {
-            LOG_INFO(Frontend, "SyncNetwork packet received but in wrong State!");
-        }
-
-        break;
-    }
-    default: {
-        LOG_INFO(Frontend, "ReceivePacket unhandled type {}", static_cast<int>(packet.type));
-        break;
-    }
-    }
+void LANDiscovery::SendPacket(const LDNPacket& packet) {
+    LOG_DEBUG(Service_LDN, "No multiplayer session, LDN packet type {} not sent", static_cast<int>(packet.type));
 }
 
 bool LANDiscovery::IsNodeStateChanged() {

@@ -460,7 +460,58 @@ void CheckScreenPhi(bool inverse, bool independent, bool expect_local, bool grad
   }
 }
 
+// Coordinates in pixels are divided by the size of the texture that is sampled (FAST RMX), also when
+// it is not the first one of the shader.
+void CheckPixelCoordinates() {
+  ObjectPool<IR::Inst> pool;
+  IR::Block block{pool};
+  IR::IREmitter ir{block};
+  ir.Prologue();
+  const IR::Value coords{ir.CompositeConstruct(ir.Imm32(1.0f), ir.Imm32(2.0f))};
+  IR::TextureInstInfo flags{};
+  flags.type.Assign(TextureType::Color2D);
+  for (const uint32_t handle : {0x40U, 0x48U, 0x50U}) {
+    (void)ir.ImageSampleImplicitLod(ir.Imm32(handle), coords, IR::F32{}, {}, IR::F32{}, flags);
+  }
+  ir.Epilogue();
+  IR::Program program{};
+  program.stage = Stage::Fragment;
+  program.blocks = {&block};
+  program.post_order_blocks = {&block};
+  program.syntax_list = {
+      {.data = {.block = &block}, .type = IR::AbstractSyntaxNode::Type::Block},
+      {.type = IR::AbstractSyntaxNode::Type::Return},
+  };
+  ::Environment env{TextureType::Color2DRect};
+  HostTranslateInfo host{};
+  host.support_separate_sampler = true;
+  Optimization::TexturePass(env, program, host);
+
+  std::vector<uint32_t> sampled;
+  std::optional<uint32_t> measured;
+  for (const IR::Inst &inst : block.Instructions()) {
+    const uint32_t index{inst.Flags<IR::TextureInstInfo>().descriptor_index};
+    if (inst.GetOpcode() == IR::Opcode::ImageQueryDimensions) {
+      measured = index;
+    } else if (inst.GetOpcode() == IR::Opcode::ImageSampleImplicitLod) {
+      if (measured != index) {
+        ++failures;
+        std::fprintf(stderr, "FAIL: texture %u is sampled with the size of texture %d\n", index,
+                     measured ? static_cast<int>(*measured) : -1);
+      }
+      sampled.push_back(index);
+      measured.reset();
+    }
+  }
+  if (sampled.size() != 3 || sampled[0] == sampled[1] || sampled[1] == sampled[2] ||
+      sampled[0] == sampled[2]) {
+    ++failures;
+    std::fprintf(stderr, "FAIL: three textures with coordinates in pixels\n");
+  }
+}
+
 int main() {
+  CheckPixelCoordinates();
   CheckNumericTypes();
   CheckScreenPhi(true, false, true);
   CheckScreenPhi(true, false, false, true);

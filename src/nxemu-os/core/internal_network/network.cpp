@@ -33,7 +33,6 @@
 #include "core/internal_network/sockets.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
-#include "network/network.h"
 
 namespace Network {
 
@@ -875,6 +874,11 @@ std::pair<int32_t, Errno> Socket::SendTo(uint32_t flags, std::span<const uint8_t
                                      const SockAddrIn* addr) {
     ASSERT(flags == 0);
 
+    int native_flags = 0;
+#if YUZU_UNIX
+    native_flags |= MSG_NOSIGNAL; // a connected socket can send us SIGPIPE here too
+#endif
+
     const sockaddr* to = nullptr;
     const int to_len = addr ? sizeof(sockaddr) : 0;
     sockaddr host_addr_in;
@@ -885,7 +889,7 @@ std::pair<int32_t, Errno> Socket::SendTo(uint32_t flags, std::span<const uint8_t
     }
 
     const auto result = sendto(fd, reinterpret_cast<const char*>(message.data()),
-                               static_cast<int>(message.size()), 0, to, to_len);
+                               static_cast<int>(message.size()), native_flags, to, to_len);
     if (result != SOCKET_ERROR) {
         return {static_cast<int32_t>(result), Errno::SUCCESS};
     }
@@ -948,10 +952,6 @@ Errno Socket::SetNonBlock(bool enable) {
 
 bool Socket::IsOpened() const {
     return fd != INVALID_SOCKET;
-}
-
-void Socket::HandleProxyPacket(const ProxyPacket& packet) {
-    LOG_WARNING(Network, "ProxyPacket received, but not in Proxy mode!");
 }
 
 } // namespace Network

@@ -8,6 +8,14 @@
 #include "core/hle/service/nvnflinger/buffer_item.h"
 #include "core/hle/service/nvnflinger/display.h"
 
+namespace SaveState {
+class Archive;
+}
+
+namespace Service::android {
+class GraphicBufferTable;
+}
+
 namespace Service::Nvidia::Devices {
 class nvdisp_disp0;
 }
@@ -26,6 +34,7 @@ public:
     bool NeedsFramebufferUpdate(Display& display) const;
     void RemoveLayerLocked(Display& display, ConsumerId consumer_id,
                            Nvidia::Devices::nvdisp_disp0& nvdisp);
+    void Serialize(SaveState::Archive& ar, android::GraphicBufferTable& buffers);
 
 private:
     uint64_t m_frame_number{0};

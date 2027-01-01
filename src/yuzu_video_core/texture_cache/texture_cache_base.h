@@ -62,6 +62,10 @@ struct ComputeCommand;
 struct DrawBlocks;
 }
 
+namespace Shader {
+enum class ImageFormat : uint32_t;
+}
+
 namespace VideoCommon {
 
 class CpuReadTextures;
@@ -74,6 +78,7 @@ using namespace Common::Literals;
 struct ImageViewInOut {
     uint32_t index{};
     bool blacklist{};
+    std::optional<Shader::ImageFormat> storage_format{};
     /// Entry of a table indexed by the shader, which may never sample it
     bool is_table{};
     /// Compute shadow instructions need a depth-capable view even for an R32F TIC.
@@ -986,6 +991,11 @@ private:
 
     /// Find or create an image view in the given image with the passed parameters
     [[nodiscard]] ImageViewId FindOrEmplaceImageView(ImageId image_id, const ImageViewInfo& info);
+
+    /// Moves an image to storage with the full view format list. Its views keep their ids
+    void AllowAllViewFormats(ImageId image_id);
+
+    void PrepareTargetViewFormats();
 
     /// Register image in the page table
     void RegisterImage(ImageId image);

@@ -25,7 +25,7 @@ static void Start(const std::filesystem::path& file, const char* version, bool w
 
 int main() {
     const std::filesystem::path file =
-        std::filesystem::temp_directory_path() / "nxemu_test_startup_guard.txt";
+        "test_startup_guard.txt";
     std::filesystem::remove(file);
 
     // Starts that work change nothing and leave no file.

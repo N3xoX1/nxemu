@@ -25,6 +25,7 @@
 #include "system_loader.h"
 #include "yuzu_common/common_funcs.h"
 #include "common/alignment.h"
+#include "common/cityhash.h"
 #include "common/hex_util.h"
 #include <cstdint>
 #include "core/lz4_compression.h"
@@ -126,6 +127,15 @@ void HookZstdCalls(ModuleHooks & hooks, const NSOHeader & header, std::span<cons
         }
     }
 }
+
+void HashAddedCode(ModuleHooks * hooks, std::span<const uint8_t> image, uint32_t offset, uint32_t size)
+{
+    if (hooks != nullptr && size != 0)
+    {
+        const std::span<const uint8_t> code = image.subspan(offset, size);
+        hooks->added_code_hash = Common::CityHash64WithSeeds(reinterpret_cast<const char *>(code.data()), code.size(), hooks->added_code_hash, offset);
+    }
+}
 } // Anonymous namespace
 
 bool NSOHeader::IsSegmentCompressed(size_t segment_num) const
@@ -174,6 +184,10 @@ std::optional<uint64_t> AppLoader_NSO::LoadModule(Systemloader & loader, ISystem
         return std::nullopt;
     }
 
+    if (hooks != nullptr)
+    {
+        hooks->added_code_hash = 0;
+    }
     const size_t module_start = patch_collection && load_into_process && patch_index >= 0 ? patch_collection->GetPreTextSize(patch_index) : 0;
 
     // Build program image
@@ -384,6 +398,7 @@ std::optional<uint64_t> AppLoader_NSO::LoadModule(Systemloader & loader, ISystem
         program_image.resize((std::max)(program_image.size(), static_cast<size_t>(image_size)));
         const std::span<uint8_t> module_image(program_image.data() + module_start, image_size - module_start);
         reads_patch_page = patch_sets->Apply(module_image, static_cast<uint32_t>(patch_page - module_start), load_into_process);
+        HashAddedCode(hooks, module_image, static_cast<uint32_t>(patch_page - module_start) + patch_sets->CaveOffset(), patch_sets->CaveSize());
         if (native_code && patch_sets->CaveSize() != 0)
         {
             cave_offset = patch_page + patch_sets->CaveOffset();
@@ -399,6 +414,7 @@ std::optional<uint64_t> AppLoader_NSO::LoadModule(Systemloader & loader, ISystem
         program_image.resize((std::max)(program_image.size(), static_cast<size_t>(image_size)));
         const std::span<uint8_t> module_image(program_image.data() + module_start, image_size - module_start);
         hooks->plan->Apply(module_image, static_cast<uint32_t>(hook_cave - module_start));
+        HashAddedCode(hooks, module_image, static_cast<uint32_t>(hook_cave - module_start), hook_cave_bytes);
         // The cave segment tells the CPU that this is code.
         Kernel::CodeSet::Segment & cave_segment = codeset.CaveSegment();
         if (cave_segment.size == 0)

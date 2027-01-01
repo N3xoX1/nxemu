@@ -13,6 +13,7 @@
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/service.h"
 #include "core/memory.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 #include "nxemu-os/os_settings.h"
 #include "hid_core/hid_types.h"
@@ -388,5 +389,11 @@ Result Hidbus::SetStatusManagerType(StatusManagerType manager_type)
     LOG_WARNING(Service_HID, "(STUBBED) called, manager_type={}", manager_type);
     R_SUCCEED();
 };
+
+void Hidbus::Serialize(SaveState::Archive& ar) {
+    if (is_hidbus_enabled) {
+        ar.Refuse("The game uses an accessory plugged on a controller");
+    }
+}
 
 } // namespace Service::HID

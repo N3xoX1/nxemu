@@ -40,6 +40,10 @@ class ISystemSettingsServer;
 
 union Result;
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::HID {
 class AppletResource;
 struct HandheldConfig;
@@ -160,6 +164,8 @@ public:
     void UpdateHandheldAbstractState();
 
     void EnableAppletToGetInput(uint64_t aruid);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     struct NpadControllerData {

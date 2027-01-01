@@ -660,10 +660,12 @@ private:
 
 #elif defined(__linux__) || defined(__FreeBSD__) || defined(__APPLE__) // ^^^ Windows ^^^ vvv POSIX vvv
 
+// The address space is reserved without access: free_manager takes what is not mapped for inaccessible,
+// and the guest must fault there rather than use memory that the next mapping replaces.
 #if defined(__APPLE__)
 
 static void* ChooseVirtualBase(size_t virtual_size) {
-    return mmap(nullptr, virtual_size, PROT_READ | PROT_WRITE,
+    return mmap(nullptr, virtual_size, PROT_NONE,
                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
 }
 
@@ -690,7 +692,7 @@ static void* ChooseVirtualBase(size_t virtual_size) {
         // Try to map.
         // Note: we may be able to take advantage of MAP_FIXED_NOREPLACE here.
         void* map_pointer =
-            mmap(reinterpret_cast<void*>(hint_address), virtual_size, PROT_READ | PROT_WRITE,
+            mmap(reinterpret_cast<void*>(hint_address), virtual_size, PROT_NONE,
                  MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
 
         // If we successfully mapped, we're done.
@@ -712,7 +714,7 @@ static void* ChooseVirtualBase(size_t virtual_size) {
 static void* ChooseVirtualBase(size_t virtual_size) {
 #if defined(__FreeBSD__)
     void* virtual_base =
-        mmap(nullptr, virtual_size, PROT_READ | PROT_WRITE,
+        mmap(nullptr, virtual_size, PROT_NONE,
              MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_ALIGNED_SUPER, -1, 0);
 
     if (virtual_base != MAP_FAILED) {
@@ -720,7 +722,7 @@ static void* ChooseVirtualBase(size_t virtual_size) {
     }
 #endif
 
-    return mmap(nullptr, virtual_size, PROT_READ | PROT_WRITE,
+    return mmap(nullptr, virtual_size, PROT_NONE,
                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
 }
 
@@ -920,8 +922,12 @@ public:
         }
 #endif
 
-        int ret = mprotect(virtual_base + virtual_offset, length, flags);
-        ASSERT_MSG(ret == 0, "mprotect failed: {}", strerror(errno));
+        // Not the parts that are not mapped: they have to stay inaccessible
+        free_manager.ForEachAllocated(
+            virtual_base + virtual_offset, length, [flags](void* address, size_t size) {
+                const int ret = mprotect(address, size, flags);
+                ASSERT_MSG(ret == 0, "mprotect failed: {}", strerror(errno));
+            });
     }
 
     bool ClearBackingRegion(size_t physical_offset, size_t length) {
@@ -1082,6 +1088,12 @@ public:
     }
     [[nodiscard]] std::unique_lock<std::shared_mutex> LockHolePunchExclusive() const {
         return std::unique_lock<std::shared_mutex>{hole_punch_mutex};
+    }
+
+    /// Whether nothing was ever written to this part of the file
+    bool IsUntouched(size_t physical_offset, size_t length) const {
+        const off_t data = lseek(fd, static_cast<off_t>(physical_offset), SEEK_DATA);
+        return data < 0 ? errno == ENXIO : static_cast<size_t>(data) >= physical_offset + length;
     }
 #endif
 
@@ -1733,6 +1745,16 @@ bool HostMemory::ReleaseFreeBackingRange(size_t physical_offset, size_t length) 
                                       std::memory_order_release);
     }
     return true;
+}
+
+bool HostMemory::IsUntouched([[maybe_unused]] size_t physical_offset,
+                             [[maybe_unused]] size_t length) const {
+#ifdef __linux__
+    if (impl) {
+        return impl->IsUntouched(physical_offset, length);
+    }
+#endif
+    return false;
 }
 
 void HostMemory::ForgetBackingContents() {

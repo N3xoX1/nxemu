@@ -21,6 +21,7 @@
 #include "common/swap.h"
 #include "core/hle/service/nvdrv/core/nvmap.h"
 #include "core/hle/service/nvdrv/devices/nvdevice.h"
+#include "common/state_archive.h"
 
 namespace Tegra {
 class MemoryManager;
@@ -59,8 +60,14 @@ public:
 
     void OnOpen(NvCore::SessionId session_id, DeviceFD fd) override;
     void OnClose(DeviceFD fd) override;
+    void Serialize(SaveState::Archive& ar) override;
 
     Kernel::KEvent* QueryEvent(uint32_t event_id) override;
+
+    /// A pin that is already counted in the handle that a state loaded
+    static std::shared_ptr<void> LoadedPin(NvCore::NvMap& nvmap, NvCore::NvMap::Handle::Id handle) {
+        return std::make_shared<SparsePin>(nvmap, handle);
+    }
 
     struct VaRegion {
         uint64_t offset;
@@ -155,25 +162,34 @@ private:
 
     bool FreeMappingLocked(uint64_t offset);
 
+    void CreateAllocatorsLocked();
+    void SerializeMappingsLocked(SaveState::Archive& ar);
+    void SerializeAllocationsLocked(SaveState::Archive& ar);
+
     Module& module;
 
     NvCore::Container& container;
     NvCore::NvMap& nvmap;
 
     struct Mapping {
-        NvCore::NvMap::Handle::Id handle;
-        uint64_t ptr;
-        uint64_t offset;
-        uint64_t size;
-        bool fixed;
-        bool big_page; // Effective page-table granularity used by this mapping
-        bool sparse_alloc;
+        NvCore::NvMap::Handle::Id handle{};
+        uint64_t ptr{};
+        uint64_t offset{};
+        uint64_t size{};
+        bool fixed{};
+        bool big_page{}; // Effective page-table granularity used by this mapping
+        bool sparse_alloc{};
         std::list<std::shared_ptr<Mapping>>::iterator allocation_entry{};
 
+        Mapping() = default;
         Mapping(NvCore::NvMap::Handle::Id handle_, uint64_t ptr_, uint64_t offset_, uint64_t size_, bool fixed_,
                 bool big_page_, bool sparse_alloc_)
             : handle(handle_), ptr(ptr_), offset(offset_), size(size_), fixed(fixed_),
               big_page(big_page_), sparse_alloc(sparse_alloc_) {}
+
+        void Serialize(Common::StateArchive& ar) {
+            ar(handle, ptr, offset, size, fixed, big_page, sparse_alloc);
+        }
     };
 
     struct SparsePin {

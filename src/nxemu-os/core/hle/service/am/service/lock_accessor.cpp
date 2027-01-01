@@ -3,6 +3,7 @@
 
 #include "core/hle/service/am/service/lock_accessor.h"
 #include "core/hle/service/cmif_serialization.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::AM {
@@ -71,6 +72,11 @@ Result ILockAccessor::IsLocked(Out<bool> out_is_locked) {
     std::scoped_lock lk{m_mutex};
     *out_is_locked = m_is_locked;
     R_SUCCEED();
+}
+
+void ILockAccessor::Serialize(SaveState::Archive& ar) {
+    ar(m_is_locked);
+    ar.Own(m_event);
 }
 
 } // namespace Service::AM

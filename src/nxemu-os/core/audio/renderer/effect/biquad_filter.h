@@ -88,6 +88,8 @@ public:
      * @param dsp_state - AudioRenderer-side result state to update from.
      */
     void UpdateResultState(EffectResultState& cpu_state, EffectResultState& dsp_state) override;
+
+    void Restart() override;
 };
 
 } // namespace AudioCore::Renderer

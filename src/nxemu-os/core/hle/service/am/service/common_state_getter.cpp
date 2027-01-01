@@ -12,6 +12,7 @@
 #include "core/hle/service/sm/sm.h"
 #include "core/hle/service/vi/vi.h"
 #include "core/hle/service/vi/vi_types.h"
+#include "core/save_state/archive.h"
 #include "os_settings.h"
 #include "os_settings_identifiers.h"
 #include <module_common/log.h>
@@ -367,6 +368,10 @@ Result ICommonStateGetter::Unknown610(uint64_t unk) {
 Result ICommonStateGetter::Unknown611(uint8_t unk) {
     LOG_WARNING(Service_AM, "(STUBBED) called");
     R_SUCCEED();
+}
+
+void ICommonStateGetter::Serialize(SaveState::Archive& ar) {
+    ar.Shared(*m_applet);
 }
 
 } // namespace Service::AM

@@ -19,6 +19,7 @@
 #include "yuzu_video_core/macro/macro.h"
 #include "yuzu_video_core/ir/maxwell_frontend.h"
 #include "yuzu_video_core/ir/maxwell_lowering.h"
+#include "yuzu_video_core/rasterizer_interface.h"
 
 namespace VideoCapture {
 
@@ -182,6 +183,15 @@ bool StateAccess::LoadChannel(Tegra::Control::ChannelState& channel,
     // Everything changed for the rasterizer
     m3d.graphics.dirty.SetAll();
     m3d.graphics.InvalidateBindingSignals();
+    // The rasterizer keeps the uniform buffers and the predicate itself. A game may set them once
+    // for all its frames.
+    for (size_t stage = 0; stage < m3d.graphics.constant_buffers.size(); ++stage) {
+        for (uint32_t slot = 0; slot < m3d.graphics.constant_buffers[stage].size(); ++slot) {
+            const VideoCommon::IR::ConstantBuffer buffer = m3d.graphics.constant_buffers[stage][slot];
+            m3d.ProcessCBBind(stage, slot, buffer.enabled, buffer.address, buffer.size);
+        }
+    }
+    m3d.rasterizer->AccelerateConditionalRendering();
 
     r.Block(channel.fermi_2d->regs);
     r.Block(channel.kepler_compute->regs);

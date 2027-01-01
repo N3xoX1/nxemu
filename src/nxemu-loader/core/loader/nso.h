@@ -25,6 +25,7 @@ struct ModuleHooks {
     bool list_nvn_functions{};
     std::optional<NvnFunctionScanner::Result> nvn_functions;
     std::optional<FunctionHookPatcher::Plan> plan;
+    uint64_t added_code_hash{}; // of the caves of the patch sets and of the hooks, 0 without any
 };
 
 struct NSOSegmentHeader {

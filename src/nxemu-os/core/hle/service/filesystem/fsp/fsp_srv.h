@@ -11,6 +11,10 @@
 #include <nxemu-module-spec/system_loader.h>
 #include <yuzu_common/fs/filesystem_interfaces.h>
 
+namespace SaveState {
+class Archive;
+}
+
 namespace FileSys {
 class ContentProvider;
 class FileSystemBackend;
@@ -51,6 +55,8 @@ public:
     explicit FSP_SRV(Core::System & system_);
     ~FSP_SRV() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result SetCurrentProcess(ClientProcessId pid);
     Result OpenDataFileSystemByCurrentProcess(OutInterface<IFileSystem> out_interface);
@@ -85,6 +91,9 @@ private:
     Result OpenMultiCommitManager(OutInterface<IMultiCommitManager> out_interface);
     Result ExtendSaveDataFileSystem(SaveDataSpaceId space_id, uint64_t save_data_id, int64_t available_size, int64_t journal_size);
     Result GetCacheStorageSize(int32_t index, Out<int64_t> out_data_size, Out<int64_t> out_journal_size);
+
+    Result BindProcess(uint64_t next_process_id);
+    Result EnsureProcess();
 
     IFileSystemController & fsc;
     IVirtualFilePtr romfs;

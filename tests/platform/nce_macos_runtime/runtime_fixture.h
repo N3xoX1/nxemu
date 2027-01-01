@@ -26,6 +26,7 @@ struct Timing final : ICoreTiming {
     void AddTicks(uint64_t) override {}
     int64_t GetDowncount() const override { return 1000000; }
     uint64_t GetClockTicks() const override { return 0; }
+    uint64_t NativeClockOffset() const override { return 0; }
     void BeginCpuRun(uint32_t) override {}
     void EndCpuRun(uint32_t) override {}
     bool CpuHleSynchronizationEnabled() const override { return false; }
@@ -164,6 +165,7 @@ struct Process final : IKernelProcess {
         const auto it = handlers.find(pc); return it == handlers.end() ? 0 : it->second;
     }
     void RegisterPostHandler(uint64_t a, uint64_t b) override { handlers.emplace(a, b); }
+    void RegisterNativePatch(uint64_t, uint64_t) override {}
     void LogBacktrace(ICpuCore&) override {}
     uint64_t GetNceRestartPc(uint64_t pc) const override {
         if (auto it = restarts.find(pc); it != restarts.end()) return it->second;

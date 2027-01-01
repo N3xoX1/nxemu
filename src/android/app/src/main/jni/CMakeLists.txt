@@ -41,6 +41,7 @@ add_library(nxemu-android SHARED
     "${_nxemu_desktop_ui}/applets/mii_editor.cpp"
     "${_nxemu_desktop_ui}/applets/software_keyboard.cpp"
     "${_nxemu_desktop_ui}/applets/system_browser.cpp"
+    "${_nxemu_desktop_ui}/library/save_states.cpp"
     "${_nxemu_desktop_ui}/views/rml_events.cpp"
     "${_nxemu_rmlui_backends}/RmlUi_Renderer_GL3.cpp"
 )

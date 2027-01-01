@@ -8,6 +8,10 @@
 #include "core/hle/service/glue/glue_manager.h"
 #include "core/hle/service/service.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::Account {
 
 class ProfileManager;
@@ -43,6 +47,8 @@ public:
         void StoreSaveDataThumbnailApplication(HLERequestContext& ctx);
         void GetBaasAccountManagerForSystemService(HLERequestContext& ctx);
         void StoreSaveDataThumbnailSystem(HLERequestContext& ctx);
+
+        void Serialize(SaveState::Archive& ar);
 
     private:
         Result InitializeApplicationInfoBase();

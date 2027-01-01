@@ -52,6 +52,14 @@ public:
         m_page_table.Finalize();
     }
 
+    const KPageTableBase& GetBase() const {
+        return m_page_table;
+    }
+
+    KPageTableBase& GetBase() {
+        return m_page_table;
+    }
+
     Core::Memory::Memory& GetMemory() {
         return m_page_table.GetMemory();
     }

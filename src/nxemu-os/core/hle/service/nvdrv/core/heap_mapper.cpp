@@ -7,6 +7,7 @@
 #include <cstdint>
 #include "common/range_sets.inc"
 #include "core/hle/service/nvdrv/core/heap_mapper.h"
+#include "core/save_state/archive.h"
 #include <nxemu-module-spec/video.h>
 
 namespace Service::Nvidia::NvCore {
@@ -73,6 +74,29 @@ void HeapMapper::Unmap(uint64_t start, size_t size) {
         const size_t offset = start_addr - m_vaddress;
         m_internal->video.Host1xMemoryUnmap(m_daddress + offset, sub_size);
     });
+}
+
+void HeapMapper::Serialize(SaveState::Archive& ar, std::unique_ptr<HeapMapper>& mapper,
+                           Core::Asid asid, IVideo& video) {
+    uint64_t vaddress = mapper ? mapper->m_vaddress : 0;
+    uint64_t daddress = mapper ? mapper->m_daddress : 0;
+    uint64_t region_size = mapper ? mapper->m_size : 0;
+    std::vector<std::pair<uint64_t, std::pair<uint64_t, int32_t>>> ranges;
+    if (ar.IsSaving()) {
+        mapper->m_internal->m_mapped_ranges.ForEach(
+            [&](uint64_t start_addr, uint64_t end_addr, int32_t count) {
+                ranges.push_back({start_addr, {end_addr, count}});
+            });
+    }
+    ar(vaddress, daddress, region_size, ranges);
+    if (ar.IsLoading()) {
+        mapper = std::make_unique<HeapMapper>(vaddress, daddress, region_size, asid, video);
+        for (const auto& [start_addr, end] : ranges) {
+            for (int32_t i = 0; i < end.second; ++i) {
+                mapper->m_internal->m_mapped_ranges.Add(start_addr, end.first - start_addr);
+            }
+        }
+    }
 }
 
 } // namespace Service::Nvidia::NvCore

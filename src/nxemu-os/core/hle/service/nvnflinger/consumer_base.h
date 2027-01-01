@@ -16,15 +16,23 @@
 #include "core/hle/service/nvnflinger/consumer_listener.h"
 #include "core/hle/service/nvnflinger/status.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::android {
 
 class BufferItem;
 class BufferQueueConsumer;
+class GraphicBufferTable;
 
 class ConsumerBase : public IConsumerListener, public std::enable_shared_from_this<ConsumerBase> {
 public:
     void Connect(bool controlled_by_app);
     void Abandon();
+
+    /// Saves or loads the queue too. It has to be connected.
+    void Serialize(SaveState::Archive& ar, GraphicBufferTable& buffers);
 
 protected:
     explicit ConsumerBase(std::shared_ptr<BufferQueueConsumer> consumer_);

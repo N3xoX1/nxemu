@@ -7,6 +7,10 @@
 
 #include "hid_core/resources/touch_screen/touch_types.h"
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::HID {
 
 class GestureHandler {
@@ -18,6 +22,8 @@ public:
 
     bool NeedsUpdate();
     void UpdateGestureState(GestureState& next_state, int64_t timestamp);
+
+    void Serialize(SaveState::Archive& ar);
 
 private:
     // Initializes new gesture

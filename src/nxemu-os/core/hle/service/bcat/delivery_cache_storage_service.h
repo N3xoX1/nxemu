@@ -23,6 +23,8 @@ public:
     explicit IDeliveryCacheStorageService(Core::System& system_, IVirtualDirectoryPtr root_);
     ~IDeliveryCacheStorageService() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     Result CreateFileService(OutInterface<IDeliveryCacheFileService> out_interface);
     Result CreateDirectoryService(OutInterface<IDeliveryCacheDirectoryService> out_interface);

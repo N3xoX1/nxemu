@@ -5,6 +5,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/set/system_settings_server.h"
 #include "core/hle/service/sm/sm.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::BTM {
@@ -122,6 +123,11 @@ Result IBtmSystemCore::RequestAudioDeviceConnectionRejection(ClientAppletResourc
 Result IBtmSystemCore::CancelAudioDeviceConnectionRejection(ClientAppletResourceUserId aruid) {
     LOG_WARNING(Service_BTM, "(STUBBED) called, applet_resource_user_id={}", aruid.pid);
     R_SUCCEED();
+}
+
+void IBtmSystemCore::Serialize(SaveState::Archive& ar) {
+    ar.Own(*radio_event);
+    ar.Own(*audio_device_connection_event);
 }
 
 } // namespace Service::BTM

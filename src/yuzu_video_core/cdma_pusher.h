@@ -11,6 +11,10 @@
 #include "yuzu_common/common_funcs.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace Tegra {
 
 namespace Host1x {
@@ -95,6 +99,8 @@ public:
 
     /// Process the command entry
     void ProcessEntries(ChCommandHeaderList&& entries);
+
+    void Serialize(Common::StateArchive & ar);
 
 private:
     /// Invoke command class devices to execute the command based on the current state

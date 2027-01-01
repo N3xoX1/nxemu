@@ -12,6 +12,10 @@
 #include "core/audio/renderer/splitter/splitter_info.h"
 #include <cstdint>
 
+namespace Common {
+class StateArchive;
+}
+
 namespace AudioCore {
 struct AudioRendererParameterInternal;
 class WorkbufferAllocator;
@@ -161,6 +165,8 @@ public:
      */
     static uint64_t CalcWorkBufferSize(const BehaviorInfo& behavior,
                                   const AudioRendererParameterInternal& params);
+
+    void Serialize(Common::StateArchive& ar);
 
 private:
     /**

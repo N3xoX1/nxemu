@@ -59,6 +59,9 @@ public:
     bool OpenProcess(uint64_t * programId, ISaveDataFactory ** saveDataFactory, IRomFsController ** romFsController, uint64_t processId) override;
     bool OpenSDMC(IVirtualDirectory ** out_sdmc) const override;
     IVirtualDirectory * OpenBCATDirectory(uint64_t title_id) const override;
+    bool SaveUncommittedSaveData(void (*write)(const uint8_t * data, uint64_t size, void * userData), void * userData, char * error, uint32_t errorSize) override;
+    bool LoadUncommittedSaveData(const uint8_t * data, uint64_t size, char * error, uint32_t errorSize) override;
+    void ForgetUncommittedSaveData() override;
 
 private:
     std::shared_ptr<FileSys::SaveDataFactory> CreateSaveDataFactory(FileSys::ProgramId program_id) const;

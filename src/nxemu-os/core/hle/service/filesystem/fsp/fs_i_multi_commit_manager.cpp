@@ -7,6 +7,7 @@
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/filesystem/fsp/fs_i_filesystem.h"
 #include "core/hle/service/filesystem/fsp/fs_i_multi_commit_manager.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::FileSystem {
@@ -35,6 +36,13 @@ Result IMultiCommitManager::Commit() {
     R_SUCCEED_IF(filesystems.empty());
 
     R_RETURN(filesystems.front()->CommitWith(std::span{filesystems}.subspan(1)));
+}
+
+void IMultiCommitManager::Serialize(SaveState::Archive& ar) {
+    filesystems.resize(ar.Count(filesystems.size()));
+    for (std::shared_ptr<IFileSystem>& filesystem : filesystems) {
+        ar.Handler(filesystem);
+    }
 }
 
 } // namespace Service::FileSystem

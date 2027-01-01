@@ -17,6 +17,10 @@ namespace Core::HID {
 class HIDCore;
 } // namespace Core::HID
 
+namespace SaveState {
+class Archive;
+}
+
 namespace Service::HID {
 class ControllerBase {
 public:
@@ -44,6 +48,8 @@ public:
 
     void SetAppletResource(std::shared_ptr<AppletResource> resource,
                            std::recursive_mutex* resource_mutex);
+
+    void SerializeActivation(SaveState::Archive& ar);
 
 protected:
     bool is_activated{false};

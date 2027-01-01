@@ -16,6 +16,8 @@ public:
     explicit IParentalControlService(Core::System& system_, Capability capability_);
     ~IParentalControlService() override;
 
+    void Serialize(SaveState::Archive& ar);
+
 private:
     bool CheckFreeCommunicationPermissionImpl() const;
     bool ConfirmStereoVisionPermissionImpl() const;

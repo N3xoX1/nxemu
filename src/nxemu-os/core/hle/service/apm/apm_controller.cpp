@@ -7,6 +7,7 @@
 
 #include "core/core_timing.h"
 #include "core/hle/service/apm/apm_controller.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 #include "os_settings.h"
 #include "os_settings_identifiers.h"
@@ -96,6 +97,10 @@ void Controller::SetClockSpeed(uint32_t mhz)
     LOG_DEBUG(Service_APM, "called, mhz={:08X}", mhz);
     // TODO(DarkLordZach): Actually signal core_timing to change clock speed.
     // TODO(Rodrigo): Remove [[maybe_unused]] when core_timing is used.
+}
+
+void Controller::Serialize(SaveState::Archive& ar) {
+    ar(configs);
 }
 
 } // namespace Service::APM

@@ -13,6 +13,7 @@
 #include "core/hle/service/vi/manager_display_service.h"
 #include "core/hle/service/vi/system_display_service.h"
 #include "core/hle/service/vi/vi_results.h"
+#include "core/save_state/archive.h"
 #include "module_common/log.h"
 
 namespace Service::VI {
@@ -327,6 +328,25 @@ Result IApplicationDisplayService::GetIndirectLayerImageRequiredMemoryInfo(Out<i
     *out_size = (texture_size + base_size - 1) / base_size * base_size;
 
     R_SUCCEED();
+}
+
+void IApplicationDisplayService::Serialize(SaveState::Archive& ar) {
+    std::scoped_lock lk{m_lock};
+    ar.Shared(*m_container);
+    ar(m_open_layer_ids, m_stray_layer_ids, m_vsync_event_fetched);
+
+    std::set<uint64_t> displays;
+    for (const auto& [display_id, event] : m_display_vsync_events) {
+        displays.insert(display_id);
+    }
+    ar(displays);
+    for (const uint64_t display_id : displays) {
+        Event& event = m_display_vsync_events.try_emplace(display_id, m_context).first->second;
+        if (ar.IsLoading()) {
+            m_container->LinkVsyncEvent(display_id, &event);
+        }
+        ar.Own(event);
+    }
 }
 
 } // namespace Service::VI

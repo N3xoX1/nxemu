@@ -145,6 +145,7 @@ protected:
     bool ExitFpcrIsZero(IR::LocationDescriptor entry) const;
     void EmitCalculateLocationDescriptor(bool zero_fpcr = false);
     void EmitFastDispatchIndex(Xbyak::Reg64 index, Xbyak::Reg64 descriptor);
+    void EmitReturnIfInterrupted();
     template<typename MissTarget>
     void EmitPopRSBLookup(const MissTarget& miss);
     template<typename MissTarget>

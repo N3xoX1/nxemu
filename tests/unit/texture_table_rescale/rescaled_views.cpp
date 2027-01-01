@@ -137,9 +137,13 @@ struct Fixture {
         targets.depth_samples = 1;
         targets.render_width = WIDTH;
         targets.render_height = TARGET_HEIGHT;
+        MarkTargetsDirty();
+        cache->UpdateRenderTargets(false);
+    }
+
+    void MarkTargetsDirty() {
         channel.maxwell_3d->graphics.dirty.flags[VideoCommon::Dirty::RenderTargets] = true;
         channel.maxwell_3d->graphics.dirty.flags[VideoCommon::Dirty::RenderTargetControl] = true;
-        cache->UpdateRenderTargets(false);
     }
 
     const TestBackend::ImageView& LookUpTexture(uint32_t index) {
@@ -1441,12 +1445,243 @@ void SparseHolesWrittenByTheGpu() {
     TestBackend::Image::keeps_texels = false;
 }
 
+using VideoCore::Surface::PixelFormat;
+
+/// A backend whose images are made for their own format, and the storages they gave up since
+struct LimitedFormats : Fixture {
+    LimitedFormats() {
+        videoSettings.resolution_info = {};
+        runtime.limits_view_formats = true;
+        targets.color_samples = 1;
+        targets.depth_samples = 1;
+        targets.render_width = WIDTH;
+        targets.render_height = TARGET_HEIGHT;
+    }
+
+    void SetTarget(PixelFormat format) {
+        targets.colors[0] = MakeSurface(SHARED_ADDRESS, format);
+    }
+
+    /// The order of a draw: descriptors are written from the views, then the targets are bound
+    template <size_t N>
+    void Draw(std::array<ImageViewInOut, N>& views) {
+        cache->SynchronizeGraphicsDescriptors();
+        cache->FillGraphicsImageViews<true>(views);
+        std::array<uint32_t, N> written{};
+        for (size_t i = 0; i < N; ++i) {
+            const TestBackend::ImageView& view = cache->GetImageView(views[i].id);
+            Check(view.IsCurrent(), "descriptors are written with the current storage");
+            written[i] = view.storage;
+        }
+        cache->UpdateRenderTargets(false);
+        for (size_t i = 0; i < N; ++i) {
+            const TestBackend::ImageView& view = cache->GetImageView(views[i].id);
+            Check(view.IsCurrent() && view.storage == written[i],
+                  "binding the targets leaves the storage in the descriptors");
+        }
+        CheckTargetBound();
+    }
+
+    void CheckTargetBound() {
+        const ImageViewId target = cache->CurrentRenderTargets().color_buffer_ids[0];
+        Check(static_cast<bool>(target), "the target is bound");
+        if (target) {
+            const TestBackend::ImageView& view = cache->GetImageView(target);
+            Check(view.IsCurrent() && view.format == targets.colors[0].format,
+                  "the target is a view of the current storage in its own format");
+        }
+    }
+
+    uint32_t Replaced() const {
+        return TestBackend::Image::replaced_storages - replaced_before;
+    }
+
+    uint32_t replaced_before{TestBackend::Image::replaced_storages};
+};
+
+TICEntry MakeUintTexture(GPUVAddr address, uint32_t height) {
+    TICEntry tic = MakeTexture(address, height);
+    tic.format.Assign(Tegra::Texture::TextureFormat::R32);
+    tic.r_type.Assign(Tegra::Texture::ComponentType::UINT);
+    tic.g_type.Assign(Tegra::Texture::ComponentType::UINT);
+    tic.b_type.Assign(Tegra::Texture::ComponentType::UINT);
+    tic.a_type.Assign(Tegra::Texture::ComponentType::UINT);
+    return tic;
+}
+
+void OwnFormatKeepsStorage() {
+    LimitedFormats f;
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+    std::array<ImageViewInOut, 1> views{
+        {{.index = 0, .storage_format = Shader::ImageFormat::Typeless}}};
+    f.SetTarget(PixelFormat::A8B8G8R8_UNORM);
+    f.MarkTargetsDirty();
+    f.Draw(views);
+    Check(f.Replaced() == 0, "views in the format of the image keep its storage");
+}
+
+void UnlimitedBackendKeepsStorage() {
+    LimitedFormats f;
+    f.runtime.limits_view_formats = false;
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+    std::array<ImageViewInOut, 1> views{
+        {{.index = 0, .storage_format = Shader::ImageFormat::R32_UINT}}};
+    f.SetTarget(PixelFormat::R32_UINT);
+    f.MarkTargetsDirty();
+    f.Draw(views);
+    Check(f.Replaced() == 0, "a backend without limits never replaces storage");
+}
+
+void TargetInAnotherFormat() {
+    LimitedFormats f;
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+    std::array<ImageViewInOut, 1> views{{{.index = 0}}};
+    f.SetTarget(PixelFormat::A8B8G8R8_UNORM);
+    f.MarkTargetsDirty();
+    f.Draw(views);
+    f.SetTarget(PixelFormat::R32_UINT);
+    f.MarkTargetsDirty();
+    f.Draw(views);
+    Check(f.Replaced() == 1, "a target in another format replaces the storage");
+    for (const PixelFormat format : {PixelFormat::A8B8G8R8_UNORM, PixelFormat::R32_UINT}) {
+        f.SetTarget(format);
+        f.MarkTargetsDirty();
+        f.Draw(views);
+    }
+    Check(f.Replaced() == 1, "once");
+}
+
+void NewTargetInAnotherFormat() {
+    LimitedFormats f;
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+    std::array<ImageViewInOut, 1> views{{{.index = 0}}};
+    f.SetTarget(PixelFormat::R32_UINT);
+    f.MarkTargetsDirty();
+    f.Draw(views);
+    Check(f.Replaced() == 1, "the first draw of an image settles both formats");
+}
+
+/// Pipelines with large descriptor arrays and DrawTexture bind the targets before the lookups
+void TextureOfBoundTarget() {
+    LimitedFormats f;
+    f.WriteTexture(0, MakeUintTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+    f.SetTarget(PixelFormat::A8B8G8R8_UNORM);
+    f.BindTargets();
+    const ImageViewId target = f.cache->CurrentRenderTargets().color_buffer_ids[0];
+    f.cache->SynchronizeGraphicsDescriptors();
+    Check(f.cache->GetImageView(uint32_t{0}).IsCurrent(), "the texture reads the new storage");
+    Check(f.Replaced() == 1, "a texture in another format replaces the storage");
+    Check(f.cache->CurrentRenderTargets().color_buffer_ids[0] == target,
+          "the target stays bound with the same view");
+    f.CheckTargetBound();
+}
+
+void StorageImageInAnotherFormat() {
+    LimitedFormats f;
+    f.WriteTexture(0, MakeTexture(OTHER_ADDRESS, TARGET_HEIGHT));
+    std::array<ImageViewInOut, 2> views{
+        {{.index = 0},
+         {.index = 0, .blacklist = true, .storage_format = Shader::ImageFormat::R32_UINT}}};
+    f.SetTarget(PixelFormat::A8B8G8R8_UNORM);
+    f.MarkTargetsDirty();
+    f.Draw(views);
+    Check(f.Replaced() == 1, "the format a shader declares counts");
+    f.Draw(views);
+    Check(f.Replaced() == 1, "once");
+}
+
+void StorageImageWithoutImage() {
+    TICEntry buffer = MakeTexture(OTHER_ADDRESS, 1);
+    buffer.header_version.Assign(Tegra::Texture::TICHeaderVersion::OneDBuffer);
+    buffer.texture_type.Assign(Tegra::Texture::TextureType::Texture1DBuffer);
+    for (const bool limits_view_formats : {false, true}) {
+        LimitedFormats f;
+        f.runtime.limits_view_formats = limits_view_formats;
+        f.WriteTexture(1, buffer);
+        std::array<ImageViewInOut, 2> views{
+            {{.index = 0, .storage_format = Shader::ImageFormat::R32_UINT},
+             {.index = 1, .storage_format = Shader::ImageFormat::R32_UINT}}};
+        f.cache->SynchronizeGraphicsDescriptors();
+        f.cache->FillGraphicsImageViews<true>(views);
+        Check(views[0].id == VideoCommon::NULL_IMAGE_VIEW_ID, "an empty descriptor is a null view");
+        Check(f.cache->GetImageView(views[1].id).IsBuffer(), "a buffer descriptor is a buffer view");
+        Check(f.Replaced() == 0, "views without an image replace nothing");
+    }
+}
+
+/// Converting depth to color draws to an RGBA8 view of the texture being looked up
+void TextureConvertedFromDepth() {
+    LimitedFormats f;
+    f.runtime.converts_depth_by_drawing = true;
+    f.WriteTexture(0, MakeUintTexture(SHARED_ADDRESS, TEXTURE_HEIGHT));
+    std::array<ImageViewInOut, 1> views{{{.index = 0}}};
+    f.cache->SynchronizeGraphicsDescriptors();
+    f.cache->FillGraphicsImageViews<false>(views);
+    f.targets.depth = Fixture::MakeSurface(SHARED_ADDRESS, PixelFormat::S8_UINT_D24_UNORM);
+    f.BindTargets();
+    f.cache->MarkRenderTargetsWritten(0, true);
+    f.UnbindTargets();
+    f.cache->SynchronizeGraphicsDescriptors();
+    f.cache->FillGraphicsImageViews<false>(views);
+    Check(f.Replaced() == 1, "the conversion replaces the storage");
+    Check(views[0].id != VideoCommon::NULL_IMAGE_VIEW_ID &&
+              f.cache->GetImageView(views[0].id).IsCurrent(),
+          "the lookup finds the texture on its new storage");
+}
+
+void MergedImageKeepsFormats() {
+    LimitedFormats f;
+    f.targets.colors[0] = Fixture::MakeSurface(SHARED_ADDRESS, PixelFormat::A8B8G8R8_UNORM);
+    f.targets.colors[0].height = NATIVE_HEIGHT;
+    f.BindTargets();
+    TICEntry array = MakeUintTexture(SHARED_ADDRESS, NATIVE_HEIGHT);
+    array.texture_type.Assign(Tegra::Texture::TextureType::Texture2DArray);
+    array.depth_minus_1.Assign(1);
+    f.WriteTexture(0, array);
+    std::array<ImageViewInOut, 1> views{{{.index = 0}}};
+    f.Draw(views);
+    Check(f.cache->GetImageView(views[0].id).image_id ==
+              f.cache->GetImageView(f.cache->CurrentRenderTargets().color_buffer_ids[0]).image_id,
+          "the texture lookup merged the target into its array");
+    Check(f.Replaced() == 0, "the merged image is made for the formats of both");
+}
+
+/// The first view must survive the lookup of the second
+void BlitWithinImage() {
+    LimitedFormats f;
+    f.SetTarget(PixelFormat::A8B8G8R8_UNORM);
+    f.BindTargets();
+    const VideoCommon::IR::BlitSurface source{
+        .address = SHARED_ADDRESS,
+        .format = PixelFormat::A8B8G8R8_UNORM,
+        .width = WIDTH,
+        .height = TARGET_HEIGHT,
+        .depth = 1,
+        .block_height = BLOCK_HEIGHT,
+    };
+    VideoCommon::IR::BlitSurface destination = source;
+    destination.format = PixelFormat::B8G8R8A8_UNORM;
+    const VideoCommon::IR::BlitConfig config{
+        .operation = VideoCommon::IR::BlitOperation::SrcCopy,
+        .filter = VideoCommon::IR::BlitFilter::Bilinear,
+        .must_accelerate = true,
+        .dst_x1 = WIDTH / 2,
+        .dst_y1 = TARGET_HEIGHT / 2,
+        .src_x1 = WIDTH,
+        .src_y1 = TARGET_HEIGHT,
+    };
+    f.runtime.blit_views_current = false;
+    Check(f.cache->BlitImage(destination, source, config), "the blit runs on the GPU");
+    Check(f.Replaced() == 1, "the second format replaces the storage");
+    Check(f.runtime.blit_views_current, "both views of the blit use the new storage");
+}
+
 struct Scenario {
     const char* name;
     void (*run)();
 };
 
-constexpr std::array<Scenario, 39> SCENARIOS{{
+constexpr std::array<Scenario, 49> SCENARIOS{{
     {"graphics_table", GraphicsTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
@@ -1486,6 +1721,16 @@ constexpr std::array<Scenario, 39> SCENARIOS{{
     {"written_in_submission", WrittenInSubmission},
     {"written_after_submit", WrittenAfterSubmit},
     {"written_depth_alias", WrittenDepthAlias},
+    {"own_format_keeps_storage", OwnFormatKeepsStorage},
+    {"unlimited_backend_keeps_storage", UnlimitedBackendKeepsStorage},
+    {"target_in_another_format", TargetInAnotherFormat},
+    {"new_target_in_another_format", NewTargetInAnotherFormat},
+    {"texture_of_bound_target", TextureOfBoundTarget},
+    {"storage_image_in_another_format", StorageImageInAnotherFormat},
+    {"storage_image_without_image", StorageImageWithoutImage},
+    {"texture_converted_from_depth", TextureConvertedFromDepth},
+    {"merged_image_keeps_formats", MergedImageKeepsFormats},
+    {"blit_within_image", BlitWithinImage},
 }};
 
 } // namespace
