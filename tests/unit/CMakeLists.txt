@@ -109,6 +109,13 @@ target_include_directories(test_audio_compressor PRIVATE "${CMAKE_SOURCE_DIR}/sr
 target_link_libraries(test_audio_compressor PRIVATE fmt::fmt)
 nxemu_unit_test(test_audio_compressor LINUX)
 
+add_executable(test_audio_limiter audio_limiter/limiter.cpp)
+target_include_directories(test_audio_limiter PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os" "${CMAKE_SOURCE_DIR}/external/boost"
+    "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_audio_limiter PRIVATE fmt::fmt)
+nxemu_unit_test(test_audio_limiter LINUX)
+
 # The SIMD versions of the audio commands against plain code.
 add_executable(test_audio_kernels audio_kernels/kernels.cpp)
 target_include_directories(test_audio_kernels PRIVATE "${CMAKE_SOURCE_DIR}/src"
