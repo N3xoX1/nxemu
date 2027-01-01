@@ -85,22 +85,6 @@ void TranslatorVisitor::IDP_imm(uint64_t) {
     ThrowNotImplemented(Opcode::IDP_imm);
 }
 
-void TranslatorVisitor::IMAD_reg(uint64_t) {
-    ThrowNotImplemented(Opcode::IMAD_reg);
-}
-
-void TranslatorVisitor::IMAD_rc(uint64_t) {
-    ThrowNotImplemented(Opcode::IMAD_rc);
-}
-
-void TranslatorVisitor::IMAD_cr(uint64_t) {
-    ThrowNotImplemented(Opcode::IMAD_cr);
-}
-
-void TranslatorVisitor::IMAD_imm(uint64_t) {
-    ThrowNotImplemented(Opcode::IMAD_imm);
-}
-
 void TranslatorVisitor::IMAD32I(uint64_t) {
     ThrowNotImplemented(Opcode::IMAD32I);
 }
@@ -119,18 +103,6 @@ void TranslatorVisitor::IMADSP_cr(uint64_t) {
 
 void TranslatorVisitor::IMADSP_imm(uint64_t) {
     ThrowNotImplemented(Opcode::IMADSP_imm);
-}
-
-void TranslatorVisitor::IMUL_reg(uint64_t) {
-    ThrowNotImplemented(Opcode::IMUL_reg);
-}
-
-void TranslatorVisitor::IMUL_cbuf(uint64_t) {
-    ThrowNotImplemented(Opcode::IMUL_cbuf);
-}
-
-void TranslatorVisitor::IMUL_imm(uint64_t) {
-    ThrowNotImplemented(Opcode::IMUL_imm);
 }
 
 void TranslatorVisitor::JCAL(uint64_t) {

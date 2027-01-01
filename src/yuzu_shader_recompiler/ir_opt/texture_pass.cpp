@@ -1805,7 +1805,8 @@ void PatchImageSampleImplicitLod(IR::Block& block, IR::Inst& inst) {
     IR::IREmitter ir{block, IR::Block::InstructionList::s_iterator_to(inst)};
     const IR::TextureInstInfo info{inst.Flags<IR::TextureInstInfo>()};
     const IR::Value coord(inst.Arg(1));
-    const IR::Value handle(ir.Imm32(0));
+    // The element of a descriptor array, empty for a single descriptor
+    const IR::Value handle(inst.Arg(0).IsEmpty() ? IR::Value{ir.Imm32(0)} : inst.Arg(0));
     const IR::U32 lod{ir.Imm32(0)};
     const IR::U1 skip_mips{ir.Imm1(true)};
     const IR::Value texture_size = ir.ImageQueryDimension(handle, lod, skip_mips, info);
@@ -2024,6 +2025,7 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
         const uint32_t stride{cbuf.stride != 0 ? cbuf.stride : DESCRIPTOR_SIZE};
         IR::TextureInstInfo flags{inst->Flags<IR::TextureInstInfo>()};
         bool is_multisample{false};
+        bool has_pixel_coords{false};
         bool samples_from_binding{false};
         switch (inst->GetOpcode()) {
         case IR::Opcode::ImageQueryDimensions:
@@ -2049,9 +2051,7 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
             if (flags.type != TextureType::Color2D || cbuf.is_direct) {
                 break;
             }
-            if (ReadTextureType(env, cbuf) == TextureType::Color2DRect) {
-                PatchImageSampleImplicitLod(*texture_inst.block, *texture_inst.inst);
-            }
+            has_pixel_coords = ReadTextureType(env, cbuf) == TextureType::Color2DRect;
             break;
         case IR::Opcode::ImageFetch:
             if (flags.type == TextureType::Color2D || flags.type == TextureType::Color2DRect ||
@@ -2247,6 +2247,11 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
             inst->SetArg(0, ir.UMin(element, ir.Imm32(cbuf.count - 1)));
         } else {
             inst->SetArg(0, IR::Value{});
+        }
+
+        if (has_pixel_coords) {
+            // Only now the flags name the texture whose size divides the coordinates
+            PatchImageSampleImplicitLod(*texture_inst.block, *inst);
         }
 
         if (!host_info.support_snorm_render_buffer && inst->GetOpcode() == IR::Opcode::ImageFetch &&
