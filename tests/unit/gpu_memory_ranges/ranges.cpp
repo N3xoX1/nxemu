@@ -139,6 +139,56 @@ void CheckFilter() {
     Check(filter.Filter(0, 131 * Big, CacheType::QueryCache) == CacheType::None, "requested subset");
 }
 
+// The size of an allocation is remembered between two mapping changes
+void CheckLayoutSizes(CopyFixture& f) {
+    constexpr size_t Pages = 48 * Big / Page;
+    Tegra::MemoryManager other{f.device, 32, 1ULL << 32};
+    struct Space {
+        Tegra::MemoryManager& gpu;
+        std::array<Tegra::PTEKind, Pages> kinds;
+    };
+    std::array<Space, 2> spaces{Space{f.gpu, {}}, Space{other, {}}};
+    for (Space& space : spaces) {
+        space.gpu.BindRasterizer(&f.rasterizer);
+        space.gpu.Unmap(Base, (Pages + 1) * Page);
+        space.kinds.fill(Tegra::PTEKind::INVALID);
+    }
+    std::mt19937 rng{0x5123};
+    for (unsigned iteration = 0; iteration < 2000; ++iteration) {
+        // Both generations stay close, and equal half of the time
+        const bool second = spaces[1].gpu.MappingGeneration() < spaces[0].gpu.MappingGeneration();
+        Space& changed = spaces[second ? 1 : rng() % spaces.size()];
+        const size_t first = rng() % Pages;
+        const size_t count = 1 + rng() % std::min<size_t>(Pages - first, 64);
+        const bool unmap = rng() % 3 == 0;
+        const Tegra::PTEKind kind = unmap ? Tegra::PTEKind::INVALID
+                                          : rng() % 2 ? Tegra::PTEKind::PITCH : Tegra::PTEKind::Z16;
+        if (unmap) {
+            changed.gpu.Unmap(Base + first * Page, count * Page);
+        } else {
+            changed.gpu.Map(Base + first * Page, f.Source, count * Page, kind, false);
+        }
+        std::fill_n(changed.kinds.begin() + first, count, kind);
+        // Several lookups in a row in each address space, the last one often being the next to
+        // change
+        const size_t order = rng() % 2;
+        for (unsigned lookup = 0; lookup < 24; ++lookup) {
+            const Space& space = spaces[(lookup / 6 + order) % 2];
+            const size_t page = lookup < 12 ? (first + lookup / 4) % Pages : rng() % Pages;
+            const size_t offset = lookup % 3 ? rng() % Page : 0;
+            size_t end = page;
+            while (end < Pages && space.kinds[page] != Tegra::PTEKind::INVALID &&
+                   space.kinds[end] == space.kinds[page]) {
+                ++end;
+            }
+            const size_t expected = end == page ? 0 : (end - page) * Page - offset;
+            const GPUVAddr address = Base + page * Page + offset;
+            Check(space.gpu.GetMemoryLayoutSize(address) == expected, "allocation size");
+            Check(space.gpu.GetMemoryLayoutSize(address) == expected, "remembered allocation size");
+        }
+    }
+}
+
 template <typename F>
 void Measure(const char* label, int repetitions, F operation) {
     std::array<double, 9> samples{};
@@ -196,5 +246,6 @@ int main(int argc, char** argv) {
     } else {
         CheckFilter();
         CheckPages(f);
+        CheckLayoutSizes(f);
     }
 }

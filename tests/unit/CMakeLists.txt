@@ -825,6 +825,13 @@ target_include_directories(test_gpu_modified_ranges PRIVATE "${CMAKE_SOURCE_DIR}
     "${CMAKE_SOURCE_DIR}/external/boost")
 nxemu_unit_test(test_gpu_modified_ranges LINUX)
 
+add_executable(test_image_copy_batch image_copy_batch/main.cpp)
+target_include_directories(test_image_copy_batch PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/external/fmt/include"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+target_link_libraries(test_image_copy_batch PRIVATE nxemu_test_support Vulkan::Headers)
+nxemu_unit_test(test_image_copy_batch LINUX)
+
 add_executable(test_nce_store_thunk nce_store_thunk/store_thunk.cpp)
 target_include_directories(test_nce_store_thunk PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_compile_options(test_nce_store_thunk PRIVATE

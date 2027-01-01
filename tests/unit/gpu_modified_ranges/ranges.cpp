@@ -77,6 +77,31 @@ void TestGaps() {
     Check(f.Gaps(0, 64) == G{{0, 64}}, "a range-free span is one gap");
 }
 
+void TestRepeatedWrites() {
+    // Draws write the same buffers again and again, and readbacks clear them in between
+    Fixture f;
+    for (int round = 0; round < 3; ++round) {
+        f.ranges.Add(70, 10);
+        f.ranges.Add(72, 4);
+        f.ranges.Add(70, 10);
+        Check(f.protect_counts[1] == 1, "a repeated write keeps its page protected");
+        f.ranges.Subtract(71, 1);
+        f.ranges.Add(70, 10);
+        Check(f.Gaps(64, 64) == std::vector<std::pair<uint64_t, uint64_t>>{{64, 70}, {80, 128}},
+              "a write after a partial readback counts again");
+        if (round == 2) {
+            f.ranges.Clear();
+        } else {
+            f.ranges.Subtract(64, 64);
+        }
+        Check(f.ranges.Empty(), "nothing is left after a readback");
+    }
+    // Clear leaves the protected pages to its caller
+    f.protect_counts = {};
+    f.ranges.Add(70, 10);
+    Check(!f.ranges.Empty(), "a write after everything was dropped counts again");
+}
+
 void TestRandomAgainstBytes() {
     std::mt19937 rng{1234};
     for (int round = 0; round < 200; ++round) {
@@ -121,6 +146,7 @@ int main() {
     try {
         TestPagesFollowRanges();
         TestGaps();
+        TestRepeatedWrites();
         TestRandomAgainstBytes();
     } catch (const std::exception& e) {
         std::printf("FAILED: %s\n", e.what());

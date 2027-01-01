@@ -1407,10 +1407,53 @@ bool BufferCache<P>::ReuseReadOnlyGraphicsBuffers(uint32_t stage_mask, const Rea
         Buffer& buffer = slot_buffers[use.buffer_id];
         if (!use.is_texture) {
             channel_state->storage_buffers[use.stage][use.index].buffer_id = use.buffer_id;
+            channel_state->storage_cpu_versions[use.stage][use.index] = buffer.CpuWriteVersion();
         }
         buffer.MarkUsage(buffer.Offset(use.device_addr), use.size);
     }
     return true;
+}
+
+template <class P>
+bool BufferCache<P>::CanKeepGraphicsStorageBuffers() const noexcept {
+    if (has_bound_sparse) {
+        return false;
+    }
+    for (size_t stage = 0; stage < NUM_STAGES; ++stage) {
+        if (channel_state->enabled_texture_buffers[stage] != 0) {
+            return false;
+        }
+        bool sparse = false;
+        ForEachEnabledBit(channel_state->enabled_storage_buffers[stage], [&](uint32_t index) {
+            sparse |= channel_state->storage_buffers[stage][index].is_sparse;
+        });
+        if (sparse) {
+            return false;
+        }
+    }
+    return true;
+}
+
+template <class P>
+void BufferCache<P>::KeepHostGraphicsStorageBuffers(size_t stage, bool synchronize) {
+    ForEachEnabledBit(channel_state->enabled_storage_buffers[stage], [&](uint32_t index) {
+        const Binding& binding = channel_state->storage_buffers[stage][index];
+        const bool is_written = ((channel_state->written_storage_buffers[stage] >> index) & 1) != 0;
+        if (synchronize) {
+            // Most draws come after constants written to another buffer
+            Buffer& buffer = slot_buffers[binding.buffer_id];
+            uint32_t& version = channel_state->storage_cpu_versions[stage][index];
+            if (version != buffer.CpuWriteVersion()) {
+                SynchronizeBuffer(buffer, binding.device_addr, binding.size,
+                                  is_written ? TransferUse::WrittenStorage : TransferUse::Storage);
+                version = buffer.CpuWriteVersion();
+            }
+        }
+        if (is_written) {
+            MarkWrittenStorageBuffer(
+                binding, ((channel_state->untracked_storage_buffers[stage] >> index) & 1) == 0);
+        }
+    });
 }
 
 template <class P>
@@ -1975,7 +2018,8 @@ void BufferCache<P>::BindHostIndexBuffer() {
         stamp.frame == index_sync_stamp.frame && stamp.tick == index_sync_stamp.tick &&
         stamp.buffer_binding == index_sync_stamp.buffer_binding &&
         address == index_sync_address && size <= index_sync_size &&
-        (cur_dirty == index_sync_dirty || buffer.AllPagesClean()))
+        (cur_dirty == index_sync_dirty || buffer.AllPagesClean() ||
+         buffer.CpuWriteVersion() == index_sync_cpu_version))
         [[likely]] {
         const uint32_t idx_first = current_draw_indirect ? 0u : indices.first;
         const uint32_t idx_count = current_draw_indirect && indices.index_bytes != 0
@@ -2086,6 +2130,7 @@ void BufferCache<P>::BindHostIndexBuffer() {
                 index_sync_dirty = cur_dirty;
             }
         }
+        index_sync_cpu_version = buffer.CpuWriteVersion();
     }
     const uint32_t idx_first = current_draw_indirect ? 0u : indices.first;
     const uint32_t idx_count = current_draw_indirect && indices.index_bytes != 0
@@ -2273,6 +2318,10 @@ bool BufferCache<P>::BindHostGraphicsUniformBufferData(size_t stage, uint32_t in
     const bool use_fast_buffer = binding.buffer_id != NULL_BUFFER_ID &&
                                  (rewritten_every_draw || stream_modified_uniform) &&
                                  !gpu_modified;
+    if (stream_modified_uniform) {
+        // A miss: without it the next frames would keep looking for an upload that cannot help
+        ++channel_state->uniform_cache_shots[0];
+    }
     if (use_fast_buffer) {
         if constexpr (UniformPrefetchable<Runtime>) {
             if (prefetch_sizes[stage][index].load(std::memory_order_relaxed) < size) {
@@ -2321,6 +2370,11 @@ void BufferCache<P>::BindHostGraphicsStorageBuffers(size_t stage) {
             ((channel_state->untracked_storage_buffers[stage] >> index) & 1) == 0;
         BindHostStorageBuffer(binding, is_written,
                               [&] { MarkWrittenStorageBuffer(binding, track_writes); });
+        // A binding assembled from sparse parts has no buffer of its own, and is never kept
+        if (!binding.is_sparse) {
+            channel_state->storage_cpu_versions[stage][index] =
+                slot_buffers[binding.buffer_id].CpuWriteVersion();
+        }
     });
 }
 

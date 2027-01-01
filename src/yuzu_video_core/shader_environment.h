@@ -343,6 +343,8 @@ public:
 
     [[nodiscard]] std::optional<Shader::TexturePoolInfo> ReadTexturePoolInfo() override;
 
+    [[nodiscard]] std::optional<Shader::TexturePoolInfo> RequireTexturePoolInfo() override;
+
     [[nodiscard]] uint32_t CbufSizeMask() const noexcept;
 
     [[nodiscard]] Shader::TextureType ReadTextureType(uint32_t handle) override;

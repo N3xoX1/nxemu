@@ -181,6 +181,8 @@ public:
     IndirectSource count_buffer_source{};
     IndirectSource indirect_buffer_source{};
     std::array<std::array<Binding, NUM_STORAGE_BUFFERS>, NUM_STAGES> storage_buffers;
+    /// Buffer::CpuWriteVersion of those buffers when they were last synchronized
+    std::array<std::array<uint32_t, NUM_STORAGE_BUFFERS>, NUM_STAGES> storage_cpu_versions{};
     std::array<std::array<TextureBufferBinding, NUM_TEXTURE_BUFFERS>, NUM_STAGES> texture_buffers;
     std::array<Binding, NUM_TRANSFORM_FEEDBACK_BUFFERS> transform_feedback_buffers;
     Binding count_buffer_binding;
@@ -357,6 +359,25 @@ public:
 
     [[nodiscard]] bool IsGraphicsStateOwner(const void* owner) const noexcept {
         return graphics_state_owner == owner && graphics_state_channel == channel_state;
+    }
+
+    /// True when the storage buffers of the last draw can be kept by another draw of the same
+    /// pipeline: none is assembled from sparse parts, and there are no texture buffers
+    [[nodiscard]] bool CanKeepGraphicsStorageBuffers() const noexcept;
+
+    /// The draw uses the storage buffers the last one bound, in the same submission. Their
+    /// descriptors stay the same: only the bytes the CPU and the draw write matter. synchronize
+    /// is false when the CPU dirtied no buffer since (CpuDirtySignal).
+    void KeepHostGraphicsStorageBuffers(size_t stage, bool synchronize);
+
+    /// True when the buffers of the current draw include one assembled from sparse parts
+    [[nodiscard]] bool HasBoundSparse() const noexcept {
+        return has_bound_sparse;
+    }
+
+    /// Raised when the guest CPU dirties bytes of a buffer
+    [[nodiscard]] uint64_t CpuDirtySignal() const noexcept {
+        return cpu_dirty_signal.Value();
     }
 
     void UpdateComputeBuffers(const VideoCommon::IR::ComputeCommand& command);
@@ -716,6 +737,12 @@ public:
 
     [[nodiscard]] bool MayHaveGpuWrites(DAddr addr, size_t size) const noexcept {
         return coherence_manager.AnyGpuModifiedDevicePages(addr, size);
+    }
+
+    /// Lock-free: false when DownloadMemory has nothing to do for these pages
+    [[nodiscard]] bool MayNeedDownload(DAddr addr, size_t size) const noexcept {
+        return MayHaveGpuWrites(addr, size) || AwaitsProtectedDownload(addr, size) ||
+               coherence_manager.DependenciesEnabled();
     }
 
     /// Lock-free: false proves that no compute dispatch ever wrote this memory
@@ -1193,7 +1220,7 @@ private:
         cpu_dirty_signal.Raise();
         ForEachBufferInRange(device_addr, size, [](BufferId, Buffer& buffer) {
             buffer.ClearAllPagesClean();
-            buffer.BumpWriteVersion();
+            buffer.BumpCpuWriteVersion();
         });
     }
 
@@ -1256,6 +1283,7 @@ private:
     DAddr index_sync_address = 0;
     uint32_t index_sync_size = 0;
     uint64_t index_sync_dirty = 0;
+    uint32_t index_sync_cpu_version = 0;
 
     [[nodiscard]] Bindings::GeometryStamp CurrentGeometryStamp() const {
         return Bindings::GeometryStamp{

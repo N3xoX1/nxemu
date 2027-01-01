@@ -11,6 +11,7 @@
 #include <cstdint>
 #include "common/polyfill_ranges.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
+#include "yuzu_video_core/renderer_vulkan/vk_runtime_texture_table.h"
 #include "yuzu_video_core/renderer_vulkan/vk_resource_pool.h"
 #include "yuzu_video_core/renderer_vulkan/vk_scheduler.h"
 #include "yuzu_video_core/vulkan_common/vulkan_device.h"
@@ -154,7 +155,8 @@ vk::DescriptorSets DescriptorAllocator::AllocateDescriptors(size_t count) {
 }
 
 DescriptorPool::DescriptorPool(const Device& device_, Scheduler& scheduler)
-    : device{device_}, master_semaphore{scheduler.GetMasterSemaphore()} {}
+    : device{device_}, master_semaphore{scheduler.GetMasterSemaphore()},
+      texture_sets{std::make_unique<RuntimeTextureSets>()} {}
 
 DescriptorPool::~DescriptorPool() = default;
 

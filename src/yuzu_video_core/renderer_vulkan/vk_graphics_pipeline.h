@@ -33,6 +33,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/pointer_windows.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
+#include "yuzu_video_core/renderer_vulkan/vk_runtime_texture_table.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/shader_resources.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -316,7 +317,8 @@ private:
     void RequestRenderPass();
     void TraceDraw(std::span<const VideoCommon::ImageViewInOut> views);
 
-    void UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextureTable& table);
+    /// Returns false when the bindings published for the last draw no longer match the table
+    bool UpdateRuntimeTextureTable(const VideoCommon::RuntimeTextureTable& table);
     void ConfigureDraw(const VideoCommon::Bindings::RescalingMasks& rescaling,
                        const RenderAreaPushConstant& render_are);
 
@@ -328,6 +330,11 @@ private:
     /// Keeps the read-only buffer bindings of the last draw when its storage descriptors and the
     /// buffers they bind did not change
     [[nodiscard]] bool ReuseReadOnlyBuffers(uint64_t tick);
+    /// True when the storage buffer descriptors hold the words the last draw read
+    [[nodiscard]] bool HasSameStorageDescriptors() const;
+    /// True when the buffer cache, whose state this pipeline still owns, holds the storage buffers
+    /// of this draw: a batch of draws often changes only its uniforms and its index range
+    [[nodiscard]] bool KeepsStorageBuffers(const VideoCommon::Bindings::Stamp& now) const;
     /// Calls func with the address and words of each storage buffer descriptor, in binding order,
     /// while it returns true
     template <typename Func>
@@ -459,6 +466,12 @@ private:
             uint32_t size;
         };
         boost::container::small_vector<StorageDescriptor, 8> storage_descriptors;
+        /// The buffer cache still holds the storage buffers of the last draw, which those
+        /// descriptors name. Valid in the submission of that draw, while the pipeline owns the
+        /// buffer state.
+        bool keeps_storage_buffers{};
+        /// BufferCache::CpuDirtySignal before those buffers were synchronized
+        uint64_t storage_cpu_dirty_signal{};
         uint64_t read_only_binding_signal{};
         uint64_t read_only_tick{};
         bool read_only_buffers_valid{};
@@ -516,6 +529,8 @@ private:
     bool key_has_cbuf_sizes{};
     bool shared_key_has_cbuf_sizes{};
     bool binds_only_uniform_buffers{};
+    /// The storage buffers of a draw can serve the next one: nothing else is resolved per draw
+    bool can_keep_storage_buffers{};
     /// Storage and texture buffers are only read, from guest descriptors: draws that resolve them
     /// to the same unchanged ranges keep the last recorded bindings
     bool reuses_read_only_buffers{};
@@ -594,8 +609,10 @@ private:
     uint32_t runtime_image_count{};
     uint32_t runtime_sampler_count{};
     uint32_t num_runtime_image_elements{};
-    std::vector<uint8_t> runtime_table_scales;
+    RuntimeTextureSet* runtime_texture_set{};
+    std::vector<uint8_t> runtime_table_scales; ///< Those of the published bindings
     uint64_t runtime_table_version{};
+    // Table made of the textures this pipeline binds, when it is not the guest table
     DescriptorAllocator texture_table_allocator;
     boost::container::small_vector<VkDescriptorSetLayoutBinding, 4> texture_table_bindings;
     // Used only by the GPU thread

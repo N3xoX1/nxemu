@@ -19,6 +19,7 @@
 namespace Vulkan {
 
 class Device;
+class RuntimeTextureSets;
 class Scheduler;
 
 struct DescriptorBank;
@@ -137,6 +138,11 @@ public:
         return layouts;
     }
 
+    /// The guest texture tables of the pipelines created with this pool
+    RuntimeTextureSets& TextureSets() noexcept {
+        return *texture_sets;
+    }
+
 private:
     DescriptorBank& Bank(const DescriptorBankInfo& reqs);
 
@@ -148,6 +154,8 @@ private:
     std::shared_mutex banks_mutex;
     std::vector<DescriptorBankInfo> bank_infos;
     std::vector<std::unique_ptr<DescriptorBank>> banks;
+    // Their descriptors come from the banks
+    std::unique_ptr<RuntimeTextureSets> texture_sets;
 };
 
 } // namespace Vulkan

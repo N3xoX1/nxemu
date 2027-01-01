@@ -1382,6 +1382,11 @@ std::optional<ConstBufferAddr> TryGetConstBuffer(const IR::Inst* inst, Environme
     };
 }
 
+// Handles in an array from which the guest texture table costs less than the array, for shaders
+// that bind the table anyway and for those that do not.
+constexpr uint32_t MIN_TABLE_ARRAY_SIZE = 16;
+constexpr uint32_t MIN_LARGE_ARRAY_SIZE = 1024;
+
 // Sampling instructions the backends can emit against separate image and sampler arrays.
 bool IsRuntimeSampled(const IR::Inst& inst) {
     switch (inst.GetOpcode()) {
@@ -1891,6 +1896,30 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
     // All source expressions are still unchanged here. Share SSA results across accesses.
     std::unordered_set<const IR::Inst*> alignment_visiting;
     std::unordered_map<const IR::Inst*, uint32_t> offset_alignments;
+    // The host resolves every handle of an array again at each draw. A shader that already reads
+    // the guest texture table, or an array of thousands of handles, selects its texture from it.
+    const bool reads_texture_table =
+        std::ranges::any_of(to_replace, [](const TextureInst& texture) {
+            return texture.cbuf.is_direct && IsRuntimeSampled(*texture.inst);
+        });
+    const auto select_from_table = [&](TextureInst& texture, uint32_t count) {
+        const uint32_t threshold = reads_texture_table ? MIN_TABLE_ARRAY_SIZE : MIN_LARGE_ARRAY_SIZE;
+        if (count < threshold || !host_info.support_separate_sampler ||
+            !IsRuntimeSampled(*texture.inst) ||
+            (env.ShaderStage() == Stage::Compute && !host_info.support_compute_direct_textures)) {
+            return false;
+        }
+        const std::optional<TexturePoolInfo> pool = env.RequireTexturePoolInfo();
+        if (!pool || pool->num_textures == 0 ||
+            uint64_t{pool->num_textures} + pool->num_samplers >
+                host_info.max_bindless_descriptors_per_stage) {
+            return false;
+        }
+        texture.cbuf = ConstBufferAddr{.dynamic_offset = IR::U32{texture.inst->Arg(0)},
+                                       .count = std::max(pool->num_textures, 2U),
+                                       .is_direct = true};
+        return true;
+    };
     for (TextureInst& texture : to_replace) {
         if (texture.cbuf.count <= 1 || texture.cbuf.is_direct || !texture.sources.empty()) continue;
         const uint32_t buffer_size = env.ReadCbufSize(texture.cbuf.index);
@@ -1925,6 +1954,9 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
                 if (count == 0) {
                     throw NotImplementedException("Indexed handle is outside the constant buffer");
                 }
+                if (select_from_table(texture, count)) {
+                    continue;
+                }
                 texture.cbuf.array_index = strided->index;
                 texture.cbuf.stride = strided->stride;
                 texture.cbuf.count = count;
@@ -1938,6 +1970,9 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
         // Enumerate the entire buffer at this field's alignment phase. Guest U32 additions
         // can wrap and select valid handles before the original immediate base.
         const uint32_t phase = texture.cbuf.offset & ((1U << shift) - 1);
+        if (select_from_table(texture, BindlessDescriptorCount(buffer_size, phase, shift))) {
+            continue;
+        }
         const uint32_t adjustment = texture.cbuf.offset - phase;
         if (adjustment != 0) {
             IR::IREmitter ir{*texture.block, IR::Block::InstructionList::s_iterator_to(*texture.inst)};

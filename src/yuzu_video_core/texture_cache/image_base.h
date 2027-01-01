@@ -184,6 +184,8 @@ struct ImageBase {
     uint64_t last_render_frame = std::numeric_limits<uint64_t>::max();
     /// Last frame in which the image was prepared for a real non-target use (sampling/copy/blit)
     uint64_t last_eager_use_frame = std::numeric_limits<uint64_t>::max();
+    /// Last frame in which a guest texture table held the image: a shader may not read it
+    uint64_t last_table_use_frame = std::numeric_limits<uint64_t>::max();
     /// Bit N is set when the image was bound as a render target N frames before last_render_frame
     uint32_t render_frame_bits = 0;
     size_t lru_index = SIZE_MAX;

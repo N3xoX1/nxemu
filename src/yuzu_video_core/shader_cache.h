@@ -141,6 +141,8 @@ private:
     Common::NamedMutex invalidation_mutex{"shader invalidation"};
 
     ShaderCacheIndex shader_index;
+    /// Whether shader_index.HasPending() for threads without invalidation_mutex
+    std::atomic<bool> has_pending_removals{};
 };
 
 } // namespace VideoCommon

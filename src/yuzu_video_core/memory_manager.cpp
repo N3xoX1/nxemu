@@ -1087,8 +1087,26 @@ size_t MemoryManager::MaxContinuousRange(GPUVAddr gpu_addr, size_t size) const
 
 size_t MemoryManager::GetMemoryLayoutSize(GPUVAddr gpu_addr, size_t max_size) const
 {
-    std::unique_lock lock(guard);
-    return kind_map.GetContinuousSizeFrom(gpu_addr);
+    // Draws ask for the same few allocations again and again
+    thread_local ContinuousRangeCache cache;
+    const uint64_t generation = mapping_generation.load(std::memory_order_acquire);
+    const auto is_stable = [&] {
+        return mapping_updates_in_progress.load(std::memory_order_acquire) == 0 &&
+               mapping_generation.load(std::memory_order_acquire) == generation;
+    };
+    if (const size_t size = cache.BytesFrom(unique_identifier, generation, gpu_addr);
+        size != 0 && is_stable()) {
+        return size;
+    }
+    size_t size;
+    {
+        std::unique_lock lock(guard);
+        size = kind_map.GetContinuousSizeFrom(gpu_addr);
+    }
+    if (is_stable()) {
+        cache.Remember(unique_identifier, generation, gpu_addr, size);
+    }
+    return size;
 }
 
 void MemoryManager::InvalidateRegion(GPUVAddr gpu_addr, size_t size, VideoCommon::CacheType which) const

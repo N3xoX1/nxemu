@@ -99,7 +99,48 @@ struct RuntimeTextureTable {
     // Empty and invalid TIC entries are represented by the null view at the backend.
     std::vector<Entry> images;
     std::vector<SamplerId> samplers;
+    // View of each entry, null ones included
+    std::vector<ImageViewId> views;
     uint64_t version{};
+    // Entries that differ from version changed_since, where only views of images changed.
+    // Older versions differ in ways that are not listed.
+    std::vector<uint32_t> changed_entries;
+    uint64_t changed_since{};
+};
+
+/// What a guest texture table read by shaders held when it was last prepared
+struct RuntimeTableState {
+    RuntimeTextureTable table;
+    std::vector<TICEntry> tics, tic_scratch;
+    std::vector<TSCEntry> tscs, tsc_scratch;
+    // Entries whose descriptor changed or whose view was removed
+    std::vector<uint32_t> stale_entries;
+    // Image of each entry, null for buffers and null views
+    std::vector<ImageId> entry_images;
+    // Images of the entries, and those that an overlap with other sample counts can change. An image
+    // that left the table can remain in both lists until they are built again: it has no reference
+    // left.
+    std::vector<ImageId> images;
+    std::vector<ImageId> msaa_images;
+    // Entries using each image slot
+    std::vector<uint32_t> image_references;
+    size_t next_touched_image{};
+    size_t removed_views_seen{};
+    uint64_t snapshot_epoch{};
+    uint64_t view_epoch{};
+    uint64_t prepared_frame = std::numeric_limits<uint64_t>::max();
+    uint64_t cpu_modified_epoch{};
+    uint64_t msaa_overlap_epoch{};
+    uint64_t alias_dirty_epoch{};
+    uint64_t dirty_aliases_seen{};
+    uint64_t mapping_generation{};
+    const void* channel{};
+    GPUVAddr tic_addr{};
+    GPUVAddr tsc_addr{};
+
+    [[nodiscard]] bool Uses(ImageId id) const noexcept {
+        return id.index < image_references.size() && image_references[id.index] != 0;
+    }
 };
 
 struct AsyncDecodeContext {
@@ -153,6 +194,14 @@ class TextureCache : public VideoCommon::ChannelSetupCaches<TextureCacheChannelI
 
     static constexpr MemoryBudget::Floor MEMORY_FLOOR{.expected = 1_GiB + 125_MiB, .critical = 1_GiB + 625_MiB};
     static constexpr uint64_t COSTLY_KEEP_TICKS = 300;
+    // Frames in which every image of a runtime texture table is marked used once. They are less
+    // than the age at which the garbage collector takes an image for each level of memory use: 10
+    // frames from the critical level, 25 from the expected one and 300 below.
+    static constexpr uint64_t RUNTIME_TABLE_CRITICAL_TOUCH_FRAMES = 8;
+    static constexpr uint64_t RUNTIME_TABLE_EXPECTED_TOUCH_FRAMES = 20;
+    static constexpr uint64_t RUNTIME_TABLE_IDLE_TOUCH_FRAMES = 128;
+    // Frames after which a slower pace comes back
+    static constexpr uint64_t RUNTIME_TABLE_TOUCH_HOLD_FRAMES = 300;
 
     using Runtime = typename P::Runtime;
     static constexpr bool SUPPORTS_ASYNC_GC =
@@ -1338,6 +1387,28 @@ private:
     }
     [[nodiscard]] bool OverlapsDescriptorTables(DAddr addr, size_t size) const noexcept;
     [[nodiscard]] bool OverlapsDescriptorTablesGPU(GPUVAddr gpu_addr, size_t size) const noexcept;
+    /// Brings a table up to date with its guest descriptors, and prepares its images for sampling
+    void PrepareRuntimeTable(RuntimeTableState& state, DescriptorTable<TICEntry>& tic_table,
+                             DescriptorTable<TSCEntry>& tsc_table,
+                             std::span<ImageViewId> cached_view_ids, GPUVAddr tic_addr,
+                             GPUVAddr tsc_addr, size_t image_count, size_t sampler_count,
+                             bool tracked, bool targets_dirty);
+    void ResolveRuntimeTable(RuntimeTableState& state, DescriptorTable<TICEntry>& tic_table,
+                             std::span<ImageViewId> cached_view_ids, bool revalidate_null);
+    /// Returns false when an image was deleted before all stale entries were resolved
+    bool ResolveStaleRuntimeEntries(RuntimeTableState& state,
+                                    DescriptorTable<TICEntry>& tic_table,
+                                    std::span<ImageViewId> cached_view_ids);
+    /// Finds the entries of the views removed since the last call. Returns false when the log of
+    /// removed views no longer goes back that far.
+    bool FindRemovedRuntimeEntries(RuntimeTableState& state);
+    void SetRuntimeEntry(RuntimeTableState& state, uint32_t index, ImageViewId view_id);
+    void PrepareRuntimeImages(RuntimeTableState& state, bool targets_dirty);
+    void LogCpuModifiedImage(ImageId image_id);
+    /// Has to be called each time an image gets newer aliases, for the tables that hold it
+    void LogDirtyAlias(ImageId image_id);
+    /// Same, when the image is not known: the tables will look at all of their images
+    void ForgetDirtyAliases();
     void TrackRuntimeDescriptorTables(GPUVAddr tic_addr, size_t tic_count, GPUVAddr tsc_addr,
                                       size_t tsc_count, uint64_t mapping_generation);
     void UntrackRuntimeDescriptorTables();
@@ -1353,30 +1424,32 @@ private:
     uint64_t image_structure_epoch = 1;
     uint64_t alias_dirty_epoch = 1;
     uint64_t image_view_epoch = 1;
-    RuntimeTextureTable graphics_texture_table;
-    std::vector<RuntimeTextureTable::Entry> runtime_resolved_images;
-    std::vector<ImageId> runtime_prepare_images;
-    std::vector<ImageId> runtime_aliased_prepare_images;
-    std::vector<TICEntry> runtime_tics, runtime_tic_scratch;
-    std::vector<TSCEntry> runtime_tscs, runtime_tsc_scratch;
-    uint64_t runtime_view_epoch{};
-    uint64_t runtime_snapshot_epoch{};
-    uint64_t runtime_prepared_frame = std::numeric_limits<uint64_t>::max();
-    uint64_t runtime_cpu_modified_epoch{};
-    uint64_t runtime_structure_epoch{};
-    uint64_t runtime_alias_dirty_epoch{};
-    uint64_t runtime_mapping_generation{};
-    const void* runtime_table_channel{};
-    RuntimeTextureTable compute_texture_table;
-    std::vector<RuntimeTextureTable::Entry> compute_resolved_images;
-    std::vector<TICEntry> compute_tics, compute_tic_scratch;
-    std::vector<TSCEntry> compute_tscs, compute_tsc_scratch;
-    const void* compute_table_channel{};
-    GPUVAddr compute_table_tic_addr{};
-    GPUVAddr compute_table_tsc_addr{};
-    uint64_t compute_snapshot_epoch{};
-    uint64_t compute_view_epoch{};
-    uint64_t compute_mapping_generation{};
+    /// Chooses how often the images of the runtime tables are marked used
+    void UpdateRuntimeTableTouchFrames() noexcept;
+
+    // Frames in which every image of a runtime table is marked used once, and since when
+    uint64_t runtime_touch_frames = RUNTIME_TABLE_IDLE_TOUCH_FRAMES;
+    uint64_t runtime_touch_since = 0;
+    // The garbage collector needs this pace until that frame
+    uint64_t runtime_touch_until = 0;
+    // No image of a runtime table in use looks older than this
+    uint64_t runtime_age_bound = RUNTIME_TABLE_IDLE_TOUCH_FRAMES;
+    RuntimeTableState graphics_runtime_table;
+    RuntimeTableState compute_runtime_table;
+    // Images the CPU modified, one per value of cpu_modified_epoch from cpu_modified_first on
+    std::vector<ImageId> cpu_modified_images;
+    uint64_t cpu_modified_first = 1;
+    // Images with newer aliases, in the order they got them, without the first ones when the log was
+    // emptied
+    std::vector<ImageId> dirty_aliases_log;
+    uint64_t dirty_aliases_first{};
+    std::vector<ImageId> dirty_aliases_scratch;
+    // Changes when an image starts to overlap others with another sample count
+    uint64_t msaa_overlap_epoch = 1;
+    // Views removed since the start, without the first ones when the log was emptied
+    std::vector<ImageViewId> removed_views_log;
+    size_t removed_views_first{};
+    std::vector<uint64_t> removed_views_scratch;
     const void* tracked_channel{};
     GPUVAddr tracked_tic_addr{};
     GPUVAddr tracked_tsc_addr{};
@@ -1393,6 +1466,8 @@ private:
     uint64_t runtime_tracked_mapping_generation{};
     bool runtime_tables_tracked{};
     bool defer_bound_rt_aliases{};
+    /// Set while the images of a guest texture table are prepared
+    bool preparing_runtime_table{};
     bool runtime_has_deferred_rt_aliases{};
     std::vector<std::pair<DAddr, size_t>> table_ranges;
     std::vector<std::pair<DAddr, size_t>> runtime_table_ranges;

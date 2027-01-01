@@ -741,10 +741,13 @@ bool BufferCacheRuntime::CanReportMemoryUsage() const {
 
 bool BufferCacheRuntime::ShouldStreamUniformBuffer(const Buffer& buffer, uint32_t offset, uint32_t size) const {
     // Updating constants already used by this frame otherwise ends the render pass
-    // for an ordered upload. Stream a snapshot on drivers that benefit from it.
+    // for an ordered upload. Stream a snapshot instead.
     // The caller requires CPU-modified data and excludes GPU-modified ranges.
     const VkDriverIdKHR driver = device.GetDriverID();
-    return driver == VK_DRIVER_ID_MOLTENVK && buffer.IsRegionUsed(offset, size);
+    if (driver == VK_DRIVER_ID_MOLTENVK) {
+        return buffer.IsRegionUsed(offset, size);
+    }
+    return ShouldStreamComputeUniform(buffer, offset, size);
 }
 
 uint32_t BufferCacheRuntime::GetStorageBufferAlignment() const {

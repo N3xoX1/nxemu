@@ -664,7 +664,8 @@ private:
             std::scoped_lock lock{Self().Textures().mutex};
             Self().Textures().DownloadMemory(addr, size, native_read);
         }
-        if (True(which & CacheType::BufferCache)) {
+        // Draws read conditions and arguments next to data of the caches: most reads need nothing
+        if (True(which & CacheType::BufferCache) && Self().Buffers().MayNeedDownload(addr, size)) {
             std::scoped_lock lock{Self().Buffers().mutex};
             Self().Buffers().DownloadMemory(addr, size);
         }

@@ -309,7 +309,7 @@ public:
 
     uint64_t GetCNTPCT() override
     {
-        const HostFloatMode float_mode(m_parent.m_host_mxcsr);
+        // Only integer math: games read the clock too often to switch the float mode each time
         return m_parent.m_system.Timing().GetClockTicks();
     }
 
@@ -592,7 +592,7 @@ ProcessorArchitecture ArmDynarmic64::GetArchitecture() const
 #if defined(_M_X64) || defined(__x86_64__)
 static uint64_t NXEMU_AOT_CALLBACK ReadAotClock(NxCpu::Aot::AotGuestState* state, uint32_t num) noexcept
 {
-    const HostFloatMode float_mode(state->host_mxcsr);
+    // Only integer math, as above
     return num == 0x1E ? reinterpret_cast<ICoreTiming*>(state->svc_ctx)->GetClockTicks() : 0;
 }
 #endif
