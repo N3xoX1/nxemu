@@ -475,9 +475,33 @@ void EmitSetAttributeIndexed(EmitContext& ctx, Id offset, Id value, [[maybe_unus
     ctx.OpFunctionCall(ctx.void_id, ctx.indexed_store_func, offset, value);
 }
 
+static Id TessLevelPointer(EmitContext& ctx, IR::Patch patch, bool is_output) {
+    const Id type{is_output ? ctx.output_f32 : ctx.input_f32};
+    switch (patch) {
+    case IR::Patch::TessellationLodLeft:
+    case IR::Patch::TessellationLodRight:
+    case IR::Patch::TessellationLodTop:
+    case IR::Patch::TessellationLodBottom: {
+        const Id levels{is_output ? ctx.output_tess_level_outer : ctx.input_tess_level_outer};
+        const uint32_t index{static_cast<uint32_t>(patch) - uint32_t(IR::Patch::TessellationLodLeft)};
+        return ctx.OpAccessChain(type, levels, ctx.Const(index));
+    }
+    case IR::Patch::TessellationLodInteriorU:
+    case IR::Patch::TessellationLodInteriorV: {
+        const Id levels{is_output ? ctx.output_tess_level_inner : ctx.input_tess_level_inner};
+        const uint32_t index{patch == IR::Patch::TessellationLodInteriorV ? 1U : 0U};
+        return ctx.OpAccessChain(type, levels, ctx.Const(index));
+    }
+    default:
+        throw NotImplementedException("Patch {}", patch);
+    }
+}
+
 Id EmitGetPatch(EmitContext& ctx, IR::Patch patch) {
     if (!IR::IsGeneric(patch)) {
-        throw NotImplementedException("Non-generic patch load");
+        // The control stage reads back what it wrote, the evaluation stage reads its input
+        const bool is_output{ctx.stage == Stage::TessellationControl};
+        return ctx.OpLoad(ctx.F32[1], TessLevelPointer(ctx, patch, is_output));
     }
     const uint32_t index{IR::GenericPatchIndex(patch)};
     const Id element{ctx.Const(IR::GenericPatchElement(patch))};
@@ -493,23 +517,7 @@ void EmitSetPatch(EmitContext& ctx, IR::Patch patch, Id value) {
             const Id element{ctx.Const(IR::GenericPatchElement(patch))};
             return ctx.OpAccessChain(ctx.output_f32, ctx.patches.at(index), element);
         }
-        switch (patch) {
-        case IR::Patch::TessellationLodLeft:
-        case IR::Patch::TessellationLodRight:
-        case IR::Patch::TessellationLodTop:
-        case IR::Patch::TessellationLodBottom: {
-            const uint32_t index{static_cast<uint32_t>(patch) - uint32_t(IR::Patch::TessellationLodLeft)};
-            const Id index_id{ctx.Const(index)};
-            return ctx.OpAccessChain(ctx.output_f32, ctx.output_tess_level_outer, index_id);
-        }
-        case IR::Patch::TessellationLodInteriorU:
-            return ctx.OpAccessChain(ctx.output_f32, ctx.output_tess_level_inner,
-                                     ctx.u32_zero_value);
-        case IR::Patch::TessellationLodInteriorV:
-            return ctx.OpAccessChain(ctx.output_f32, ctx.output_tess_level_inner, ctx.Const(1u));
-        default:
-            throw NotImplementedException("Patch {}", patch);
-        }
+        return TessLevelPointer(ctx, patch, true);
     }()};
     ctx.OpStore(pointer, value);
 }

@@ -938,6 +938,12 @@ void BufferCache<P>::BindHostGeometryBuffers(bool is_indexed) {
     // Taken before synchronizing: a write meanwhile is seen next draw
     geometry_stamp = CurrentGeometryStamp();
     if (is_indexed) {
+        if constexpr (requires { runtime.SetRestartIndex(std::optional<uint32_t>{}); }) {
+            const VideoCommon::IR::RasterBlock& raster = *ir_draw->raster;
+            runtime.SetRestartIndex(raster.primitive_restart != 0
+                                        ? std::optional{raster.restart_index}
+                                        : std::nullopt);
+        }
         BindHostIndexBuffer();
     } else if (current_draw_indirect == nullptr) {
         const VertexRange vertices = CurrentVertexRange();
