@@ -1190,6 +1190,16 @@ target_link_libraries(test_mapping_continuity PRIVATE nxemu_test_support
     fmt bc_decoder stb_dxt)
 nxemu_unit_test(test_mapping_continuity)
 
+add_executable(test_mapping_changes mapping_changes/mapping_changes.cpp)
+target_include_directories(test_mapping_changes PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/yuzu_video_core" "${CMAKE_SOURCE_DIR}/external/fmt/include"
+    "${CMAKE_SOURCE_DIR}/external/boost")
+add_dependencies(test_mapping_changes video_core yuzu_common common)
+target_link_libraries(test_mapping_changes PRIVATE nxemu_test_support
+    $<TARGET_FILE:video_core> $<TARGET_FILE:yuzu_common> $<TARGET_FILE:common>
+    fmt bc_decoder stb_dxt)
+nxemu_unit_test(test_mapping_changes)
+
 add_executable(test_range_containers range_containers/ranges.cpp)
 target_include_directories(test_range_containers PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/external/boost")

@@ -80,6 +80,7 @@ struct UnswizzleRowRun {
     size_t host_bytes;
     uint32_t run_tiles;
     uint32_t tile_rows;
+    uint32_t slices;
     Extent3D block;
     uint32_t run_alignment;
 };
@@ -92,7 +93,7 @@ struct UnswizzlePlan {
     bool layout_valid{true};
 };
 
-/// Plans the unswizzle of the blocks of a 2D block-linear image that overlap the guest byte range
+/// Plans the unswizzle of the blocks of a block-linear image that overlap the guest byte range
 /// [begin, end). Reads no guest memory. layout_valid is false for layouts it does not handle.
 [[nodiscard]] UnswizzlePlan PlanUnswizzleImageRows(GPUVAddr gpu_addr, const ImageInfo& info,
                                                    uint64_t begin, uint64_t end);
@@ -100,6 +101,24 @@ struct UnswizzlePlan {
 /// PlanUnswizzleImageRows for several sorted ranges. No block is copied twice.
 [[nodiscard]] UnswizzlePlan PlanUnswizzleImageSpans(GPUVAddr gpu_addr, const ImageInfo& info,
                                                     std::span<const DirtyByteSpan> spans);
+
+/// What to copy to a partly mapped image, as sorted guest ranges. The zeros go first.
+struct SparseUploadPlan {
+    std::vector<DirtyByteSpan> cleared;
+    std::vector<DirtyByteSpan> uploaded;
+};
+
+/// Pages without memory read as zero. Previous holds the parts mapped at the last upload, or
+/// nothing when what the image holds elsewhere is not known.
+[[nodiscard]] SparseUploadPlan PlanSparseUpload(
+    const ImageInfo& info, uint32_t guest_size_bytes, const DirtySpanTracker& changed,
+    std::span<const DirtyByteSpan> mapped,
+    const std::optional<std::vector<DirtyByteSpan>>& previous);
+
+/// Plans copies of zeros over the blocks that sorted guest ranges overlap. All of them read the same
+/// total_host_bytes bytes of the buffer. No block is written twice.
+[[nodiscard]] UnswizzlePlan PlanClearImageSpans(const ImageInfo& info,
+                                                std::span<const DirtyByteSpan> spans);
 
 /// Copies of the rows of a pitch-linear image touched by sorted byte ranges, packed one after the
 /// other in the buffer. No row is copied twice. Empty for layouts it does not handle.

@@ -1047,6 +1047,10 @@ ExecutionLock GPU::LockExecution() {
     return impl->gpu_thread.LockExecution();
 }
 
+void GPU::ChangeMapping(const MappingChange& change) {
+    impl->gpu_thread.ChangeMapping(change);
+}
+
 VideoCommon::GPUThread::BackQueue& GPU::BackQueue() {
     return impl->gpu_thread.Back();
 }

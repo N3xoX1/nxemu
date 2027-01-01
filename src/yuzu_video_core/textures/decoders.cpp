@@ -465,8 +465,34 @@ void UnswizzleTexture(std::span<uint8_t> output, std::span<const uint8_t> input,
     const uint32_t stride = Common::AlignUpLog2(width, stride_alignment) * bytes_per_pixel;
     const uint32_t pitch = width * bytes_per_pixel;
     if (UnswizzleWorkers* const workers = UnswizzleWorkers::Current();
-        workers != nullptr && depth == 1 &&
-        uint64_t{pitch} * height >= MIN_PARALLEL_UNSWIZZLE_SIZE) {
+        workers != nullptr && uint64_t{pitch} * height * depth >= MIN_PARALLEL_UNSWIZZLE_SIZE) {
+        if (depth > 1) {
+            // Split between groups of slices that share their blocks: contiguous in both layouts
+            const uint32_t groups = Common::DivCeilLog2(depth, block_depth);
+            if (groups > 1) {
+                const uint64_t group_size =
+                    uint64_t{Common::DivCeilLog2(stride, GOB_SIZE_X_SHIFT)} *
+                    Common::DivCeilLog2(height, block_height + GOB_SIZE_Y_SHIFT)
+                    << (GOB_SIZE_SHIFT + block_height + block_depth);
+                const uint64_t slice_bytes = uint64_t{pitch} * height;
+                const uint32_t groups_per_part = static_cast<uint32_t>(
+                    std::max<uint64_t>(1, UNSWIZZLE_PART_SIZE / (slice_bytes << block_depth)));
+                const auto unswizzle_part = [&](uint32_t part) {
+                    const uint32_t first_group = part * groups_per_part;
+                    const uint32_t first_slice = first_group << block_depth;
+                    const uint32_t num_slices =
+                        std::min(groups_per_part << block_depth, depth - first_slice);
+                    SwizzleImpl<false>(output.subspan(first_slice * slice_bytes),
+                                       input.subspan(first_group * group_size), pitch, height,
+                                       num_slices, block_height, block_depth, stride);
+                };
+                workers->Run(Common::DivCeil(groups, groups_per_part), unswizzle_part);
+                return;
+            }
+            SwizzleImpl<false>(output, input, pitch, height, depth, block_height, block_depth,
+                               stride);
+            return;
+        }
         // Split between rows of blocks, which are contiguous in both layouts
         const uint32_t block_lines_log2 = GOB_SIZE_Y_SHIFT + block_height;
         const uint64_t block_row_size = uint64_t{Common::DivCeilLog2(stride, GOB_SIZE_X_SHIFT)}

@@ -227,6 +227,7 @@
     <ClInclude Include="macro\macro_jit_x64.h" />
     <ClInclude Include="macro\xbyak_abi.h" />
     <ClInclude Include="macro\xbyak_util.h" />
+    <ClInclude Include="mapping_changes.h" />
     <ClInclude Include="memory_manager.h" />
     <ClInclude Include="pointer_windows.h" />
     <ClInclude Include="precompiled_headers.h" />
@@ -348,6 +349,7 @@
     <ClInclude Include="texture_cache\samples_helper.h" />
     <ClInclude Include="texture_cache\texture_cache.h" />
     <ClInclude Include="texture_cache\texture_cache_base.h" />
+    <ClInclude Include="texture_cache\tracked_page_changes.h" />
     <ClInclude Include="texture_cache\types.h" />
     <ClInclude Include="texture_cache\reinterpret_copies.h" />
     <ClInclude Include="texture_cache\util.h" />
@@ -424,6 +426,7 @@
     <ClCompile Include="macro\macro_hle.cpp" />
     <ClCompile Include="macro\macro_interpreter.cpp" />
     <ClCompile Include="macro\macro_jit_x64.cpp" />
+    <ClCompile Include="mapping_changes.cpp" />
     <ClCompile Include="memory_manager.cpp" />
     <ClCompile Include="frame_log.cpp" />
     <ClCompile Include="lock_order.cpp" />

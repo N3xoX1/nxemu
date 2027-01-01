@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <optional>
 #include <span>
@@ -97,6 +98,10 @@ struct Runtime {
     AsyncBuffer UploadStagingBuffer(size_t size) {
         TakeStaging();
         staging.resize(size);
+        return {staging};
+    }
+    AsyncBuffer ZeroStagingBuffer(size_t size) {
+        staging.assign(size, 0);
         return {staging};
     }
     AsyncBuffer DownloadStagingBuffer(size_t size, bool deferred = false) {
@@ -197,7 +202,13 @@ struct Image : VideoCommon::ImageBase {
         flags &= ~ImageFlagBits::Rescaled;
         return true;
     }
-    void UploadMemory(const AsyncBuffer&, std::span<const VideoCommon::BufferImageCopy> copies) {
+    /// Texels of 4 bytes of a 2D image, only kept when `keeps_texels` is set before it is created
+    static inline bool keeps_texels{};
+    std::vector<uint32_t> texels =
+        std::vector<uint32_t>(keeps_texels ? size_t{info.size.width} * info.size.height : 0, ~0U);
+
+    void UploadMemory(const AsyncBuffer& map,
+                      std::span<const VideoCommon::BufferImageCopy> copies) {
         uploaded_rows = 0;
         last_uploaded_row = 0;
         for (const VideoCommon::BufferImageCopy& copy : copies) {
@@ -205,6 +216,13 @@ struct Image : VideoCommon::ImageBase {
             uploaded_rows += copy.image_extent.height;
             uploaded_row_length = copy.buffer_row_length;
             last_uploaded_row = std::max(last_uploaded_row, end);
+            for (uint32_t row = 0; !texels.empty() && row < copy.image_extent.height; ++row) {
+                std::memcpy(&texels[size_t{copy.image_offset.y + row} * info.size.width +
+                                    static_cast<uint32_t>(copy.image_offset.x)],
+                            map.mapped_span.data() + copy.buffer_offset +
+                                size_t{row} * copy.buffer_row_length * sizeof(uint32_t),
+                            copy.image_extent.width * sizeof(uint32_t));
+            }
         }
     }
     /// What every download reads

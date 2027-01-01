@@ -7,6 +7,7 @@
 #include "yuzu_video_core/rasterizer_interface.h"
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 struct TestDMA : Tegra::Engines::AccelerateDMAInterface {
     uint64_t image_attempts{};
@@ -132,7 +133,20 @@ struct TestMemory : IDeviceMemory, IMemory {
     bool NcePrepareCanonicalWrite(uint64_t vaddr) override {
         return false;
     }
-    void UpdateGuestPageWatch(uint64_t vaddr, uint64_t size, GuestPageWatch watch, int32_t delta) override {}
+    /// The pages whose CPU writes fault, and those that stopped to since the test cleared the list
+    std::vector<bool> write_protected = std::vector<bool>(64 * 1024 * 1024 / 4096);
+    std::vector<uint64_t> unprotected;
+    void UpdateGuestPageWatch(uint64_t vaddr, uint64_t size, GuestPageWatch watch, int32_t delta) override {
+        if (watch != GuestPageWatch::Cached) {
+            return;
+        }
+        for (uint64_t page = vaddr / 4096; page < (vaddr + size + 4095) / 4096; ++page) {
+            if (delta < 0 && write_protected[page]) {
+                unprotected.push_back(page * 4096);
+            }
+            write_protected[page] = delta > 0;
+        }
+    }
     /// CPU reads of read-cached pages fault, as on x64 with fastmem
     bool protects_read_cached{};
     bool ProtectsReadCachedRegions() override {

@@ -367,6 +367,14 @@ static void SignalFence(SynchState& state, uint64_t fence, bool block) {
     }
 }
 
+/// Decode thread: queued work still uses the current mappings
+static void ApplyMappings(SynchState& state, const ApplyMappingsCommand& command) {
+    if (state.mapping_changes.HasQueued(command.submission)) {
+        state.back.RunExclusive(
+            [&] { state.mapping_changes.ApplyQueued(command.submission); });
+    }
+}
+
 static void ServiceWaits(SynchState& state, VideoCore::RasterizerInterface* rasterizer) {
     // Cleared first: a request made after this wakes the thread again
     state.service_ready.store(false, std::memory_order_relaxed);
@@ -470,6 +478,8 @@ static void RunDecodeThread(std::stop_token stop_token, Tegra::GPU& gpu,
             state.back.Push([rasterizer, addr = invalidate->addr, size = invalidate->size] {
                 rasterizer->OnCacheInvalidation(addr, size);
             });
+        } else if (const ApplyMappingsCommand* mappings = std::get_if<ApplyMappingsCommand>(&next.data)) {
+            ApplyMappings(state, *mappings);
         } else {
             ASSERT(false);
         }
@@ -554,6 +564,10 @@ static void RunThread(std::stop_token stop_token, Tegra::GPU & gpu, VideoCore::R
             {
                 rasterizer->OnCacheInvalidation(invalidate->addr, invalidate->size);
             }
+            else if (const ApplyMappingsCommand * mappings = std::get_if<ApplyMappingsCommand>(&next.data))
+            {
+                ApplyMappings(state, *mappings);
+            }
             else
             {
                 ASSERT(false);
@@ -620,6 +634,25 @@ Tegra::ExecutionLock ThreadManager::LockExecution()
     return lock;
 }
 
+void ThreadManager::ChangeMapping(const Tegra::MappingChange& change)
+{
+    if (is_async && rasterizer != nullptr)
+    {
+        switch (state->mapping_changes.TryQueue(change))
+        {
+        case Tegra::MappingChanges::Result::Done:
+            return;
+        case Tegra::MappingChanges::Result::Queued:
+            PushCommand(ApplyMappingsCommand{state->mapping_changes.Submission()});
+            return;
+        case Tegra::MappingChanges::Result::MustApplyNow:
+            break;
+        }
+    }
+    const Tegra::ExecutionLock lock = LockExecution();
+    state->mapping_changes.ApplyNow(change);
+}
+
 void ThreadManager::StopThread()
 {
     if (rasterizer != nullptr)
@@ -651,6 +684,7 @@ void ThreadManager::StopThread()
 
 void ThreadManager::SubmitList(int32_t channel, Tegra::CommandList && entries)
 {
+    state->mapping_changes.NextSubmission();
     PushCommand(SubmitListCommand(channel, std::move(entries)));
 }
 

@@ -573,6 +573,9 @@
     <ClInclude Include="pointer_windows.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="mapping_changes.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="memory_manager.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -868,6 +871,9 @@
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
     <ClInclude Include="texture_cache\texture_cache_base.h">
+      <Filter>Header Files\texture_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="texture_cache\tracked_page_changes.h">
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
     <ClInclude Include="texture_cache\types.h">
@@ -1185,6 +1191,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="pointer_windows.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="mapping_changes.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="memory_manager.cpp">

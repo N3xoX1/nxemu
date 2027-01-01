@@ -1,6 +1,7 @@
 #include "yuzu_video_core/address_types.h"
 #include "yuzu_video_core/display_pace.h"
 #include "yuzu_video_core/host1x/ffmpeg/device_cache.h"
+#include "yuzu_video_core/mapping_changes.h"
 #include "render_window.h"
 #include "video_manager.h"
 #include "yuzu_video_core/shader_profile_export.h"
@@ -409,15 +410,14 @@ uint64_t VideoManager::MapBufferEx(uint32_t gmmu, uint64_t gpuAddr, uint64_t dev
         UNIMPLEMENTED();
         return 0;
     }
-    // Preserve old mappings and renderer state until any readbacks complete.
-    // The same guard surrounds GPU command lists and frame composition.
     if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())
     {
         const uint8_t big = isBigPages ? 1 : 0;
         capture->Write(VideoCapture::Rec::MapBuffer, gmmu, gpuAddr, deviceAddr, size, kind, big);
     }
-    Tegra::ExecutionLock execution_lock = impl->m_gpuCore->LockExecution();
-    return memory->Map(gpuAddr, deviceAddr, size, (Tegra::PTEKind)kind, isBigPages);
+    impl->m_gpuCore->ChangeMapping({Tegra::MappingChange::Type::Map, std::move(memory), gpuAddr, deviceAddr,
+                                    size, static_cast<Tegra::PTEKind>(kind), isBigPages});
+    return gpuAddr;
 }
 
 uint64_t VideoManager::MapSparse(uint32_t gmmu, uint64_t gpuAddr, uint64_t size, bool isBigPages)
@@ -428,15 +428,14 @@ uint64_t VideoManager::MapSparse(uint32_t gmmu, uint64_t gpuAddr, uint64_t size,
         UNIMPLEMENTED();
         return 0;
     }
-    // Preserve old mappings and renderer state until any readbacks complete.
-    // The same guard surrounds GPU command lists and frame composition.
     if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())
     {
         const uint8_t big = isBigPages ? 1 : 0;
         capture->Write(VideoCapture::Rec::MapSparse, gmmu, gpuAddr, size, big);
     }
-    Tegra::ExecutionLock execution_lock = impl->m_gpuCore->LockExecution();
-    return memory->MapSparse(gpuAddr, size, isBigPages);
+    impl->m_gpuCore->ChangeMapping({Tegra::MappingChange::Type::MapSparse, std::move(memory), gpuAddr, 0,
+                                    size, Tegra::PTEKind::INVALID, isBigPages});
+    return gpuAddr;
 }
 
 void VideoManager::Unmap(uint32_t gmmu, uint64_t gpuAddr, uint64_t size)
@@ -447,14 +446,12 @@ void VideoManager::Unmap(uint32_t gmmu, uint64_t gpuAddr, uint64_t size)
         UNIMPLEMENTED();
         return;
     }
-    // Preserve old mappings and renderer state until any readbacks complete.
-    // The same guard surrounds GPU command lists and frame composition.
     if (const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire())
     {
         capture->Write(VideoCapture::Rec::Unmap, gmmu, gpuAddr, size);
     }
-    Tegra::ExecutionLock execution_lock = impl->m_gpuCore->LockExecution();
-    memory->Unmap(gpuAddr, size);
+    impl->m_gpuCore->ChangeMapping({Tegra::MappingChange::Type::Unmap, std::move(memory), gpuAddr, 0, size,
+                                    Tegra::PTEKind::INVALID, false});
 }
 
 uint64_t VideoManager::Host1xMemoryAllocate(uint64_t size)
