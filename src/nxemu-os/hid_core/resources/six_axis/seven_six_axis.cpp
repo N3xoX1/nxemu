@@ -19,6 +19,7 @@ void SevenSixAxis::OnInit() {}
 void SevenSixAxis::OnRelease() {}
 
 void SevenSixAxis::OnUpdate(const Core::Timing::CoreTiming& core_timing) {
+    std::scoped_lock lock{transfer_memory_mutex};
     if (!IsControllerActivated() || transfer_memory == 0) {
         seven_sixaxis_lifo.buffer_count = 0;
         seven_sixaxis_lifo.buffer_tail = 0;
@@ -52,8 +53,18 @@ void SevenSixAxis::OnUpdate(const Core::Timing::CoreTiming& core_timing) {
                                           sizeof(seven_sixaxis_lifo));
 }
 
-void SevenSixAxis::SetTransferMemoryAddress(Common::ProcessAddress t_mem) {
+void SevenSixAxis::SetTransferMemoryAddress(Common::ProcessAddress t_mem, uint64_t aruid) {
+    std::scoped_lock lock{transfer_memory_mutex};
     transfer_memory = t_mem;
+    transfer_memory_aruid = aruid;
+}
+
+void SevenSixAxis::ClearTransferMemory(uint64_t aruid) {
+    std::scoped_lock lock{transfer_memory_mutex};
+    if (transfer_memory_aruid == aruid) {
+        transfer_memory = 0;
+        transfer_memory_aruid = 0;
+    }
 }
 
 void SevenSixAxis::ResetTimestamp() {

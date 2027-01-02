@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2023 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <cstring>
 
 #include "common/alignment.h"
@@ -66,20 +67,12 @@ size_t IntegrityVerificationStorage::Read(uint8_t* buffer, size_t size, size_t o
     ASSERT(R_SUCCEEDED(IStorage::CheckAccessRange(
         offset, size, Common::AlignUp(data_size, static_cast<size_t>(m_verification_block_size)))));
 
-    // Determine the read extents.
-    size_t read_size = size;
-    if (static_cast<int64_t>(offset + read_size) > data_size) {
-        // Determine the padding sizes.
-        int64_t padding_offset = data_size - offset;
-        size_t padding_size = static_cast<size_t>(
-            m_verification_block_size - (padding_offset & (m_verification_block_size - 1)));
-        ASSERT(static_cast<int64_t>(padding_size) < m_verification_block_size);
-
-        // Clear the padding.
-        std::memset(static_cast<uint8_t*>(buffer) + padding_offset, 0, padding_size);
-
-        // Set the new in-bounds size.
-        read_size = static_cast<size_t>(data_size - offset);
+    // Clear what the caller asked for past the end of the data.
+    const size_t read_size =
+        offset < static_cast<size_t>(data_size) ? std::min(size, static_cast<size_t>(data_size) - offset) : 0;
+    std::memset(buffer + read_size, 0, size - read_size);
+    if (read_size == 0) {
+        return 0;
     }
 
     // Perform the read.

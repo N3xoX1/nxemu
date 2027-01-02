@@ -314,6 +314,9 @@ void ResourceManager::UnregisterAppletResourceUserId(uint64_t aruid) {
     applet_resource->UnregisterAppletResourceUserId(aruid);
     npad->UnregisterAppletResourceUserId(aruid);
     // palma->UnregisterAppletResourceUserId(aruid);
+    if (seven_six_axis) {
+        seven_six_axis->ClearTransferMemory(aruid);
+    }
 }
 
 Result ResourceManager::GetSharedMemoryHandle(Kernel::KSharedMemory** out_handle, uint64_t aruid) {
@@ -325,6 +328,9 @@ void ResourceManager::FreeAppletResourceId(uint64_t aruid) {
     std::scoped_lock lock{shared_mutex};
     applet_resource->FreeAppletResourceId(aruid);
     npad->FreeAppletResourceId(aruid);
+    if (seven_six_axis) {
+        seven_six_axis->ClearTransferMemory(aruid);
+    }
 }
 
 void ResourceManager::EnableInput(uint64_t aruid, bool is_enabled) {

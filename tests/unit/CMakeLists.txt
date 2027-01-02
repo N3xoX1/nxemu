@@ -600,12 +600,53 @@ add_executable(test_fs_bounds fs_bounds/bounds.cpp
     "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/vfs/vfs_vector.cpp"
     "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/vfs/vfs_offset.cpp"
     "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/fssystem/fssystem_bucket_tree.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/fssystem/fssystem_integrity_verification_storage.cpp"
     "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/fssystem/fssystem_pooled_buffer.cpp")
 target_include_directories(test_fs_bounds PRIVATE "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/src/nxemu-loader" "${CMAKE_SOURCE_DIR}/external/boost"
     "${CMAKE_SOURCE_DIR}/external/fmt/include")
 target_link_libraries(test_fs_bounds PRIVATE nxemu_test_support yuzu_common common fmt::fmt)
 nxemu_unit_test(test_fs_bounds)
+
+# The RomFS built for a game with mods: names that are not ASCII, and empty files.
+add_executable(test_romfs_build romfs_build/romfs_build.cpp
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/fsmitm_romfsbuild.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/ips_layer.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/vfs/vfs.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader/core/file_sys/vfs/vfs_vector.cpp")
+target_include_directories(test_romfs_build PRIVATE "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-loader" "${CMAKE_SOURCE_DIR}/external/fmt/include")
+target_link_libraries(test_romfs_build PRIVATE nxemu_test_support yuzu_common common fmt::fmt)
+nxemu_unit_test(test_romfs_build)
+
+# A full Mii database, and the index of its Miis.
+set(_mii_files "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/service/mii")
+add_executable(test_mii_database mii_database/mii_database.cpp "${_mii_files}/mii_database.cpp"
+    "${_mii_files}/mii_database_manager.cpp" "${_mii_files}/types/char_info.cpp"
+    "${_mii_files}/types/core_data.cpp" "${_mii_files}/types/raw_data.cpp" "${_mii_files}/types/store_data.cpp")
+target_include_directories(test_mii_database PRIVATE $<TARGET_PROPERTY:nxemu-os,INCLUDE_DIRECTORIES>)
+target_link_libraries(test_mii_database PRIVATE nxemu_test_support yuzu_common common fmt::fmt Threads::Threads)
+nxemu_unit_test(test_mii_database)
+
+# Console motion samples stop once the game takes back the memory they go to.
+add_executable(test_seven_six_axis seven_six_axis/seven_six_axis.cpp
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/hid_core/resources/six_axis/seven_six_axis.cpp")
+target_include_directories(test_seven_six_axis PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/seven_six_axis/shims"
+    "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/src/nxemu-os")
+target_link_libraries(test_seven_six_axis PRIVATE nxemu_test_support yuzu_common common fmt::fmt)
+nxemu_unit_test(test_seven_six_axis)
+
+# A service looked up without a host gives a local address.
+add_executable(test_local_address local_address/local_address.cpp
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/internal_network/network.cpp"
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/internal_network/network_interface.cpp")
+target_include_directories(test_local_address PRIVATE $<TARGET_PROPERTY:nxemu-os,INCLUDE_DIRECTORIES>)
+target_link_libraries(test_local_address PRIVATE nxemu_test_support yuzu_common common fmt::fmt Threads::Threads
+    $<$<BOOL:${WIN32}>:ws2_32> $<$<BOOL:${WIN32}>:iphlpapi>)
+if(UNIX)
+    target_compile_definitions(test_local_address PRIVATE YUZU_UNIX=1)
+endif()
+nxemu_unit_test(test_local_address)
 
 # Patch sets (.nxpatch): in-place and cave sites, relocation of PC-relative cave words, whole-set rejection.
 add_executable(test_patch_sets patch_sets/patch_sets.cpp

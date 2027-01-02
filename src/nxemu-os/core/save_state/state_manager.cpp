@@ -40,7 +40,7 @@ namespace
 {
 // Raise it when anything in a state changes, so that the states of other builds are refused while the game
 // still runs. The parts that have a version of their own (Archive::Section) can do without.
-constexpr std::uint32_t StateFormat = 3;
+constexpr std::uint32_t StateFormat = 4;
 
 // The streams of the file, next to the pages of the memory (see MemoryImage)
 constexpr const char * HeaderStream = "header";

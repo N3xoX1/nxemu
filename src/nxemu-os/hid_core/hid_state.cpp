@@ -198,9 +198,10 @@ void SixAxis::Serialize(SaveState::Archive & ar)
 
 void SevenSixAxis::Serialize(SaveState::Archive & ar)
 {
+    std::scoped_lock lock{transfer_memory_mutex};
     SerializeActivation(ar);
     std::uint64_t address = transfer_memory.GetValue();
-    ar(address, last_saved_timestamp, last_global_timestamp);
+    ar(address, transfer_memory_aruid, last_saved_timestamp, last_global_timestamp);
     transfer_memory = address;
     ar.Bytes(&seven_sixaxis_lifo, sizeof(seven_sixaxis_lifo));
 }

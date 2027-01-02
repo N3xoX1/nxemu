@@ -593,12 +593,13 @@ uint32_t IPv4AddressToInteger(IPv4Address ip_addr) {
 }
 
 Common::Expected<std::vector<AddrInfo>, GetAddrInfoError> GetAddressInfo(
-    const std::string& host, const std::optional<std::string>& service) {
+    const std::string& host, const std::optional<std::string>& service, bool passive) {
     addrinfo hints{};
     hints.ai_family = AF_INET; // Switch only supports IPv4.
+    hints.ai_flags = passive ? AI_PASSIVE : 0;
     addrinfo* addrinfo;
-    int32_t gai_err = getaddrinfo(host.c_str(), service.has_value() ? service->c_str() : nullptr,
-                              &hints, &addrinfo);
+    int32_t gai_err = getaddrinfo(host.empty() && service.has_value() ? nullptr : host.c_str(),
+                                  service.has_value() ? service->c_str() : nullptr, &hints, &addrinfo);
     if (gai_err != 0) {
         return Common::Unexpected(TranslateGetAddrInfoErrorFromNative(gai_err));
     }
