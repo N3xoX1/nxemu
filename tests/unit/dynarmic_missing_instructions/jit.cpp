@@ -433,11 +433,69 @@ void TestSha1A32() {
             "SHA-1 of \"abc\" with the A32 instructions");
 }
 
+// D0 = D1 op D2 and Q0 = Q1 op Q2 on 64-bit lanes, which the decoder refused
+void TestSaturate64A32() {
+    constexpr std::uint64_t smax = 0x7FFFFFFFFFFFFFFF, smin = 0x8000000000000000, umax = ~std::uint64_t{0};
+    using Lanes = std::array<std::uint64_t, 2>;
+    struct Case {
+        const char* name;
+        std::uint32_t instruction;
+        Lanes n, m, expected;
+        bool saturated;
+    };
+    // The Q registers are Q0, Q2 and Q3. The second lane of the D forms keeps its value.
+    constexpr std::uint64_t old = 0x1122334455667788;
+    const std::array cases{
+        Case{"VQADD.S64 Q", 0xF2340056, {smax, 0xFFFFFFFF}, {1, 1}, {smax, 0x100000000}, true},
+        Case{"VQADD.S64 Q", 0xF2340056, {smin, 5}, {umax, umax}, {smin, 4}, true},
+        Case{"VQADD.U64 Q", 0xF3340056, {umax, 0xFFFFFFFF}, {1, 1}, {umax, 0x100000000}, true},
+        Case{"VQADD.U64 Q", 0xF3340056, {2, 3}, {4, 5}, {6, 8}, false},
+        Case{"VQSUB.S64 Q", 0xF2340256, {smin, 0x100000000}, {1, 1}, {smin, 0xFFFFFFFF}, true},
+        Case{"VQSUB.U64 Q", 0xF3340256, {0, 0x100000000}, {1, 1}, {0, 0xFFFFFFFF}, true},
+        Case{"VQADD.S64 D", 0xF2340016, {smax, 9}, {1, 9}, {smax, old}, true},
+        Case{"VQSUB.U64 D", 0xF3340216, {7, 9}, {3, 9}, {4, old}, false},
+    };
+    A32Env env;
+    for (const Case& test : cases) {
+        env.code.insert(env.code.end(), {test.instruction, SVC_A32});
+    }
+    Dynarmic::A32::UserConfig config{};
+    config.callbacks = &env;
+    config.arch_version = Dynarmic::A32::ArchVersion::v8;
+    config.optimizations = Dynarmic::all_safe_optimizations;
+    Dynarmic::A32::Jit jit{config};
+    env.jit = &jit;
+    jit.SetCpsr(0x10);
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+        const Case& test = cases[i];
+        std::array<std::uint32_t, 64>& registers = jit.ExtRegs();
+        const auto set = [&registers](std::size_t d, std::uint64_t value) {
+            registers[d * 2] = static_cast<std::uint32_t>(value);
+            registers[d * 2 + 1] = static_cast<std::uint32_t>(value >> 32);
+        };
+        const auto get = [&registers](std::size_t d) {
+            return registers[d * 2] | std::uint64_t{registers[d * 2 + 1]} << 32;
+        };
+        set(0, old);
+        set(1, old);
+        set(4, test.n[0]);
+        set(5, test.n[1]);
+        set(6, test.m[0]);
+        set(7, test.m[1]);
+        jit.SetFpscr(0);
+        jit.Regs()[15] = static_cast<std::uint32_t>(i * 8);
+        jit.Run();
+        Require(get(0) == test.expected[0] && get(1) == test.expected[1], std::string{test.name} + " result");
+        Require(((jit.Fpscr() & FPSR_QC) != 0) == test.saturated, std::string{test.name} + " QC flag");
+    }
+}
+
 }  // namespace
 
 int main() {
     TestSystemRegisters();
     TestSha1A32();
+    TestSaturate64A32();
     TestHalfPrecision();
     TestScalarSaturation();
     TestSaturatingMultiplyAccumulate();
