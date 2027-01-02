@@ -47,6 +47,8 @@ set(STRICT_CONVERSION_SOURCES
     input_engine.h
     input_mapping.cpp
     input_mapping.h
+    param_package.cpp
+    param_package.h
     input_poller.cpp
     input_poller.h
 )

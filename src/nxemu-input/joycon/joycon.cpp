@@ -10,7 +10,7 @@
 #include "joycon/joycon.h"
 #include "joycon/joycon_driver.h"
 #include "joycon/joycon_types.h"
-#include "yuzu_common/param_package.h"
+#include "param_package.h"
 #include <array>
 #include <cstdint>
 
@@ -647,7 +647,7 @@ PadIdentifier Joycons::GetIdentifier(std::size_t port, Joycon_ControllerType typ
     };
 }
 
-Common::ParamPackage Joycons::GetParamPackage(std::size_t port, Joycon_ControllerType type) const
+ParamPackage Joycons::GetParamPackage(std::size_t port, Joycon_ControllerType type) const
 {
     const PadIdentifier identifier = GetIdentifier(port, type);
     return {
@@ -658,9 +658,9 @@ Common::ParamPackage Joycons::GetParamPackage(std::size_t port, Joycon_Controlle
     };
 }
 
-std::vector<Common::ParamPackage> Joycons::GetInputDevices() const
+std::vector<ParamPackage> Joycons::GetInputDevices() const
 {
-    std::vector<Common::ParamPackage> devices{};
+    std::vector<ParamPackage> devices{};
 
     auto add_entry = [&](std::shared_ptr<JoyconDriver> device) {
         if (!device)
@@ -671,7 +671,7 @@ std::vector<Common::ParamPackage> Joycons::GetInputDevices() const
         {
             return;
         }
-        Common::ParamPackage param = GetParamPackage(device->GetDevicePort(), device->GetHandleDeviceType());
+        ParamPackage param = GetParamPackage(device->GetDevicePort(), device->GetHandleDeviceType());
         std::string name = fmt::format("{} {}", JoyconName(device->GetHandleDeviceType()), device->GetDevicePort() + 1);
         param.Set("display", std::move(name));
         devices.emplace_back(param);
@@ -700,8 +700,8 @@ std::vector<Common::ParamPackage> Joycons::GetInputDevices() const
         {
             continue;
         }
-        Common::ParamPackage main_param = GetParamPackage(i, m_leftJoycons[i]->GetHandleDeviceType());
-        const Common::ParamPackage second_param = GetParamPackage(i, m_rightJoycons[i]->GetHandleDeviceType());
+        ParamPackage main_param = GetParamPackage(i, m_leftJoycons[i]->GetHandleDeviceType());
+        const ParamPackage second_param = GetParamPackage(i, m_rightJoycons[i]->GetHandleDeviceType());
         const Joycon_ControllerType type = Joycon_ControllerType::Dual;
         std::string name = fmt::format("{} {}", JoyconName(type), i + 1);
 
@@ -754,7 +754,7 @@ ButtonMapping Joycons::GetButtonMappingForDevice(const IParamPackage & params)
             pad = side ? Joycon_ControllerType::Right : Joycon_ControllerType::Left;
         }
 
-        Common::ParamPackage button_params = GetParamPackage(port, pad);
+        ParamPackage button_params = GetParamPackage(port, pad);
         button_params.Set("button", static_cast<int>(joycon_button));
         mapping.insert_or_assign(switch_button, std::move(button_params));
     }
@@ -762,10 +762,10 @@ ButtonMapping Joycons::GetButtonMappingForDevice(const IParamPackage & params)
     if (params.GetInt("pad", 0) == static_cast<int>(Joycon_ControllerType::Left))
     {
         const std::size_t port = static_cast<std::size_t>(params.GetInt("port", 0));
-        Common::ParamPackage button_params = GetParamPackage(port, Joycon_ControllerType::Left);
+        ParamPackage button_params = GetParamPackage(port, Joycon_ControllerType::Left);
 
-        Common::ParamPackage sl_button_params = button_params;
-        Common::ParamPackage sr_button_params = button_params;
+        ParamPackage sl_button_params = button_params;
+        ParamPackage sr_button_params = button_params;
         sl_button_params.Set("button", static_cast<int>(Joycon_PadButton::LeftSL));
         sr_button_params.Set("button", static_cast<int>(Joycon_PadButton::LeftSR));
         mapping.insert_or_assign(NativeButtonValues::SLLeft, std::move(sl_button_params));
@@ -775,10 +775,10 @@ ButtonMapping Joycons::GetButtonMappingForDevice(const IParamPackage & params)
     if (params.GetInt("pad", 0) == static_cast<int>(Joycon_ControllerType::Right))
     {
         const std::size_t port = static_cast<std::size_t>(params.GetInt("port", 0));
-        Common::ParamPackage button_params = GetParamPackage(port, Joycon_ControllerType::Right);
+        ParamPackage button_params = GetParamPackage(port, Joycon_ControllerType::Right);
 
-        Common::ParamPackage sl_button_params = button_params;
-        Common::ParamPackage sr_button_params = button_params;
+        ParamPackage sl_button_params = button_params;
+        ParamPackage sr_button_params = button_params;
         sl_button_params.Set("button", static_cast<int>(Joycon_PadButton::RightSL));
         sr_button_params.Set("button", static_cast<int>(Joycon_PadButton::RightSR));
         mapping.insert_or_assign(NativeButtonValues::SLRight, std::move(sl_button_params));
@@ -805,11 +805,11 @@ AnalogMapping Joycons::GetAnalogMappingForDevice(const IParamPackage & params)
     }
 
     AnalogMapping mapping = {};
-    Common::ParamPackage left_analog_params = GetParamPackage(port, pad_left);
+    ParamPackage left_analog_params = GetParamPackage(port, pad_left);
     left_analog_params.Set("axis_x", static_cast<int>(Joycon_PadAxes::LeftStickX));
     left_analog_params.Set("axis_y", static_cast<int>(Joycon_PadAxes::LeftStickY));
     mapping.insert_or_assign(NativeAnalogValues::LStick, std::move(left_analog_params));
-    Common::ParamPackage right_analog_params = GetParamPackage(port, pad_right);
+    ParamPackage right_analog_params = GetParamPackage(port, pad_right);
     right_analog_params.Set("axis_x", static_cast<int>(Joycon_PadAxes::RightStickX));
     right_analog_params.Set("axis_y", static_cast<int>(Joycon_PadAxes::RightStickY));
     mapping.insert_or_assign(NativeAnalogValues::RStick, std::move(right_analog_params));
@@ -833,10 +833,10 @@ MotionMapping Joycons::GetMotionMappingForDevice(const IParamPackage & params)
     }
 
     MotionMapping mapping = {};
-    Common::ParamPackage left_motion_params = GetParamPackage(port, pad_left);
+    ParamPackage left_motion_params = GetParamPackage(port, pad_left);
     left_motion_params.Set("motion", 0);
     mapping.insert_or_assign(NativeMotionValues::MotionLeft, std::move(left_motion_params));
-    Common::ParamPackage right_Motion_params = GetParamPackage(port, pad_right);
+    ParamPackage right_Motion_params = GetParamPackage(port, pad_right);
     right_Motion_params.Set("motion", 1);
     mapping.insert_or_assign(NativeMotionValues::MotionRight, std::move(right_Motion_params));
     return mapping;

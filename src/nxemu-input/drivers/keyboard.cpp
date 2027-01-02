@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "drivers/keyboard.h"
-#include "yuzu_common/param_package.h"
+#include "param_package.h"
 #include <nxemu-module-spec/input.h>
 
 constexpr PadIdentifier KEYBOARD_CODE_IDENTIFIER = {
@@ -102,10 +102,10 @@ void KeyboardDriver::ReleaseAllKeys()
     ResetButtonState();
 }
 
-std::vector<Common::ParamPackage> KeyboardDriver::GetInputDevices() const
+std::vector<ParamPackage> KeyboardDriver::GetInputDevices() const
 {
-    std::vector<Common::ParamPackage> devices;
-    devices.emplace_back(Common::ParamPackage{
+    std::vector<ParamPackage> devices;
+    devices.emplace_back(ParamPackage{
         {"engine", GetEngineName()},
         {"display", "Keyboard Only"},
     });

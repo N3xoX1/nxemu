@@ -22,5 +22,5 @@ public:
 
     void ReleaseAllKeys();
 
-    std::vector<Common::ParamPackage> GetInputDevices() const override;
+    std::vector<ParamPackage> GetInputDevices() const override;
 };

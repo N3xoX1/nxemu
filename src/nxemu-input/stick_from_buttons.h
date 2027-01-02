@@ -8,5 +8,5 @@
 class StickFromButton final : public DeviceFactory<InputDevice>
 {
 public:
-    std::unique_ptr<InputDevice> Create(const Common::ParamPackage & params) override;
+    std::unique_ptr<InputDevice> Create(const ParamPackage & params) override;
 };

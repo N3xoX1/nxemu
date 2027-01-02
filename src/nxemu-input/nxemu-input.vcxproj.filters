@@ -225,7 +225,13 @@
     <ClCompile Include="input_mapping.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="param_package.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClInclude Include="input_mapping.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="param_package.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClCompile Include="input_poller.cpp">

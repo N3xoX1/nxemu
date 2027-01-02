@@ -20,21 +20,21 @@ void InputDevices::ReloadInput()
 {
     // If you load any device here add the equivalent to the UnloadInput() function
 
-    const Common::ParamPackage mouse_params{"engine:mouse,port:1,pad:0"};
+    const ParamPackage mouse_params{"engine:mouse,port:1,pad:0"};
 
     // Pad 0 carries the keys and pad 1 the modifiers
-    const Common::ParamPackage keyboard_params{"engine:keyboard,port:1"};
+    const ParamPackage keyboard_params{"engine:keyboard,port:1"};
 
     std::size_t key_index = 0;
     for (std::unique_ptr<InputDevice> & mouse_device : m_mouseButtonDevices)
     {
-        Common::ParamPackage mouse_button_params = mouse_params;
+        ParamPackage mouse_button_params = mouse_params;
         mouse_button_params.Set("button", static_cast<int>(key_index));
         mouse_device = CreateInputDevice(mouse_button_params);
         key_index++;
     }
 
-    Common::ParamPackage mouse_position_params = mouse_params;
+    ParamPackage mouse_position_params = mouse_params;
     mouse_position_params.Set("axis_x", 0);
     mouse_position_params.Set("axis_y", 1);
     mouse_position_params.Set("deadzone", 0.0f);
@@ -46,7 +46,7 @@ void InputDevices::ReloadInput()
     key_index = 2;
     for (std::unique_ptr<InputDevice> & mouse_device : m_mouseWheelDevices)
     {
-        Common::ParamPackage mouse_wheel_params = mouse_params;
+        ParamPackage mouse_wheel_params = mouse_params;
         mouse_wheel_params.Set("axis", static_cast<int>(key_index));
         mouse_device = CreateInputDevice(mouse_wheel_params);
         key_index++;
@@ -55,7 +55,7 @@ void InputDevices::ReloadInput()
     key_index = 0;
     for (std::unique_ptr<InputDevice> & keyboard_device : m_keyboardDevices)
     {
-        Common::ParamPackage keyboard_key_params = keyboard_params;
+        ParamPackage keyboard_key_params = keyboard_params;
         keyboard_key_params.Set("button", static_cast<int>(key_index));
         keyboard_key_params.Set("pad", 0);
         keyboard_device = CreateInputDevice(keyboard_key_params);
@@ -65,7 +65,7 @@ void InputDevices::ReloadInput()
     key_index = 0;
     for (std::unique_ptr<InputDevice> & keyboard_device : m_keyboardModifierDevices)
     {
-        Common::ParamPackage keyboard_modifier_params = keyboard_params;
+        ParamPackage keyboard_modifier_params = keyboard_params;
         keyboard_modifier_params.Set("button", static_cast<int>(key_index));
         keyboard_modifier_params.Set("pad", 1);
         keyboard_device = CreateInputDevice(keyboard_modifier_params);

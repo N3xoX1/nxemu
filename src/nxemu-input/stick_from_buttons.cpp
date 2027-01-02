@@ -314,9 +314,9 @@ private:
     std::chrono::time_point<std::chrono::steady_clock> m_lastUpdate;
 };
 
-std::unique_ptr<InputDevice> StickFromButton::Create(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> StickFromButton::Create(const ParamPackage & params)
 {
-    const std::string null_engine = Common::ParamPackage{{"engine", "null"}}.Serialize();
+    const std::string null_engine = ParamPackage{{"engine", "null"}}.Serialize();
     std::unique_ptr<InputDevice> up = CreateInputDeviceFromString(params.Get("up", null_engine));
     std::unique_ptr<InputDevice> down = CreateInputDeviceFromString(params.Get("down", null_engine));
     std::unique_ptr<InputDevice> left = CreateInputDeviceFromString(params.Get("left", null_engine));

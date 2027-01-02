@@ -44,7 +44,7 @@ public:
 
     void ReleaseAllButtons();
 
-    std::vector<Common::ParamPackage> GetInputDevices() const override;
+    std::vector<ParamPackage> GetInputDevices() const override;
     AnalogMapping GetAnalogMappingForDevice(const IParamPackage & params) override;
     ButtonNames GetUIName(const IParamPackage & params) const override;
 

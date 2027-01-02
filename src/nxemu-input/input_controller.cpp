@@ -93,15 +93,15 @@ void InputController::ReloadFromSettings()
 
     for (std::size_t index = 0; index < player.buttons.size(); ++index)
     {
-        m_buttonParams[index] = Common::ParamPackage(player.buttons[index]);
+        m_buttonParams[index] = ParamPackage(player.buttons[index]);
     }
     for (std::size_t index = 0; index < player.analogs.size(); ++index)
     {
-        m_stickParams[index] = Common::ParamPackage(player.analogs[index]);
+        m_stickParams[index] = ParamPackage(player.analogs[index]);
     }
     for (std::size_t index = 0; index < player.motions.size(); ++index)
     {
-        m_motionParams[index] = Common::ParamPackage(player.motions[index]);
+        m_motionParams[index] = ParamPackage(player.motions[index]);
     }
 
     {
@@ -109,7 +109,7 @@ void InputController::ReloadFromSettings()
         m_controller.color_values = {};
     }
 
-    m_ringParams[0] = Common::ParamPackage(inputSettings.ringcon_analogs);
+    m_ringParams[0] = ParamPackage(inputSettings.ringcon_analogs);
 
     // Leave NFC or IR mode before the devices are reloaded
     if (m_controller.right_polling_mode != InputPollingMode::Active)
@@ -144,8 +144,8 @@ void InputController::SaveCurrentConfig()
 void InputController::LoadDevices()
 {
     // TODO(german77): Use more buttons to detect the correct device
-    const Common::ParamPackage & left_joycon = m_buttonParams[(size_t)NativeButtonValues::DRight];
-    const Common::ParamPackage & right_joycon = m_buttonParams[(size_t)NativeButtonValues::A];
+    const ParamPackage & left_joycon = m_buttonParams[(size_t)NativeButtonValues::DRight];
+    const ParamPackage & right_joycon = m_buttonParams[(size_t)NativeButtonValues::A];
 
     // Triggers for GC controllers
     m_triggerParams[(size_t)PadTrigger::LTrigger] = m_buttonParams[(size_t)NativeButtonValues::ZL];
@@ -168,11 +168,11 @@ void InputController::LoadDevices()
 
     if (m_hasVirtualDevices)
     {
-        m_nfcParams[0] = Common::ParamPackage{"engine:virtual_amiibo,nfc:1"};
+        m_nfcParams[0] = ParamPackage{"engine:virtual_amiibo,nfc:1"};
 #ifndef ANDROID
-        m_ringParams[1] = Common::ParamPackage{"engine:joycon,axis_x:100,axis_y:101"};
+        m_ringParams[1] = ParamPackage{"engine:joycon,axis_x:100,axis_y:101"};
 #else
-        m_androidParams = Common::ParamPackage{"engine:android,port:100"};
+        m_androidParams = ParamPackage{"engine:android,port:100"};
 #endif
     }
 
@@ -180,7 +180,7 @@ void InputController::LoadDevices()
     m_outputParams[OUTPUT_DEVICE_RIGHT] = right_joycon;
     m_outputParams[OUTPUT_DEVICE_VIRTUAL_NFC] = m_nfcParams[0];
     m_outputParams[OUTPUT_DEVICE_ANDROID] = m_androidParams;
-    for (Common::ParamPackage & param : m_outputParams)
+    for (ParamPackage & param : m_outputParams)
     {
         param.Set("output", true);
     }
@@ -205,18 +205,18 @@ void InputController::LoadDevices()
 
 void InputController::LoadVirtualGamepadParams()
 {
-    Common::ParamPackage common_params{};
+    ParamPackage common_params{};
     common_params.Set("engine", "virtual_gamepad");
     common_params.Set("port", static_cast<int>(m_playerIndex));
-    for (Common::ParamPackage & param : m_virtualButtonParams)
+    for (ParamPackage & param : m_virtualButtonParams)
     {
         param = common_params;
     }
-    for (Common::ParamPackage & param : m_virtualStickParams)
+    for (ParamPackage & param : m_virtualStickParams)
     {
         param = common_params;
     }
-    for (Common::ParamPackage & param : m_virtualMotionParams)
+    for (ParamPackage & param : m_virtualMotionParams)
     {
         param = common_params;
     }
@@ -321,11 +321,11 @@ void InputController::UnloadInput()
     std::ranges::fill(m_nfcDevices, nullptr);
 }
 
-std::vector<Common::ParamPackage> InputController::MappedDevices() const
+std::vector<ParamPackage> InputController::MappedDevices() const
 {
-    std::vector<Common::ParamPackage> devices;
-    auto add_device = [&devices](const Common::ParamPackage & param) {
-        const std::vector<Common::ParamPackage>::iterator devices_it = std::find_if(devices.begin(), devices.end(), [&param](const Common::ParamPackage & param_) {
+    std::vector<ParamPackage> devices;
+    auto add_device = [&devices](const ParamPackage & param) {
+        const std::vector<ParamPackage>::iterator devices_it = std::find_if(devices.begin(), devices.end(), [&param](const ParamPackage & param_) {
             return param.Get("engine", "") == param_.Get("engine", "") &&
                    param.Get("guid", "") == param_.Get("guid", "") &&
                    param.Get("port", 0) == param_.Get("port", 0) &&
@@ -336,21 +336,21 @@ std::vector<Common::ParamPackage> InputController::MappedDevices() const
             return;
         }
 
-        Common::ParamPackage & device = devices.emplace_back();
+        ParamPackage & device = devices.emplace_back();
         device.Set("engine", param.Get("engine", ""));
         device.Set("guid", param.Get("guid", ""));
         device.Set("port", param.Get("port", 0));
         device.Set("pad", param.Get("pad", 0));
     };
 
-    for (const Common::ParamPackage & param : m_buttonParams)
+    for (const ParamPackage & param : m_buttonParams)
     {
         if (param.Has("engine"))
         {
             add_device(param);
         }
     }
-    for (const Common::ParamPackage & param : m_stickParams)
+    for (const ParamPackage & param : m_stickParams)
     {
         if (param.Has("engine") && param.Get("engine", "") != "analog_from_button")
         {
@@ -367,17 +367,17 @@ IParamPackageList * InputController::GetMappedDevices() const
 
 IParamPackage * InputController::GetButtonParam(uint32_t index) const
 {
-    return new IParamPackageImpl(index < m_buttonParams.size() ? m_buttonParams[index] : Common::ParamPackage{});
+    return new IParamPackageImpl(index < m_buttonParams.size() ? m_buttonParams[index] : ParamPackage{});
 }
 
 IParamPackage * InputController::GetStickParam(uint32_t index) const
 {
-    return new IParamPackageImpl(index < m_stickParams.size() ? m_stickParams[index] : Common::ParamPackage{});
+    return new IParamPackageImpl(index < m_stickParams.size() ? m_stickParams[index] : ParamPackage{});
 }
 
 IParamPackage * InputController::GetMotionParam(uint32_t index) const
 {
-    return new IParamPackageImpl(index < m_motionParams.size() ? m_motionParams[index] : Common::ParamPackage{});
+    return new IParamPackageImpl(index < m_motionParams.size() ? m_motionParams[index] : ParamPackage{});
 }
 
 void InputController::SetButtonParam(uint32_t index, const IParamPackage & param)
@@ -386,7 +386,7 @@ void InputController::SetButtonParam(uint32_t index, const IParamPackage & param
     {
         return;
     }
-    m_buttonParams[index] = Common::ParamPackage(param);
+    m_buttonParams[index] = ParamPackage(param);
     ReloadInput();
 }
 
@@ -396,7 +396,7 @@ void InputController::SetStickParam(uint32_t index, const IParamPackage & param)
     {
         return;
     }
-    m_stickParams[index] = Common::ParamPackage(param);
+    m_stickParams[index] = ParamPackage(param);
     ReloadInput();
 }
 
@@ -406,7 +406,7 @@ void InputController::SetMotionParam(uint32_t index, const IParamPackage & param
     {
         return;
     }
-    m_motionParams[index] = Common::ParamPackage(param);
+    m_motionParams[index] = ParamPackage(param);
     ReloadInput();
 }
 

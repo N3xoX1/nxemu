@@ -56,11 +56,11 @@ class IButtonMappingListImpl :
 {
 public:
     template <typename Index>
-    explicit IButtonMappingListImpl(const std::unordered_map<Index, Common::ParamPackage> & mappings)
+    explicit IButtonMappingListImpl(const std::unordered_map<Index, ParamPackage> & mappings)
     {
         m_indices.reserve(mappings.size());
         m_params.reserve(mappings.size());
-        for (const std::pair<const Index, Common::ParamPackage> & mapping : mappings)
+        for (const std::pair<const Index, ParamPackage> & mapping : mappings)
         {
             m_indices.push_back(static_cast<uint32_t>(mapping.first));
             m_params.emplace_back(new IParamPackageImpl(mapping.second));
@@ -381,14 +381,14 @@ IInputMapping & InputManager::Mapping(uint32_t player)
 
 IParamPackageList * InputManager::GetInputDevices() const
 {
-    std::vector<Common::ParamPackage> devices = {
-        Common::ParamPackage{{"display", "Any"}, {"engine", "any"}},
+    std::vector<ParamPackage> devices = {
+        ParamPackage{{"display", "Any"}, {"engine", "any"}},
     };
     for (const InputEngineEntry & entry : m_engines)
     {
         if (entry.role.listDevices)
         {
-            std::vector<Common::ParamPackage> engineDevices = entry.engine->GetInputDevices();
+            std::vector<ParamPackage> engineDevices = entry.engine->GetInputDevices();
             devices.insert(devices.end(), engineDevices.begin(), engineDevices.end());
         }
     }

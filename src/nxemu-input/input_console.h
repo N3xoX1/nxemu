@@ -10,8 +10,8 @@
 
 #include "device_interface.h"
 #include "motion_input.h"
+#include "param_package.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/param_package.h"
 #include <cstdint>
 #include <nxemu-module-spec/input.h>
 
@@ -49,8 +49,8 @@ private:
 
     float m_motionSensitivity{0.01f};
 
-    std::array<Common::ParamPackage, 2> m_motionParams;
-    std::array<Common::ParamPackage, MAX_TOUCH_DEVICES> m_touchParams;
+    std::array<ParamPackage, 2> m_motionParams;
+    std::array<ParamPackage, MAX_TOUCH_DEVICES> m_touchParams;
 
     std::array<std::unique_ptr<InputDevice>, 2> m_motionDevices;
     std::array<std::unique_ptr<InputDevice>, MAX_TOUCH_DEVICES> m_touchDevices;

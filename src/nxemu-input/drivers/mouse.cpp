@@ -7,7 +7,7 @@
 #include "common/thread.h"
 #include "drivers/mouse.h"
 #include "input_settings.h"
-#include "yuzu_common/param_package.h"
+#include "param_package.h"
 #include <cstdint>
 
 constexpr int MOUSE_UPDATE_INTERVAL_MS = 10;
@@ -256,10 +256,10 @@ bool MouseDriver::IsMousePanningEnabled()
     return inputSettings.mouse_panning && !inputSettings.mouse_enabled;
 }
 
-std::vector<Common::ParamPackage> MouseDriver::GetInputDevices() const
+std::vector<ParamPackage> MouseDriver::GetInputDevices() const
 {
-    std::vector<Common::ParamPackage> devices;
-    devices.emplace_back(Common::ParamPackage{
+    std::vector<ParamPackage> devices;
+    devices.emplace_back(ParamPackage{
         {"engine", GetEngineName()},
         {"display", "Keyboard/Mouse"},
     });
@@ -270,7 +270,7 @@ AnalogMapping MouseDriver::GetAnalogMappingForDevice([[maybe_unused]] const IPar
 {
     // Only overwrite different buttons from default
     AnalogMapping mapping = {};
-    Common::ParamPackage right_analog_params;
+    ParamPackage right_analog_params;
     right_analog_params.Set("engine", GetEngineName());
     right_analog_params.Set("axis_x", 0);
     right_analog_params.Set("axis_y", 1);

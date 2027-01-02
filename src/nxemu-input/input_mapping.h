@@ -3,8 +3,8 @@
 
 #pragma once
 
+#include "param_package.h"
 #include "threadsafe_queue.h"
-#include "yuzu_common/param_package.h"
 #include <nxemu-module-spec/input.h>
 
 class InputEngine;
@@ -17,7 +17,7 @@ public:
 
     void BeginMapping(PollingInputType type);
 
-    [[nodiscard]] Common::ParamPackage GetNextInput();
+    [[nodiscard]] ParamPackage GetNextInput();
 
     void RegisterInput(const MappingData & data);
 
@@ -32,7 +32,7 @@ private:
 
     bool IsDriverValid(const MappingData & data) const;
 
-    Common::SPSCQueue<Common::ParamPackage> m_inputQueue;
+    Common::SPSCQueue<ParamPackage> m_inputQueue;
     PollingInputType m_inputType{PollingInputType::None};
     bool m_isEnabled{};
     int m_firstAxis = -1;

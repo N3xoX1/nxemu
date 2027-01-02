@@ -62,6 +62,7 @@
     <ClCompile Include="stick_from_buttons.cpp" />
     <ClCompile Include="input_engine.cpp" />
     <ClCompile Include="input_mapping.cpp" />
+    <ClCompile Include="param_package.cpp" />
     <ClCompile Include="input_poller.cpp" />
     <ClCompile Include="input_console.cpp" />
     <ClCompile Include="input_controller.cpp" />
@@ -98,6 +99,7 @@
     <ClInclude Include="device_interface.h" />
     <ClInclude Include="input_engine.h" />
     <ClInclude Include="input_mapping.h" />
+    <ClInclude Include="param_package.h" />
     <ClInclude Include="input_poller.h" />
     <ClInclude Include="input_console.h" />
     <ClInclude Include="input_controller.h" />
