@@ -320,6 +320,8 @@ public:
     void WaitPendingResults(DAddr addr, uint64_t size);
     bool HasReadCachedProtectedDownloads() const;
     void WaitProtectedBufferDownloads(DAddr addr, uint64_t size);
+    /// Copies the GPU writes that wait for a guest access. Returns false when there were none.
+    bool FetchDeferredReadbacks(DAddr addr, uint64_t size);
 
     /// Notify rasterizer that any caches of the specified region should be flushed to Switch memory
     void FlushRegion(DAddr addr, uint64_t size);
@@ -334,9 +336,8 @@ public:
     /// sensible, false otherwise
     bool OnCPUWrite(DAddr addr, uint64_t size);
 
-    /// Lock-free: true when the region is cached only to keep pending query results
-    /// unreadable
-    bool IsCachedOnlyForQueryResults(DAddr addr, uint64_t size);
+    /// Order the store against pending GPU writes. True if no dirty tracking is needed.
+    bool PrepareCpuWrite(DAddr addr, uint64_t size);
     bool IsReadCachedOnlyForQueryResults(DAddr addr, uint64_t size);
 
     void WaitInPlaceReads(DAddr addr, uint64_t size);

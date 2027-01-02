@@ -25,7 +25,7 @@ using EngineInterface = Fixture;
 }
 using BufferMethods=Tegra::BufferMethods;
 constexpr uint32_t MacroRegistersStart=0xe00, non_puller_methods=0x40;
-enum StreamKind : uint32_t { StreamRegister, StreamInline, StreamCounterReset, StreamCondition };
+#include "stream_kind.inc"
 void Check(bool v,const char* s) { if(!v) throw std::runtime_error(s); }
 using Regs=Maxwell3D::Regs;
 struct Memory {
@@ -100,6 +100,7 @@ struct Fixture {
  void FrontCallMethod(uint32_t,uint32_t,uint32_t);
  void CallMethod(uint32_t,uint32_t,bool);
  void PublishRegularly();
+ static bool IsConditionReplaced(std::span<const uint32_t>);
  void PushMethod(uint32_t m,uint32_t a){method_sink.emplace_back(m,a);}
  void ConsumeSink(){for(auto [m,a]:method_sink)FrontWrite(m,ProcessShadowRam(m,a));method_sink.clear();}
  void ProcessMacro(uint32_t,const uint32_t*,uint32_t,bool){}
@@ -148,6 +149,32 @@ struct Dma {
  void CallMethod(uint32_t) const;
 };
 #include "engine.inc"
+unsigned TestReplacedConditions(){
+ unsigned checks{};
+ // An entry whose words all look like a condition: only the walk knows they are not headers
+ auto entry=[](uint32_t kind,size_t count,uint32_t number){
+  std::vector<uint32_t> words(count+1,StreamCondition); words[0]=kind|number<<8; return words;
+ };
+ auto replaced=[&](std::initializer_list<std::vector<uint32_t>> entries,bool expected,const char* s){
+  std::vector<uint32_t> words;
+  for(const std::vector<uint32_t>& e:entries) words.insert(words.end(),e.begin(),e.end());
+  Check(Fixture::IsConditionReplaced(words)==expected,s); ++checks;
+ };
+ const std::vector<uint32_t> condition=entry(StreamCondition,4,4), draw=entry(StreamDraw,6,6);
+ const std::vector<uint32_t> reg=entry(StreamRegister,1,0x123), bind=entry(StreamCBBind,3,1);
+ const std::vector<uint32_t> blocks=entry(StreamBlocks,7,7), feedback=entry(StreamFeedback,5,5);
+ replaced({},false,"nothing follows the condition");
+ replaced({condition},true,"next condition ignored");
+ replaced({reg,bind,blocks,feedback,condition,draw},true,"state between two conditions kept the first");
+ replaced({draw,condition},false,"condition of a draw skipped");
+ replaced({reg,bind,blocks,feedback,draw,condition},false,"condition of a later draw skipped");
+ replaced({reg,bind,blocks,feedback},false,"last condition of the words skipped");
+ for(uint32_t kind=StreamDraw;kind<=StreamSync;++kind){
+  if(kind==StreamCBBind||kind==StreamBlocks||kind==StreamFeedback||kind==StreamCondition) continue;
+  replaced({entry(kind,2,2),condition},false,"condition skipped before a command");
+ }
+ return checks;
+}
 int main(){
  unsigned cases=0;
  const auto test=[&](bool host){
@@ -220,5 +247,6 @@ int main(){
   videoSettings.skip_conditional_render_wait=false;
   cases+=9;
  }
+ cases+=TestReplacedConditions();
  std::printf("engine transitions: %u checks PASS (production dispatch, CPU and mocked host paths)\n",cases);
 }

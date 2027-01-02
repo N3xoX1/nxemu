@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "common/asserts.h"
+#include "common/spin_lock.h"
 #include "yuzu_video_core/lock_order.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
@@ -152,7 +153,8 @@ protected:
         UNREACHABLE();
     }
 
-    Common::NamedMutex guard{"query stream"};
+    // Held for a few instructions, several times per report
+    Common::NamedLock<Common::SpinLock> guard{"query stream"};
     std::deque<QueryType> slot_queries;
     std::deque<size_t> old_queries;
 };

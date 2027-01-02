@@ -160,6 +160,9 @@ public:
     GPUVAddr MapSparse(GPUVAddr gpu_addr, std::size_t size, bool is_big_pages = true);
     void Unmap(GPUVAddr gpu_addr, std::size_t size);
 
+    /// Copies to guest memory the GPU writes that wait for an access of the guest
+    void FetchDeferredReadbacks(GPUVAddr gpu_addr, size_t size) const;
+
     void FlushRegion(GPUVAddr gpu_addr, size_t size,
                      VideoCommon::CacheType which = VideoCommon::CacheType::All) const;
 

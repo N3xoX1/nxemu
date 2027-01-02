@@ -218,6 +218,20 @@ public:
                Self().Textures().HasReadCachedProtectedDownloads();
     }
 
+    bool MayDeferReadback(DAddr addr, uint64_t size) const override {
+        return Self().Buffers().MayDeferReadback(addr, size);
+    }
+
+    void OpenWatchedReadbacks(DAddr addr, uint64_t size) override {
+        std::scoped_lock lock{Self().Buffers().mutex};
+        Self().Buffers().OpenWatchedReadbacks(addr, size);
+    }
+
+    void FetchDeferredReadbacks(DAddr addr, uint64_t size) override {
+        std::scoped_lock lock{Self().Buffers().mutex};
+        Self().Buffers().FetchDeferredReadbacks(addr, size);
+    }
+
     void WaitProtectedBufferDownloads(DAddr addr, uint64_t size) override {
         Self().Buffers().WaitProtectedDownload(addr, size);
         Self().Textures().WaitProtectedDownload(addr, size);
@@ -331,11 +345,16 @@ public:
         Self().DropQueryResults(*cpu_addr, copy_size);
     }
 
+    bool PrepareCpuWrite(DAddr addr, uint64_t size) override {
+        Self().Buffers().PrepareCpuWrite(addr, size);
+        Self().DropQueryResultsOnCpuWrite(addr, size);
+        return Self().IsCachedOnlyForQueryResults(addr, size);
+    }
+
     bool OnCPUWrite(DAddr addr, uint64_t size) override {
         if (addr == 0 || size == 0) {
             return false;
         }
-        Self().DropQueryResultsOnCpuWrite(addr, size);
         const CacheType caches = Self().DeviceMemory().FilterFlushCaches(
             addr, size, CacheType::BufferCache | CacheType::TextureCache);
         if (True(caches & CacheType::BufferCache)) {
@@ -364,6 +383,7 @@ public:
         if (addr == 0 || size == 0) {
             return;
         }
+        Self().DropQueryResultsOnCpuWrite(addr, size);
         {
             std::scoped_lock lock{Self().Textures().mutex};
             Self().Textures().WriteMemory(addr, size);
@@ -420,6 +440,7 @@ public:
         }
         {
             std::scoped_lock lock{Self().Buffers().mutex};
+            Self().Buffers().DropDeferredReadbacks(addr, size);
             Self().Buffers().InvalidateMemory(addr, size);
         }
         Self().Pipelines().OnCacheInvalidation(addr, size);

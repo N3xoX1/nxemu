@@ -155,6 +155,8 @@ add_library(video_core STATIC
     buffer_cache/index_expansion.h
     buffer_cache/memory_tracker_base.h
     buffer_cache/readback_reference.h
+    buffer_cache/deferred_readbacks.h
+    buffer_cache/readback_publication.h
     buffer_cache/readback_shadow.h
     buffer_cache/transfer_profile.h
     buffer_cache/uniform_prefetch_ring.h
@@ -307,6 +309,8 @@ add_library(video_core STATIC
     query_cache/bank_base.h
     query_cache/pending_results.h
     query_cache/query_bank_operations.h
+    query_cache/object_pool.h
+    query_cache/pending_payloads.h
     query_cache/query_base.h
     query_cache/query_cache_base.h
     query_cache/query_cache.h

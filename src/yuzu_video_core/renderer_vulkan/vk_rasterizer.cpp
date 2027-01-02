@@ -938,6 +938,10 @@ void RasterizerVulkan::Query(const VideoCommon::IR::QueryCommand& command) {
                               coherence_manager.DependenciesEnabled() ? scheduler.CurrentTick() : 0);
 }
 
+std::optional<uint32_t> RasterizerVulkan::PendingSemaphoreValue(GPUVAddr addr) {
+    return query_cache.PendingPayload(addr);
+}
+
 bool RasterizerVulkan::HasPendingResult(DAddr addr, uint64_t size) {
     return query_cache.AwaitsProtectedResult(addr, size) && query_cache.HasPendingResult(addr, size);
 }

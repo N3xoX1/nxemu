@@ -261,6 +261,7 @@ struct Fixture : Engines::EngineInterface {
   void FrontWriteRun(uint32_t, size_t, Values &&);
   void StreamHeader(StreamKind, uint32_t);
   void FrontCallMethod(uint32_t, uint32_t, uint32_t);
+  static bool IsConditionReplaced(std::span<const uint32_t>);
   void RunWords(const uint32_t *, size_t, std::vector<HLECall> &);
   // Threaded: the stream runs at Publish, RunExclusive runs at once
   bool threaded{};
@@ -714,9 +715,12 @@ void CommandTests() {
   constexpr uint32_t address = MAXWELL3D_REG_INDEX(render_enable.address_low);
   using Mode = VideoCommon::IR::Predicate::Mode;
   write(mode, static_cast<uint32_t>(Regs::RenderEnable::Mode::True));
+  f.DrainStream();
   write(address, 0x700);
   write(mode, static_cast<uint32_t>(Regs::RenderEnable::Mode::IfEqual));
+  f.DrainStream();
   write(address, 0x800);
+  f.DrainStream();
   write(MAXWELL3D_REG_INDEX(render_enable_override),
         static_cast<uint32_t>(Regs::RenderEnable::Override::NeverRender));
   f.DrainStream();
@@ -724,6 +728,23 @@ void CommandTests() {
             f.conditions[1].mode == Mode::IfEqual && f.conditions[1].address == 0x700 &&
             f.conditions[2].address == 0x800 && f.conditions[3].mode == Mode::Never,
         "render conditions");
+
+  // Only the last condition set before a command is evaluated, and the one of each command is
+  f.conditions.clear();
+  const size_t previous_clears = f.raster.clears.size();
+  write(MAXWELL3D_REG_INDEX(render_enable_override),
+        static_cast<uint32_t>(Regs::RenderEnable::Override::UseRenderEnable));
+  write(mode, static_cast<uint32_t>(Regs::RenderEnable::Mode::IfNotEqual));
+  write(address, 0x900);
+  f.FrontClear(1);
+  write(address, 0xA00);
+  write(mode, static_cast<uint32_t>(Regs::RenderEnable::Mode::IfEqual));
+  f.DrainStream();
+  Check(f.raster.clears.size() == previous_clears + 1 && f.conditions.size() == 2 &&
+            f.conditions[0].mode == Mode::IfNotEqual && f.conditions[0].address == 0x900 &&
+            f.conditions[1].mode == Mode::IfEqual && f.conditions[1].address == 0xA00,
+        "replaced render conditions");
+  f.raster.clears.clear();
 
   f.FrontDrawTexture();
   f.FrontClear(2);

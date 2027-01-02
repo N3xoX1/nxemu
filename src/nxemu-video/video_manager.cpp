@@ -507,6 +507,11 @@ void VideoManager::Host1xGMMUMap(uint64_t address, uint64_t virtual_address, uin
 void VideoManager::Host1xGMMUUnmap(uint64_t address, uint64_t size)
 {
     const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
+    // Unmapping can publish deferred buffers through the GPU scheduler. Take execution
+    // before the Host1x lock, unless this is already the draw thread.
+    const Tegra::ExecutionLock execution =
+        !impl->m_gpuCore || VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Draw
+            ? Tegra::ExecutionLock{} : impl->m_gpuCore->LockExecution();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
     Tegra::MemoryManager & gmmu = impl->m_host1x->GMMU();
     gmmu.Unmap(static_cast<GPUVAddr>(address), size);
@@ -848,6 +853,10 @@ RasterizerDownloadArea VideoManager::HandleRasterizerDownload(const uint8_t * po
                     area.deferred || deferred};
             return;
         }
+        if (impl->m_gpuCore->FetchDeferredReadbacks(address, size) &&
+            !impl->m_host1x->MemoryManager().IsRegionReadCached(address, size)) {
+            return;
+        }
         // Check before WaitPendingResults clears the query-only protection bit
         const bool query_only = impl->m_gpuCore->IsReadCachedOnlyForQueryResults(address, size);
         // Fast readback publishes a query payload before the earlier results are written
@@ -891,9 +900,11 @@ void VideoManager::HandleRasterizerWrite(const uint8_t * pointer, uint64_t size,
         {
             impl->m_gpuCore->WaitProtectedBufferDownloads(address, size);
         }
+        // The bytes around the store have to be in guest memory before the page opens
+        impl->m_gpuCore->FetchDeferredReadbacks(address, size);
         impl->m_gpuCore->WaitInPlaceReads(address, size);
-        // Only query results keep the page cached: no cache tracks the write
-        if (impl->m_gpuCore->IsCachedOnlyForQueryResults(address, size))
+        // Even stores on the same page can overwrite different pending GPU writes.
+        if (impl->m_gpuCore->PrepareCpuWrite(address, size))
         {
             return;
         }

@@ -86,6 +86,7 @@ struct BufferCache {
     std::mutex mutex;
     std::set<DAddr> modified;
     Buffer buffer;
+    bool MayHaveGpuWrites(DAddr address, size_t) { return modified.contains(address); }
     bool IsRegionGpuModified(DAddr address, size_t) { return modified.contains(address); }
     auto ObtainCPUBuffer(DAddr address, size_t, VideoCommon::ObtainBufferSynchronize,
                          VideoCommon::ObtainBufferOperation) {

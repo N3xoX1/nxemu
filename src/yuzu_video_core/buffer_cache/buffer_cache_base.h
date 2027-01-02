@@ -25,6 +25,8 @@
 #include "yuzu_video_core/lru_cache.h"
 #include "yuzu_video_core/memory_budget.h"
 #include "common/range_sets.h"
+#include "yuzu_video_core/buffer_cache/deferred_readbacks.h"
+#include "yuzu_video_core/buffer_cache/readback_publication.h"
 #include "yuzu_video_core/buffer_cache/readback_reference.h"
 #include "yuzu_video_core/recursive_mutex.h"
 #include "common/scope_exit.h"
@@ -316,6 +318,16 @@ public:
     void CoarseWriteMemory(DAddr device_addr, uint64_t size);
 
     bool OnCPUWrite(DAddr device_addr, uint64_t size);
+
+    /// Wait for any active publication and cancel queued download bytes overlapping an exact
+    /// CPU store before it lands in guest memory.
+    void PrepareCpuWrite(DAddr addr, uint64_t size) {
+        if (size == 0 || queued_downloads.load(std::memory_order_acquire) == 0 ||
+            !MayHaveGpuWrites(addr, size)) [[likely]] {
+            return;
+        }
+        CancelPendingDownload(addr, size);
+    }
 
     template <typename Wait>
     void WaitInPlaceReads(DAddr device_addr, uint64_t size, Wait&& wait) {
@@ -676,9 +688,24 @@ public:
     void CommitAsyncFlushes();
     void CommitAsyncFlushesHigh();
 
-    /// Pop asynchronous downloads
+    /// Pop asynchronous downloads. The caller holds the mutex once: it is released during the copies.
     void PopAsyncFlushes();
     void PopAsyncBuffers();
+
+    /// Lock-free: true when guest memory of the range may miss GPU writes that are not copied until
+    /// the guest accesses them
+    [[nodiscard]] bool MayDeferReadback(DAddr addr, uint64_t size) const noexcept {
+        return deferred_readbacks.MayDefer(addr, size);
+    }
+
+    /// Opens the watched pages around a range that the guest accesses. Needs no work of the GPU.
+    void OpenWatchedReadbacks(DAddr addr, uint64_t size);
+
+    /// Copies the deferred readbacks around a range that the guest accesses, on the GPU thread
+    void FetchDeferredReadbacks(DAddr addr, uint64_t size);
+
+    /// Copies the deferred readbacks of a range that the guest unmaps
+    void DropDeferredReadbacks(DAddr addr, uint64_t size);
 
     /// Applies the page releases PopAsyncFlushes queued, without the cache mutex
     void ApplyQueuedReleases() {
@@ -1128,6 +1155,8 @@ private:
     [[nodiscard]] TextureBufferBinding GetTextureBufferBinding(GPUVAddr gpu_addr, uint32_t size,
                                                                PixelFormat format);
 
+    void CancelPendingDownload(DAddr base_addr, uint64_t size);
+
     void ClearDownload(DAddr base_addr, uint64_t size);
 
     void DiscardOverwrittenGpuData(DAddr device_addr, uint64_t size);
@@ -1340,9 +1369,19 @@ private:
     bool binding_compute{};
     /// Page releases are queued while PopAsyncBuffers runs under the cache mutex
     bool queue_count_releases = false;
+    /// PopAsyncBuffers copies to guest memory without the cache mutex
+    ReadbackPublication publication;
+
+    /// Whether the copy of a block to guest memory waits for the guest to access it. Adds the blocks
+    /// to open again after this commit to resumed.
+    [[nodiscard]] bool DefersReadback(DAddr block_addr, std::vector<DAddr>& resumed);
+
+    void PublishDeferredReadback(DAddr addr, uint64_t size);
+    void OpenWatchedReadback(DAddr addr, uint64_t size);
 
     // Async Buffers
     Common::OverlapRangeSet<DAddr> async_downloads;
+    DeferredReadbacks deferred_readbacks;
     std::deque<std::optional<Async_Buffer>> async_buffers;
     std::deque<boost::container::small_vector<BufferCopy, 4>> pending_downloads;
     /// Separate flags keep data staging allocations at their original sizes.
@@ -1353,6 +1392,7 @@ private:
     std::deque<std::vector<Common::ReadbackCpuCopy>> pending_readback_cpu_copies;
     /// Ranges of each pending download that guest memory did not get newer data for since
     std::deque<Common::RangeSet<DAddr>> pending_download_ranges;
+    std::atomic<uint32_t> queued_downloads{0};
     // Pages kept unreadable by the CPU (or tracked for store ordering) until their
     // asynchronous download is published.
     std::deque<boost::container::small_vector<std::pair<DAddr, uint64_t>, 4>> pending_protected_ranges;

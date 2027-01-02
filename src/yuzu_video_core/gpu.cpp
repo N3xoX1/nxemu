@@ -260,10 +260,7 @@ struct GPU::Impl :
     {
         // TickWork also runs inside draws. Wait for older command lists before
         // making the callback visible, including work queued on the decode thread.
-        if (is_async)
-        {
-            gpu_thread.WaitForSubmittedCommands();
-        }
+        gpu_thread.WaitForSubmittedCommands();
         const uint64_t fence = RequestSyncOperation(std::move(action));
         gpu_thread.TickGPU();
         WaitForSyncOperation(fence);
@@ -583,6 +580,18 @@ struct GPU::Impl :
         return raster_area;
     }
 
+    void FetchDeferredReadbacks(DAddr addr, uint64_t size)
+    {
+        const uint64_t fence = RequestSyncOperation([this, addr, size]() {
+            // The copy covers more than this access: it must not replace what the guest stored
+            // there since the last submission
+            m_modules.OperatingSystem().GatherGPUDirtyMemoryForReadback(this);
+            rasterizer->FetchDeferredReadbacks(addr, size);
+        });
+        gpu_thread.TickGPU();
+        WaitForSyncOperation(fence);
+    }
+
     // The CPU accessed a host page that holds GPU data. Images the guest reads back must be
     // current before the host page opens, but this download must not make other images
     // readback targets. Once a page was observed, asynchronous publications keep it current
@@ -695,9 +704,9 @@ struct GPU::Impl :
     {
         return rasterizer->IsReadCachedOnlyForQueryResults(addr, size);
     }
-    bool IsCachedOnlyForQueryResults(DAddr addr, uint64_t size)
+    bool PrepareCpuWrite(DAddr addr, uint64_t size)
     {
-        return rasterizer->IsCachedOnlyForQueryResults(addr, size);
+        return rasterizer->PrepareCpuWrite(addr, size);
     }
 
     void WaitInPlaceReads(DAddr addr, uint64_t size)
@@ -1210,6 +1219,21 @@ void GPU::WaitProtectedBufferDownloads(DAddr addr, uint64_t size)
     impl->rasterizer->WaitProtectedBufferDownloads(addr, size);
 }
 
+bool GPU::FetchDeferredReadbacks(DAddr addr, uint64_t size)
+{
+    if (!impl->rasterizer->MayDeferReadback(addr, size)) [[likely]]
+    {
+        return false;
+    }
+    // No access to watched pages waits for the GPU
+    impl->rasterizer->OpenWatchedReadbacks(addr, size);
+    if (impl->rasterizer->MayDeferReadback(addr, size))
+    {
+        impl->FetchDeferredReadbacks(addr, size);
+    }
+    return true;
+}
+
 bool GPU::OnNativeCPURead(DAddr addr, uint64_t size, bool shared_page)
 {
     if (shared_page)
@@ -1244,9 +1268,9 @@ bool GPU::IsReadCachedOnlyForQueryResults(DAddr addr, uint64_t size)
 {
     return impl->IsReadCachedOnlyForQueryResults(addr, size);
 }
-bool GPU::IsCachedOnlyForQueryResults(DAddr addr, uint64_t size)
+bool GPU::PrepareCpuWrite(DAddr addr, uint64_t size)
 {
-    return impl->IsCachedOnlyForQueryResults(addr, size);
+    return impl->PrepareCpuWrite(addr, size);
 }
 
 void GPU::WaitInPlaceReads(DAddr addr, uint64_t size)

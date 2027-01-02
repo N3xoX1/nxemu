@@ -27,6 +27,7 @@
 
 namespace VideoCommon {
 using Core::DEVICE_PAGESIZE;
+static_assert(DeferredReadbacks::DEVICE_ADDRESS_BITS == Tegra::MaxwellDeviceTraits::device_virtual_bits);
 
 inline bool SkipsWriteTracking(bool untracked_writes_only) {
     return untracked_writes_only && Settings::IsUntrackedStoreReadbackSkipped();
@@ -253,6 +254,7 @@ bool BufferCache<P>::WriteEvictedData(const EvictionReadback& readback) {
 template <class P>
 void BufferCache<P>::TickFrame() {
     VideoCommon::RareReadbacks::TickFrame();
+    deferred_readbacks.TickFrame();
     // Homebrew console apps don't create or bind any channels, so this will be nullptr.
     if (!channel_state) {
         return;
@@ -347,6 +349,11 @@ void BufferCache<P>::InvalidateMemory(DAddr device_addr, uint64_t size) {
 
 template <class P>
 void BufferCache<P>::WriteMemory(DAddr device_addr, uint64_t size) {
+    if (Coherence::Manager::IsMappingInvalidationActive()) [[unlikely]] {
+        deferred_readbacks.Remap(device_addr, size, [this](DAddr begin, uint64_t bytes) {
+            OpenWatchedReadback(begin, bytes);
+        });
+    }
     // Page/block-granularity CPU invalidations do not prove every byte was overwritten.
     coherence_manager.RecordDeviceWrite(device_memory, device_addr, size,
                                         [&] { return runtime.CurrentTick(); },
@@ -448,6 +455,7 @@ bool BufferCache<P>::OnCPUWrite(DAddr device_addr, uint64_t size) {
     if (!is_dirty) {
         return false;
     }
+    publication.Wait(device_addr, size);
     // A partial CPU write must preserve GPU bytes elsewhere on the same page.
     const bool page_gpu = MayHaveGpuWrites(device_addr, size);
     if (CoherenceGranulesActive()) [[unlikely]] {
@@ -498,6 +506,7 @@ void BufferCache<P>::DownloadMemory(DAddr device_addr, uint64_t size) {
         deps.AddDeviceAccess(device_memory, device_addr, size, Coherence::AccessIntent::Read,
                              Coherence::AccessStage::Host);
     }
+    deferred_readbacks.MarkAccessed(device_addr, size);
     ForEachBufferInRange(device_addr, size, [&](BufferId, Buffer& buffer) {
         DownloadBufferMemory(buffer, device_addr, size);
     });
@@ -514,7 +523,22 @@ void BufferCache<P>::InvalidateReadbackReferences(DAddr device_addr, uint64_t si
 }
 
 template <class P>
+void BufferCache<P>::CancelPendingDownload(DAddr device_addr, uint64_t size) {
+    std::scoped_lock lock{mutex};
+    publication.Wait(device_addr, size);
+    if (async_downloads.Empty()) {
+        return;
+    }
+    InvalidateReadbackReferences(device_addr, size);
+    async_downloads.DeleteAll(device_addr, size);
+    for (Common::RangeSet<DAddr>& ranges : pending_download_ranges) {
+        ranges.Subtract(device_addr, size);
+    }
+}
+
+template <class P>
 void BufferCache<P>::ClearDownload(DAddr device_addr, uint64_t size) {
+    publication.Wait(device_addr, size);
     InvalidateReadbackReferences(device_addr, size);
     async_downloads.DeleteAll(device_addr, size);
     for (Common::RangeSet<DAddr>& ranges : pending_download_ranges) {
@@ -1551,8 +1575,17 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
 
     coherence_manager.CoalesceCommittedBufferFlushes();
 
+    std::vector<DAddr> resumed_blocks;
+    SCOPE_EXIT {
+        // The copies of this commit protect the pages by themselves now
+        for (const DAddr block : resumed_blocks) {
+            device_memory.UpdatePagesReadCachedCount(block, DeferredReadbacks::BLOCK_SIZE, -1);
+        }
+    };
+
     // The bool tells that the bitmap of written pages records every GPU write of the copy
     boost::container::small_vector<std::tuple<BufferCopy, BufferId, bool>, 16> downloads;
+    boost::container::small_vector<std::pair<DAddr, uint64_t>, 4> cancelled_tracked_downloads;
     uint64_t total_size_bytes = 0;
     coherence_manager.ForEachCommittedBufferFlush([&](DAddr interval_lower, DAddr interval_upper) {
         const std::size_t size = interval_upper - interval_lower;
@@ -1590,6 +1623,59 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
                 constexpr uint64_t mask = ~(align - 1ULL);
                 total_size_bytes += (new_size + align - 1) & mask;
             };
+            const auto add_copies = [&](DAddr start, DAddr end, bool tracked) {
+                if (end - start >= DeferredReadbacks::MIN_COPY_SIZE &&
+                    pending_downloads_protected) {
+                    constexpr uint64_t block_size = DeferredReadbacks::BLOCK_SIZE;
+                    const DAddr last = Common::AlignDown(end, block_size);
+                    DAddr block = Common::AlignUp(start, block_size);
+                    while (block < last) {
+                        if (!DefersReadback(block, resumed_blocks)) {
+                            block += block_size;
+                            continue;
+                        }
+                        if (start < block) {
+                            add_copy(start, block, tracked);
+                        }
+                        const DAddr deferred = block;
+                        do {
+                            block += block_size;
+                        } while (block < last && DefersReadback(block, resumed_blocks));
+                        start = block;
+                        // A smaller snapshot can be queued even after deferral. Cancel a
+                        // contiguous run once so retiring it cannot clear newer writes.
+                        if (!async_downloads.Empty()) {
+                            for (size_t i = 0; i < pending_download_ranges.size(); ++i) {
+                                Common::RangeSet<DAddr>& ranges = pending_download_ranges[i];
+                                const std::vector<uint64_t>& tracked_offsets =
+                                    pending_tracked_flag_offsets[i];
+                                const bool has_tracked = std::ranges::any_of(
+                                    tracked_offsets, [](uint64_t offset) {
+                                        return offset != std::numeric_limits<uint64_t>::max();
+                                    });
+                                if (has_tracked) {
+                                    // A cancelled tracked readback may already have cleared its GPU
+                                    // write bit without publishing the bytes: mark those ranges
+                                    // untracked so a later tracked readback cannot skip them.
+                                    ranges.ForEachInRange(
+                                        deferred, block - deferred,
+                                        [&](DAddr cancel_start, DAddr cancel_end) {
+                                            cancelled_tracked_downloads.emplace_back(
+                                                cancel_start, cancel_end - cancel_start);
+                                        });
+                                }
+                                ranges.Subtract(deferred, block - deferred);
+                            }
+                            async_downloads.DeleteAll(deferred, block - deferred);
+                        }
+                        // The first non-deferred block was already visited above.
+                        block += block_size;
+                    }
+                }
+                if (start < end) {
+                    add_copy(start, end, tracked);
+                }
+            };
             // Ranges with untracked writes are downloaded whole, the others only
             // where compute shaders marked their pages
             const auto add_download = [&](DAddr start, DAddr end) {
@@ -1597,13 +1683,13 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
                 coherence_manager.ForEachBufferUntrackedGpuWriteInRange(
                     start, end - start, [&](DAddr untracked_start, DAddr untracked_end) {
                         if (tracked_start < untracked_start) {
-                            add_copy(tracked_start, untracked_start, true);
+                            add_copies(tracked_start, untracked_start, true);
                         }
-                        add_copy(untracked_start, untracked_end, false);
+                        add_copies(untracked_start, untracked_end, false);
                         tracked_start = untracked_end;
                     });
                 if (tracked_start < end) {
-                    add_copy(tracked_start, end, true);
+                    add_copies(tracked_start, end, true);
                 }
             };
 
@@ -1617,6 +1703,9 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
                 });
         });
     });
+    for (const auto& [cancel_addr, cancel_size] : cancelled_tracked_downloads) {
+        AddUntrackedGpuWrite(cancel_addr, cancel_size);
+    }
     coherence_manager.ClearCommittedBufferFlushes();
     if (downloads.empty()) {
         async_buffers.emplace_back(std::optional<Async_Buffer>{});
@@ -1718,6 +1807,7 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
     pending_tracked_flag_offsets.emplace_back(std::move(tracked_flag_offsets));
     pending_readback_cpu_copies.emplace_back(std::move(cpu_copies));
     pending_download_ranges.emplace_back(std::move(download_ranges));
+    queued_downloads.fetch_add(1, std::memory_order_release);
     {
         // A CPU access before publication faults and waits for this copy, so the fence need not.
         // Above the limit, those faults cost more than the fence wait they save.
@@ -1773,6 +1863,65 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
 }
 
 template <class P>
+bool BufferCache<P>::DefersReadback(DAddr block_addr, std::vector<DAddr>& resumed) {
+#ifdef __APPLE__
+    // The guest accesses the pages natively there: its faults take another path
+    return false;
+#else
+    constexpr uint64_t size = DeferredReadbacks::BLOCK_SIZE;
+    switch (deferred_readbacks.OnCommit(block_addr >> DeferredReadbacks::BLOCK_BITS)) {
+    case DeferredReadbacks::Action::Copy:
+        return false;
+    case DeferredReadbacks::Action::Resume:
+        resumed.push_back(block_addr);
+        return false;
+    case DeferredReadbacks::Action::Watch:
+        device_memory.UpdatePagesReadCachedCount(block_addr, size, 1);
+        return false;
+    case DeferredReadbacks::Action::Defer:
+    case DeferredReadbacks::Action::Keep:
+        return true;
+    }
+    return false;
+#endif
+}
+
+template <class P>
+void BufferCache<P>::PublishDeferredReadback(DAddr addr, uint64_t size) {
+    ForEachBufferInRange(addr, size, [&](BufferId, Buffer& buffer) {
+        DownloadBufferMemory(buffer, addr, size);
+    });
+    OpenWatchedReadback(addr, size);
+}
+
+template <class P>
+void BufferCache<P>::OpenWatchedReadback(DAddr addr, uint64_t size) {
+    device_memory.UpdatePagesReadCachedCount(addr, size, -1);
+}
+
+template <class P>
+void BufferCache<P>::OpenWatchedReadbacks(DAddr addr, uint64_t size) {
+    deferred_readbacks.OpenWatched(addr, size, [this](DAddr begin, uint64_t bytes) {
+        OpenWatchedReadback(begin, bytes);
+    });
+}
+
+template <class P>
+void BufferCache<P>::FetchDeferredReadbacks(DAddr addr, uint64_t size) {
+    OpenWatchedReadbacks(addr, size);
+    deferred_readbacks.Take(addr, size, [this](DAddr begin, uint64_t bytes) {
+        PublishDeferredReadback(begin, bytes);
+    });
+}
+
+template <class P>
+void BufferCache<P>::DropDeferredReadbacks(DAddr addr, uint64_t size) {
+    deferred_readbacks.Drop(
+        addr, size, [this](DAddr begin, uint64_t bytes) { PublishDeferredReadback(begin, bytes); },
+        [this](DAddr begin, uint64_t bytes) { OpenWatchedReadback(begin, bytes); });
+}
+
+template <class P>
 void BufferCache<P>::CommitAsyncFlushes() {
     CommitAsyncFlushesHigh();
 }
@@ -1805,82 +1954,96 @@ void BufferCache<P>::PopAsyncBuffers() {
     const std::vector<uint64_t>& flag_offsets = pending_readback_flag_offsets.front();
     const std::vector<Common::ReadbackCpuCopy>& cpu_copies = pending_readback_cpu_copies.front();
     const std::vector<uint64_t>& tracked_flag_offsets = pending_tracked_flag_offsets.front();
+    constexpr uint64_t page_size = 1ULL << WRITE_TRACK_PAGE_BITS;
+    // A write to a part waits for its copy
+    constexpr uint64_t part_size = 2_MiB;
+    boost::container::small_vector<std::pair<DAddr, DAddr>, 16> runs;
     size_t copy_index = 0;
     for (const BufferCopy& copy : downloads) {
         const DAddr device_addr = static_cast<DAddr>(copy.src_offset);
-        const uint64_t dst_offset = copy.dst_offset - base_offset;
-        const uint8_t* read_mapped_memory = base + dst_offset;
-        const uint64_t flag_offset = flag_staging ? flag_offsets[copy_index] : std::numeric_limits<uint64_t>::max();
-        if (flag_staging && flag_offset != std::numeric_limits<uint64_t>::max()) {
-            const uint32_t* flags = reinterpret_cast<const uint32_t*>(flag_staging->mapped_span.data());
-            uint8_t* reference = cpu_copies[copy_index].reference->bytes.get() + cpu_copies[copy_index].offset;
-            // Keep the whole GPU snapshot, including cancelled guest bytes. A
-            // subsequent unchanged epoch still refers to this exact snapshot.
-            for (uint64_t offset = 0, chunk = 0; offset < copy.size; offset += 65536, ++chunk) {
-                if (flags[flag_offset + chunk] != 0) {
-                    std::memcpy(reference + offset, read_mapped_memory + offset,
-                                std::min<uint64_t>(65536, copy.size - offset));
+        const uint8_t* const staging = base + (copy.dst_offset - base_offset);
+        const uint64_t flag_offset =
+            flag_staging ? flag_offsets[copy_index] : std::numeric_limits<uint64_t>::max();
+        const bool differential = flag_offset != std::numeric_limits<uint64_t>::max();
+        const uint64_t tracked_flags = tracked_flag_offsets[copy_index];
+        const uint32_t* const flags =
+            flag_staging ? reinterpret_cast<const uint32_t*>(flag_staging->mapped_span.data())
+                         : nullptr;
+        uint8_t* const reference = differential ? cpu_copies[copy_index].reference->bytes.get() +
+                                                      cpu_copies[copy_index].offset
+                                                : nullptr;
+        for (uint64_t done = 0; done < copy.size; done += part_size) {
+            const uint64_t part = std::min(part_size, copy.size - done);
+            const DAddr part_addr = device_addr + done;
+            // A range cancelled since this download was committed holds newer data in guest memory,
+            // it belongs to a later download if any
+            runs.clear();
+            ranges.ForEachInRange(part_addr, part, [&](DAddr alive_start, DAddr alive_end) {
+                if (tracked_flags == std::numeric_limits<uint64_t>::max()) {
+                    runs.emplace_back(alive_start, alive_end);
+                    return;
                 }
-            }
-            read_mapped_memory = reference;
-        }
-        // A range cancelled since this download was committed holds newer data in guest memory,
-        // it belongs to a later download if any
-        ranges.ForEachInRange(device_addr, copy.size, [&](DAddr alive_start, DAddr alive_end) {
-            // Compare the live guest destination even for unchanged GPU chunks:
-            // other caches can write RAM without entering WriteMemory(). The
-            // reference is regular host RAM, rather than GPU-written staging.
-            const uint64_t tracked_flags = tracked_flag_offsets[copy_index];
-            if (tracked_flags == std::numeric_limits<uint64_t>::max()) {
-                device_memory.WriteBlockForGpuReadback(alive_start,
-                    &read_mapped_memory[alive_start - device_addr], alive_end - alive_start);
-                coherence_manager.Readbacks().Record(alive_start, alive_end - alive_start);
-            } else {
                 // Pages the GPU did not write still hold in guest memory what it has
-                const uint32_t* page_flags =
-                    reinterpret_cast<const uint32_t*>(flag_staging->mapped_span.data()) + tracked_flags;
-                constexpr uint64_t page_size = 1ULL << WRITE_TRACK_PAGE_BITS;
                 const DAddr first_page = device_addr / page_size;
-                DAddr run_start = 0;
-                DAddr run_end = 0;
-                const auto write_run = [&] {
-                    if (run_start != run_end) {
-                        device_memory.WriteBlockForGpuReadback(
-                            run_start, &read_mapped_memory[run_start - device_addr],
-                            run_end - run_start);
-                        coherence_manager.Readbacks().Record(run_start, run_end - run_start);
-                    }
-                };
+                bool extend = false;
                 for (DAddr page = alive_start / page_size; page * page_size < alive_end; ++page) {
-                    const DAddr start = std::max(alive_start, page * page_size);
-                    const DAddr end = std::min(alive_end, (page + 1) * page_size);
-                    if (page_flags[page - first_page] == 0) {
-                        continue;
-                    }
-                    if (start != run_end) {
-                        write_run();
-                        run_start = start;
-                    }
-                    run_end = end;
-                }
-                write_run();
-            }
-            async_downloads.Subtract(alive_start, alive_end - alive_start,
-                                     [&](DAddr start, DAddr end) {
-                const uint64_t size = end - start;
-                coherence_manager.RetireBufferDownloadedRange(
-                    start, size, [&](DAddr clean_start, DAddr clean_end) {
-                        const uint64_t clean_size = clean_end - clean_start;
-                        if (CoherenceGranulesActive()) [[unlikely]] {
-                            coherence_manager.OnDeviceRange(
-                                device_memory, Coherence::Manager::RangeEvent::GuestDownload,
-                                clean_start, clean_size);
+                    const bool written = flags[tracked_flags + (page - first_page)] != 0;
+                    if (written) {
+                        const DAddr end = std::min(alive_end, (page + 1) * page_size);
+                        if (extend) {
+                            runs.back().second = end;
+                        } else {
+                            runs.emplace_back(std::max(alive_start, page * page_size), end);
                         }
-                        SubtractGpuModifiedRange(clean_start, clean_size);
-                    });
+                    }
+                    extend = written;
+                }
             });
-        });
-
+            if (!runs.empty() || differential) {
+                queue_count_releases = false;
+                publication.Run(mutex, part_addr, part, [&] {
+                    const uint8_t* source = staging;
+                    if (differential) {
+                        // Keep the whole GPU snapshot, including cancelled guest bytes. A
+                        // subsequent unchanged epoch still refers to this exact snapshot.
+                        for (uint64_t offset = done; offset < done + part; offset += 65536) {
+                            if (flags[flag_offset + offset / 65536] != 0) {
+                                std::memcpy(reference + offset, staging + offset,
+                                            std::min<uint64_t>(65536, copy.size - offset));
+                            }
+                        }
+                        source = reference;
+                    }
+                    // Compare the live guest destination even for unchanged GPU chunks:
+                    // other caches can write RAM without entering WriteMemory(). The
+                    // reference is regular host RAM, rather than GPU-written staging.
+                    for (const auto& [start, end] : runs) {
+                        device_memory.WriteBlockForGpuReadback(start, source + (start - device_addr),
+                                                               end - start);
+                    }
+                });
+                queue_count_releases = true;
+                for (const auto& [start, end] : runs) {
+                    coherence_manager.Readbacks().Record(start, end - start);
+                }
+            }
+            // Even a tracked chunk with all page flags clear owns a pending range.
+            ranges.ForEachInRange(part_addr, part, [&](DAddr alive_start, DAddr alive_end) {
+                async_downloads.Subtract(alive_start, alive_end - alive_start,
+                                         [&](DAddr start, DAddr end) {
+                    coherence_manager.RetireBufferDownloadedRange(
+                        start, end - start, [&](DAddr clean_start, DAddr clean_end) {
+                            const uint64_t clean_size = clean_end - clean_start;
+                            if (CoherenceGranulesActive()) [[unlikely]] {
+                                coherence_manager.OnDeviceRange(
+                                    device_memory, Coherence::Manager::RangeEvent::GuestDownload,
+                                    clean_start, clean_size);
+                            }
+                            SubtractGpuModifiedRange(clean_start, clean_size);
+                        });
+                });
+            });
+        }
         ++copy_index;
     }
     async_buffers_death_ring.emplace_back(*async_buffer);
@@ -1892,6 +2055,7 @@ void BufferCache<P>::PopAsyncBuffers() {
     pending_tracked_flag_offsets.pop_front();
     pending_readback_cpu_copies.pop_front();
     pending_download_ranges.pop_front();
+    queued_downloads.fetch_sub(1, std::memory_order_release);
     unprotected_downloads -= pending_unprotected_downloads.front() ? 1 : 0;
     pending_unprotected_downloads.pop_front();
     const boost::container::small_vector<std::pair<DAddr, uint64_t>, 4>& released_ranges = pending_protected_ranges.front();

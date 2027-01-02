@@ -105,7 +105,7 @@ PresentScaleSelection Layer::ConfigureDraw(VideoCore::PresentPushConstants* out_
     };
 
     if (!use_accelerated) {
-        UpdateRawImage(framebuffer, image_index);
+        UpdateRawImage(framebuffer, image_index, rasterizer);
     }
 
     VkImage source_image = texture_info ? texture_info->image : *raw_images[image_index];
@@ -366,7 +366,8 @@ void Layer::UpdateDescriptorSet(VkImageView image_view, VkSampler sampler, size_
     device.GetLogical().UpdateDescriptorSets(std::array{sampler_write}, {});
 }
 
-void Layer::UpdateRawImage(const Tegra::FramebufferConfig& framebuffer, size_t image_index) {
+void Layer::UpdateRawImage(const Tegra::FramebufferConfig& framebuffer, size_t image_index,
+                           RasterizerVulkan& rasterizer) {
     const std::span<uint8_t> mapped_span = buffer.Mapped();
 
     const uint64_t image_offset = GetRawImageOffset(framebuffer, image_index);
@@ -377,9 +378,12 @@ void Layer::UpdateRawImage(const Tegra::FramebufferConfig& framebuffer, size_t i
     // TODO(Rodrigo): Read this from HLE
     constexpr uint32_t block_height_log2 = 4;
     const uint32_t bytes_per_pixel = GetBytesPerPixel(framebuffer);
-    const uint64_t linear_size{GetSizeInBytes(framebuffer)};
     const uint64_t tiled_size{Tegra::Texture::CalculateSize(
         true, bytes_per_pixel, framebuffer.stride, framebuffer.height, 1, block_height_log2, 0)};
+    if (rasterizer.MayDeferReadback(framebuffer_addr, tiled_size)) [[unlikely]] {
+        rasterizer.FetchDeferredReadbacks(framebuffer_addr, tiled_size);
+    }
+    const uint64_t linear_size{GetSizeInBytes(framebuffer)};
     if (host_ptr) {
         // The pages of the framebuffer can be anywhere in guest memory
         const Tegra::Memory::DeviceGuestMemory<uint8_t, GuestMemoryFlags::UnsafeRead>

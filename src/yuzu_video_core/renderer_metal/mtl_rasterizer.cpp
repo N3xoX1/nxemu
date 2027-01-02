@@ -1342,6 +1342,10 @@ void RasterizerMetal::ResolvePendingVtgXfbCounters(uint32_t stream) {
     m_xfb_vtg_pending[stream] = false;
 }
 
+std::optional<uint32_t> RasterizerMetal::PendingSemaphoreValue(GPUVAddr addr) {
+    return m_query_cache.PendingPayload(addr);
+}
+
 void RasterizerMetal::Query(const VideoCommon::IR::QueryCommand& command) {
     if (!gpu_memory) {
         return;

@@ -79,6 +79,10 @@ struct Runtime {
 /// Keeps the operations a fence would run
 struct FenceRasterizer : TestRasterizer {
     std::vector<std::function<void()>> operations;
+    bool early_signal{true};
+    bool CommitReadbacksForEarlySignal() override {
+        return early_signal;
+    }
     void SyncOperation(std::function<void()>&& func) override {
         operations.push_back(std::move(func));
     }
@@ -152,6 +156,46 @@ bool WaitUntil(Condition&& condition) {
     return true;
 }
 
+void CheckDeferredPayloadOverwrite() {
+    Fixture f;
+    f.rasterizer.early_signal = false;
+    f.cache.ReportPayload(A, QueryType::Payload, 0x44332211U);
+    f.cache.Report(SAME_PAGE, 77);
+    Check(f.cache.PendingPayload(A) == 0x44332211U, "release is visible before its fence");
+    f.cache.InvalidateRegion(SAME_PAGE, 4, true);
+    Check(f.cache.PendingPayload(A).has_value(), "a nearby store leaves the release intact");
+    uint8_t* const bytes = f.memory.device.GetPointer<uint8_t>(A);
+    f.cache.InvalidateRegion(A + 1, 1, true);
+    bytes[1] = 0xAA;
+    Check(!f.cache.PendingPayload(A), "a partial store cancels the comparison");
+    f.cache.InvalidateRegion(A + 3, 1, true);
+    bytes[3] = 0xBB;
+    f.rasterizer.RetireFence();
+    Check(f.Guest(A) == 0xBB33AA11U, "the fence preserves both stores and writes the other bytes");
+    Check(f.Guest(SAME_PAGE) == 77, "the payload check leaves ordinary counters alone");
+
+    f.cache.ReportPayload(A, QueryType::Payload, 88);
+    Check(f.cache.PendingPayload(A) == 88U, "another release is pending");
+    f.rasterizer.early_signal = true;
+    f.cache.ReportPayload(A, QueryType::Payload, 99);
+    Check(!f.cache.PendingPayload(A) && f.Guest(A) == 99, "an inline release replaces it");
+    f.rasterizer.RetireFence();
+    Check(f.Guest(A) == 99, "the older fence cannot undo the inline release");
+}
+
+void CheckUnprotectedPayloadHasNoTicket() {
+    Fixture f;
+    f.memory.physical.protects_query_results = false;
+    f.rasterizer.early_signal = true;
+    f.cache.Report(OTHER_PAGE, 55);
+    f.cache.ReportPayload(A, QueryType::Payload, 7);
+    Check(!f.cache.PendingPayload(A),
+          "a payload without query protection does not register a pending ticket");
+    f.rasterizer.RetireFence();
+    Check(f.Guest(A) == 7 && f.Guest(OTHER_PAGE) == 55,
+          "the fence still writes both unprotected reports");
+}
+
 void CheckReadWritesCompletedResults() {
     Fixture f;
     f.cache.Report(A, 11);
@@ -213,6 +257,8 @@ void CheckReportsWithoutCounter() {
 }
 
 int main() {
+    CheckDeferredPayloadOverwrite();
+    CheckUnprotectedPayloadHasNoTicket();
     CheckReadWritesCompletedResults();
     CheckReportsWithoutCounter();
     CheckReadDuringReport(OTHER_PAGE);
