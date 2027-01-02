@@ -163,6 +163,40 @@ Result GetInfo(Core::System& system, uint64_t* result, InfoType info_id_type, Ha
         R_THROW(ResultInvalidEnumValue);
     }
 
+    case InfoType::RemoteRegionAddress:
+    case InfoType::RemoteRegionSize:
+    case InfoType::RemoteMemorySize:
+    case InfoType::RemoteMemoryUsageMax:
+    case InfoType::AllocateAlignment:
+    {
+        KProcess & current_process = GetCurrentProcess(system.Kernel());
+        if (!current_process.SupportsRemoteMemory())
+        {
+            LOG_ERROR(Kernel_SVC, "Unimplemented svcGetInfo id=0x{:016X}", info_id);
+            R_THROW(ResultInvalidEnumValue);
+        }
+        R_UNLESS(info_sub_id == 0, ResultInvalidEnumValue);
+
+        KScopedAutoObject<KProcess> process = current_process.GetHandleTable().GetObject<KProcess>(handle);
+        R_UNLESS(process.IsNotNull(), ResultInvalidHandle);
+
+        switch (info_id_type)
+        {
+        case InfoType::RemoteMemorySize:
+            // A total, not the current use: nnSdk reports this minus RemoteMemoryUsageMax as free.
+            *result = process->SupportsRemoteMemory() ? process->GetRemoteMemorySize() : 0;
+            break;
+        case InfoType::AllocateAlignment:
+            *result = PageSize;
+            break;
+        default:
+            // Nothing maps remote memory, so the process has no region for it and never used any.
+            *result = 0;
+            break;
+        }
+        R_SUCCEED();
+    }
+
     case InfoType::DebuggerAttached:
         *result = 0;
         R_SUCCEED();

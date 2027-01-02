@@ -1425,6 +1425,7 @@ Result KProcess::LoadFromMetadata(const IProgramMetadata & metadata, std::size_t
     // Assign remaining properties.
     m_is_hbl = is_hbl;
     m_ideal_core_id = metadata.GetMainThreadCore();
+    m_remote_memory_size = metadata.GetRemoteMemorySize();
 
     // Set up emulation context.
     this->InitializeInterfaces();

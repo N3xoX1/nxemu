@@ -68,6 +68,7 @@ public:
     const uint32_t * GetKernelCapabilities() const;
     uint32_t GetKernelCapabilitiesSize() const;
     const char * GetName() const;
+    int64_t GetRemoteMemorySize() const;
     uint32_t GetMaxSvcId() const;
 
     void Print() const;
@@ -86,7 +87,7 @@ private:
         uint8_t reserved_3;
         uint8_t main_thread_priority;
         uint8_t main_thread_cpu;
-        std::array<uint8_t, 4> reserved_4;
+        u32_le remote_memory_size;
         u32_le system_resource_size;
         u32_le process_category;
         u32_le main_stack_size;
