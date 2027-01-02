@@ -439,12 +439,12 @@ void StorageBufferArray() {
             {0x610, 0x120008}, {0x614, 1}, {0x620, 0x130000}, {0x624, 1},
             {0x630, 0}, {0x634, 0}};
         const auto find = [&](uint64_t addr) {
-            return FindElement(mixed, cbuf, addr, {0x140000, 0x10000, 0, 0x1000});
+            return FindElement(mixed, cbuf, addr, {0x140000, 0x10000, 1, 0x1000});
         };
         Check(find(0x1'0012'0008) == FoundElement{1, 2}, "closest complete binding wins");
         Check(find(0x1'0012'0004) == FoundElement{0, 0x8001}, "alignment bytes are excluded");
         Check(find(0x1'0012'fffc) == FoundElement{1, 0x3fff}, "last full word is accessible");
-        Check(find(0x1'0013'0000) == FoundElement{0, 0xc000}, "empty binding cannot win");
+        Check(find(0x1'0013'0000) == FoundElement{0, 0xc000}, "one-byte dummy binding cannot win");
         Check(find(0x1'0014'0000) == FoundElement{0, 0x10000}, "shorter binding cannot shadow");
         Check(!find(4), "zero base cannot match a dummy buffer");
     }
