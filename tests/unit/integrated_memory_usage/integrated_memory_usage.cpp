@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -6,6 +7,9 @@
 #include <vulkan/vulkan_core.h>
 
 #include "common/literals.h"
+#include "common/system_memory.h"
+#include "yuzu_video_core/memory_budget.h"
+#include <algorithm>
 #include <cstdint>
 
 using namespace Common::Literals;
@@ -51,6 +55,37 @@ public:
 
 } // Anonymous namespace
 
+Common::SystemMemory system_memory;
+
+namespace Common
+{
+
+SystemMemory TestedSystemMemory() noexcept
+{
+    return system_memory;
+}
+
+} // namespace Common
+
+// An atomic a test can copy
+struct Limit
+{
+    Limit & operator=(uint64_t bytes)
+    {
+        value = bytes;
+        return *this;
+    }
+    uint64_t load(std::memory_order) const
+    {
+        return value;
+    }
+    void store(uint64_t bytes, std::memory_order) const
+    {
+        value = bytes;
+    }
+    mutable uint64_t value{};
+};
+
 class Device
 {
 public:
@@ -59,10 +94,14 @@ public:
     FakePhysicalDevice physical;
     std::vector<size_t> valid_heap_memory{0};
     bool is_integrated{};
-    uint64_t device_access_memory{};
+    Limit device_access_memory;
+    uint64_t resolution_scale{1};
+    bool fills_memory{};
 };
 
+#define RecentSystemMemory TestedSystemMemory
 #include "get_device_memory_usage.inc"
+#undef RecentSystemMemory
 
 namespace
 {
@@ -134,15 +173,104 @@ void SumsEveryHeapOfAnIntegratedGpu()
             "the usage and budget of every heap the GPU uses are added up");
 }
 
-void LeavesDiscreteGpusAlone()
+// A driver whose budget is a constant, whatever the system has left
+Device FixedBudgetDevice()
+{
+    Device device;
+    device.is_integrated = true;
+    device.device_access_memory = 4_GiB;
+    device.physical.heaps = {{2_GiB, 8_GiB}};
+    return device;
+}
+
+void FollowsTheRamTheDriverIgnores()
+{
+    system_memory = {.total = 8_GiB, .available = 3_GiB};
+    Require(FixedBudgetDevice().GetDeviceMemoryUsage() == 2_GiB, "enough RAM is left");
+    system_memory.available = 256_MiB;
+    Require(FixedBudgetDevice().GetDeviceMemoryUsage() == 2_GiB + 768_MiB,
+            "the missing part of the RAM reserve counts as used");
+    // Turnip already lowers its budget: the same RAM is not counted twice
+    const Device odin = OdinDevice(256_MiB);
+    const uint64_t budget = TurnipBudget(EmulatorUsage, 256_MiB);
+    Require(odin.GetDeviceMemoryUsage() == EmulatorUsage + (OdinLimit - budget),
+            "the larger of both shortages counts");
+    system_memory = {};
+    Require(FixedBudgetDevice().GetDeviceMemoryUsage() == 2_GiB, "unknown RAM changes nothing");
+}
+
+Device CardDevice(uint64_t usage, uint64_t budget)
 {
     Device device;
     device.is_integrated = false;
-    device.device_access_memory = 7_GiB;
+    device.device_access_memory = 5_GiB;
     device.valid_heap_memory = {0};
-    device.physical.heaps = {{EmulatorUsage, 2_GiB}, {8_GiB, 16_GiB}};
-    Require(device.GetDeviceMemoryUsage() == EmulatorUsage,
-            "a discrete GPU reports the usage of its device local heaps only");
+    device.physical.heaps = {{usage, budget}, {8_GiB, 16_GiB}};
+    return device;
+}
+
+void FollowsWhatOtherProgramsTakeOfACard()
+{
+    system_memory = {.total = 16_GiB, .available = 100_MiB};
+    Device card = CardDevice(3_GiB, 15_GiB);
+    Require(card.GetDeviceMemoryUsage() == 3_GiB, "the usage of its own memory only, whatever the RAM");
+    Require(card.device_access_memory.value == 7_GiB, "the limit the emulator would start with");
+    card.physical.heaps[0].budget = 6_GiB;
+    Require(card.GetDeviceMemoryUsage() == 3_GiB, "what others took is not our usage");
+    Require(card.device_access_memory.value == 6_GiB - 768_MiB, "the limit falls instead");
+    card.physical.heaps[0].budget = 15_GiB;
+    void(card.GetDeviceMemoryUsage());
+    Require(card.device_access_memory.value == 7_GiB, "and comes back");
+    system_memory = {};
+}
+
+void ShrinksBeforeACardIsFull()
+{
+    // The caches are at their last level before the emulator holds all that the driver lets it have
+    constexpr VideoCommon::MemoryBudget::Floor floor{.expected = 512_MiB, .critical = 1_GiB};
+    for (uint64_t budget = 2_GiB; budget <= 32_GiB; budget += 512_MiB)
+    {
+        const Device card = CardDevice(budget, budget);
+        const uint64_t usage = card.GetDeviceMemoryUsage();
+        Require(usage >= VideoCommon::MemoryBudget::From(card.device_access_memory.value, floor).emergency,
+                "nothing is kept once the budget is used up");
+    }
+}
+
+void IgnoresAMissingBudget()
+{
+    const Device card = CardDevice(1_GiB, 0);
+    Require(card.GetDeviceMemoryUsage() == 1_GiB && card.device_access_memory.value == 5_GiB,
+            "zero is not a budget");
+}
+
+void ReadsMemInfo()
+{
+    const Common::SystemMemory memory = Common::ParseMemInfo(
+        "MemTotal:        7823412 kB\nMemFree:          184320 kB\nMemAvailable:    1048576 kB\n");
+    Require(memory.total == 7823412_KiB && memory.available == 1_GiB, "both values are read");
+    Require(Common::ParseMemInfo("MemTotal: 1024 kB\nMemFree: 1 kB\n").total == 0,
+            "without MemAvailable, nothing is known");
+    Require(Common::ParseMemInfo("").total == 0 && Common::ParseMemInfo("MemAvailable:").total == 0,
+            "a cut text is not an error");
+}
+
+void KeepsAReserveOfRam()
+{
+    using Common::SystemMemory;
+    Require(SystemMemory{}.Shortage() == 0 && !SystemMemory{}.IsCritical(), "unknown RAM");
+    Require(SystemMemory{.total = 4_GiB}.Reserve() == 512_MiB, "a small phone");
+    Require(SystemMemory{.total = 64_GiB}.Reserve() == 1536_MiB, "a large computer");
+    const SystemMemory low{.total = 8_GiB, .available = 600_MiB};
+    Require(low.Shortage() == 424_MiB && !low.IsCritical(), "part of the reserve is gone");
+    Require(SystemMemory{.total = 8_GiB, .available = 500_MiB}.IsCritical(), "most of it is");
+}
+
+void AsksTheSystem()
+{
+    const Common::SystemMemory memory = Common::QuerySystemMemory();
+    Require(memory.total != 0 && memory.available != 0 && memory.available <= memory.total,
+            "the RAM of this computer is known");
 }
 
 } // Anonymous namespace
@@ -154,7 +282,13 @@ int main()
     ReachesTheCachePressureLevels();
     CountsUsageBeyondTheBudget();
     SumsEveryHeapOfAnIntegratedGpu();
-    LeavesDiscreteGpusAlone();
-    std::puts("integrated GPU memory usage: OK");
+    FollowsTheRamTheDriverIgnores();
+    FollowsWhatOtherProgramsTakeOfACard();
+    ShrinksBeforeACardIsFull();
+    IgnoresAMissingBudget();
+    ReadsMemInfo();
+    KeepsAReserveOfRam();
+    AsksTheSystem();
+    std::puts("GPU memory usage: OK");
     return 0;
 }

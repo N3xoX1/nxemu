@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <limits>
 #include <memory>
 #include <numeric>
 #include <optional>
@@ -77,14 +78,15 @@ BufferCache<P>::~BufferCache() {
 }
 
 template <class P>
-uint64_t BufferCache<P>::RunGarbageCollector() {
+uint64_t BufferCache<P>::RunGarbageCollector(bool now) {
     const FrameLog::Part frame_part{FrameTime::Memory};
     const bool aggressive_gc = total_used_memory >= memory_levels.critical;
+    const bool trims = memory_trim.IsActive();
     const uint64_t ticks_to_destroy = aggressive_gc ? 60 : 120;
-    int num_iterations = aggressive_gc ? 64 : 32;
-    uint64_t evicted_bytes = FinishEvictionReadbacks();
+    int num_iterations = now ? std::numeric_limits<int>::max() : aggressive_gc || trims ? 64 : 32;
+    uint64_t evicted_bytes = FinishEvictionReadbacks(now);
     const size_t queued_before = eviction_readbacks.size();
-    const auto clean_up = [this, &num_iterations, &evicted_bytes](BufferId buffer_id) {
+    const auto clean_up = [this, &num_iterations, &evicted_bytes, now](BufferId buffer_id) {
         if (num_iterations == 0) {
             return true;
         }
@@ -92,17 +94,55 @@ uint64_t BufferCache<P>::RunGarbageCollector() {
             return false;
         }
         --num_iterations;
-        if (!QueueEvictionReadback(buffer_id)) {
+        if (!QueueEvictionReadback(buffer_id, now)) {
             evicted_bytes += EvictBuffer(buffer_id);
         }
         return false;
     };
-    lru_cache.ForEachItemBelow(frame_tick - ticks_to_destroy, clean_up);
+    // Below the expected level, only what the system asked for goes
+    uint64_t last_tick = trims ? memory_trim.LastTick() : 0;
+    if (total_used_memory >= memory_levels.expected && frame_tick > ticks_to_destroy) {
+        last_tick = std::max(last_tick, frame_tick - ticks_to_destroy);
+    }
+    if (last_tick != 0) {
+        lru_cache.ForEachItemBelow(last_tick, clean_up);
+    }
     if (eviction_readbacks.size() > queued_before) {
         // Whatever uses these buffers next then has a later tick than their copy
         runtime.Flush();
     }
+    if (trims) {
+        memory_trim.AddBytes(evicted_bytes);
+        if (!now && memory_trim.EndPass(num_iterations != 0 && evicted_bytes == 0 &&
+                                        eviction_readbacks.empty())) {
+            const uint64_t trimmed_bytes = memory_trim.Stop();
+            LOG_INFO(HW_GPU, "Buffers given back to the system: {} MiB", trimmed_bytes >> 20);
+        }
+    }
     return evicted_bytes;
+}
+
+template <class P>
+void BufferCache<P>::TrimMemory(bool now) {
+    if (!channel_state) {
+        return; // No channel, no buffer
+    }
+    memory_trim.Start(frame_tick);
+    if (!now || !memory_trim.IsActive()) {
+        return;
+    }
+    uint64_t evicted_bytes = 0;
+    do {
+        // The readbacks go through a queue: each pass fills it again until nothing is left
+        evicted_bytes = RunGarbageCollector(true);
+        runtime.Finish();
+        const uint64_t read_back_bytes = FinishEvictionReadbacks(true);
+        memory_trim.AddBytes(read_back_bytes);
+        evicted_bytes += read_back_bytes;
+    } while (evicted_bytes != 0);
+    delayed_destruction_ring.Tick(true);
+    const uint64_t trimmed_bytes = memory_trim.Stop();
+    LOG_INFO(HW_GPU, "Buffers given back to the system: {} MiB", trimmed_bytes >> 20);
 }
 
 template <class P>
@@ -125,7 +165,7 @@ bool BufferCache<P>::IsEvictionQueued(BufferId buffer_id) const {
 }
 
 template <class P>
-bool BufferCache<P>::QueueEvictionReadback(BufferId buffer_id) {
+bool BufferCache<P>::QueueEvictionReadback(BufferId buffer_id, bool now) {
     Buffer& buffer = slot_buffers[buffer_id];
     boost::container::small_vector<BufferCopy, 4> copies;
     uint64_t total_size_bytes = 0;
@@ -144,8 +184,9 @@ bool BufferCache<P>::QueueEvictionReadback(BufferId buffer_id) {
         return false;
     }
     if (total_size_bytes > MAX_EVICTION_READBACK_BYTES) {
-        // Too large for the queue: only worth a wait once memory is nearly full
-        return !memory_levels.MayWaitForReadback(total_used_memory, false);
+        // Too large for the queue: only worth a wait once memory is nearly full, or in a pass that
+        // waits anyway
+        return !now && !memory_levels.MayWaitForReadback(total_used_memory, false);
     }
     if (eviction_readback_bytes + total_size_bytes > MAX_EVICTION_READBACK_BYTES) {
         // The queue empties within a few frames
@@ -181,10 +222,18 @@ void BufferCache<P>::CancelEvictionReadback(BufferId buffer_id) {
 }
 
 template <class P>
-uint64_t BufferCache<P>::FinishEvictionReadbacks() {
+uint64_t BufferCache<P>::FinishEvictionReadbacks(bool now) {
     uint64_t evicted_bytes = 0;
+    // Many readbacks can end in the same frame, and writing them all back would hold it
+    const bool may_wait = !now && total_used_memory < memory_levels.critical;
+    uint64_t written_bytes = 0;
     while (!eviction_readbacks.empty() && runtime.IsFree(eviction_readbacks.front().tick)) {
         EvictionReadback& readback = eviction_readbacks.front();
+        if (may_wait && written_bytes != 0 &&
+            written_bytes + readback.size_bytes > EVICTION_WRITE_BACK_PER_FRAME) {
+            break;
+        }
+        written_bytes += readback.size_bytes;
         if (readback.id && WriteEvictedData(readback)) {
             // What the guest wrote since is all that can be left, and it is not read back
             evicted_bytes += EvictBuffer(std::exchange(readback.id, BufferId{}));
@@ -285,6 +334,10 @@ void BufferCache<P>::TickFrame() {
 
     // Reclaim GPU-completed retired buffers before checking GC pressure so dead VRAM is freed first.
     const bool reports_usage = runtime.CanReportMemoryUsage();
+    if (reports_usage) {
+        // The limit of a card follows what other programs take of it
+        memory_levels = MemoryBudget::From(runtime.GetDeviceLocalMemory(), MEMORY_FLOOR);
+    }
     const uint64_t usage_before = memory_usage ? memory_usage->CurrentUsage() : total_used_memory;
     const bool near_memory_limit = usage_before >= memory_levels.expected;
     delayed_destruction_ring.Tick(near_memory_limit);
@@ -305,7 +358,7 @@ void BufferCache<P>::TickFrame() {
     } else {
         total_used_memory = tracked_buffer_bytes;
     }
-    if (total_used_memory >= memory_levels.expected) {
+    if (total_used_memory >= memory_levels.expected || memory_trim.IsActive()) {
         const uint64_t evicted_bytes = RunGarbageCollector();
         if (memory_usage && evicted_bytes != 0) {
             if (reports_usage) {

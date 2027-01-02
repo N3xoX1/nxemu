@@ -382,6 +382,9 @@ nxinterface IVideo
     virtual void ResetGpuState() = 0;
     // A channel that LoadGpuState made; null when there is none
     virtual IChannelState * OpenChannel(int32_t bindId) = 0;
+    // The system asks for memory: frees what the GPU did not use lately, a little at each frame, or all
+    // at once when the emulation is paused and no frame is to come. Does not wait.
+    virtual void TrimMemory(bool paused) = 0;
 };
 
 EXPORT IVideo * CALL CreateVideo(IRenderWindow & renderWindow, ISystemModules & modules);

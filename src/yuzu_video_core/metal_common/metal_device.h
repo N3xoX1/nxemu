@@ -204,7 +204,8 @@ public:
     /// Single video memory budget shared by the buffer cache, texture cache and pipeline warmup.
     [[nodiscard]] uint64_t GetDeviceLocalMemory() const noexcept;
 
-    /// Total memory currently allocated on this Metal device.
+    /// Memory currently allocated on this Metal device. With unified memory, also the RAM the
+    /// system lacks.
     [[nodiscard]] uint64_t GetDeviceMemoryUsage() const noexcept;
 
     [[nodiscard]] bool CanReportMemoryUsage() const noexcept {

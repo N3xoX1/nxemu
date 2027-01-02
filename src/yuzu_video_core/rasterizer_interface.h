@@ -303,6 +303,10 @@ public:
     /// Notify rasterizer that a frame is about to finish
     virtual void TickFrame() = 0;
 
+    /// Gives back the memory of what was not used in the last frames, on the GPU thread: over the
+    /// next frames, or now when the game is paused
+    virtual void TrimMemory(bool paused) {}
+
     virtual bool AccelerateConditionalRendering() {
         return false;
     }

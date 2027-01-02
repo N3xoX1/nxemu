@@ -80,6 +80,9 @@ public:
 
     uint64_t GetDeviceMemoryUsage() const;
 
+    /// RAM the system lacks, when the images are in it too
+    uint64_t SystemMemoryShortage() const;
+
     bool CanReportMemoryUsage() const;
 
     void BlitImage(Framebuffer* dst_framebuffer, ImageView& dst, ImageView& src,

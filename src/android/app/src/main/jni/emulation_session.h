@@ -102,6 +102,7 @@ public:
     ProgramEventResult ProcessProgramEvents();
     void Stop();
     void SetPaused(bool paused);
+    void TrimMemory();
     bool IsPaused();
     std::vector<int64_t> SaveStateTimes(); // of the running game, newest first
     // They run until the work is done and return an error, or nothing. A game that was paused goes on after a load.

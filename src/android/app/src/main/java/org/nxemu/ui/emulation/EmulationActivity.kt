@@ -260,7 +260,7 @@ class EmulationActivity : ComponentActivity(), SurfaceHolder.Callback, SensorEve
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // Android kills the emulator first under memory pressure: hand freed native heap back.
+        // Android kills the emulator first under memory pressure: hand GPU memory and freed native heap back.
         NativeLibrary.trimMemory(level)
     }
 

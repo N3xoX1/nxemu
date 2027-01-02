@@ -5,7 +5,8 @@ add_custom_command(OUTPUT "${extracted}"
         "${CMAKE_SOURCE_DIR}" "${extracted}"
     DEPENDS extract.py "${CMAKE_SOURCE_DIR}/src/yuzu_video_core/vulkan_common/vulkan_device.cpp"
     VERBATIM)
-add_executable(test_integrated_memory_usage integrated_memory_usage.cpp "${extracted}")
+add_executable(test_integrated_memory_usage integrated_memory_usage.cpp "${extracted}"
+    "${CMAKE_SOURCE_DIR}/src/common/system_memory.cpp")
 target_include_directories(test_integrated_memory_usage PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}/extracted" "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_integrated_memory_usage PRIVATE Vulkan::Headers)

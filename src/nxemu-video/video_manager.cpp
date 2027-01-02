@@ -1024,6 +1024,14 @@ bool VideoManager::DisplayIsPaced()
     return VideoCore::display_pace.IsPaced();
 }
 
+void VideoManager::TrimMemory(bool paused)
+{
+    if (impl != nullptr && impl->m_gpuCore != nullptr)
+    {
+        impl->m_gpuCore->TrimMemory(paused);
+    }
+}
+
 void VideoManager::BackgroundShaderProgress(uint32_t & done, uint32_t & total)
 {
     done = 0;

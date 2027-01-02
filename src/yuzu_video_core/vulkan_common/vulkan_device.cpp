@@ -17,6 +17,7 @@
 #include <array>
 #include <cstdint>
 #include "common/polyfill_ranges.h"
+#include "common/system_memory.h"
 #include "yuzu_video_core/memory_budget.h"
 #include "yuzu_video_core/vulkan_common/nsight_aftermath_tracker.h"
 #include "yuzu_video_core/vulkan_common/vma.h"
@@ -103,6 +104,9 @@ constexpr std::array VK_FORMAT_A4B4G4R4_UNORM_PACK16{
 
 // VMA frees a block only once it is empty, and an integrated GPU's blocks are system memory.
 constexpr VkDeviceSize IntegratedGpuBlockSize = 8_MiB;
+
+// On a card, the 256 MiB blocks VMA picks by itself kept about 200 MiB more that nothing used.
+constexpr VkDeviceSize CardBlockSize = 32_MiB;
 
 template <typename T>
 void SetNext(void **& next, T & data)
@@ -887,7 +891,7 @@ Device::Device(VkInstance instance_, vk::PhysicalDevice physical_, VkSurfaceKHR 
                      : 0U,
         .physicalDevice = physical,
         .device = *logical,
-        .preferredLargeHeapBlockSize = is_integrated ? IntegratedGpuBlockSize : 0,
+        .preferredLargeHeapBlockSize = is_integrated ? IntegratedGpuBlockSize : CardBlockSize,
         .pAllocationCallbacks = nullptr,
         .pDeviceMemoryCallbacks = nullptr,
         .pHeapSizeLimit = nullptr,
@@ -1565,14 +1569,23 @@ uint64_t Device::GetDeviceMemoryUsage() const
         usage += budget.heapUsage[heap];
         heap_budget += budget.heapBudget[heap];
     }
-    if (!is_integrated || heap_budget >= device_access_memory)
+    if (heap_budget == 0)
     {
+        return usage; // Not a budget
+    }
+    if (!is_integrated)
+    {
+        // The budget falls as other programs take memory of the card, and the limit with it
+        device_access_memory.store(
+            VideoCommon::MemoryBudget::DiscreteDeviceLimit(heap_budget, resolution_scale, fills_memory),
+            std::memory_order_relaxed);
         return usage;
     }
     // An integrated GPU's budget falls as anything in the system takes memory, which the usage
-    // does not count.
-    const uint64_t limit_outside_budget = device_access_memory - heap_budget;
-    return usage + limit_outside_budget;
+    // does not count. Not every driver follows the RAM the system has left.
+    const uint64_t limit = device_access_memory.load(std::memory_order_relaxed);
+    const uint64_t limit_outside_budget = limit > heap_budget ? limit - heap_budget : 0;
+    return usage + std::max(limit_outside_budget, Common::RecentSystemMemory().Shortage());
 }
 
 void Device::CollectPhysicalMemoryInfo()
@@ -1583,7 +1596,7 @@ void Device::CollectPhysicalMemoryInfo()
     const VkPhysicalDeviceMemoryProperties2 mem_info = physical.GetMemoryProperties(extensions.memory_budget ? &budget : nullptr);
     const VkPhysicalDeviceMemoryProperties & mem_properties = mem_info.memoryProperties;
     const size_t num_properties = mem_properties.memoryHeapCount;
-    device_access_memory = 0;
+    uint64_t limit = 0;
     uint64_t device_initial_usage = 0;
     uint64_t local_memory = 0;
     for (size_t element = 0; element < num_properties; ++element)
@@ -1601,21 +1614,21 @@ void Device::CollectPhysicalMemoryInfo()
         if (extensions.memory_budget)
         {
             device_initial_usage += budget.heapUsage[element];
-            device_access_memory += budget.heapBudget[element];
+            limit += budget.heapBudget[element];
             continue;
         }
-        device_access_memory += mem_properties.memoryHeaps[element].size;
+        limit += mem_properties.memoryHeaps[element].size;
     }
     if (!is_integrated)
     {
-        device_access_memory = VideoCommon::MemoryBudget::DiscreteDeviceLimit(
-            device_access_memory, videoSettings.resolution_info.ScaleUp(1),
-            videoSettings.vram_usage_mode == VramUsageMode::Aggressive);
+        resolution_scale = videoSettings.resolution_info.ScaleUp(1);
+        fills_memory = videoSettings.vram_usage_mode == VramUsageMode::Aggressive;
+        device_access_memory = VideoCommon::MemoryBudget::DiscreteDeviceLimit(limit, resolution_scale, fills_memory);
         return;
     }
-    const uint64_t heap_budget = device_access_memory;
-    const int64_t available_memory = static_cast<int64_t>(device_access_memory - device_initial_usage);
-    device_access_memory = static_cast<uint64_t>(std::max<int64_t>(std::min<int64_t>(available_memory - 8_GiB, 4_GiB), std::min<int64_t>(local_memory, 4_GiB)));
+    const uint64_t heap_budget = limit;
+    const int64_t available_memory = static_cast<int64_t>(limit - device_initial_usage);
+    limit = static_cast<uint64_t>(std::max<int64_t>(std::min<int64_t>(available_memory - 8_GiB, 4_GiB), std::min<int64_t>(local_memory, 4_GiB)));
     if (GetDriverID() == VK_DRIVER_ID_MOLTENVK && extensions.memory_budget)
     {
         // Apple GPUs share system memory: use the Metal working set rather than the 4 GiB
@@ -1627,8 +1640,9 @@ void Device::CollectPhysicalMemoryInfo()
                                  : (6_GiB + 1_GiB * scale);
         const uint64_t reserve = std::clamp<uint64_t>(heap_budget / 8, 2_GiB, 4_GiB);
         const uint64_t free_budget = available_memory > static_cast<int64_t>(reserve) ? static_cast<uint64_t>(available_memory) - reserve : 0;
-        device_access_memory = std::min(mode_cap, std::max(device_access_memory, std::min(free_budget, heap_budget / 2)));
+        limit = std::min(mode_cap, std::max(limit, std::min(free_budget, heap_budget / 2)));
     }
+    device_access_memory = limit;
 }
 
 void Device::CollectToolingInfo()

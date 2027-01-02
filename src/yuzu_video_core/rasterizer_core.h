@@ -563,6 +563,21 @@ public:
         FrameLog::EndFrame();
     }
 
+    void TrimMemory(bool paused) override {
+        LOG_INFO(HW_GPU, "The system asks for memory");
+        {
+            std::scoped_lock lock{Self().Textures().mutex};
+            Self().Textures().TrimMemory(paused);
+        }
+        {
+            std::scoped_lock lock{Self().Buffers().mutex};
+            Self().Buffers().TrimMemory(paused);
+        }
+        if (paused) {
+            Self().Staging().ReleaseMemory();
+        }
+    }
+
 protected:
     /// Where the state of the draws is, in the bound channel. Null without a channel.
     void SetDrawBlocks(const IR::DrawBlocks* blocks) {

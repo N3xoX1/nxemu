@@ -170,6 +170,9 @@ public:
 
     /// Flush all current written commands into the host GPU for execution.
     void FlushCommands();
+    /// Gives GPU memory back to the system, later on the GPU thread, from any thread. Over the next
+    /// frames, or all at once when the game is paused.
+    void TrimMemory(bool paused);
     /// Synchronizes CPU writes with Host GPU memory.
     void InvalidateGPUCache();
     /// Signal the ending of command list.

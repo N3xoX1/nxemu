@@ -126,12 +126,16 @@ struct Runtime {
     uint64_t device_local_memory{0};
     uint64_t device_memory_usage{0};
     bool reports_memory_usage{false};
+    uint64_t system_memory_shortage{0};
 
     uint64_t GetDeviceLocalMemory() const {
         return device_local_memory;
     }
     uint64_t GetDeviceMemoryUsage() const {
         return device_memory_usage;
+    }
+    uint64_t SystemMemoryShortage() const {
+        return system_memory_shortage;
     }
     bool CanReportMemoryUsage() const {
         return reports_memory_usage;

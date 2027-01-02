@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cstdlib>
 
+#include "common/system_memory.h"
 #include "common/thread.h"
 #include "video_settings.h"
 #include "yuzu_video_core/memory_budget.h"
@@ -665,7 +666,12 @@ uint64_t Device::GetDeviceLocalMemory() const noexcept {
 }
 
 uint64_t Device::GetDeviceMemoryUsage() const noexcept {
-    return device ? static_cast<uint64_t>(device->currentAllocatedSize()) : 0;
+    if (!device) {
+        return 0;
+    }
+    // The working set Metal recommends does not follow the RAM the system has left
+    const uint64_t shortage = unified_memory ? Common::RecentSystemMemory().Shortage() : 0;
+    return static_cast<uint64_t>(device->currentAllocatedSize()) + shortage;
 }
 
 std::string Device::GetVendorName() const {

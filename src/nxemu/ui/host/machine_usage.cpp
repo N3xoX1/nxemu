@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <common/system_memory.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -33,6 +34,16 @@ bool Symbol(SDL_SharedObject * library, const char * name, T & function)
 {
     function = reinterpret_cast<T>(SDL_LoadFunction(library, name));
     return function != nullptr;
+}
+
+void SampleMemory(MachineUsage & usage)
+{
+    const Common::SystemMemory memory = Common::QuerySystemMemory();
+    if (memory.total != 0)
+    {
+        usage.memoryTotal = memory.total;
+        usage.memoryUsed = memory.total - std::min(memory.available, memory.total);
+    }
 }
 
 std::string Trim(std::string text)
@@ -400,12 +411,7 @@ public:
             m_kernel = kernel;
             m_user = user;
         }
-        MEMORYSTATUSEX memory{sizeof(memory)};
-        if (GlobalMemoryStatusEx(&memory))
-        {
-            usage.memoryTotal = memory.ullTotalPhys;
-            usage.memoryUsed = memory.ullTotalPhys - memory.ullAvailPhys;
-        }
+        SampleMemory(usage);
         if (m_query == nullptr || m_collect(m_query) != ERROR_SUCCESS)
         {
             return;
@@ -504,17 +510,7 @@ public:
             m_busy = busy;
             m_total = total;
         }
-        uint64_t memory = 0;
-        size_t size = sizeof(memory);
-        vm_statistics64_data_t vm{};
-        mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
-        vm_size_t page = 0;
-        if (sysctlbyname("hw.memsize", &memory, &size, nullptr, 0) == 0 && host_page_size(mach_host_self(), &page) == KERN_SUCCESS &&
-            host_statistics64(mach_host_self(), HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&vm), &count) == KERN_SUCCESS)
-        {
-            usage.memoryTotal = memory;
-            usage.memoryUsed = static_cast<uint64_t>(vm.active_count + vm.wire_count + vm.compressor_page_count) * page;
-        }
+        SampleMemory(usage);
     }
 
 private:
@@ -582,21 +578,7 @@ public:
             m_busy = busy;
             m_total = total;
         }
-        std::ifstream file("/proc/meminfo");
-        uint64_t available = 0;
-        for (std::string line; std::getline(file, line);)
-        {
-            unsigned long long value = 0;
-            if (std::sscanf(line.c_str(), "MemTotal: %llu kB", &value) == 1)
-            {
-                usage.memoryTotal = value * 1024;
-            }
-            else if (std::sscanf(line.c_str(), "MemAvailable: %llu kB", &value) == 1)
-            {
-                available = value * 1024;
-            }
-        }
-        usage.memoryUsed = usage.memoryTotal > available ? usage.memoryTotal - available : 0;
+        SampleMemory(usage);
         if (m_device.empty())
         {
             return;

@@ -26,6 +26,7 @@
 
 #include "common/bit_cast.h"
 #include "common/cityhash.h"
+#include "common/system_memory.h"
 #include "common/thread_worker.h"
 #include "module_common/assert_format.h"
 #include "yuzu_common/fs/fs.h"
@@ -572,7 +573,7 @@ struct PipelineCache::ProgressiveWarmup {
     void Stop() {
         scheduler->Stop();
         if (const size_t pauses = scheduler->PressurePauses())
-            LOG_INFO(Render_Vulkan, "Background shaders waited {} times for video memory", pauses);
+            LOG_INFO(Render_Vulkan, "Background shaders waited {} times for memory", pauses);
     }
     void RecordFrame() { scheduler->RecordFrame(); }
 
@@ -662,25 +663,20 @@ private:
     static WarmupPressurePolicy MemoryPressurePolicy(
         const Device& device, VideoCommon::MemoryUsageAccount* memory_usage) {
         WarmupPressurePolicy policy;
-        if (memory_usage != nullptr) {
-            if (device.CanReportMemoryUsage()) {
-                policy.under_pressure = [&device, memory_usage] {
-                    return memory_usage->HoldsBackSpeculation(device.GetDeviceMemoryUsage());
-                };
-            } else if (memory_usage->DeviceLimit() != 0) {
-                policy.under_pressure = [memory_usage] {
-                    return memory_usage->HoldsBackSpeculation();
-                };
+        policy.under_pressure = [&device, memory_usage] {
+            // The compiler of the driver works in RAM
+            if (Common::RecentSystemMemory().IsCritical()) {
+                return true;
             }
-            return policy;
-        }
-        // Without VK_EXT_memory_budget the usage is unknown: never wait.
-        if (device.CanReportMemoryUsage()) {
-            policy.under_pressure = [&device] {
+            if (device.CanReportMemoryUsage()) {
+                // Asking for the usage updates the limit
+                const uint64_t usage = device.GetDeviceMemoryUsage();
                 return VideoCommon::MemoryBudget::HoldsBackSpeculation(
-                    device.GetDeviceMemoryUsage(), device.GetDeviceLocalMemory());
-            };
-        }
+                    usage, device.GetDeviceLocalMemory());
+            }
+            // The tracked usage; without it, nothing is known
+            return memory_usage != nullptr && memory_usage->HoldsBackSpeculation();
+        };
         return policy;
     }
     void ReleaseInputs(size_t index) {

@@ -15,6 +15,7 @@
 #include "common/bit_cast.h"
 #include "common/bit_util.h"
 #include "common/div_ceil.h"
+#include "common/system_memory.h"
 #include "module_common/assert_format.h"
 #include "yuzu_video_core/address_types.h"
 #include <cstdint>
@@ -1808,6 +1809,10 @@ uint64_t TextureCacheRuntime::GetDeviceLocalMemory() const {
 
 uint64_t TextureCacheRuntime::GetDeviceMemoryUsage() const {
     return memory_allocator.GetLastingMemoryUsage();
+}
+
+uint64_t TextureCacheRuntime::SystemMemoryShortage() const {
+    return device.IsIntegrated() ? Common::RecentSystemMemory().Shortage() : 0;
 }
 
 bool TextureCacheRuntime::CanReportMemoryUsage() const {

@@ -733,6 +733,11 @@ void ThreadManager::TickGPU()
     PushCommand(GPUTickCommand());
 }
 
+void ThreadManager::WakeGPU()
+{
+    Push(GPUTickCommand(), false);
+}
+
 bool ThreadManager::IsIdle() const
 {
     std::scoped_lock lk{state->write_lock};
@@ -757,7 +762,11 @@ uint64_t ThreadManager::PushCommand(CommandData && command_data, bool block)
         // In synchronous GPU mode, block the caller until the command has executed
         block = true;
     }
+    return Push(std::move(command_data), block);
+}
 
+uint64_t ThreadManager::Push(CommandData && command_data, bool block)
+{
     std::unique_lock lk(state->write_lock);
     if (state->stopping)
     {

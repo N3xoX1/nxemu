@@ -32,6 +32,7 @@
 #include "yuzu_video_core/metal_common/metal_device.h"
 #include "yuzu_video_core/transform_feedback.h"
 #include "common/scope_exit.h"
+#include "common/system_memory.h"
 #include "common/virtual_buffer.h"
 #include "yuzu_video_core/native_compile.h"
 #include "yuzu_video_core/shader_notify.h"
@@ -1321,6 +1322,10 @@ void PipelineCache::StartBackgroundWarmup(std::deque<StoredBuild> builds) {
 }
 
 bool PipelineCache::IsUnderMemoryPressure() const noexcept {
+    // The compiler works in RAM
+    if (Common::RecentSystemMemory().IsCritical()) {
+        return true;
+    }
     if (memory_usage != nullptr) {
         if (device.CanReportMemoryUsage()) {
             return memory_usage->HoldsBackSpeculation(device.GetDeviceMemoryUsage());

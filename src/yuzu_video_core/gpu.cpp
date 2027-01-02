@@ -269,6 +269,12 @@ struct GPU::Impl :
         WaitForSyncOperation(fence);
     }
 
+    void TrimMemory(bool paused)
+    {
+        [[maybe_unused]] const uint64_t fence = RequestSyncOperation([this, paused] { rasterizer->TrimMemory(paused); });
+        gpu_thread.WakeGPU();
+    }
+
     /// Writes every GPU-modified cache of mapped device memory back to guest memory
     void FlushAllToGuest()
     {
@@ -925,6 +931,11 @@ void GPU::BindRenderer(std::unique_ptr<VideoCore::RendererBase> renderer)
 void GPU::FlushCommands()
 {
     impl->FlushCommands();
+}
+
+void GPU::TrimMemory(bool paused)
+{
+    impl->TrimMemory(paused);
 }
 
 void GPU::InvalidateGPUCache()
