@@ -610,6 +610,10 @@ void ThreadManager::StartThread(VideoCore::RendererBase & renderer, Tegra::Contr
     state->adpf_active.store(false, std::memory_order_relaxed);
 #endif
     rasterizer = renderer.ReadRasterizer();
+    {
+        std::scoped_lock lock{loading_mutex};
+        loading_listener = &renderer;
+    }
     if (is_async && Settings::IsGpuThreadSplit())
     {
         state->back.threaded = true;
@@ -636,25 +640,44 @@ Tegra::ExecutionLock ThreadManager::LockExecution()
 
 void ThreadManager::ChangeMapping(const Tegra::MappingChange& change)
 {
+    const auto detect_loading = [this, &change] {
+        if (change.type != Tegra::MappingChange::Type::Map)
+        {
+            return;
+        }
+        std::scoped_lock lock{loading_mutex};
+        if (loading_listener != nullptr &&
+            loading_detector.OnMap(change.size, LoadingDetector::Clock::now()))
+        {
+            loading_listener->OnGameLoading();
+        }
+    };
     if (is_async && rasterizer != nullptr)
     {
         switch (state->mapping_changes.TryQueue(change))
         {
         case Tegra::MappingChanges::Result::Done:
+            // The same memory again: the game loads nothing
             return;
         case Tegra::MappingChanges::Result::Queued:
             PushCommand(ApplyMappingsCommand{state->mapping_changes.Submission()});
+            detect_loading();
             return;
         case Tegra::MappingChanges::Result::MustApplyNow:
             break;
         }
     }
+    detect_loading();
     const Tegra::ExecutionLock lock = LockExecution();
     state->mapping_changes.ApplyNow(change);
 }
 
 void ThreadManager::StopThread()
 {
+    {
+        std::scoped_lock lock{loading_mutex};
+        loading_listener = nullptr;
+    }
     if (rasterizer != nullptr)
     {
         rasterizer->StopInPlaceWaits();

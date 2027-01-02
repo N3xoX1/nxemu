@@ -579,6 +579,9 @@
     <ClInclude Include="pointer_windows.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="loading_detector.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="mapping_changes.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -718,6 +721,9 @@
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_fence_manager.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\vk_clock_waker.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_gpu_timer.h">
@@ -1293,6 +1299,9 @@
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_draw_verify.cpp">
+      <Filter>Source Files\renderer_vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="renderer_vulkan\vk_clock_waker.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_gpu_timer.cpp">

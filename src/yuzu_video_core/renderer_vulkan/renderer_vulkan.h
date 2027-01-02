@@ -14,6 +14,7 @@
 #include "yuzu_video_core/frame_hold.h"
 #include "yuzu_video_core/renderer_base.h"
 #include "yuzu_video_core/renderer_vulkan/vk_blit_screen.h"
+#include "yuzu_video_core/renderer_vulkan/vk_clock_waker.h"
 #include "yuzu_video_core/renderer_vulkan/vk_display.h"
 #include "yuzu_video_core/renderer_vulkan/vk_present_manager.h"
 #include "yuzu_video_core/renderer_vulkan/vk_rasterizer.h"
@@ -76,6 +77,8 @@ public:
         return &rasterizer;
     }
 
+    void OnGameLoading() override;
+
     [[nodiscard]] std::string GetDeviceVendor() const override {
         return device.GetDriverName();
     }
@@ -112,6 +115,7 @@ private:
     BlitScreen blit_applet;
     RasterizerVulkan rasterizer;
     std::optional<TurboMode> turbo_mode;
+    std::optional<ClockWaker> clock_waker;
 
     Frame applet_frame;
 };

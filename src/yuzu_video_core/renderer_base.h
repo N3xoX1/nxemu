@@ -42,6 +42,9 @@ public:
 
     [[nodiscard]] virtual RasterizerInterface* ReadRasterizer() = 0;
 
+    /// The game gives a lot of new memory to the GPU: a burst of work follows. Any thread.
+    virtual void OnGameLoading() {}
+
     [[nodiscard]] virtual std::string GetDeviceVendor() const = 0;
 
     // Getter/setter functions:
