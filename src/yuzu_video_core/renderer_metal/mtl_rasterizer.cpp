@@ -612,6 +612,7 @@ bool RasterizerMetal::ConfigureComputeResources(
     m_buffer_cache_runtime.ClearPendingBindings();
     m_buffer_cache.SetComputeWriteTracking(info.write_tracking_slots);
     m_buffer_cache.BindHostComputeBuffers(qmd);
+    const uint64_t sizes = info.needs_storage_buffer_sizes ? BuildStorageBufferSizes() : 0;
     if (m_coherence_manager.DependenciesEnabled()) [[unlikely]] {
         m_texture_cache.RecordComputeImageAccesses(
             std::span<const VideoCommon::ImageViewInOut>(views.data(), views.size()),
@@ -759,6 +760,12 @@ bool RasterizerMetal::ConfigureComputeResources(
 
     if (track_rescaling) {
         out_rescaling_masks = rescaling.Data();
+    }
+    if (info.needs_storage_buffer_sizes) {
+        if (sizes == 0) {
+            return false;
+        }
+        m_argument_buffer.AddBufferAddress(sizes);
     }
     const uint32_t written = m_argument_buffer.SlotCount();
     out_argument_buffer = m_argument_buffer.Build();

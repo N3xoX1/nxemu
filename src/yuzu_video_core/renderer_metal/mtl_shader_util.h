@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bitset>
@@ -89,6 +90,16 @@ struct MslShader {
     uint32_t table_argument_buffer_slots{};
 };
 
+// SPIRV-Cross appends spvBufferSizeConstants to the argument buffer for OpArrayLength.
+// Reserve the slot even when the compiler eliminates an unused global memory helper.
+inline bool NeedsStorageBufferSizes(const Shader::Info& info) {
+    return info.uses_global_memory &&
+           std::ranges::any_of(info.storage_buffers_descriptors, [](const auto& desc) {
+               return !desc.is_pointer_window &&
+                      !Shader::StorageBufferDescriptor::HasDeclaredSize(desc.cbuf_index, desc.cbuf_offset);
+           });
+}
+
 /// What Metal needs on top, to pick the variant of a fragment shader and to bind its scaling uniform
 struct CompactStageInfo : VideoCommon::CompactStageInfo {
     std::array<bool, 8> stores_frag_color{};
@@ -98,6 +109,7 @@ struct CompactStageInfo : VideoCommon::CompactStageInfo {
     bool uses_typeless_image_writes{};
     bool uses_global_memory{};
     bool stores_global_memory{};
+    bool needs_storage_buffer_sizes{};
 
     CompactStageInfo() = default;
     explicit CompactStageInfo(const Shader::Info& src)
@@ -106,7 +118,8 @@ struct CompactStageInfo : VideoCommon::CompactStageInfo {
           uses_rescaling_uniform{src.uses_rescaling_uniform},
           uses_typeless_image_writes{src.uses_typeless_image_writes},
           uses_global_memory{src.uses_global_memory},
-          stores_global_memory{src.stores_global_memory} {}
+          stores_global_memory{src.stores_global_memory},
+          needs_storage_buffer_sizes{NeedsStorageBufferSizes(src)} {}
 };
 
 /// Translates a SPIR-V module to MSL. Throws Exception when SPIRV-Cross can't

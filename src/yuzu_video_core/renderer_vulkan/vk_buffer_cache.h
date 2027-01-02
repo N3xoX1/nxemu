@@ -372,8 +372,14 @@ public:
         BindBuffer(*prefetch_buffer, offset, size);
     }
 
-    void BindStorageBuffer(VkBuffer buffer, uint32_t offset, uint32_t size,
+    void BindStorageBuffer(const Buffer& buffer, uint32_t offset, uint32_t size,
                            [[maybe_unused]] bool is_written) {
+        // Without null descriptors the dummy buffer needs a nonzero range.
+        // One byte gives OpArrayLength zero complete U32 elements.
+        if (buffer.is_null) [[unlikely]] {
+            BindBuffer(buffer, 0, 1);
+            return;
+        }
         BindBuffer(buffer, offset, size);
     }
 

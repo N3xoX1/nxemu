@@ -193,8 +193,9 @@ struct FoundElement {
 // Runs the helper that loads 32 bits of global memory from an array of buffers, and returns the
 // element it reads, or nothing when no buffer holds the address.
 std::optional<FoundElement> FindElement(const Module& module, const std::map<uint64_t, uint32_t>& cbuf,
-                                        uint64_t address) {
-    std::map<uint32_t, uint32_t> bits, pointees;
+                                        uint64_t address, std::array<uint32_t, 4> sizes = {}) {
+    std::map<uint32_t, uint32_t> bits, pointees, bindings;
+    uint32_t skip_to{};
     std::map<uint32_t, uint64_t> values, uniforms, buffers;
     uint32_t uint_type{};
     uint32_t return_type{};
@@ -206,6 +207,16 @@ std::optional<FoundElement> FindElement(const Module& module, const std::map<uin
         }};
         const auto get{[&](uint32_t word) { return values.at(w[word]); }};
         switch (op) {
+        case spv::Op::OpDecorate:
+            if (w[2] == static_cast<uint32_t>(spv::Decoration::Binding)) {
+                bindings[w[1]] = w[3];
+            }
+            return;
+        case spv::Op::OpVariable:
+            if (w[3] == static_cast<uint32_t>(spv::StorageClass::StorageBuffer)) {
+                buffers[w[2]] = bindings.at(w[2]) - 1;
+            }
+            return;
         case spv::Op::OpTypeBool: bits[w[1]] = 1; return;
         case spv::Op::OpTypeInt:
             bits[w[1]] = w[2];
@@ -231,7 +242,16 @@ std::optional<FoundElement> FindElement(const Module& module, const std::map<uin
         if (!is_running || result) {
             return;
         }
+        if (skip_to != 0) {
+            if (op == spv::Op::OpLabel && w[1] == skip_to) {
+                skip_to = 0;
+            }
+            return;
+        }
         switch (op) {
+        case spv::Op::OpArrayLength:
+            set(sizes.at(buffers.at(w[3])) / 4);
+            break;
         case spv::Op::OpAccessChain:
             if (const uint32_t count{w[0] >> 16}; count == 5) {
                 buffers[w[2]] = get(4);
@@ -259,6 +279,13 @@ std::optional<FoundElement> FindElement(const Module& module, const std::map<uin
         case spv::Op::OpISub: set(get(3) - get(4)); break;
         case spv::Op::OpIMul: set(get(3) * get(4)); break;
         case spv::Op::OpBitwiseAnd: set(get(3) & get(4)); break;
+        case spv::Op::OpBitwiseOr: set(get(3) | get(4)); break;
+        case spv::Op::OpShiftLeftLogical: set(get(3) << get(4)); break;
+        case spv::Op::OpLogicalAnd: set(get(3) && get(4)); break;
+        case spv::Op::OpIEqual: set(get(3) == get(4)); break;
+        case spv::Op::OpINotEqual: set(get(3) != get(4)); break;
+        case spv::Op::OpUGreaterThanEqual: set(get(3) >= get(4)); break;
+        case spv::Op::OpULessThanEqual: set(get(3) <= get(4)); break;
         case spv::Op::OpShiftRightLogical: set(get(3) >> get(4)); break;
         case spv::Op::OpULessThan: set(get(3) < get(4)); break;
         case spv::Op::OpSelect: set(get(3) ? get(4) : get(5)); break;
@@ -268,8 +295,9 @@ std::optional<FoundElement> FindElement(const Module& module, const std::map<uin
             break;
         case spv::Op::OpBranchConditional:
             is_found = values.at(w[1]) != 0;
-            is_done |= !is_found;
-            is_running = is_found;
+            if (!is_found) {
+                skip_to = w[3];
+            }
             break;
         case spv::Op::OpLabel:
         case spv::Op::OpSelectionMerge:
@@ -285,7 +313,7 @@ std::optional<FoundElement> FindElement(const Module& module, const std::map<uin
 // between two addresses and adds to a third one.
 void StorageBufferArray() {
     const auto emit{[](bool index_array, bool cas_loop, const char* name, uint32_t stride = 16,
-                       bool has_written = true) {
+                       bool has_written = true, uint32_t first = 0x200) {
         HeaderEnvironment env{Shader::Stage::Compute};
         Program source{Shader::Stage::Compute};
         IR::IREmitter ir{*source.block};
@@ -303,7 +331,7 @@ void StorageBufferArray() {
         info.used_constant_buffer_types |= IR::Type::U32 | IR::Type::U32x2;
         for (uint32_t i = 0; i < 4; ++i) {
             info.storage_buffers_descriptors.push_back(
-                {.cbuf_index = 0, .cbuf_offset = 0x200 + i * stride, .count = 1, .is_written = has_written && i == 2});
+                {.cbuf_index = 0, .cbuf_offset = first + i * stride, .count = 1, .is_written = has_written && i == 2});
         }
         Shader::Profile profile{};
         profile.support_int64 = true;
@@ -401,6 +429,24 @@ void StorageBufferArray() {
         Check(finds(0x3'0000'000c, std::nullopt) && finds(0x3'0000'0050, std::nullopt),
               "addresses next to a buffer are in no buffer");
         Check(finds(0x1004, std::nullopt), "an access must fit in its buffer");
+    }
+    for (const bool array_layout : {false, true}) {
+        const Module mixed{emit(array_layout, false, array_layout ? "mixed_array" : "mixed_separate",
+                                16, true, 0x600)};
+        // Only the first descriptor has a size word. The others have no bytes at +8.
+        const std::map<uint64_t, uint32_t> cbuf{
+            {0x600, 0x100000}, {0x604, 1}, {0x608, 0x140000},
+            {0x610, 0x120008}, {0x614, 1}, {0x620, 0x130000}, {0x624, 1},
+            {0x630, 0}, {0x634, 0}};
+        const auto find = [&](uint64_t addr) {
+            return FindElement(mixed, cbuf, addr, {0x140000, 0x10000, 1, 0x1000});
+        };
+        Check(find(0x1'0012'0008) == FoundElement{1, 2}, "closest complete binding wins");
+        Check(find(0x1'0012'0004) == FoundElement{0, 0x8001}, "alignment bytes are excluded");
+        Check(find(0x1'0012'fffc) == FoundElement{1, 0x3fff}, "last full word is accessible");
+        Check(find(0x1'0013'0000) == FoundElement{0, 0xc000}, "one-byte dummy binding cannot win");
+        Check(find(0x1'0014'0000) == FoundElement{0, 0x10000}, "shorter binding cannot shadow");
+        Check(!find(4), "zero base cannot match a dummy buffer");
     }
     const Counts loop{count(emit(true, true, "buffers_cas_loop"))};
     Check(!loop.capability && loop.buffers == separate.buffers,

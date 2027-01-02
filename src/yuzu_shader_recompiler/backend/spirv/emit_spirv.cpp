@@ -790,7 +790,25 @@ std::vector<uint32_t> EmitSPIRV(const Profile& profile, const RuntimeInfo& runti
         ReplaceChainedUndefs(program, ctx);
     }
     PatchPhiNodes(program, ctx);
-    return ctx.Assemble();
+    std::vector<uint32_t> words = ctx.Assemble();
+    // OpCompositeExtract and OpArrayLength have identical operand layouts for member 0.
+    // Replace only our recorded result IDs, in emission order, before exposing the module.
+    if (!ctx.array_lengths.empty()) {
+        size_t next = 0;
+        for (size_t i = 5; i < words.size(); i += words[i] >> 16) {
+            if (words[i] == ((5U << 16) | static_cast<uint32_t>(spv::Op::OpCompositeExtract)) &&
+                words[i + 2] == ctx.array_lengths[next].value) {
+                words[i] = (5U << 16) | static_cast<uint32_t>(spv::Op::OpArrayLength);
+                if (++next == ctx.array_lengths.size()) {
+                    break;
+                }
+            }
+        }
+        if (next != ctx.array_lengths.size()) {
+            throw LogicError("Missing storage buffer length instruction");
+        }
+    }
+    return words;
 }
 
 Id EmitPhi(EmitContext& ctx, IR::Inst* inst) {

@@ -77,6 +77,7 @@ void VerificationPass(const IR::Program& program);
 void VertexATransformPass(IR::Program& program);
 void VertexBTransformPass(IR::Program& program);
 void JoinTextureInfo(Info& base, Info& source);
+void AddNVNStorageBuffers(Info& info);
 void JoinStorageInfo(Info& base, Info& source);
 
 } // namespace Shader::Optimization

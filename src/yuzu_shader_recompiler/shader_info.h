@@ -208,6 +208,15 @@ struct StorageBufferDescriptor {
     StorageBufferWriteRange write_range{};
 
     std::strong_ordering operator<=>(const StorageBufferDescriptor&) const = default;
+
+    /// The NVN driver packs the address of a storage buffer followed by its size, in this range of
+    /// its constant buffer (index 0). Elsewhere the word after the address is unrelated data: a
+    /// game kept a 1 there, DOOM Eternal keeps the next pointer.
+    [[nodiscard]] static constexpr bool HasDeclaredSize(uint32_t cbuf_index, uint32_t cbuf_offset) {
+        return cbuf_index == 0 && cbuf_offset >= 0x110 && cbuf_offset < 0x610;
+    }
+    /// The most the host binds of a storage buffer without a declared size
+    static constexpr uint32_t MAX_UNDECLARED_SIZE = 8U << 20;
 };
 
 /// Storage buffer windows bound for global memory reached through loaded pointers
