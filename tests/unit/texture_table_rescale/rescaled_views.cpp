@@ -1709,14 +1709,25 @@ void ComputeBetweenDraws() {
     Fixture f;
     videoSettings.resolution_info = {};
     WriteAliasedTable(f);
+    const auto prepare = [&]() -> const RuntimeTextureTable& {
+        f.cache->SynchronizeGraphicsDescriptors();
+        const RuntimeTextureTable& table = f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1);
+        f.CheckTable(table, ALIASED_TABLE);
+        return table;
+    };
+    const RuntimeTextureTable& table = prepare();
     f.targets.colors[0] = Fixture::MakeSurface(OTHER_ADDRESS, PixelFormat::A8B8G8R8_UNORM);
     f.BindTargets();
-    const auto prepare = [&] {
-        f.cache->SynchronizeGraphicsDescriptors();
-        f.CheckTable(f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1), ALIASED_TABLE);
-    };
+    // Start the frame with a synchronized alias, then write again without changing targets.
+    f.cache->TickFrame();
     prepare();
+    const ImageViewId target = f.cache->CurrentRenderTargets().color_buffer_ids[0];
+    f.cache->MarkModification(f.cache->GetImageView(target).image_id);
     f.cache->MarkRenderTargetsWritten(1, false);
+    const auto dirty = [&] {
+        return f.cache->GetImage(f.cache->GetImageView(table.views[1]).image_id).aliases_dirty;
+    };
+    Check(dirty(), "a second write to the bound target leaves the alias dirty");
     VideoCommon::IR::ComputeCommand compute{};
     compute.texture_table = TABLE_ADDRESS;
     compute.texture_table_size = 1;
@@ -1724,6 +1735,7 @@ void ComputeBetweenDraws() {
     compute.sampler_table_size = 1;
     f.cache->SynchronizeComputeDescriptors(compute);
     f.cache->PrepareComputeTextureTable(compute, 1, 1);
+    Check(dirty(), "the compute table does not include this alias");
     const uint32_t before = f.runtime.copies;
     f.UnbindTargets();
     prepare();
