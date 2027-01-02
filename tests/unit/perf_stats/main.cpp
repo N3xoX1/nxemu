@@ -10,7 +10,8 @@
 #include <numeric>
 #include <random>
 #include <thread>
-#include "yuzu_common/frame_timing.h"
+#include "core/game_frame_trace.h"
+#include "nxemu/ui/views/low_frame_rates.h"
 
 OSSettings osSettings;
 
@@ -61,8 +62,8 @@ int main() {
     // Verify GameFrameTrace and LowFrameRates (O(N) overlay low-FPS calculation).
     {
         using namespace std::chrono_literals;
-        Common::GameFrameTrace<3> trace;
-        const Common::GameFrameTrace<3>::Clock::time_point start = decltype(trace)::Clock::time_point{};
+        GameFrameTrace<3> trace;
+        const GameFrameTrace<3>::Clock::time_point start = decltype(trace)::Clock::time_point{};
         trace.Record(start);
         trace.Record(start + 16ms);
         trace.Restart();
@@ -77,7 +78,7 @@ int main() {
         std::array<float, 1000> frames{};
         std::mt19937 rng{2026};
         for (float& ms : frames) ms = (1 + rng() % 600) / 10.0f;
-        Check(Common::LowFrameRates(frames, 0) == std::array<double, 2>{}, "empty ring");
+        Check(LowFrameRates(frames, 0) == std::array<double, 2>{}, "empty ring");
         for (size_t count = 1; count <= frames.size(); ++count) {
             std::array<float, 1000> sorted = frames;
             std::sort(sorted.begin(), sorted.begin() + count, std::greater<float>{});
@@ -85,7 +86,7 @@ int main() {
                 const size_t n = std::max<size_t>(1, count / share);
                 return 1000.0 / (std::accumulate(sorted.begin(), sorted.begin() + n, 0.0) / n);
             };
-            const auto [low, rare] = Common::LowFrameRates(frames, count);
+            const auto [low, rare] = LowFrameRates(frames, count);
             Check(low == expected(100) && rare == expected(1000), "overlay and sorted samples");
         }
     }

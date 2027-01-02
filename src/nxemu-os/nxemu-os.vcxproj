@@ -1356,6 +1356,7 @@
     <ClInclude Include="core\frame_lead.h" />
     <ClInclude Include="core\frame_step.h" />
     <ClInclude Include="core\perf_stats.h" />
+    <ClInclude Include="core\game_frame_trace.h" />
     <ClInclude Include="default_profile_image.h" />
     <ClInclude Include="emu_thread.h" />
     <ClInclude Include="host_time_zone.h" />

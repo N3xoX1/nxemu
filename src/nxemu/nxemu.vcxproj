@@ -130,6 +130,7 @@
     <ClInclude Include="ui\views\main_window.h" />
     <ClInclude Include="ui\views\menu_bar.h" />
     <ClInclude Include="ui\views\message_dialog.h" />
+    <ClInclude Include="ui\views\low_frame_rates.h" />
     <ClInclude Include="ui\views\performance_overlay.h" />
     <ClInclude Include="ui\views\popup_menu.h" />
     <ClInclude Include="ui\views\rml_events.h" />
