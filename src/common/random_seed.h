@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <random>
 
 namespace Common
@@ -64,17 +65,69 @@ inline std::array<std::uint32_t, 8> SeedWords()
 
 } // namespace Detail
 
-/// A random 64-bit value from an engine seeded once per module
-inline std::uint64_t RandomU64()
+/// Uses that threads reach in an order that changes have their own engine, so that with a chosen
+/// seed one of them does not change the values of the others.
+enum class RandomUse : std::uint32_t
 {
-    static std::mutex mutex;
-    static std::mt19937_64 engine = [] {
-        const std::array<std::uint32_t, 8> words = Detail::SeedWords();
-        std::seed_seq seed(words.begin(), words.end());
-        return std::mt19937_64(seed);
-    }();
-    std::scoped_lock lock{mutex};
-    return engine();
+    General,
+    MemoryLayout,
+    ThreadContext,
+    Count,
+};
+
+/// The random engines of a module
+class RandomEngines
+{
+public:
+    static RandomEngines & Instance()
+    {
+        static RandomEngines instance;
+        return instance;
+    }
+
+    /// Starts all the engines again: from the seed, or without one from a random state
+    void Seed(std::optional<std::uint32_t> seed)
+    {
+        std::scoped_lock lock{m_mutex};
+        std::array<std::uint32_t, 8> words{};
+        if (seed)
+        {
+            words[0] = *seed;
+        }
+        else
+        {
+            words = Detail::SeedWords();
+        }
+        for (std::size_t use = 0; use < m_engines.size(); ++use)
+        {
+            std::array<std::uint32_t, 9> use_words{};
+            std::copy(words.begin(), words.end(), use_words.begin());
+            use_words.back() = static_cast<std::uint32_t>(use);
+            std::seed_seq sequence(use_words.begin(), use_words.end());
+            m_engines[use].seed(sequence);
+        }
+    }
+
+    std::uint64_t Next(RandomUse use)
+    {
+        std::scoped_lock lock{m_mutex};
+        return m_engines[static_cast<std::size_t>(use)]();
+    }
+
+private:
+    RandomEngines()
+    {
+        Seed(std::nullopt);
+    }
+
+    std::mutex m_mutex;
+    std::array<std::mt19937_64, static_cast<std::size_t>(RandomUse::Count)> m_engines;
+};
+
+/// A random 64-bit value, from engines seeded once per module or by RandomEngines::Seed
+inline std::uint64_t RandomU64(RandomUse use = RandomUse::General)
+{
+    return RandomEngines::Instance().Next(use);
 }
 
 } // namespace Common

@@ -124,6 +124,7 @@ static OsSetting settings[] = {
         {NXOsSetting::CurrentUser, "system\\current_user", &osSettings.current_user, 0},
         {NXOsSetting::RngSeedEnabled, "system\\rng_seed_enabled", &osSettings.rng_seed_enabled, false},
         {NXOsSetting::RngSeed, "system\\rng_seed", &osSettings.rng_seed, 0u},
+        {NXOsSetting::InputMovieFixedClock, "system\\input_movie_fixed_clock", &osSettings.input_movie_fixed_clock, false},
         {NXOsSetting::CustomRtcEnabled, "system\\custom_rtc_enabled", &osSettings.custom_rtc_enabled, false},
         {NXOsSetting::CustomRtcOffset, "system\\custom_rtc_offset", &osSettings.custom_rtc_offset, 0, INT_MIN, INT_MAX},
         {NXOsSetting::AirplaneMode, "network\\airplane_mode", &osSettings.airplane_mode_setting, true},

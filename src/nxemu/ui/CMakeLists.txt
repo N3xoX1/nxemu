@@ -86,6 +86,8 @@ add_library(nxemu_ui STATIC
     library/game_directory_watcher.h
     library/game_library.cpp
     library/game_library.h
+    library/input_recordings.cpp
+    library/input_recordings.h
     library/play_time.cpp
     library/play_time.h
     library/save_states.cpp

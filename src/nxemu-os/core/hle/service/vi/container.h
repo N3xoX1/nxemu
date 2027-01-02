@@ -79,6 +79,7 @@ public:
 
 private:
     Result CreateLayerLocked(uint64_t* out_layer_id, uint64_t display_id, uint64_t owner_aruid);
+    void CountFrames(const Layer& layer);
     Result DestroyLayerLocked(uint64_t layer_id);
     Result OpenLayerLocked(int32_t* out_producer_binder_id, uint64_t layer_id, uint64_t aruid);
     Result CloseLayerLocked(uint64_t layer_id);
@@ -91,6 +92,7 @@ public:
     std::optional<Nvnflinger::ShownFrame> GetShownFrame(uint64_t display_id);
 
 private:
+    Core::System& m_system;
     std::mutex m_lock{};
     DisplayList m_displays{};
     LayerList m_layers{};

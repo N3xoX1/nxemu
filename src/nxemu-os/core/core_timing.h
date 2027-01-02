@@ -156,6 +156,17 @@ public:
         return downcount;
     }
 
+    /// Gives the game another time to read, which stays until the next call. The timers and what waits
+    /// for them keep to the host. Without a value the time goes on from there.
+    void SetGameTime(std::optional<std::chrono::nanoseconds> time);
+
+    /// Returns the time that the game reads, which is the global time unless it was given another one.
+    std::chrono::nanoseconds GetGameTimeNs() const;
+
+    /// How far that time is from the global time, to keep it in a save state. To set it ends SetGameTime.
+    std::chrono::nanoseconds GameTimeOffset() const;
+    void SetGameTimeOffset(std::chrono::nanoseconds offset);
+
     /// Returns the current CNTPCT tick value.
     uint64_t GetClockTicks() const override;
 
@@ -199,6 +210,8 @@ public:
     }
 
 private:
+    static constexpr int64_t NoGameTime = -1;
+
     std::array<StorageReadBus, static_cast<size_t>(StorageReadDomain::Count)> storage_read_buses{
         StorageReadBus{}, StorageReadBus{}, StorageReadBus{StorageReadBus::Profile::SdSdr104}};
     struct Event;
@@ -219,6 +232,9 @@ private:
     std::atomic<bool> cpu_hle_failed{};
     std::atomic<int64_t> fallback_time_offset_ns{};
     std::atomic<uint64_t> native_clock_offset{};
+    std::atomic<bool> game_time_set{};
+    std::atomic<int64_t> game_time_ns{NoGameTime};
+    std::atomic<int64_t> game_time_offset_ns{};
     std::mutex cpu_hle_transition_guard;
     std::mutex compilation_wait_guard;
     bool waiting_for_compilation{};

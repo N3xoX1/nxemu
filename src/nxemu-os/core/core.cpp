@@ -4,9 +4,11 @@
 #include <array>
 #include <atomic>
 #include <cstdlib>
+#include <ctime>
 #include <optional>
 
 #include "core/audio/audio_core.h"
+#include "common/random_seed.h"
 #include "core/hardware_properties.h"
 #include "core/core.h"
 #include "os_settings.h"
@@ -35,6 +37,7 @@
 #include "core/internal_network/network.h"
 #include "core/perf_stats.h"
 #include "hid_core/hid_core.h"
+#include "hid_core/movie/movie_input.h"
 #include <nxemu-module-spec/system_loader.h>
 #include <nxemu-core/settings/identifiers.h>
 #include <nxemu-cpu/cpu_settings_identifiers.h>
@@ -58,6 +61,7 @@ struct System::Impl {
         modules(modules_)
     {
         device_memory = std::make_unique<Core::DeviceMemory>();
+        hid_core.MovieInput().Session().SetClockCallback([this](std::optional<std::chrono::nanoseconds> time) { core_timing.SetGameTime(time); });
     }
 
     ~Impl()
@@ -196,6 +200,9 @@ struct System::Impl {
             core_count = Hardware::MaxCoreCount;
         }
         Hardware::SetEmulatedCoreCount(core_count);
+
+        // Before the first address that the kernel picks. Without a movie the game gets new values.
+        Common::RandomEngines::Instance().Seed(hid_core.MovieInput().Session().RandomSeed());
 
         kernel.Initialize();
         Kernel::HleZstd::Reset();
@@ -635,6 +642,15 @@ Core::FrameLead & System::FrameLead()
 Core::FrameStep & System::FrameStep()
 {
     return impl->frame_step;
+}
+
+uint32_t System::RandomSeed() const
+{
+    if (const std::optional<uint32_t> seed = impl->hid_core.MovieInput().Session().RandomSeed())
+    {
+        return *seed;
+    }
+    return osSettings.rng_seed_enabled ? osSettings.rng_seed : static_cast<uint32_t>(std::time(nullptr));
 }
 
 uint64_t System::GetApplicationProcessProgramID() const {

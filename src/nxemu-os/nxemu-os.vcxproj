@@ -63,6 +63,10 @@
     <ClCompile Include="hid_core\irsensor\tera_plugin_processor.cpp" />
     <ClCompile Include="hid_core\resource_manager.cpp" />
     <ClCompile Include="hid_core\hid_state.cpp" />
+    <ClCompile Include="hid_core\movie\movie_file.cpp" />
+    <ClCompile Include="hid_core\movie\movie_input.cpp" />
+    <ClCompile Include="hid_core\movie\movie_session.cpp" />
+    <ClCompile Include="hid_core\movie\movie_text.cpp" />
     <ClCompile Include="hid_core\resources\abstracted_pad\abstract_battery_handler.cpp" />
     <ClCompile Include="hid_core\resources\abstracted_pad\abstract_button_handler.cpp" />
     <ClCompile Include="hid_core\resources\abstracted_pad\abstract_ir_sensor_handler.cpp" />
@@ -689,6 +693,12 @@
     <ClInclude Include="hid_core\irsensor\tera_plugin_processor.h" />
     <ClInclude Include="hid_core\point.h" />
     <ClInclude Include="hid_core\resource_manager.h" />
+    <ClInclude Include="hid_core\movie\input_sample.h" />
+    <ClInclude Include="hid_core\movie\movie_clock.h" />
+    <ClInclude Include="hid_core\movie\movie_file.h" />
+    <ClInclude Include="hid_core\movie\movie_input.h" />
+    <ClInclude Include="hid_core\movie\movie_session.h" />
+    <ClInclude Include="hid_core\movie\movie_text.h" />
     <ClInclude Include="hid_core\resources\abstracted_pad\abstract_battery_handler.h" />
     <ClInclude Include="hid_core\resources\abstracted_pad\abstract_button_handler.h" />
     <ClInclude Include="hid_core\resources\abstracted_pad\abstract_ir_sensor_handler.h" />

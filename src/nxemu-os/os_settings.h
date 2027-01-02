@@ -43,6 +43,7 @@ struct OSSettings
     int64_t custom_rtc_offset;
     bool rng_seed_enabled;
     uint32_t rng_seed;
+    bool input_movie_fixed_clock;
     std::string device_name;
     int32_t current_user;
     DockedMode use_docked_mode;

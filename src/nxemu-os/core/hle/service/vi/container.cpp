@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core/core.h"
+#include "core/core_timing.h"
+#include "core/hle/kernel/k_process.h"
 #include "core/hle/service/nvdrv/nvdrv_interface.h"
 #include "core/hle/service/nvnflinger/buffer_queue_producer.h"
 #include "core/hle/service/nvnflinger/hos_binder_driver.h"
@@ -11,11 +13,13 @@
 #include "core/hle/service/vi/container.h"
 #include "core/hle/service/vi/vi_results.h"
 #include "core/save_state/archive.h"
+#include "hid_core/hid_core.h"
+#include "hid_core/movie/movie_input.h"
 #include "module_common/log.h"
 
 namespace Service::VI {
 
-Container::Container(Core::System& system) {
+Container::Container(Core::System& system) : m_system{system} {
     m_displays.CreateDisplay(DisplayName{"Default"});
     m_displays.CreateDisplay(DisplayName{"External"});
     m_displays.CreateDisplay(DisplayName{"Edid"});
@@ -198,8 +202,26 @@ Result Container::CreateLayerLocked(uint64_t* out_layer_id, uint64_t display_id,
 
     m_surface_flinger->CreateLayer(consumer_binder_id);
 
+    this->CountFrames(*layer);
+
     *out_layer_id = layer->GetId();
     R_SUCCEED();
+}
+
+// The buffers of the game are the clock of the recorded inputs.
+void Container::CountFrames(const Layer& layer) {
+    const Kernel::KProcess* const game = m_system.ApplicationProcess();
+    if (game == nullptr || game->GetProcessId() != layer.GetOwnerAruid()) {
+        return;
+    }
+    const std::shared_ptr<android::BufferQueueProducer> producer = std::static_pointer_cast<android::BufferQueueProducer>(
+        m_binder_driver->GetServer()->TryGetBinder(layer.GetProducerBinderId()));
+    if (producer == nullptr) {
+        return;
+    }
+    producer->SetQueuedCallback([&system = m_system](int32_t swap_interval) {
+        system.HIDCore().MovieInput().EndFrame(system.CoreTiming().GetGlobalTimeNs(), swap_interval);
+    });
 }
 
 Result Container::DestroyLayerLocked(uint64_t layer_id) {
@@ -324,6 +346,10 @@ void Container::Serialize(SaveState::Archive& ar) {
         queues.push_back({layer.GetConsumerBinderId(), layer.GetProducerBinderId()});
     });
     m_surface_flinger->Serialize(ar, queues);
+    if (ar.IsLoading()) {
+        // The queues are new.
+        m_layers.ForEachLayer([&](auto& layer) { this->CountFrames(layer); });
+    }
 }
 
 } // namespace Service::VI

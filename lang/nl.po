@@ -100,6 +100,7 @@ msgstr "Geavanceerd"
 #: src/nxemu/ui/assets/directories_dialog.rml
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/assets/profiles_dialog.rml
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Debug"
 msgstr "Debug"
 
@@ -1329,6 +1330,14 @@ msgid "Stop the current game before importing shaders."
 msgstr "Stop de huidige game voordat je shaders importeert."
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game has ended."
+msgstr "Het spel is afgesloten."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game started another program."
+msgstr "Het spel heeft een ander programma gestart."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "Required modules failed to reload after stopping the game."
 msgstr "Vereiste modules konden niet opnieuw worden geladen nadat het spel was gestopt."
 
@@ -1347,6 +1356,14 @@ msgstr ""
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "Required modules failed to load."
 msgstr "De vereiste modules konden niet worden geladen."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid ""
+"The file of the recorded inputs cannot be used:\n"
+"%1\n"
+"\n"
+"%2"
+msgstr "Het bestand met de opgenomen invoer kan niet worden gebruikt:\n%1\n\n%2"
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The graphics renderer could not be initialized. Check that your GPU drivers are up to date."
@@ -2524,6 +2541,18 @@ msgid "NXEmu - Exit"
 msgstr "NXEmu - Afsluiten"
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"The replay of the inputs stopped:\n"
+"%1"
+msgstr "Het afspelen van de invoer is gestopt:\n%1"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"The recording of the inputs stopped:\n"
+"%1"
+msgstr "Het opnemen van de invoer is gestopt:\n%1"
+
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Follows the accuracy chosen in the settings."
 msgstr "Volgt de nauwkeurigheid die in de instellingen is gekozen."
 
@@ -2832,6 +2861,14 @@ msgid "Press %1 to show the interface"
 msgstr "Druk op %1 om de interface te tonen"
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid "Replaying inputs"
+msgstr "Invoer wordt afgespeeld"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Recording inputs"
+msgstr "Invoer wordt opgenomen"
+
+#: src/nxemu/ui/views/main_window.cpp
 #: src/nxemu/ui/views/performance_overlay.cpp
 msgid "Building: %n shader"
 msgid_plural "Building: %n shaders"
@@ -2845,6 +2882,68 @@ msgstr "Onbeperkt, weergegeven volgens de VSync-instelling"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "NXEmu - Stop Emulation"
 msgstr "NXEmu - Emulatie stoppen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No recorded inputs for this game"
+msgstr "Geen opgenomen invoer voor dit spel"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Choose a file..."
+msgstr "Kies een bestand..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open recordings folder"
+msgstr "Map met opnamen openen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Start and record inputs"
+msgstr "Starten en invoer opnemen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Restart and record inputs"
+msgstr "Opnieuw starten en invoer opnemen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Start and replay inputs"
+msgstr "Starten en invoer afspelen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Record inputs"
+msgstr "Invoer opnemen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Replay inputs"
+msgstr "Invoer afspelen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The game goes back to where this recording began."
+msgstr "Het spel gaat terug naar het punt waar deze opname begon."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Restarts the game, as this recording began with it."
+msgstr "Start het spel opnieuw, omdat deze opname daarmee begon."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Replay these inputs?\n"
+"\n"
+"The game goes back to where the recording began. What you did since your last save will be lost."
+msgstr ""
+"Deze invoer afspelen?\n"
+"\n"
+"Het spel gaat terug naar het punt waar de opname begon. Wat je sinds je laatste opslag hebt gedaan, gaat verloren."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Stop the replay"
+msgstr "Afspelen stoppen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Stop the recording"
+msgstr "Opname stoppen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Recorded inputs"
+msgstr "Opgenomen invoer"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid ""

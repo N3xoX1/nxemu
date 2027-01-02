@@ -7,6 +7,7 @@
 #pragma once
 
 #include <condition_variable>
+#include <functional>
 #include <memory>
 #include <mutex>
 
@@ -56,6 +57,11 @@ public:
     Kernel::KReadableEvent* GetNativeHandle(uint32_t type_id) override;
 
     void Serialize(SaveState::Archive& ar);
+    /// Called with the swap interval of each buffer that the producer has queued. To be set before it
+    /// is used.
+    void SetQueuedCallback(std::function<void(int32_t)> callback) {
+        queued_callback = std::move(callback);
+    }
 
 public:
     Status RequestBuffer(int32_t slot, std::shared_ptr<GraphicBuffer>* buf);
@@ -92,6 +98,7 @@ private:
     std::condition_variable_any callback_condition;
 
     Service::Nvidia::NvCore::NvMap& nvmap;
+    std::function<void(int32_t)> queued_callback;
 };
 
 } // namespace Service::android

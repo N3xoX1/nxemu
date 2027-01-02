@@ -316,6 +316,9 @@ public:
     /// The frame step patch sets read (core/frame_step.h)
     [[nodiscard]] Core::FrameStep & FrameStep();
 
+    /// The seed of the random numbers that the game gets from the console
+    [[nodiscard]] uint32_t RandomSeed() const;
+
     [[nodiscard]] uint64_t GetApplicationProcessProgramID() const;
 
     /// Gets the name of the current game

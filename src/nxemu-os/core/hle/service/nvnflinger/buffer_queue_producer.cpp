@@ -594,6 +594,10 @@ Status BufferQueueProducer::QueueBuffer(int32_t slot, const QueueBufferInput& in
         callback_condition.notify_all();
     }
 
+    if (queued_callback) {
+        queued_callback(swap_interval);
+    }
+
     return Status::NoError;
 }
 

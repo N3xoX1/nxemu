@@ -24,6 +24,7 @@ namespace NXOsSetting
     constexpr const char * CurrentUser = "nxos:CurrentUser";
     constexpr const char * RngSeedEnabled = "nxos:RngSeedEnabled";
     constexpr const char * RngSeed = "nxos:RngSeed";
+    constexpr const char * InputMovieFixedClock = "nxos:InputMovieFixedClock";
     constexpr const char * CustomRtcEnabled = "nxos:CustomRtcEnabled";
     constexpr const char * CustomRtcOffset = "nxos:CustomRtcOffset";
     constexpr const char * SystemKeyboardEnabled = "nxos:SystemKeyboardEnabled";

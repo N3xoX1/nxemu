@@ -3,10 +3,13 @@
 # Usage:
 #   ./src/script/pgo_train.ps1 -Game <game file> [-Seconds 900] [-Weight 1]
 #       [-NxemuDir bin/x64/Release] [-ProfileDir build/windows-x64-ninja/pgo]
-#       [-Keys "90:65,105:65"]
+#       [-Keys "90:65,105:65"] [-Inputs <recorded inputs>] [-UserDir <folder>]
 #
 # -Seconds 0 waits until nxemu is closed, for a game played by hand.
 # -Keys presses keys in the nxemu window: "seconds:virtual key[:hold ms]".
+# -Inputs plays inputs that were recorded with --record-inputs, then stops; -Seconds is the longest
+# time it may take (docs/input-movies.md).
+# -UserDir is a user data folder to start from. The run gets a copy, so that every one has the same saves.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$Game,
@@ -15,7 +18,9 @@ param(
     [string]$NxemuDir = '',
     [string]$ProfileDir = '',
     [string[]]$Modules = @('nxemu-cpu', 'nxemu-video', 'nxemu-os'),
-    [string]$Keys = ''
+    [string]$Keys = '',
+    [string]$Inputs = '',
+    [string]$UserDir = ''
 )
 $ErrorActionPreference = 'Stop'
 
@@ -27,6 +32,12 @@ $ProfileDir = (Resolve-Path -LiteralPath $ProfileDir).Path
 $exe = Join-Path $NxemuDir 'nxemu.exe'
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "nxemu.exe not found in $NxemuDir" }
 if (-not (Test-Path -LiteralPath $Game -PathType Leaf)) { throw "Game not found: $Game" }
+if ($Inputs) {
+    if ($Keys) { throw '-Keys and -Inputs cannot be used together.' }
+    if (-not (Test-Path -LiteralPath $Inputs -PathType Leaf)) { throw "Recorded inputs not found: $Inputs" }
+    $Inputs = (Resolve-Path -LiteralPath $Inputs).Path
+}
+if ($UserDir -and -not (Test-Path -LiteralPath $UserDir -PathType Container)) { throw "User data folder not found: $UserDir" }
 foreach ($module in $Modules) {
     if (-not (Test-Path -LiteralPath (Join-Path $ProfileDir "$module.pgd") -PathType Leaf)) {
         throw "No $module.pgd in $ProfileDir. Build with -DNXEMU_PGO=GENERATE first."
@@ -89,12 +100,21 @@ foreach ($key in ($Keys -split ',' | Where-Object { $_ })) {
 $runName = [IO.Path]::GetFileNameWithoutExtension($Game) -replace '[^A-Za-z0-9_.-]+', '_'
 $run = Join-Path $ProfileDir ("runs/{0}-{1:yyyyMMdd-HHmmss}" -f $runName, (Get-Date))
 New-Item -ItemType Directory -Force -Path $run | Out-Null
+$arguments = @()
+if ($Inputs) { $arguments += @('--replay-inputs', ('"{0}"' -f $Inputs), '--stop-after-replay', '--exit-on-stop', '--exit-on-error') }
+if ($UserDir) {
+    $userCopy = Join-Path $run 'user'
+    Copy-Item -LiteralPath $UserDir -Destination $userCopy -Recurse
+    $arguments += @('--user-dir', ('"{0}"' -f $userCopy))
+}
+$arguments += @('--', ('"{0}"' -f $Game))
 $oldPath = $env:PATH
 $oldProfilePath = $env:VCPROFILE_PATH
 $env:PATH = "$tools;$env:PATH"
 $env:VCPROFILE_PATH = $run
 try {
-    $process = Start-Process -FilePath $exe -WorkingDirectory $NxemuDir -ArgumentList @('--', ('"{0}"' -f $Game)) -PassThru
+    $process = Start-Process -FilePath $exe -WorkingDirectory $NxemuDir -ArgumentList $arguments -PassThru
+    $null = $process.Handle # without it, the exit code is lost
 } finally {
     $env:PATH = $oldPath
     $env:VCPROFILE_PATH = $oldProfilePath
@@ -121,14 +141,19 @@ while (($Seconds -eq 0 -or $clock.Elapsed.TotalSeconds -lt $Seconds) -and -not $
     }
     Start-Sleep -Milliseconds 200
 }
-if ($process.HasExited -and $Seconds -eq 0) {
+if ($process.HasExited -and $Inputs) {
+    # Another part of the game would train the wrong code.
+    if ($process.ExitCode -ne 0) { throw "The replay of $Inputs failed with code $($process.ExitCode). Its counters are in $run, not merged." }
+    Write-Host "Replay finished after $([int]$clock.Elapsed.TotalSeconds) s"
+} elseif ($process.HasExited -and $Seconds -eq 0) {
     # The counters were written when nxemu unloaded the modules.
     Write-Host "nxemu closed after $([int]$clock.Elapsed.TotalSeconds) s"
 } elseif ($process.HasExited) {
     Write-Warning "nxemu exited after $([int]$clock.Elapsed.TotalSeconds) s with code $($process.ExitCode)"
 } else {
-    # Write the counters now: a forced stop would lose them.
-    foreach ($module in $Modules) {
+    # Write the counters now: a forced stop would lose them. Those of a part of a replay are not used.
+    $tooLate = [bool]$Inputs
+    foreach ($module in $Modules | Where-Object { -not $tooLate }) {
         $dll = $process.Modules | Where-Object { $_.ModuleName -eq "$module.dll" }
         if (-not $dll) { Write-Warning "nxemu has not loaded $module.dll"; continue }
         & $pgosweep $dll.FileName (Join-Path $run "$module!sweep.pgc") | Out-Host
@@ -141,6 +166,9 @@ if ($process.HasExited -and $Seconds -eq 0) {
         $process.WaitForExit(10000) | Out-Null
     }
 }
+
+if ($UserDir) { Remove-Item -LiteralPath $userCopy -Recurse -Force }
+if ($tooLate) { throw "The replay of $Inputs was not over after $Seconds s. Its counters are not merged: give it more time with -Seconds." }
 
 $merged = 0
 foreach ($module in $Modules) {

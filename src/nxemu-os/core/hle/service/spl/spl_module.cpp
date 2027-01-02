@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "core/hle/service/spl/spl_module.h"
+#include "core/core.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/hle/service/server_manager.h"
 #include "core/hle/service/spl/csrng.h"
@@ -19,7 +20,7 @@ namespace Service::SPL
 Module::Interface::Interface(Core::System & system_, std::shared_ptr<Module> module_, const char * name) :
     ServiceFramework{system_, name},
     module{std::move(module_)},
-    rng(osSettings.rng_seed_enabled ? osSettings.rng_seed : static_cast<uint32_t>(std::time(nullptr)))
+    rng(system_.RandomSeed())
 {
 }
 

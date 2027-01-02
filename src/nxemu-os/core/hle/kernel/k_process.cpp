@@ -136,9 +136,9 @@ public:
     }
 };
 
-void GenerateRandom(std::span<uint64_t> out_random)
+void GenerateRandom(std::span<uint64_t> out_random, uint32_t seed)
 {
-    std::mt19937 rng(osSettings.rng_seed_enabled ? osSettings.rng_seed : static_cast<uint32_t>(std::time(nullptr)));
+    std::mt19937 rng(seed);
     std::uniform_int_distribution<uint64_t> distribution;
     std::generate(out_random.begin(), out_random.end(), [&] { return distribution(rng); });
 }
@@ -266,7 +266,7 @@ Result KProcess::Initialize(const Svc::CreateProcessParameter & params, KResourc
     }
 
     // Generate random entropy.
-    GenerateRandom(m_entropy);
+    GenerateRandom(m_entropy, m_kernel.System().RandomSeed());
 
     // Clear remaining fields.
     m_num_running_threads = 0;

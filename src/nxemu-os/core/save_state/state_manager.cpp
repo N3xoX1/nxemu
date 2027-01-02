@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 
+#include "common/random_seed.h"
 #include "common/scope_exit.h"
 #include "common/state_block.h"
 #include "common/state_file.h"
@@ -31,6 +32,8 @@
 #include "core/save_state/memory_image.h"
 #include "core/save_state/object_graph.h"
 #include "core/save_state/quiet_scope.h"
+#include "hid_core/hid_core.h"
+#include "hid_core/movie/movie_input.h"
 #include "module_common/log.h"
 #include <nxemu-module-spec/system_loader.h>
 
@@ -41,7 +44,7 @@ namespace
 {
 // Raise it when anything in a state changes, so that the states of other builds are refused while the game
 // still runs. The parts that have a version of their own (Archive::Section) can do without.
-constexpr std::uint32_t StateFormat = 4;
+constexpr std::uint32_t StateFormat = 5;
 
 // The streams of the file, next to the pages of the memory (see MemoryImage)
 constexpr const char * HeaderStream = "header";
@@ -79,6 +82,17 @@ void Manager::SerializeHeader(Common::StateArchive & ar)
         // Games keep the number of their process.
         ar.Expect(m_system.ApplicationProcess()->GetProcessId(), "number of the process");
         m_system.ApplicationProcess()->ExpectLayout(ar);
+        const Core::HID::Movie::MovieSession & session = m_system.HIDCore().MovieInput().Session();
+        Core::HID::Movie::StateMovie movie;
+        if (ar.IsSaving())
+        {
+            movie = session.MovieOfState();
+        }
+        ar(movie.movie, movie.is_start);
+        if (ar.IsLoading() && !session.AcceptsState(movie))
+        {
+            throw Common::StateError("The save state is not the one of the recording");
+        }
     });
 }
 
@@ -88,10 +102,12 @@ void Manager::SerializeTime(Common::StateArchive & ar)
         Core::Timing::CoreTiming & timing = m_system.CoreTiming();
         const std::int64_t now = timing.GetGlobalTimeNs().count();
         std::int64_t time = now;
-        ar(time);
+        std::int64_t game_time_offset = timing.GameTimeOffset().count();
+        ar(time, game_time_offset);
         if (ar.IsLoading())
         {
             timing.SetTime(std::chrono::nanoseconds{time});
+            timing.SetGameTimeOffset(std::chrono::nanoseconds{game_time_offset});
             Kernel::KernelCore & kernel = m_system.Kernel();
             kernel.HardwareTimer().ShiftTime(time - now);
             // Each service thread has the time when it can take its next request. When the time goes back,
@@ -112,6 +128,33 @@ void Manager::SerializeKernel(Common::StateArchive & ar)
     ar.Section("kernel", 1, [&](std::uint32_t) {
         m_system.Kernel().SerializeNumbers(ar);
         m_system.ApplicationProcess()->GetResourceLimit()->Serialize(ar);
+    });
+}
+
+// The place in the inputs that are recorded or replayed. They can also begin here.
+void Manager::SerializeInputMovie(Common::StateArchive & ar)
+{
+    ar.Section("input movie", 1, [&](std::uint32_t) {
+        Core::HID::Movie::MovieSession & session = m_system.HIDCore().MovieInput().Session();
+        Core::HID::Movie::Mark mark;
+        if (ar.IsSaving())
+        {
+            mark = session.OnStateSaved(m_system.CoreTiming().GetGameTimeNs());
+        }
+        std::int64_t now = mark.clock.now.count();
+        std::int64_t last_frame = mark.clock.last_frame.count();
+        std::int64_t frame_start = mark.clock.frame_start.count();
+        ar(mark.movie, mark.position.frame, mark.position.idle, mark.checksum, now, last_frame, frame_start);
+        if (ar.IsLoading())
+        {
+            mark.clock = {std::chrono::nanoseconds{now}, std::chrono::nanoseconds{last_frame}, std::chrono::nanoseconds{frame_start}};
+            session.OnStateLoaded(mark);
+        }
+        if (mark.movie != 0 && mark.position == Core::HID::Movie::Position{})
+        {
+            // From the first frame on, a replay has the random numbers of its recording.
+            Common::RandomEngines::Instance().Seed(session.RandomSeed());
+        }
     });
 }
 
@@ -160,6 +203,7 @@ void Manager::Save(const std::filesystem::path & path)
         SerializeKernel(kernel);
         Common::StateArchive save_data;
         SerializeSaveData(save_data);
+        SerializeInputMovie(kernel);
 
         // The GPU has written its results to the memory of the game by now, so the pages go last.
         Common::StateArchive pages;
@@ -259,6 +303,7 @@ void Manager::Restore(QuietScope & quiet, const Common::StateFileReader & file)
     }
     graph.LoadObjects();
     SerializeKernel(kernel);
+    SerializeInputMovie(kernel);
 
     process.StartLoadedThreads();
     quiet.Settle();

@@ -8,6 +8,7 @@
 #include "core/hle/service/sm/sm.h"
 #include "hid_core/hid_core.h"
 #include "hid_core/hid_util.h"
+#include "hid_core/movie/movie_input.h"
 #include "hid_core/resource_manager.h"
 #include "module_common/log.h"
 
@@ -83,6 +84,7 @@ ResourceManager::ResourceManager(Core::System& system_,
 }
 
 ResourceManager::~ResourceManager() {
+    system.HIDCore().MovieInput().SetNewSampleCallback({});
     system.CoreTiming().UnscheduleEvent(npad_update_event);
     system.CoreTiming().UnscheduleEvent(default_update_event);
     system.CoreTiming().UnscheduleEvent(mouse_keyboard_update_event);
@@ -105,6 +107,11 @@ void ResourceManager::Initialize() {
     InitializeTouchScreenSampler();
     InitializeConsoleSixAxisSampler();
     InitializeAHidSampler();
+
+    system.HIDCore().MovieInput().SetNewSampleCallback([this] {
+        npad->OnUpdate(system.CoreTiming());
+        six_axis->OnUpdate(system.CoreTiming());
+    });
 
     is_initialized = true;
 }
@@ -489,6 +496,7 @@ void ResourceManager::UpdateControllers(std::chrono::nanoseconds ns_late) {
 
 void ResourceManager::UpdateNpad(std::chrono::nanoseconds ns_late) {
     auto& core_timing = system.CoreTiming();
+    system.HIDCore().MovieInput().Session().Tick(core_timing.GetGlobalTimeNs());
     npad->OnUpdate(core_timing);
 }
 

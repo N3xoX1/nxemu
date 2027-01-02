@@ -346,6 +346,7 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
     launchOptions.exitOnError = options.exitOnError;
     launchOptions.noConfirmStop = options.noConfirmStop;
     launchOptions.headless = options.headless;
+    launchOptions.stopAfterReplay = options.stopAfterReplay;
     mainWindow.SetLaunchOptions(launchOptions);
     if (!mainWindow.Create())
     {
@@ -416,7 +417,16 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
 
     if (!options.gamePath.empty())
     {
-        mainWindow.OpenGame(options.gamePath, options.programIndex.value_or(0));
+        InputMovie movie;
+        if (!options.recordInputs.empty())
+        {
+            movie = {InputMovieMode::Record, options.recordInputs};
+        }
+        else if (!options.replayInputs.empty())
+        {
+            movie = {InputMovieMode::Play, options.replayInputs};
+        }
+        mainWindow.OpenGame(options.gamePath, options.programIndex.value_or(0), std::move(movie));
     }
 
     uint64_t lastChange = SDL_GetTicks();

@@ -192,7 +192,7 @@ uint64_t KSystemControl::GenerateRandomU64() {
     // device is deterministic, and the ASLR search that retries until a candidate fits never ended
     uint64_t value;
     do {
-        value = Common::RandomU64();
+        value = Common::RandomU64(Common::RandomUse::MemoryLayout);
     } while (value == 0);
     return value;
 }

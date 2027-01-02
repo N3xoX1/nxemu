@@ -109,6 +109,14 @@ int main()
             const auto r = Parse({"nxemu", "--list-games"});
             Check(r.ok && r.options.listGames, "Accept --list-games without game path");
         }
+        {
+            const CliParseResult r = Parse({"nxemu", "--replay-inputs", "run.nxmovie", "--stop-after-replay", "game.nx"});
+            Check(r.ok && r.options.replayInputs == "run.nxmovie" && r.options.stopAfterReplay, "Parse --replay-inputs");
+            Check(Parse({"nxemu", "--record-inputs=run.nxmovie", "game.nx"}).options.recordInputs == "run.nxmovie", "Parse --record-inputs=");
+            Check(!Parse({"nxemu", "--record-inputs", "a", "--replay-inputs", "b", "game.nx"}).ok, "Reject recording and replaying together");
+            Check(!Parse({"nxemu", "--replay-inputs", "run.nxmovie"}).ok, "Reject --replay-inputs without game path");
+            Check(!Parse({"nxemu", "--stop-after-replay", "game.nx"}).ok, "Reject --stop-after-replay without a replay");
+        }
 
         // SettingsStore CLI override priority and non-persistence
         {

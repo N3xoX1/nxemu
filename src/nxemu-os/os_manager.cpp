@@ -20,6 +20,7 @@
 #include "core/save_state/state_manager.h"
 #include "os_settings.h"
 #include "os_settings_identifiers.h"
+#include "yuzu_common/fs/fs_util.h"
 #include "yuzu_common/fs/path_util.h"
 #include "common/hex_util.h"
 #include <array>
@@ -27,12 +28,16 @@
 #include <cstdio>
 #include "hid_core/frontend/emulated_controller.h"
 #include "hid_core/hid_core.h"
+#include "hid_core/movie/movie_input.h"
 #ifdef ANDROID
 #include <jni.h>
 #endif
 #include <nxemu-core/settings/identifiers.h>
+#include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <filesystem>
 #include <chrono>
+#include <cstdio>
+#include <random>
 #include <thread>
 
 namespace
@@ -344,6 +349,10 @@ bool OSManager::CreateApplicationProcess(uint64_t codeSize, const IProgramMetada
 void OSManager::StartApplicationProcess(int32_t priority, int64_t stackSize, uint32_t version, StorageId baseGameStorageId, StorageId updateStorageId, uint8_t * nacpData, uint32_t nacpDataLen)
 {
     m_coreSystem.AddGlueRegistrationForProcess(*m_applicationProcess, version, baseGameStorageId, updateStorageId, nacpData, nacpDataLen);
+    m_coreSystem.HIDCore().MovieInput().Session().StartGame({
+        .program_id = m_applicationProcess->GetProgramId(),
+        .version = version,
+    });
     m_applicationProcess->Run(priority, stackSize);
     m_coreSystem.StartCheats();
     m_coreSystem.GetAppletManager().NotifyAppletStarted(m_applicationProcess->GetProcessId());
@@ -496,6 +505,66 @@ uint64_t OSManager::GetGPUTicks()
 uint64_t OSManager::GetProgramId()
 {
     return m_coreSystem.ApplicationProcess()->GetProgramId();
+}
+
+bool OSManager::StartInputMovie(InputMovieMode mode, const char * path_utf8, char * error, uint32_t error_size)
+{
+    using namespace Core::HID::Movie;
+    MovieSession & session = m_coreSystem.HIDCore().MovieInput().Session();
+    try
+    {
+        const std::filesystem::path path{Common::FS::ToU8String(path_utf8)};
+        // What the console would show without a movie
+        int64_t time = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+        if (osSettings.custom_rtc_enabled)
+        {
+            time += osSettings.custom_rtc_offset;
+        }
+        switch (mode)
+        {
+        case InputMovieMode::Record:
+            session.Record(path, m_emuThread && m_emuThread->HasStarted() ? MovieStart::SaveState : MovieStart::Boot, osSettings.rng_seed_enabled ? osSettings.rng_seed : std::random_device{}(), time,
+                           osSettings.input_movie_fixed_clock);
+            break;
+        case InputMovieMode::Play:
+            session.Play(path, time);
+            break;
+        case InputMovieMode::None:
+            session.Stop();
+            break;
+        }
+        if (session.UsesFixedClock() && g_settings->GetBool(NXCpuSetting::NceEnabled))
+        {
+            session.Stop();
+            throw MovieError("The fixed clock does not work with native code execution (NCE). Choose another CPU backend");
+        }
+        return true;
+    }
+    catch (const std::exception & exception)
+    {
+        std::snprintf(error, error_size, "%s", exception.what());
+        return false;
+    }
+}
+
+void OSManager::StopInputMovie()
+{
+    m_coreSystem.HIDCore().MovieInput().Session().Stop();
+}
+
+void OSManager::GetInputMovieStatus(InputMovieStatus & status) const
+{
+    using namespace Core::HID::Movie;
+    const MovieSession::Status current = m_coreSystem.HIDCore().MovieInput().Session().GetStatus();
+    status.mode = current.mode == MovieSession::Mode::Recording ? InputMovieMode::Record
+                  : current.mode == MovieSession::Mode::Playing ? InputMovieMode::Play
+                                                                : InputMovieMode::None;
+    status.finished = current.finished;
+    status.can_end = current.can_end;
+    status.waits_for_state = current.waits_for_state;
+    status.frame = current.frame;
+    status.frame_count = current.frame_count;
+    std::snprintf(status.error, sizeof(status.error), "%s", current.error.c_str());
 }
 
 bool OSManager::GetExitLocked() const

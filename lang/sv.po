@@ -110,6 +110,7 @@ msgstr "Avancerat"
 #: src/nxemu/ui/assets/directories_dialog.rml
 #: src/nxemu/ui/assets/general_dialog.rml
 #: src/nxemu/ui/assets/profiles_dialog.rml
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Debug"
 msgstr "Felsök"
 
@@ -1396,6 +1397,14 @@ msgid "Stop the current game before importing shaders."
 msgstr "Stoppa det aktuella spelet innan du importerar shaderprogram."
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game has ended."
+msgstr "Spelet har avslutats."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid "The game started another program."
+msgstr "Spelet startade ett annat program."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "The graphics renderer could not be initialized. Check that your GPU drivers are up to date."
 msgstr "Grafikrenderaren kunde inte initieras. Kontrollera att dina GPU-drivrutiner är uppdaterade."
 
@@ -1419,6 +1428,14 @@ msgstr ""
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid "Required modules failed to load."
 msgstr "Nödvändiga moduler kunde inte läsas in."
+
+#: src/nxemu/ui/emulation/emulator_session.cpp
+msgid ""
+"The file of the recorded inputs cannot be used:\n"
+"%1\n"
+"\n"
+"%2"
+msgstr "Filen med de inspelade inmatningarna kan inte användas:\n%1\n\n%2"
 
 #: src/nxemu/ui/emulation/emulator_session.cpp
 msgid ""
@@ -2688,6 +2705,18 @@ msgid "NXEmu - Exit"
 msgstr "NXEmu - Avsluta"
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"The replay of the inputs stopped:\n"
+"%1"
+msgstr "Uppspelningen av inmatningarna stoppades:\n%1"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"The recording of the inputs stopped:\n"
+"%1"
+msgstr "Inspelningen av inmatningarna stoppades:\n%1"
+
+#: src/nxemu/ui/views/main_window.cpp
 msgid "Follows the accuracy chosen in the settings."
 msgstr "Följer noggrannheten som valts i inställningarna."
 
@@ -3000,6 +3029,14 @@ msgid "Press %1 to show the interface"
 msgstr "Tryck på %1 för att visa gränssnittet"
 
 #: src/nxemu/ui/views/main_window.cpp
+msgid "Replaying inputs"
+msgstr "Spelar upp inmatningar"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Recording inputs"
+msgstr "Spelar in inmatningar"
+
+#: src/nxemu/ui/views/main_window.cpp
 #: src/nxemu/ui/views/performance_overlay.cpp
 msgid "Building: %n shader"
 msgid_plural "Building: %n shaders"
@@ -3013,6 +3050,68 @@ msgstr "Obegränsad, visas enligt VSync-inställningen"
 #: src/nxemu/ui/views/main_window.cpp
 msgid "NXEmu - Stop Emulation"
 msgstr "NXEmu - Stoppa emulering"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "No recorded inputs for this game"
+msgstr "Inga inspelade inmatningar för det här spelet"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Choose a file..."
+msgstr "Välj en fil..."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Open recordings folder"
+msgstr "Öppna mappen med inspelningar"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Start and record inputs"
+msgstr "Starta och spela in inmatningar"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Restart and record inputs"
+msgstr "Starta om och spela in inmatningar"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Start and replay inputs"
+msgstr "Starta och spela upp inmatningar"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Record inputs"
+msgstr "Spela in inmatningar"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Replay inputs"
+msgstr "Spela upp inmatningar"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "The game goes back to where this recording began."
+msgstr "Spelet går tillbaka till där inspelningen började."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Restarts the game, as this recording began with it."
+msgstr "Startar om spelet, eftersom inspelningen började med det."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid ""
+"Replay these inputs?\n"
+"\n"
+"The game goes back to where the recording began. What you did since your last save will be lost."
+msgstr ""
+"Spela upp dessa inmatningar?\n"
+"\n"
+"Spelet går tillbaka till där inspelningen började. Det du har gjort sedan du senast sparade går förlorat."
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Stop the replay"
+msgstr "Stoppa uppspelningen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Stop the recording"
+msgstr "Stoppa inspelningen"
+
+#: src/nxemu/ui/views/main_window.cpp
+msgid "Recorded inputs"
+msgstr "Inspelade inmatningar"
 
 #: src/nxemu/ui/views/main_window.cpp
 msgid ""
