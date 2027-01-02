@@ -114,6 +114,7 @@ private:
     bool m_is_application{};
     bool m_is_default_application_system_resource{};
     bool m_is_hbl{};
+    int64_t m_remote_memory_size{-1};
     std::array<char, 13> m_name{};
     std::atomic<uint16_t> m_num_running_threads{};
     bool m_is_waiting_for_state{};
@@ -522,6 +523,15 @@ public:
         }
 
         return 0;
+    }
+
+    bool SupportsRemoteMemory() const
+    {
+        return m_remote_memory_size >= 0;
+    }
+    int64_t GetRemoteMemorySize() const
+    {
+        return m_remote_memory_size;
     }
 
     size_t GetUsedSystemResourceSize() const

@@ -234,6 +234,11 @@ const char * ProgramMetadata::GetName() const
     return (const char *)npdm_header.application_name.data();
 }
 
+int64_t ProgramMetadata::GetRemoteMemorySize() const
+{
+    return switch2_acid ? static_cast<int64_t>(npdm_header.remote_memory_size) : -1;
+}
+
 uint32_t ProgramMetadata::GetMaxSvcId() const
 {
     // Switch 2 programs also call SVCs from 0x80. Kernel capabilities grant SVC ids up to 0xBF.

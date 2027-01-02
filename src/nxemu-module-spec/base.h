@@ -25,10 +25,10 @@
 
 enum
 {
-    MODULE_LOADER_SPECS_VERSION = 0x0146,
+    MODULE_LOADER_SPECS_VERSION = 0x0147,
     MODULE_VIDEO_SPECS_VERSION = 0x013E,
     MODULE_CPU_SPECS_VERSION = 0x012E,
-    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x0139,
+    MODULE_OPERATING_SYSTEM_SPECS_VERSION = 0x013A,
     MODULE_INPUT_SPECS_VERSION = 0x0105,
     MODULE_AUDIO_SPECS_VERSION = 0x0102,
 };
@@ -301,6 +301,8 @@ nxinterface IProgramMetadata
     virtual const uint32_t * GetKernelCapabilities() const = 0;
     virtual uint32_t GetKernelCapabilitiesSize() const = 0;
     virtual const char * GetName() const = 0;
+    // In bytes, or -1 if the kernel the program is for has no remote memory
+    virtual int64_t GetRemoteMemorySize() const = 0;
 };
 
 nxinterface IModuleInfo
