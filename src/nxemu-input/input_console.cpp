@@ -31,7 +31,7 @@ InputConsole::~InputConsole() = default;
 void InputConsole::ReloadFromSettings()
 {
     const InputPlayer & player = inputSettings.players[0];
-    m_motionParams[0] = Common::ParamPackage(player.motions[0]);
+    m_motionParams[0] = ParamPackage(player.motions[0]);
 
     ReloadInput();
 }
@@ -43,12 +43,12 @@ void InputConsole::SetTouchParams()
     // A native mouse can't double as touch
     if (!inputSettings.mouse_enabled)
     {
-        m_touchParams[index++] = Common::ParamPackage{"engine:mouse,axis_x:0,axis_y:1,button:0,port:2"};
+        m_touchParams[index++] = ParamPackage{"engine:mouse,axis_x:0,axis_y:1,button:0,port:2"};
     }
 
     for (int i = 0; i < static_cast<int>(INPUT_MAX_TOUCH_FINGERS); i++)
     {
-        Common::ParamPackage touchscreen_param{};
+        ParamPackage touchscreen_param{};
         touchscreen_param.Set("engine", "touch");
         touchscreen_param.Set("axis_x", i * 2);
         touchscreen_param.Set("axis_y", (i * 2) + 1);
@@ -62,7 +62,7 @@ void InputConsole::ReloadInput()
     // If you load any device here add the equivalent to the UnloadInput() function
     SetTouchParams();
 
-    m_motionParams[1] = Common::ParamPackage{"engine:virtual_gamepad,port:8,motion:0"};
+    m_motionParams[1] = ParamPackage{"engine:virtual_gamepad,port:8,motion:0"};
 
     for (std::size_t index = 0; index < m_motionDevices.size(); ++index)
     {

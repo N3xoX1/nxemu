@@ -37,15 +37,15 @@ public:
 
     bool IsVibrationEnabled(const PadIdentifier & identifier) override;
 
-    std::vector<Common::ParamPackage> GetInputDevices() const override;
+    std::vector<ParamPackage> GetInputDevices() const override;
 
 #ifdef ANDROID
     std::set<int32_t> GetDeviceAxes(JNIEnv * env, jobject & j_device) const;
 #endif
 
-    Common::ParamPackage BuildParamPackageForAnalog(PadIdentifier identifier, int axis_x, int axis_y) const;
-    Common::ParamPackage BuildAnalogParamPackageForButton(PadIdentifier identifier, int32_t axis, bool invert) const;
-    Common::ParamPackage BuildButtonParamPackageForButton(PadIdentifier identifier, int32_t button) const;
+    ParamPackage BuildParamPackageForAnalog(PadIdentifier identifier, int axis_x, int axis_y) const;
+    ParamPackage BuildAnalogParamPackageForButton(PadIdentifier identifier, int32_t axis, bool invert) const;
+    ParamPackage BuildButtonParamPackageForButton(PadIdentifier identifier, int32_t button) const;
     bool MatchVID(Common::UUID device, std::span<const std::string_view> vids) const;
     AnalogMapping GetAnalogMappingForDevice(const IParamPackage & params) override;
     ButtonMapping GetButtonMappingForDevice(const IParamPackage & params) override;

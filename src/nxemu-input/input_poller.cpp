@@ -485,7 +485,7 @@ private:
     InputEngine * m_inputEngine;
 };
 
-PadIdentifier ParsePadIdentifier(const Common::ParamPackage & params)
+PadIdentifier ParsePadIdentifier(const ParamPackage & params)
 {
     return {
         .guid = Common::UUID{params.Get("guid", "")},
@@ -501,7 +501,7 @@ std::unique_ptr<InputDevice> MakeEngineInputDevice(InputEngine * engine, const P
 }
 } // namespace
 
-std::unique_ptr<InputDevice> InputFactory::CreateButtonDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateButtonDevice(const ParamPackage & params)
 {
     const PadIdentifier identifier = ParsePadIdentifier(params);
 
@@ -517,7 +517,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateButtonDevice(const Common::Para
     return MakeEngineInputDevice(m_inputEngine.get(), identifier, InputFromButton{.button = button_id});
 }
 
-std::unique_ptr<InputDevice> InputFactory::CreateHatButtonDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateHatButtonDevice(const ParamPackage & params)
 {
     const PadIdentifier identifier = ParsePadIdentifier(params);
 
@@ -529,7 +529,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateHatButtonDevice(const Common::P
     return MakeEngineInputDevice(m_inputEngine.get(), identifier, InputFromHatButton{.hat = button_id, .direction = direction});
 }
 
-std::unique_ptr<InputDevice> InputFactory::CreateStickDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateStickDevice(const ParamPackage & params)
 {
     const float deadzone = std::clamp(params.Get("deadzone", 0.15f), 0.0f, 1.0f);
     const float range = std::clamp(params.Get("range", 0.95f), 0.25f, 1.50f);
@@ -560,7 +560,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateStickDevice(const Common::Param
     return MakeEngineInputDevice(m_inputEngine.get(), identifier, InputFromStick{.axis_x = axis_x, .axis_y = axis_y, .properties_x = properties_x, .properties_y = properties_y, .invert_axis_y = m_inputEngine->GetEngineName() == "sdl"});
 }
 
-std::unique_ptr<InputDevice> InputFactory::CreateAnalogDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateAnalogDevice(const ParamPackage & params)
 {
     const PadIdentifier identifier = ParsePadIdentifier(params);
 
@@ -577,7 +577,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateAnalogDevice(const Common::Para
     return MakeEngineInputDevice(m_inputEngine.get(), identifier, InputFromAnalog{.axis = axis, .properties = properties});
 }
 
-std::unique_ptr<InputDevice> InputFactory::CreateTriggerDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateTriggerDevice(const ParamPackage & params)
 {
     const PadIdentifier identifier = ParsePadIdentifier(params);
 
@@ -597,7 +597,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateTriggerDevice(const Common::Par
     return MakeEngineInputDevice(m_inputEngine.get(), identifier, InputFromTrigger{.button = button, .axis = axis, .properties = properties});
 }
 
-std::unique_ptr<InputDevice> InputFactory::CreateTouchDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateTouchDevice(const ParamPackage & params)
 {
     const float deadzone = std::clamp(params.Get("deadzone", 0.0f), 0.0f, 1.0f);
     const float range = std::clamp(params.Get("range", 1.0f), 0.25f, 1.50f);
@@ -630,7 +630,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateTouchDevice(const Common::Param
     return MakeEngineInputDevice(m_inputEngine.get(), identifier, InputFromTouch{.button = button, .axis_x = axis_x, .axis_y = axis_y, .properties_x = properties_x, .properties_y = properties_y});
 }
 
-std::unique_ptr<InputDevice> InputFactory::CreateBatteryDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateBatteryDevice(const ParamPackage & params)
 {
     const PadIdentifier identifier = ParsePadIdentifier(params);
 
@@ -638,7 +638,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateBatteryDevice(const Common::Par
     return MakeEngineInputDevice(m_inputEngine.get(), identifier, InputFromBattery{});
 }
 
-std::unique_ptr<InputDevice> InputFactory::CreateColorDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateColorDevice(const ParamPackage & params)
 {
     const PadIdentifier identifier = ParsePadIdentifier(params);
 
@@ -646,7 +646,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateColorDevice(const Common::Param
     return MakeEngineInputDevice(m_inputEngine.get(), identifier, InputFromColor{});
 }
 
-std::unique_ptr<InputDevice> InputFactory::CreateMotionDevice(Common::ParamPackage params)
+std::unique_ptr<InputDevice> InputFactory::CreateMotionDevice(ParamPackage params)
 {
     const PadIdentifier identifier = ParsePadIdentifier(params);
 
@@ -696,7 +696,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateMotionDevice(Common::ParamPacka
     return MakeEngineInputDevice(m_inputEngine.get(), identifier, InputFromAxisMotion{.axis_x = axis_x, .axis_y = axis_y, .axis_z = axis_z, .properties_x = properties_x, .properties_y = properties_y, .properties_z = properties_z});
 }
 
-std::unique_ptr<InputDevice> InputFactory::CreateCameraDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateCameraDevice(const ParamPackage & params)
 {
     const PadIdentifier identifier = ParsePadIdentifier(params);
 
@@ -704,7 +704,7 @@ std::unique_ptr<InputDevice> InputFactory::CreateCameraDevice(const Common::Para
     return MakeEngineInputDevice(m_inputEngine.get(), identifier, InputFromCamera{});
 }
 
-std::unique_ptr<InputDevice> InputFactory::CreateNfcDevice(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::CreateNfcDevice(const ParamPackage & params)
 {
     const PadIdentifier identifier = ParsePadIdentifier(params);
 
@@ -717,7 +717,7 @@ InputFactory::InputFactory(std::shared_ptr<InputEngine> input_engine_) :
 {
 }
 
-std::unique_ptr<InputDevice> InputFactory::Create(const Common::ParamPackage & params)
+std::unique_ptr<InputDevice> InputFactory::Create(const ParamPackage & params)
 {
     if (params.Has("battery"))
     {
@@ -776,7 +776,7 @@ OutputFactory::OutputFactory(std::shared_ptr<InputEngine> input_engine_) :
 {
 }
 
-std::unique_ptr<OutputDevice> OutputFactory::Create(const Common::ParamPackage & params)
+std::unique_ptr<OutputDevice> OutputFactory::Create(const ParamPackage & params)
 {
     const PadIdentifier identifier = ParsePadIdentifier(params);
 

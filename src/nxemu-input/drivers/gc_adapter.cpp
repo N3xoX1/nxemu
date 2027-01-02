@@ -8,7 +8,7 @@
 #include "common/thread.h"
 #include "drivers/gc_adapter.h"
 #include "module_common/log.h"
-#include "yuzu_common/param_package.h"
+#include "param_package.h"
 #include <array>
 #include <cstdint>
 #include <nxemu-module-spec/input.h>
@@ -456,16 +456,16 @@ void GCAdapter::Reset()
     m_libusbCtx = nullptr;
 }
 
-std::vector<Common::ParamPackage> GCAdapter::GetInputDevices() const
+std::vector<ParamPackage> GCAdapter::GetInputDevices() const
 {
-    std::vector<Common::ParamPackage> devices;
+    std::vector<ParamPackage> devices;
     for (std::size_t port = 0; port < m_pads.size(); ++port)
     {
         if (!DeviceConnected(port))
         {
             continue;
         }
-        Common::ParamPackage identifier{};
+        ParamPackage identifier{};
         identifier.Set("engine", GetEngineName());
         identifier.Set("display", fmt::format("Gamecube Controller {}", port + 1));
         identifier.Set("port", static_cast<int>(port));
@@ -502,7 +502,7 @@ ButtonMapping GCAdapter::GetButtonMappingForDevice(const IParamPackage & params)
     ButtonMapping mapping{};
     for (const auto & [switch_button, gcadapter_button] : SWITCH_TO_GCADAPTER_BUTTON)
     {
-        Common::ParamPackage button_params{};
+        ParamPackage button_params{};
         button_params.Set("engine", GetEngineName());
         button_params.Set("port", params.GetInt("port", 0));
         button_params.Set("button", static_cast<int>(gcadapter_button));
@@ -516,7 +516,7 @@ ButtonMapping GCAdapter::GetButtonMappingForDevice(const IParamPackage & params)
         };
     for (const auto & [switch_button, gcadapter_button, gcadapter_axis] : SWITCH_TO_GCADAPTER_AXIS)
     {
-        Common::ParamPackage button_params{};
+        ParamPackage button_params{};
         button_params.Set("engine", GetEngineName());
         button_params.Set("port", params.GetInt("port", 0));
         button_params.Set("button", static_cast<int32_t>(gcadapter_button));
@@ -537,13 +537,13 @@ AnalogMapping GCAdapter::GetAnalogMappingForDevice(const IParamPackage & params)
     }
 
     AnalogMapping mapping = {};
-    Common::ParamPackage left_analog_params;
+    ParamPackage left_analog_params;
     left_analog_params.Set("engine", GetEngineName());
     left_analog_params.Set("port", params.GetInt("port", 0));
     left_analog_params.Set("axis_x", static_cast<int>(PadAxes::StickX));
     left_analog_params.Set("axis_y", static_cast<int>(PadAxes::StickY));
     mapping.insert_or_assign(NativeAnalogValues::LStick, std::move(left_analog_params));
-    Common::ParamPackage right_analog_params;
+    ParamPackage right_analog_params;
     right_analog_params.Set("engine", GetEngineName());
     right_analog_params.Set("port", params.GetInt("port", 0));
     right_analog_params.Set("axis_x", static_cast<int>(PadAxes::SubstickX));

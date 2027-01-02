@@ -44,7 +44,7 @@ public:
 
     InputDriverResult SetPollingMode(const PadIdentifier & identifier, const InputPollingMode polling_mode) override;
 
-    std::vector<Common::ParamPackage> GetInputDevices() const override;
+    std::vector<ParamPackage> GetInputDevices() const override;
     ButtonMapping GetButtonMappingForDevice(const IParamPackage & params) override;
     AnalogMapping GetAnalogMappingForDevice(const IParamPackage & params) override;
     MotionMapping GetMotionMappingForDevice(const IParamPackage & params) override;
@@ -80,7 +80,7 @@ private:
 
     PadIdentifier GetIdentifier(std::size_t port, Joycon_ControllerType type) const;
 
-    Common::ParamPackage GetParamPackage(std::size_t port, Joycon_ControllerType type) const;
+    ParamPackage GetParamPackage(std::size_t port, Joycon_ControllerType type) const;
 
     std::string JoyconName(std::size_t port) const;
 

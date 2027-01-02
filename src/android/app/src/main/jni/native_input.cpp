@@ -9,7 +9,7 @@
 #include <yuzu_common/fs/path_util.h>
 #include <common/interface_pointer.h>
 #include <common/interface_pointer_def.h>
-#include <yuzu_common/param_package.h>
+#include <nxemu/ui/input/input_params.h>
 
 template class InterfacePtr<IParamPackageList>;
 
@@ -359,11 +359,11 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_updateMappingsW
     const char * params_chars = env->GetStringUTFChars(j_device_params, nullptr);
     const char * display_chars =
         j_display_name != nullptr ? env->GetStringUTFChars(j_display_name, nullptr) : "";
-    IParamPackageImpl device{Common::ParamPackage{params_chars}};
+    const InputParams device{params_chars};
     env->ReleaseStringUTFChars(j_device_params, params_chars);
 
     IInputMapping & controller = PlayerMapping(modules->Modules(), (size_t)j_player_index);
-    IParamPackageImpl empty{Common::ParamPackage{}};
+    const InputParams empty;
     for (uint32_t button_id = 0; button_id < (uint32_t)NativeButtonValues::NumButtons; ++button_id)
     {
         controller.SetButtonParam(button_id, empty);
@@ -378,10 +378,9 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_updateMappingsW
     {
         for (uint32_t i = 0; i < buttons->GetCount(); ++i)
         {
-            Common::ParamPackage named(buttons->GetParamPackage(i));
+            InputParams named = InputParams::Copy(buttons->GetParamPackage(i));
             named.Set("display", display_chars);
-            IParamPackageImpl named_pkg{named};
-            controller.SetButtonParam(buttons->GetIndex(i), named_pkg);
+            controller.SetButtonParam(buttons->GetIndex(i), named);
         }
         buttons->Release();
     }
@@ -391,10 +390,9 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_updateMappingsW
     {
         for (uint32_t i = 0; i < analogs->GetCount(); ++i)
         {
-            Common::ParamPackage named(analogs->GetParamPackage(i));
+            InputParams named = InputParams::Copy(analogs->GetParamPackage(i));
             named.Set("display", display_chars);
-            IParamPackageImpl named_pkg{named};
-            controller.SetStickParam(analogs->GetIndex(i), named_pkg);
+            controller.SetStickParam(analogs->GetIndex(i), named);
         }
         analogs->Release();
     }
@@ -432,7 +430,7 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_setButtonParamI
         return;
     }
     const char * serialized = env->GetStringUTFChars(j_param, nullptr);
-    IParamPackageImpl pkg{Common::ParamPackage{serialized}};
+    const InputParams pkg{serialized};
     env->ReleaseStringUTFChars(j_param, serialized);
     IInputMapping & controller = PlayerMapping(modules->Modules(), static_cast<size_t>(j_player_index));
     controller.SetButtonParam(static_cast<uint32_t>(j_button_id), pkg);
@@ -465,7 +463,7 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_setStickParamIm
         return;
     }
     const char * serialized = env->GetStringUTFChars(j_param, nullptr);
-    IParamPackageImpl pkg{Common::ParamPackage{serialized}};
+    const InputParams pkg{serialized};
     env->ReleaseStringUTFChars(j_param, serialized);
     IInputMapping & controller = PlayerMapping(modules->Modules(), static_cast<size_t>(j_player_index));
     controller.SetStickParam(static_cast<uint32_t>(j_stick_id), pkg);
@@ -481,7 +479,7 @@ JNIEXPORT jint JNICALL Java_org_nxemu_features_input_NativeInput_getButtonNameIm
         return (jint)ButtonNames::Invalid;
     }
     const char * serialized = env->GetStringUTFChars(j_param, nullptr);
-    IParamPackageImpl pkg{Common::ParamPackage{serialized}};
+    const InputParams pkg{serialized};
     env->ReleaseStringUTFChars(j_param, serialized);
     return (jint)input->GetButtonName(pkg);
 }
@@ -526,7 +524,7 @@ JNIEXPORT jboolean JNICALL Java_org_nxemu_features_input_NativeInput_isControlle
         return JNI_FALSE;
     }
     const char * serialized = env->GetStringUTFChars(j_params, nullptr);
-    IParamPackageImpl pkg{Common::ParamPackage{serialized}};
+    const InputParams pkg{serialized};
     env->ReleaseStringUTFChars(j_params, serialized);
     return input->IsController(pkg) ? JNI_TRUE : JNI_FALSE;
 }
@@ -564,7 +562,7 @@ JNIEXPORT void JNICALL Java_org_nxemu_features_input_NativeInput_resetController
     SetControllerStyle(os, player_index, NpadStyleIndex::Fullkey);
     ConnectController(*modules, player_index, player_index == 0);
     IInputMapping & controller = PlayerMapping(modules->Modules(), player_index);
-    IParamPackageImpl empty{Common::ParamPackage{}};
+    const InputParams empty;
     for (uint32_t i = 0; i < (uint32_t)NativeButtonValues::NumButtons; ++i)
     {
         controller.SetButtonParam(i, empty);

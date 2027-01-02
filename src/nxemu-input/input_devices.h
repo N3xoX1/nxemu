@@ -8,9 +8,9 @@
 #include <mutex>
 
 #include "device_interface.h"
+#include "param_package.h"
 #include "switch_hid_types.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/param_package.h"
 #include <cstdint>
 #include <nxemu-module-spec/input.h>
 

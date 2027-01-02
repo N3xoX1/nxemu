@@ -11,10 +11,10 @@
 
 #include "device_interface.h"
 #include "motion_input.h"
+#include "param_package.h"
 #include "switch_hid_types.h"
 #include "vibration_filter.h"
 #include "yuzu_common/common_funcs.h"
-#include "yuzu_common/param_package.h"
 #include <cstdint>
 #include <nxemu-module-spec/input.h>
 
@@ -85,12 +85,12 @@ private:
     using EmulatedDevices = std::array<InputDevicePtr, MAX_EMULATED_CONTROLLERS>;
     using OutputDevices = std::array<std::unique_ptr<OutputDevice>, OUTPUT_DEVICE_COUNT>;
 
-    using ButtonParams = std::array<Common::ParamPackage, (size_t)NativeButtonValues::NumButtons>;
-    using StickParams = std::array<Common::ParamPackage, (size_t)NativeAnalogValues::NumAnalogs>;
-    using ControllerMotionParams = std::array<Common::ParamPackage, (size_t)NativeMotionValues::NumMotions>;
-    using TriggerParams = std::array<Common::ParamPackage, (size_t)PadTrigger::NumTriggers>;
-    using EmulatedParams = std::array<Common::ParamPackage, MAX_EMULATED_CONTROLLERS>;
-    using OutputParams = std::array<Common::ParamPackage, OUTPUT_DEVICE_COUNT>;
+    using ButtonParams = std::array<ParamPackage, (size_t)NativeButtonValues::NumButtons>;
+    using StickParams = std::array<ParamPackage, (size_t)NativeAnalogValues::NumAnalogs>;
+    using ControllerMotionParams = std::array<ParamPackage, (size_t)NativeMotionValues::NumMotions>;
+    using TriggerParams = std::array<ParamPackage, (size_t)PadTrigger::NumTriggers>;
+    using EmulatedParams = std::array<ParamPackage, MAX_EMULATED_CONTROLLERS>;
+    using OutputParams = std::array<ParamPackage, OUTPUT_DEVICE_COUNT>;
 
     struct ControllerMotionInfo
     {
@@ -145,7 +145,7 @@ private:
     void SetNfc(const CallbackStatus & callback);
     void UpdateMotionState(std::size_t index);
 
-    std::vector<Common::ParamPackage> MappedDevices() const;
+    std::vector<ParamPackage> MappedDevices() const;
     void TriggerOnChange(ControllerTriggerType type);
 
     const uint32_t m_playerIndex;
@@ -165,7 +165,7 @@ private:
     EmulatedParams m_cameraParams;
     EmulatedParams m_ringParams;
     EmulatedParams m_nfcParams;
-    Common::ParamPackage m_androidParams;
+    ParamPackage m_androidParams;
     OutputParams m_outputParams;
 
     ButtonDevices m_buttonDevices;

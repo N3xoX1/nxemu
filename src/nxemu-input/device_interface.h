@@ -5,7 +5,7 @@
 
 #include "common/uuid.h"
 #include "module_common/log.h"
-#include "yuzu_common/param_package.h"
+#include "param_package.h"
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -231,7 +231,7 @@ class DeviceFactory
 {
 public:
     virtual ~DeviceFactory() = default;
-    virtual std::unique_ptr<InputDeviceType> Create(const Common::ParamPackage &) = 0;
+    virtual std::unique_ptr<InputDeviceType> Create(const ParamPackage &) = 0;
 };
 
 template <typename InputDeviceType>
@@ -288,7 +288,7 @@ inline void UnregisterOutputFactory(const std::string & name)
 template <typename InputDeviceType>
 std::unique_ptr<InputDeviceType> CreateDeviceFromString(const std::string & params)
 {
-    const Common::ParamPackage package(params);
+    const ParamPackage package(params);
     const std::string engine = package.Get("engine", "null");
     const DeviceFactoryListType<InputDeviceType> & factory_list = DeviceFactoryList<InputDeviceType>::list;
     const typename DeviceFactoryListType<InputDeviceType>::const_iterator pair = factory_list.find(engine);
@@ -314,7 +314,7 @@ inline std::unique_ptr<OutputDevice> CreateOutputDeviceFromString(const std::str
 }
 
 template <typename InputDeviceType>
-std::unique_ptr<InputDeviceType> CreateDevice(const Common::ParamPackage & package)
+std::unique_ptr<InputDeviceType> CreateDevice(const ParamPackage & package)
 {
     const std::string engine = package.Get("engine", "null");
     const DeviceFactoryListType<InputDeviceType> & factory_list = DeviceFactoryList<InputDeviceType>::list;
@@ -330,12 +330,12 @@ std::unique_ptr<InputDeviceType> CreateDevice(const Common::ParamPackage & packa
     return pair->second->Create(package);
 }
 
-inline std::unique_ptr<InputDevice> CreateInputDevice(const Common::ParamPackage & package)
+inline std::unique_ptr<InputDevice> CreateInputDevice(const ParamPackage & package)
 {
     return CreateDevice<InputDevice>(package);
 }
 
-inline std::unique_ptr<OutputDevice> CreateOutputDevice(const Common::ParamPackage & package)
+inline std::unique_ptr<OutputDevice> CreateOutputDevice(const ParamPackage & package)
 {
     return CreateDevice<OutputDevice>(package);
 }

@@ -29,7 +29,7 @@ public:
 
     bool IsVibrationEnabled(const PadIdentifier & identifier) override;
 
-    std::vector<Common::ParamPackage> GetInputDevices() const override;
+    std::vector<ParamPackage> GetInputDevices() const override;
     ButtonMapping GetButtonMappingForDevice(const IParamPackage & params) override;
     AnalogMapping GetAnalogMappingForDevice(const IParamPackage & params) override;
     ButtonNames GetUIName(const IParamPackage & params) const override;

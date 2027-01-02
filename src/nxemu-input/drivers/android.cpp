@@ -149,9 +149,9 @@ bool AndroidDriver::IsVibrationEnabled([[maybe_unused]] const PadIdentifier & id
 #endif
 }
 
-Common::ParamPackage AndroidDriver::BuildParamPackageForAnalog(PadIdentifier identifier, int axis_x, int axis_y) const
+ParamPackage AndroidDriver::BuildParamPackageForAnalog(PadIdentifier identifier, int axis_x, int axis_y) const
 {
-    Common::ParamPackage params;
+    ParamPackage params;
     params.Set("engine", GetEngineName());
     params.Set("port", static_cast<int>(identifier.port));
     params.Set("guid", identifier.guid.RawString());
@@ -166,9 +166,9 @@ Common::ParamPackage AndroidDriver::BuildParamPackageForAnalog(PadIdentifier ide
     return params;
 }
 
-Common::ParamPackage AndroidDriver::BuildAnalogParamPackageForButton(PadIdentifier identifier, int32_t axis, bool invert) const
+ParamPackage AndroidDriver::BuildAnalogParamPackageForButton(PadIdentifier identifier, int32_t axis, bool invert) const
 {
-    Common::ParamPackage params{};
+    ParamPackage params{};
     params.Set("engine", GetEngineName());
     params.Set("port", static_cast<int>(identifier.port));
     params.Set("guid", identifier.guid.RawString());
@@ -178,9 +178,9 @@ Common::ParamPackage AndroidDriver::BuildAnalogParamPackageForButton(PadIdentifi
     return params;
 }
 
-Common::ParamPackage AndroidDriver::BuildButtonParamPackageForButton(PadIdentifier identifier, int32_t button) const
+ParamPackage AndroidDriver::BuildButtonParamPackageForButton(PadIdentifier identifier, int32_t button) const
 {
-    Common::ParamPackage params{};
+    ParamPackage params{};
     params.Set("engine", GetEngineName());
     params.Set("port", static_cast<int>(identifier.port));
     params.Set("guid", identifier.guid.RawString());
@@ -413,10 +413,10 @@ std::set<int32_t> AndroidDriver::GetDeviceAxes(JNIEnv * env, jobject & j_device)
 }
 #endif
 
-std::vector<Common::ParamPackage> AndroidDriver::GetInputDevices() const
+std::vector<ParamPackage> AndroidDriver::GetInputDevices() const
 {
 #ifdef ANDROID
-    std::vector<Common::ParamPackage> devices;
+    std::vector<ParamPackage> devices;
     JNIEnv * env = GetEnvForThread();
     if (env == nullptr || GetNxInputDeviceGetName() == nullptr)
     {
@@ -453,7 +453,7 @@ std::vector<Common::ParamPackage> AndroidDriver::GetInputDevices() const
         {
             env->ExceptionClear();
         }
-        devices.emplace_back(Common::ParamPackage{
+        devices.emplace_back(ParamPackage{
             {"engine", GetEngineName()},
             {"display", std::move(name)},
             {"guid", key.guid.RawString()},

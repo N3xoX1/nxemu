@@ -16,9 +16,9 @@ void MappingFactory::BeginMapping(PollingInputType type)
     m_secondAxis = -1;
 }
 
-Common::ParamPackage MappingFactory::GetNextInput()
+ParamPackage MappingFactory::GetNextInput()
 {
-    Common::ParamPackage input;
+    ParamPackage input;
     m_inputQueue.Pop(input);
     return input;
 }
@@ -59,7 +59,7 @@ void MappingFactory::StopMapping()
 
 void MappingFactory::RegisterButton(const MappingData & data)
 {
-    Common::ParamPackage new_input;
+    ParamPackage new_input;
     new_input.Set("engine", data.engine);
     if (data.pad.guid.IsValid())
     {
@@ -102,7 +102,7 @@ void MappingFactory::RegisterButton(const MappingData & data)
 
 void MappingFactory::RegisterStick(const MappingData & data)
 {
-    Common::ParamPackage new_input;
+    ParamPackage new_input;
     new_input.Set("engine", data.engine);
     if (data.pad.guid.IsValid())
     {
@@ -152,7 +152,7 @@ void MappingFactory::RegisterStick(const MappingData & data)
 
 void MappingFactory::RegisterMotion(const MappingData & data)
 {
-    Common::ParamPackage new_input;
+    ParamPackage new_input;
     new_input.Set("engine", data.engine);
     if (data.pad.guid.IsValid())
     {

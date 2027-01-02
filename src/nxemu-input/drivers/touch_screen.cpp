@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "drivers/touch_screen.h"
-#include "yuzu_common/param_package.h"
+#include "param_package.h"
 
 constexpr PadIdentifier TOUCH_SCREEN_IDENTIFIER = {
     .guid = Common::UUID{},

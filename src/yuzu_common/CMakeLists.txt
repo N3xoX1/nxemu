@@ -15,8 +15,6 @@ add_library(yuzu_common STATIC
     fs/path_util.h
     page_table.cpp
     page_table.h
-    param_package.cpp
-    param_package.h
     typed_address.h
 )
 

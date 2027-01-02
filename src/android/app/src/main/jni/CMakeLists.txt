@@ -38,6 +38,7 @@ add_library(nxemu-android SHARED
     "${_nxemu_desktop_ui}/applets/applet_message.cpp"
     "${_nxemu_desktop_ui}/applets/applet_palette.cpp"
     "${_nxemu_desktop_ui}/applets/image_blur.cpp"
+    "${_nxemu_desktop_ui}/input/input_params.cpp"
     "${_nxemu_desktop_ui}/applets/mii_editor.cpp"
     "${_nxemu_desktop_ui}/applets/software_keyboard.cpp"
     "${_nxemu_desktop_ui}/applets/system_browser.cpp"

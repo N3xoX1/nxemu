@@ -9,7 +9,7 @@
 
 #include "common/uuid.h"
 #include "device_interface.h"
-#include "yuzu_common/param_package.h"
+#include "param_package.h"
 #include <cstdint>
 #include <nxemu-module-spec/input.h>
 
@@ -69,9 +69,9 @@ struct hash<PadIdentifier>
 
 } // namespace std
 
-using AnalogMapping = std::unordered_map<NativeAnalogValues, Common::ParamPackage>;
-using ButtonMapping = std::unordered_map<NativeButtonValues, Common::ParamPackage>;
-using MotionMapping = std::unordered_map<NativeMotionValues, Common::ParamPackage>;
+using AnalogMapping = std::unordered_map<NativeAnalogValues, ParamPackage>;
+using ButtonMapping = std::unordered_map<NativeButtonValues, ParamPackage>;
+using MotionMapping = std::unordered_map<NativeMotionValues, ParamPackage>;
 
 struct MappingData
 {
@@ -179,7 +179,7 @@ public:
 
     [[nodiscard]] const std::string & GetEngineName() const;
 
-    virtual std::vector<Common::ParamPackage> GetInputDevices() const
+    virtual std::vector<ParamPackage> GetInputDevices() const
     {
         return {};
     }

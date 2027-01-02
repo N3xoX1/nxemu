@@ -38,7 +38,7 @@ public:
     std::shared_ptr<SDLJoystick> GetSDLJoystickByGUID(const Common::UUID & guid, int port);
     std::shared_ptr<SDLJoystick> GetSDLJoystickByGUID(const std::string & guid, int port);
 
-    std::vector<Common::ParamPackage> GetInputDevices() const override;
+    std::vector<ParamPackage> GetInputDevices() const override;
 
     ButtonMapping GetButtonMappingForDevice(const IParamPackage & params) override;
     AnalogMapping GetAnalogMappingForDevice(const IParamPackage & params) override;
@@ -60,16 +60,16 @@ private:
 
     void SendVibrations();
 
-    Common::ParamPackage BuildAnalogParamPackageForButton(int port, const Common::UUID & guid, int32_t axis, float value = 0.1f) const;
-    Common::ParamPackage BuildButtonParamPackageForButton(int port, const Common::UUID & guid, int32_t button) const;
+    ParamPackage BuildAnalogParamPackageForButton(int port, const Common::UUID & guid, int32_t axis, float value = 0.1f) const;
+    ParamPackage BuildButtonParamPackageForButton(int port, const Common::UUID & guid, int32_t button) const;
 
-    Common::ParamPackage BuildHatParamPackageForButton(int port, const Common::UUID & guid, int32_t hat, uint8_t value) const;
+    ParamPackage BuildHatParamPackageForButton(int port, const Common::UUID & guid, int32_t hat, uint8_t value) const;
 
-    Common::ParamPackage BuildMotionParam(int port, const Common::UUID & guid) const;
+    ParamPackage BuildMotionParam(int port, const Common::UUID & guid) const;
 
-    Common::ParamPackage BuildParamPackageForBinding(int port, const Common::UUID & guid, const SDL_GamepadBinding & binding) const;
+    ParamPackage BuildParamPackageForBinding(int port, const Common::UUID & guid, const SDL_GamepadBinding & binding) const;
 
-    Common::ParamPackage BuildParamPackageForAnalog(PadIdentifier identifier, int axis_x, int axis_y, float offset_x, float offset_y) const;
+    ParamPackage BuildParamPackageForAnalog(PadIdentifier identifier, int axis_x, int axis_y, float offset_x, float offset_y) const;
 
     ButtonBindings GetDefaultButtonBinding(const std::shared_ptr<SDLJoystick> & joystick) const;
 

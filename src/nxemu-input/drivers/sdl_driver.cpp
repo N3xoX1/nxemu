@@ -9,7 +9,7 @@
 #include "drivers/sdl_driver.h"
 #include "input_settings.h"
 #include "module_common/log.h"
-#include "yuzu_common/param_package.h"
+#include "param_package.h"
 #include <array>
 #include <cstdint>
 
@@ -719,9 +719,9 @@ SDLDriver::~SDLDriver()
     }
 }
 
-std::vector<Common::ParamPackage> SDLDriver::GetInputDevices() const
+std::vector<ParamPackage> SDLDriver::GetInputDevices() const
 {
-    std::vector<Common::ParamPackage> devices;
+    std::vector<ParamPackage> devices;
     std::unordered_map<int, std::shared_ptr<SDLJoystick>> joycon_pairs;
     for (const auto & [key, value] : m_joystickMap)
     {
@@ -732,7 +732,7 @@ std::vector<Common::ParamPackage> SDLDriver::GetInputDevices() const
                 continue;
             }
             const std::string name = fmt::format("{} {}", joystick->GetControllerName(), joystick->GetPort());
-            devices.emplace_back(Common::ParamPackage{
+            devices.emplace_back(ParamPackage{
                 {"engine", GetEngineName()},
                 {"display", std::move(name)},
                 {"guid", joystick->GetGUID().RawString()},
@@ -758,7 +758,7 @@ std::vector<Common::ParamPackage> SDLDriver::GetInputDevices() const
                 const std::shared_ptr<SDLJoystick> joystick2 = joycon_pairs.at(joystick->GetPort());
 
                 const std::string name = fmt::format("{} {}", "Nintendo Dual Joy-Con", joystick->GetPort());
-                devices.emplace_back(Common::ParamPackage{
+                devices.emplace_back(ParamPackage{
                     {"engine", GetEngineName()},
                     {"display", std::move(name)},
                     {"guid", joystick->GetGUID().RawString()},
@@ -868,9 +868,9 @@ void SDLDriver::SendVibrations()
     }
 }
 
-Common::ParamPackage SDLDriver::BuildAnalogParamPackageForButton(int port, const Common::UUID & guid, int32_t axis, float value) const
+ParamPackage SDLDriver::BuildAnalogParamPackageForButton(int port, const Common::UUID & guid, int32_t axis, float value) const
 {
-    Common::ParamPackage params{};
+    ParamPackage params{};
     params.Set("engine", GetEngineName());
     params.Set("port", port);
     params.Set("guid", guid.RawString());
@@ -880,9 +880,9 @@ Common::ParamPackage SDLDriver::BuildAnalogParamPackageForButton(int port, const
     return params;
 }
 
-Common::ParamPackage SDLDriver::BuildButtonParamPackageForButton(int port, const Common::UUID & guid, int32_t button) const
+ParamPackage SDLDriver::BuildButtonParamPackageForButton(int port, const Common::UUID & guid, int32_t button) const
 {
-    Common::ParamPackage params{};
+    ParamPackage params{};
     params.Set("engine", GetEngineName());
     params.Set("port", port);
     params.Set("guid", guid.RawString());
@@ -890,9 +890,9 @@ Common::ParamPackage SDLDriver::BuildButtonParamPackageForButton(int port, const
     return params;
 }
 
-Common::ParamPackage SDLDriver::BuildHatParamPackageForButton(int port, const Common::UUID & guid, int32_t hat, uint8_t value) const
+ParamPackage SDLDriver::BuildHatParamPackageForButton(int port, const Common::UUID & guid, int32_t hat, uint8_t value) const
 {
-    Common::ParamPackage params{};
+    ParamPackage params{};
     params.Set("engine", GetEngineName());
     params.Set("port", port);
     params.Set("guid", guid.RawString());
@@ -901,9 +901,9 @@ Common::ParamPackage SDLDriver::BuildHatParamPackageForButton(int port, const Co
     return params;
 }
 
-Common::ParamPackage SDLDriver::BuildMotionParam(int port, const Common::UUID & guid) const
+ParamPackage SDLDriver::BuildMotionParam(int port, const Common::UUID & guid) const
 {
-    Common::ParamPackage params{};
+    ParamPackage params{};
     params.Set("engine", GetEngineName());
     params.Set("motion", 0);
     params.Set("port", port);
@@ -911,7 +911,7 @@ Common::ParamPackage SDLDriver::BuildMotionParam(int port, const Common::UUID & 
     return params;
 }
 
-Common::ParamPackage SDLDriver::BuildParamPackageForBinding(int port, const Common::UUID & guid, const SDL_GamepadBinding & binding) const
+ParamPackage SDLDriver::BuildParamPackageForBinding(int port, const Common::UUID & guid, const SDL_GamepadBinding & binding) const
 {
     switch (binding.input_type)
     {
@@ -927,9 +927,9 @@ Common::ParamPackage SDLDriver::BuildParamPackageForBinding(int port, const Comm
     return {};
 }
 
-Common::ParamPackage SDLDriver::BuildParamPackageForAnalog(PadIdentifier identifier, int axis_x, int axis_y, float offset_x, float offset_y) const
+ParamPackage SDLDriver::BuildParamPackageForAnalog(PadIdentifier identifier, int axis_x, int axis_y, float offset_x, float offset_y) const
 {
-    Common::ParamPackage params;
+    ParamPackage params;
     params.Set("engine", GetEngineName());
     params.Set("port", static_cast<int>(identifier.port));
     params.Set("guid", identifier.guid.RawString());
