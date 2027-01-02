@@ -772,7 +772,7 @@ uint64_t ThreadManager::PushCommand(CommandData && command_data, bool block)
     if (block)
     {
         state->cv.wait(lk, [this, fence] {
-            return state->stopping || fence <= state->signaled_fence.load(std::memory_order_relaxed);
+            return state->stopping || fence <= state->signaled_fence.load(std::memory_order_acquire);
         });
     }
 

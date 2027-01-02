@@ -712,7 +712,7 @@ bool VideoManager::CaptureLoadState(uint16_t type, const uint8_t * data, uint32_
         {
             if (channel->bind_id == bindId && channel->initialized)
             {
-                gpu.BindChannel(bindId);
+                gpu.BindChannel(*channel);
                 result = VideoCapture::StateAccess::LoadChannel(*channel, payload.subspan(sizeof(int32_t)));
                 return;
             }

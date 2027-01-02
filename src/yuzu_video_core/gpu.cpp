@@ -169,21 +169,17 @@ struct GPU::Impl :
     std::shared_ptr<Control::ChannelState> CreateChannel(int32_t channel_id)
     {
         std::shared_ptr<Tegra::Control::ChannelState> channel_state = std::make_shared<Tegra::Control::ChannelState>(channel_id);
-        channels.emplace(channel_id, channel_state);
         scheduler->DeclareChannel(channel_state);
         return channel_state;
     }
 
-    void BindChannel(int32_t channel_id)
+    void BindChannel(Control::ChannelState & channel)
     {
-        if (bound_channel == channel_id)
+        if (current_channel == &channel)
         {
             return;
         }
-        std::unordered_map<int32_t, std::shared_ptr<Tegra::Control::ChannelState>>::iterator it = channels.find(channel_id);
-        ASSERT(it != channels.end());
-        bound_channel = channel_id;
-        current_channel = it->second.get();
+        current_channel = &channel;
 
         rasterizer->BindChannel(*current_channel);
     }
@@ -298,7 +294,7 @@ struct GPU::Impl :
             std::this_thread::sleep_for(std::chrono::microseconds{200});
         }
         RunOnGpuThread([this] {
-            if (bound_channel >= 0)
+            if (current_channel != nullptr)
             {
                 rasterizer->ReleaseFences();
             }
@@ -309,41 +305,33 @@ struct GPU::Impl :
     /// The channel of this number, made again without anything of its past
     std::shared_ptr<Control::ChannelState> RemakeChannel(int32_t channel_id)
     {
-        const std::unordered_map<int32_t, std::shared_ptr<Tegra::Control::ChannelState>>::iterator it = channels.find(channel_id);
-        if (it == channels.end())
+        std::shared_ptr<Control::ChannelState> channel = scheduler->FindChannel(channel_id);
+        if (!channel)
         {
             new_channel_id = std::max(new_channel_id, channel_id + 1);
             return CreateChannel(channel_id);
         }
-        if (it->second->initialized)
+        if (channel->initialized)
         {
             rasterizer->ReleaseChannel(channel_id);
         }
-        if (bound_channel == channel_id)
+        if (current_channel == channel.get())
         {
-            bound_channel = -1;
             current_channel = nullptr;
         }
-        *it->second = Control::ChannelState{channel_id};
-        return it->second;
+        *channel = Control::ChannelState{channel_id};
+        return channel;
     }
 
     std::vector<std::shared_ptr<Control::ChannelState>> ChannelStates()
     {
-        std::vector<std::shared_ptr<Control::ChannelState>> result;
-        result.reserve(channels.size());
-        for (const auto & [id, channel] : channels)
-        {
-            result.push_back(channel);
-        }
-        std::sort(result.begin(), result.end(), [](const auto & a, const auto & b) { return a->bind_id < b->bind_id; });
-        return result;
+        return scheduler->Channels();
     }
 
     /// Obtains current flush request fence id.
     [[nodiscard]] uint64_t CurrentSyncRequestFence() const
     {
-        return current_sync_fence.load(std::memory_order_relaxed);
+        return current_sync_fence.load(std::memory_order_acquire);
     }
 
     void WaitForSyncOperation(const uint64_t fence)
@@ -871,11 +859,9 @@ struct GPU::Impl :
     std::optional<bool> signal_fences_at_decode;
 
     std::unique_ptr<Tegra::Control::Scheduler> scheduler;
-    std::unordered_map<int32_t, std::shared_ptr<Tegra::Control::ChannelState>> channels;
-    Tegra::Control::ChannelState * current_channel;
-    int32_t bound_channel{-1};
+    Tegra::Control::ChannelState * current_channel{};
 
-    // Destroy the renderer before channels and scheduler: its shutdown flushes and cache
+    // Destroy the renderer before the scheduler, which holds the channels: its shutdown flushes and cache
     // destructors still use their engines.
     std::unique_ptr<VideoCore::RendererBase> renderer;
     VideoCore::RasterizerInterface * rasterizer = nullptr;
@@ -916,9 +902,9 @@ void GPU::InitChannel(Control::ChannelState & to_init, uint64_t program_id)
     impl->InitChannel(to_init, program_id);
 }
 
-void GPU::BindChannel(int32_t channel_id)
+void GPU::BindChannel(Control::ChannelState & channel)
 {
-    impl->BindChannel(channel_id);
+    impl->BindChannel(channel);
 }
 
 void GPU::ReleaseChannel(Control::ChannelState & to_release)
