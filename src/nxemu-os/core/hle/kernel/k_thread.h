@@ -1062,7 +1062,7 @@ private:
     SyncObjectBuffer m_sync_object_buffer{};
     int64_t m_schedule_count{};
     int64_t m_last_scheduled_tick{};
-    std::array<QueueEntry, Hardware::NUM_CPU_CORES> m_per_core_priority_queue_entry{};
+    std::array<QueueEntry, Hardware::MaxCoreCount> m_per_core_priority_queue_entry{};
     uint64_t m_wait_generation{}; // Protected by the scheduler lock.
     KThreadQueue * m_wait_queue{};
     LockWithPriorityInheritanceInfoList m_held_lock_info_list{};

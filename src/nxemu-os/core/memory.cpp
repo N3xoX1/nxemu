@@ -40,7 +40,6 @@
 #include "os_settings.h"
 #include "core/atomic_ops.h"
 #include <cstdint>
-#include "yuzu_common/hardware_properties.h"
 #include "core/spin_then_block_mutex.h"
 #include "core/heap_tracker.h"
 #include "common/make_unique_for_overwrite.h"
@@ -2666,7 +2665,7 @@ struct Memory::Impl
         }
 #endif
         const size_t core = system.GetCurrentHostThreadID();
-        if (core < Hardware::NUM_CPU_CORES) [[likely]]
+        if (core < Hardware::EmulatedCoreCount()) [[likely]]
         {
             RasterizerDownloadArea & area = rasterizer_read_areas[core];
             area = system.GetVideo().HandleRasterizerDownload(p, size, area);
@@ -2727,7 +2726,7 @@ struct Memory::Impl
     // with the last core, in dirty memory that takes its own lock
     static size_t DirtyMemoryCore(size_t host_thread)
     {
-        return std::min<size_t>(host_thread, Hardware::NUM_CPU_CORES - 1);
+        return std::min<size_t>(host_thread, Hardware::EmulatedCoreCount() - 1);
     }
 
     // The page of the last write the calling thread reported. A guest core owns its slot, any
@@ -2735,7 +2734,7 @@ struct Memory::Impl
     // writes it harvests, so no state shared with it may be locked meanwhile.
     uint64_t & LastWrittenPage(size_t host_thread)
     {
-        if (host_thread < Hardware::NUM_CPU_CORES) [[likely]]
+        if (host_thread < Hardware::EmulatedCoreCount()) [[likely]]
         {
             return rasterizer_write_areas[host_thread].last_address;
         }
@@ -2766,8 +2765,8 @@ struct Memory::Impl
     Core::System & system;
     const uint64_t rasterizer_readback_generation;
     Common::PageTable * current_page_table = nullptr;
-    std::array<RasterizerDownloadArea, Hardware::NUM_CPU_CORES> rasterizer_read_areas{};
-    std::array<GPUDirtyState, Hardware::NUM_CPU_CORES> rasterizer_write_areas{};
+    std::array<RasterizerDownloadArea, Hardware::MaxCoreCount> rasterizer_read_areas{};
+    std::array<GPUDirtyState, Hardware::MaxCoreCount> rasterizer_write_areas{};
     std::span<Core::GPUDirtyMemoryManager> gpu_dirty_managers;
 
 #if !defined(__APPLE__)

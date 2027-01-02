@@ -162,7 +162,7 @@ public:
         // if not all cores are doing a similar amount of work. Instead of doing this, we should
         // device a way so that timing is consistent across all cores without increasing the ticks 4
         // times.
-        uint64_t amortized_ticks = ticks / Hardware::NUM_CPU_CORES;
+        uint64_t amortized_ticks = ticks / m_parent.m_core_count;
         // Always execute at least one tick.
         amortized_ticks = std::max<uint64_t>(amortized_ticks, 1);
 
@@ -476,12 +476,13 @@ void ArmDynarmic32::SetWatchpointArray(const CpuDebugWatchpoint * watchpoints, u
     }
 }
 
-ArmDynarmic32::ArmDynarmic32(ICoreSystem & system, bool uses_wall_clock, IKernelProcess & process, Dynarmic::ExclusiveMonitor & monitor, uint32_t core_index) :
+ArmDynarmic32::ArmDynarmic32(ICoreSystem & system, bool uses_wall_clock, IKernelProcess & process, Dynarmic::ExclusiveMonitor & monitor, uint32_t core_index, uint32_t core_count) :
     m_system{system}, 
     m_monitor{monitor},
     m_cb(std::make_unique<DynarmicCallbacks32>(*this, process)),
     m_cp15(std::make_shared<Core::DynarmicCP15>(*this)), 
     m_core_index{core_index},
+    m_core_count{core_count},
     m_uses_wall_clock(uses_wall_clock)
 {
     m_jit = MakeJit(process);

@@ -156,7 +156,7 @@ private:
     {
         m_virtual_ideal_core_id = virtual_ideal_core;
         m_virtual_affinity_mask = virtual_affinity_mask;
-        m_physical_ideal_core_id = virtual_ideal_core >= 0 ? Hardware::VirtualToPhysicalCoreMap[virtual_ideal_core] : virtual_ideal_core;
+        m_physical_ideal_core_id = virtual_ideal_core >= 0 ? Hardware::VirtualToPhysicalCore(virtual_ideal_core) : virtual_ideal_core;
         m_physical_affinity_mask.SetAffinityMask(Hardware::ConvertVirtualCoreMaskToPhysical(virtual_affinity_mask));
     }
 
@@ -392,12 +392,33 @@ void TestMasksWithCores4And5ReadBackAsSet()
 
 void TestCores4And5RunOnDifferentEmulatedCores()
 {
-    for (size_t core = 0; core < Hardware::NUM_CPU_CORES; ++core)
+    for (size_t core = 0; core < Hardware::EmulatedCoreCount(); ++core)
     {
-        Require(Hardware::VirtualToPhysicalCoreMap[core] == static_cast<int32_t>(core), "cores 0 to 3 run on the emulated core of the same number");
+        Require(Hardware::VirtualToPhysicalCore(core) == static_cast<int32_t>(core), "cores 0 to 3 run on the emulated core of the same number");
     }
-    Require(Hardware::VirtualToPhysicalCoreMap[4] != Hardware::VirtualToPhysicalCoreMap[5], "threads pinned to cores 4 and 5 can run at the same time");
-    Require(Hardware::VirtualToPhysicalCoreMap[63] == 3, "core 63 runs on emulated core 3");
+    Require(Hardware::VirtualToPhysicalCore(4) != Hardware::VirtualToPhysicalCore(5), "threads pinned to cores 4 and 5 can run at the same time");
+    Require(Hardware::VirtualToPhysicalCore(63) == 3, "core 63 runs on emulated core 3");
+}
+
+void TestTwoEmulatedCoresShareTheProgramCores()
+{
+    Hardware::SetEmulatedCoreCount(2);
+    const int32_t expected[] = {0, 1, 0, 1, 0, 1};
+    for (size_t core = 0; core < std::size(expected); ++core)
+    {
+        Require(Hardware::VirtualToPhysicalCore(core) == expected[core], "with two emulated cores, cores 0 to 5 take turns on them");
+    }
+    Require(Hardware::VirtualToPhysicalCore(63) == 1, "with two emulated cores, core 63 runs on the last one");
+    Require(Hardware::ConvertVirtualCoreMaskToPhysical(SixCoreMask) == 0b11, "a six-core mask runs on both emulated cores");
+
+    Kernel::KAffinityMask mask;
+    mask.SetAll();
+    Require(mask.GetAffinityMask() == 0b11, "a thread may run on every emulated core and no other");
+    for (int32_t core = 0; core < static_cast<int32_t>(Hardware::MaxCoreCount); ++core)
+    {
+        Require(mask.GetAffinity(core) == (core < 2), "the scheduler can ask about every core it has room for");
+    }
+    Hardware::SetEmulatedCoreCount(Hardware::MaxCoreCount);
 }
 
 void TestFourCoreProgramKeepsTodaysChecks()
@@ -438,6 +459,7 @@ int main()
     TestProcessIdealCoreCanBeCore4();
     TestMasksWithCores4And5ReadBackAsSet();
     TestCores4And5RunOnDifferentEmulatedCores();
+    TestTwoEmulatedCoresShareTheProgramCores();
     TestFourCoreProgramKeepsTodaysChecks();
     std::puts("application cores: all tests passed");
     return 0;

@@ -19,7 +19,7 @@ namespace Kernel {
 class KernelCore;
 class SchedulerLock;
 
-using KSchedulerPriorityQueue = KPriorityQueue<KThread, Hardware::NUM_CPU_CORES, Svc::LowestThreadPriority, Svc::HighestThreadPriority>;
+using KSchedulerPriorityQueue = KPriorityQueue<KThread, Hardware::MaxCoreCount, Svc::LowestThreadPriority, Svc::HighestThreadPriority>;
 
 static constexpr int32_t HighestCoreMigrationAllowedPriority = 2;
 static_assert(Svc::LowestThreadPriority >= HighestCoreMigrationAllowedPriority);

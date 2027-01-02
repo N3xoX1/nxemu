@@ -56,6 +56,7 @@ constexpr const char * GameLoadResult = "nxcore:GameLoadResult";
 constexpr const char * Has39BitAddressSpace = "nxcore:Has39BitAddressSpace";
 constexpr const char * Has36BitAddressSpace = "nxcore:Has36BitAddressSpace";
 constexpr const char * Is64BitProgram = "nxcore:Is64BitProgram";
+constexpr const char * EmulatedCoreCount = "nxcore:EmulatedCoreCount";
 // Runtime-only: the frequency of the host's arm64 counter, 0 on other hosts.
 constexpr const char * HostCounterFrequency = "nxcore:HostCounterFrequency";
 constexpr const char * DisplayedFrames = "nxcore:DisplayedFrames";

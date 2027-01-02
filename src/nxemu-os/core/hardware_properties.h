@@ -3,21 +3,49 @@
 
 #pragma once
 
-#include <array>
-#include <tuple>
+#include <atomic>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
 
 #include "common/bit_util.h"
-#include <cstdint>
 
 namespace Hardware {
 
-// Virtual to Physical core map.
-constexpr std::array<int32_t, Common::BitSize<uint64_t>()> VirtualToPhysicalCoreMap{
-    0, 1, 2, 3, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3,
-};
+constexpr uint32_t MaxCoreCount = 4;
+
+// The Cortex-A57 has 4 watchpoints.
+constexpr uint32_t NumWatchpoints = 4;
+
+inline std::atomic<uint32_t> emulated_core_count{MaxCoreCount};
+
+inline uint32_t EmulatedCoreCount() {
+    return emulated_core_count.load(std::memory_order_relaxed);
+}
+
+inline void SetEmulatedCoreCount(uint32_t count) {
+    emulated_core_count.store(count, std::memory_order_relaxed);
+}
 
 static constexpr inline size_t NumVirtualCores = Common::BitSize<uint64_t>();
+
+// Programs name virtual cores 0 to 5, and 63 for the last core. The ones past the emulated cores
+// share the first ones.
+constexpr size_t NumProgramCores = 6;
+
+inline int32_t VirtualToPhysicalCore(size_t virtual_core) {
+    const uint32_t count = EmulatedCoreCount();
+    if (virtual_core < count) {
+        return static_cast<int32_t>(virtual_core);
+    }
+    if (virtual_core == NumVirtualCores - 1) {
+        return static_cast<int32_t>(count - 1);
+    }
+    if (virtual_core < NumProgramCores) {
+        return static_cast<int32_t>(virtual_core % count);
+    }
+    return 0;
+}
 
 static constexpr inline uint64_t VirtualCoreMask = [] {
     uint64_t mask = 0;
@@ -27,12 +55,12 @@ static constexpr inline uint64_t VirtualCoreMask = [] {
     return mask;
 }();
 
-static constexpr inline uint64_t ConvertVirtualCoreMaskToPhysical(uint64_t v_core_mask) {
+inline uint64_t ConvertVirtualCoreMaskToPhysical(uint64_t v_core_mask) {
     uint64_t p_core_mask = 0;
     while (v_core_mask != 0) {
         const uint64_t next = std::countr_zero(v_core_mask);
         v_core_mask &= ~(static_cast<uint64_t>(1) << next);
-        p_core_mask |= (static_cast<uint64_t>(1) << VirtualToPhysicalCoreMap[next]);
+        p_core_mask |= (static_cast<uint64_t>(1) << VirtualToPhysicalCore(next));
     }
     return p_core_mask;
 }
