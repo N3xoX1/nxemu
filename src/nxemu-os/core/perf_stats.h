@@ -11,7 +11,7 @@
 #include <mutex>
 #include <nxemu-module-spec/operating_system.h>
 #include <cstdint>
-#include "yuzu_common/frame_timing.h"
+#include "core/game_frame_trace.h"
 
 namespace Core {
 
@@ -66,7 +66,7 @@ private:
     uint32_t system_frames = 0;
     /// Cumulative number of game frames (GSP frame submissions) since last reset
     std::atomic<uint32_t> game_frames = 0;
-    std::unique_ptr<Common::GameFrameTrace<>> frame_trace;
+    std::unique_ptr<GameFrameTrace<>> frame_trace;
     std::atomic<bool> measure_game_frames = false;
     std::atomic<Clock::rep> last_game_frame = 0;
     std::atomic<Clock::rep> longest_game_frame = 0;

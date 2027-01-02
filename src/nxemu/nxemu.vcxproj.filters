@@ -424,6 +424,9 @@
     <ClInclude Include="ui\views\message_dialog.h">
       <Filter>Header Files\ui\views</Filter>
     </ClInclude>
+    <ClInclude Include="ui\views\low_frame_rates.h">
+      <Filter>Header Files\ui\views</Filter>
+    </ClInclude>
     <ClInclude Include="ui\views\performance_overlay.h">
       <Filter>Header Files\ui\views</Filter>
     </ClInclude>

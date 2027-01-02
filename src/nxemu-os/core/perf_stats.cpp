@@ -29,7 +29,7 @@ namespace Core {
 PerfStats::PerfStats(uint64_t title_id_) : title_id(title_id_) {
     const char* trace = std::getenv("NXEMU_FRAME_TRACE");
     if (trace && trace[0] == '1') {
-        frame_trace = std::make_unique<Common::GameFrameTrace<>>();
+        frame_trace = std::make_unique<GameFrameTrace<>>();
     }
 }
 

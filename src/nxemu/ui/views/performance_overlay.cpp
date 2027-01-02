@@ -13,7 +13,7 @@
 #include <nxemu/settings/ui_settings.h>
 #include <string>
 #include <string_view>
-#include "yuzu_common/frame_timing.h"
+#include "low_frame_rates.h"
 
 namespace
 {
@@ -440,7 +440,7 @@ void PerformanceOverlay::RenderDetails()
     const auto frame = [this](size_t age) { return m_frames[(m_framePos + kFramesKept - 1 - age) % kFramesKept]; };
     if (Has(PerformanceItem::Lows))
     {
-        const auto [low, low_point_one] = Common::LowFrameRates(m_frames, m_frameCount);
+        const auto [low, low_point_one] = LowFrameRates(m_frames, m_frameCount);
         SetText(m_root, "perf-low-1", low > 0.0 ? Number("%.0f", low) : kUnknown);
         SetText(m_root, "perf-low-01", low_point_one > 0.0 ? Number("%.0f", low_point_one) : kUnknown);
     }

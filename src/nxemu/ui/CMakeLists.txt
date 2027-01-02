@@ -104,6 +104,7 @@ add_library(nxemu_ui STATIC
     views/message_dialog.cpp
     views/message_dialog.h
     views/applet_keys.cpp
+    views/low_frame_rates.h
     views/performance_overlay.cpp
     views/performance_overlay.h
     views/popup_menu.cpp
