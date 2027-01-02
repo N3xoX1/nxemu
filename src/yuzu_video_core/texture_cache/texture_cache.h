@@ -474,11 +474,7 @@ uint64_t TextureCache<P>::RunGarbageCollector()
         // Keep normal-pressure eviction lazy enough (300 frames, ~3-5s) that
         // dynamic-resolution titles (e.g. Fast RMX) do not thrash their active
         // resolution set every 0.5s with delete/re-create/unswizzle/residency churn.
-        // Not the images of a runtime table in use, which are not marked at each frame
-        ticks_to_destroy = std::max(aggressive_mode      ? 10ULL
-                                    : high_priority_mode ? 25ULL
-                                                         : 300ULL,
-                                    static_cast<unsigned long long>(runtime_age_bound + 2));
+        ticks_to_destroy = aggressive_mode ? 10 : high_priority_mode ? 25 : 300;
         num_iterations = aggressive_mode ? 40 : (high_priority_mode ? 20 : 10);
         // Separate visit cap from actual deletions so non-evictable CostlyLoad /
         // live render targets at the head of the LRU do not starve eviction of dead
@@ -489,13 +485,21 @@ uint64_t TextureCache<P>::RunGarbageCollector()
     const bool retain_costly = runtime.CanReportMemoryUsage() &&
                                total_used_memory < memory_levels.emergency;
     const auto Cleanup = [this, &num_iterations, &max_visits, &cheap_overlap_budget,
-                          &high_priority_mode, &aggressive_mode, &evicted_bytes,
+                          &high_priority_mode, &aggressive_mode, &evicted_bytes, &ticks_to_destroy,
                           retain_costly](ImageId image_id) {
         if ((num_iterations == 0 && cheap_overlap_budget == 0) || max_visits == 0)
         {
             return true;
         }
         --max_visits;
+        // A table touches its images in batches. Protect just its live references, so a
+        // change in memory pressure need not wait for a full sweep to evict unrelated images.
+        const auto recently_used = [&](const RuntimeTableState& state) {
+            return frame_tick - state.prepared_frame <= ticks_to_destroy && state.Uses(image_id);
+        };
+        if (recently_used(graphics_runtime_table) || recently_used(compute_runtime_table)) {
+            return false;
+        }
         Image & image = slot_images[image_id];
         if (True(image.flags & ImageFlagBits::IsDecoding))
         {
@@ -919,7 +923,8 @@ void TextureCache<P>::PrepareRuntimeTable(RuntimeTableState& state,
 
     bool resolve_all = mapping_changed || !same_size || table.views.size() != state.tics.size();
     bool resolved_all = false;
-    table.changed_entries.clear();
+    // A second pipeline layout can still need the previous delta on an unchanged draw.
+    bool updating_entries = false;
     do {
         has_deleted_images = false;
         if (!resolve_all && state.view_epoch != image_view_epoch) {
@@ -929,12 +934,18 @@ void TextureCache<P>::PrepareRuntimeTable(RuntimeTableState& state,
             resolved_all = true;
             ResolveRuntimeTable(state, tic_table, cached_view_ids, mapping_changed);
             resolve_all = false;
-        } else if (ResolveStaleRuntimeEntries(state, tic_table, cached_view_ids)) {
-            PrepareRuntimeImages(state, targets_dirty);
+        } else {
+            if (!updating_entries && !state.stale_entries.empty()) {
+                table.changed_entries.clear();
+                updating_entries = true;
+            }
+            if (ResolveStaleRuntimeEntries(state, tic_table, cached_view_ids)) {
+                PrepareRuntimeImages(state, targets_dirty);
+            }
         }
     } while (has_deleted_images || state.view_epoch != image_view_epoch);
     state.mapping_generation = mapping_generation;
-    if (resolved_all || !table.changed_entries.empty()) {
+    if (resolved_all || updating_entries) {
         table.images.clear();
         for (uint32_t index = 0; index < table.views.size(); ++index) {
             if (table.views[index] != NULL_IMAGE_VIEW_ID) {
@@ -944,7 +955,7 @@ void TextureCache<P>::PrepareRuntimeTable(RuntimeTableState& state,
     }
     // A recycled view slot can have the same ID while holding a different Vulkan view.
     const bool all_changed = changed || resolved_all;
-    if (all_changed || !table.changed_entries.empty()) {
+    if (all_changed || updating_entries) {
         table.changed_since = table.version;
         ++table.version;
         if (all_changed) {
@@ -988,7 +999,7 @@ void TextureCache<P>::ResolveRuntimeTable(RuntimeTableState& state,
                                           bool revalidate_null)
 {
     if (!defer_bound_rt_aliases) {
-        runtime_has_deferred_rt_aliases = false;
+        state.has_deferred_rt_aliases = false;
     }
     state.view_epoch = image_view_epoch;
     state.removed_views_seen = removed_views_first + removed_views_log.size();
@@ -1083,12 +1094,12 @@ void TextureCache<P>::PrepareRuntimeImages(RuntimeTableState& state, bool target
     const bool msaa_changed = state.msaa_overlap_epoch != msaa_overlap_epoch;
     const bool cpu_modified = state.cpu_modified_epoch != cpu_modified_epoch;
     const bool aliases_changed = state.alias_dirty_epoch != alias_dirty_epoch ||
-                                 (targets_dirty && runtime_has_deferred_rt_aliases);
+                                 (targets_dirty && state.has_deferred_rt_aliases);
     if (!new_frame && !msaa_changed && !cpu_modified && !aliases_changed) [[likely]] {
         return;
     }
     if (!defer_bound_rt_aliases) {
-        runtime_has_deferred_rt_aliases = false;
+        state.has_deferred_rt_aliases = false;
     }
     // Returns false when an image was deleted: the lists and the views have to be built again
     const auto prepare = [&](ImageId id) {
@@ -1198,17 +1209,11 @@ void TextureCache<P>::UpdateRuntimeTableTouchFrames() noexcept
                                 : RUNTIME_TABLE_IDLE_TOUCH_FRAMES;
     if (needed < runtime_touch_frames) {
         runtime_touch_frames = needed;
-        runtime_touch_since = frame_tick;
     } else if (needed > runtime_touch_frames && frame_tick >= runtime_touch_until) {
         runtime_touch_frames = needed;
-        runtime_age_bound = needed;
     }
     if (needed <= runtime_touch_frames) {
         runtime_touch_until = frame_tick + RUNTIME_TABLE_TOUCH_HOLD_FRAMES;
-    }
-    // A faster pace takes that many frames to go through a table
-    if (frame_tick - runtime_touch_since > runtime_touch_frames) {
-        runtime_age_bound = runtime_touch_frames;
     }
 }
 
@@ -2442,7 +2447,7 @@ void TextureCache<P>::UpdateRenderTargets(bool is_clear, const VideoCommon::IR::
         PrepareRenderTargets(is_clear, clear);
         ++passes;
     } while (flags[Dirty::RenderTargets] && passes < MAX_PASSES);
-    if (runtime_has_deferred_rt_aliases)
+    if (graphics_runtime_table.has_deferred_rt_aliases)
     {
         ++alias_dirty_epoch;
     }
@@ -6499,7 +6504,7 @@ void TextureCache<P>::AllowAllViewFormats(ImageId image_id)
             view = ImageView(runtime, image.image_view_infos[index], image_id, image, slot_images);
             view.flags = view_flags;
         }
-        ++image_view_epoch;
+        LogChangedViews(image.image_view_ids);
         view_binding_signal.Raise();
         // A lookup in progress returns a null view when the epoch changes, so it must run again
         has_deleted_images = true;
@@ -6955,13 +6960,8 @@ void TextureCache<P>::DeleteImage(ImageId image_id, bool immediate_delete,
 }
 
 template <class P>
-void TextureCache<P>::RemoveImageViewReferences(std::span<const ImageViewId> removed_views)
+void TextureCache<P>::LogChangedViews(std::span<const ImageViewId> removed_views)
 {
-    view_binding_signal.Raise();
-    if (removed_views.empty())
-    {
-        return;
-    }
     ++image_view_epoch;
     static constexpr size_t MAX_LOGGED_VIEWS = 65536;
     if (removed_views_log.size() > MAX_LOGGED_VIEWS) {
@@ -6969,6 +6969,17 @@ void TextureCache<P>::RemoveImageViewReferences(std::span<const ImageViewId> rem
         removed_views_log.clear();
     }
     removed_views_log.insert(removed_views_log.end(), removed_views.begin(), removed_views.end());
+}
+
+template <class P>
+void TextureCache<P>::RemoveImageViewReferences(std::span<const ImageViewId> removed_views)
+{
+    view_binding_signal.Raise();
+    if (removed_views.empty())
+    {
+        return;
+    }
+    LogChangedViews(removed_views);
     size_t total_entries = 0;
     for (size_t channel : active_channel_ids)
     {
@@ -7175,12 +7186,12 @@ void TextureCache<P>::SetImageModificationTick(ImageBase& image, uint64_t tick, 
     if (newly_dirty_alias || newly_dirty_msaa) {
         view_content_signal.Raise();
         if (is_bound_rt) {
-            runtime_has_deferred_rt_aliases = true;
+            DeferRuntimeAliases();
         } else {
             ++alias_dirty_epoch;
         }
     } else if (is_bound_rt && HasAliasReaders(image)) {
-        runtime_has_deferred_rt_aliases = true;
+        DeferRuntimeAliases();
     }
 }
 
@@ -7360,7 +7371,7 @@ void TextureCache<P>::SynchronizeAliases(ImageId image_id)
     {
         image.aliases_dirty = true;
         LogDirtyAlias(image_id);
-        runtime_has_deferred_rt_aliases = true;
+        DeferRuntimeAliases();
     }
     if (aliased_images.empty())
     {

@@ -201,7 +201,7 @@ void Case(uint32_t stride, uint32_t base, unsigned mode, bool shift = false,
 
 // A large array is read from the guest texture table instead of one descriptor per handle.
 bool SelectsTable(uint32_t stride, std::optional<TexturePoolInfo> pool,
-                  bool reads_table = false, bool separate_sampler = true) {
+                  bool reads_table = false, bool separate_sampler = true, bool two_types = false) {
   ObjectPool<IR::Inst> insts;
   IR::Block block{insts};
   IR::IREmitter ir{block};
@@ -209,15 +209,19 @@ bool SelectsTable(uint32_t stride, std::optional<TexturePoolInfo> pool,
   IR::TextureInstInfo flags{};
   flags.type.Assign(TextureType::Color2D);
   const auto fetch = [&](const IR::U32 &handle) {
-    const auto color = ir.ImageSampleImplicitLod(
+    const IR::Value color = ir.ImageSampleImplicitLod(
         handle, ir.CompositeConstruct(ir.Imm32(0.0f), ir.Imm32(0.0f)), {}, {}, {}, flags);
     ir.SetFragColor(0, 0, IR::F32{ir.CompositeExtract(color, 0)});
   };
   // 32 records of 304 bytes, or as many as the buffer holds
-  auto index = ir.GetCbuf(ir.Imm32(3), ir.Imm32(0));
+  IR::U32 index = ir.GetCbuf(ir.Imm32(3), ir.Imm32(0));
   if (stride > 4)
     index = ir.BitwiseAnd(index, ir.Imm32(31));
   fetch(ir.GetCbuf(ir.Imm32(2), ir.IMul(index, ir.Imm32(stride))));
+  if (two_types) {
+    flags.type.Assign(TextureType::Color1D);
+    fetch(ir.GetCbuf(ir.Imm32(2), ir.IMul(index, ir.Imm32(stride))));
+  }
   if (reads_table) {
     // A handle computed by the shader: nothing but the table can serve it
     fetch(ir.BitCast<IR::U32>(ir.GetAttribute(IR::Attribute::Generic0X)));
@@ -262,6 +266,7 @@ int main(int argc, char **argv) {
   Case(192, 48, 1, false, HandlePacking::Or);
   Case(16, 12, 1, false, HandlePacking::Add);
   const TexturePoolInfo pool{.num_textures = 65536, .num_samplers = 4096};
+  Check(!SelectsTable(4, pool, false, true, true), "two typed tables exceed the stage limit");
   Check(SelectsTable(4, pool), "thousands of handles are read from the table");
   Check(!SelectsTable(304, pool), "a small array keeps its own descriptors");
   Check(SelectsTable(304, pool, true), "unless the shader reads the table anyway");

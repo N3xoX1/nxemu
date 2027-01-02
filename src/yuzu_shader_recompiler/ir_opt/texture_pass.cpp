@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <memory>
 #include <optional>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include <boost/container/small_vector.hpp>
 
@@ -1902,24 +1904,8 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
         std::ranges::any_of(to_replace, [](const TextureInst& texture) {
             return texture.cbuf.is_direct && IsRuntimeSampled(*texture.inst);
         });
-    const auto select_from_table = [&](TextureInst& texture, uint32_t count) {
-        const uint32_t threshold = reads_texture_table ? MIN_TABLE_ARRAY_SIZE : MIN_LARGE_ARRAY_SIZE;
-        if (count < threshold || !host_info.support_separate_sampler ||
-            !IsRuntimeSampled(*texture.inst) ||
-            (env.ShaderStage() == Stage::Compute && !host_info.support_compute_direct_textures)) {
-            return false;
-        }
-        const std::optional<TexturePoolInfo> pool = env.RequireTexturePoolInfo();
-        if (!pool || pool->num_textures == 0 ||
-            uint64_t{pool->num_textures} + pool->num_samplers >
-                host_info.max_bindless_descriptors_per_stage) {
-            return false;
-        }
-        texture.cbuf = ConstBufferAddr{.dynamic_offset = IR::U32{texture.inst->Arg(0)},
-                                       .count = std::max(pool->num_textures, 2U),
-                                       .is_direct = true};
-        return true;
-    };
+    const uint32_t array_threshold = reads_texture_table ? MIN_TABLE_ARRAY_SIZE : MIN_LARGE_ARRAY_SIZE;
+    bool has_large_array = false;
     for (TextureInst& texture : to_replace) {
         if (texture.cbuf.count <= 1 || texture.cbuf.is_direct || !texture.sources.empty()) continue;
         const uint32_t buffer_size = env.ReadCbufSize(texture.cbuf.index);
@@ -1954,9 +1940,7 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
                 if (count == 0) {
                     throw NotImplementedException("Indexed handle is outside the constant buffer");
                 }
-                if (select_from_table(texture, count)) {
-                    continue;
-                }
+                has_large_array |= count >= array_threshold;
                 texture.cbuf.array_index = strided->index;
                 texture.cbuf.stride = strided->stride;
                 texture.cbuf.count = count;
@@ -1970,9 +1954,6 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
         // Enumerate the entire buffer at this field's alignment phase. Guest U32 additions
         // can wrap and select valid handles before the original immediate base.
         const uint32_t phase = texture.cbuf.offset & ((1U << shift) - 1);
-        if (select_from_table(texture, BindlessDescriptorCount(buffer_size, phase, shift))) {
-            continue;
-        }
         const uint32_t adjustment = texture.cbuf.offset - phase;
         if (adjustment != 0) {
             IR::IREmitter ir{*texture.block, IR::Block::InstructionList::s_iterator_to(*texture.inst)};
@@ -1981,8 +1962,52 @@ void TexturePass(Environment& env, IR::Program& program, const HostTranslateInfo
         }
         texture.cbuf.offset = phase;
         texture.cbuf.count = BindlessDescriptorCount(buffer_size, phase, shift);
+        has_large_array |= texture.cbuf.count >= array_threshold;
         if (texture.cbuf.count == 0) {
             throw NotImplementedException("Bindless constant buffer contains no complete handle");
+        }
+    }
+    // Keep the indexed arrays intact until the whole stage fits. Direct samples share
+    // samplers, but need a separate image array for every type and depth combination.
+    if (has_large_array && host_info.support_separate_sampler &&
+        (env.ShaderStage() != Stage::Compute || host_info.support_compute_direct_textures)) {
+        const auto eligible = [&](const TextureInst& texture) {
+            return !texture.cbuf.is_direct && texture.sources.empty() &&
+                   texture.cbuf.count >= array_threshold && IsRuntimeSampled(*texture.inst);
+        };
+        if (std::ranges::any_of(to_replace, eligible)) {
+            const std::optional<TexturePoolInfo> pool = env.RequireTexturePoolInfo();
+            if (pool && pool->num_textures != 0) {
+                const uint32_t count = std::max(pool->num_textures, 2U);
+                uint64_t budget = pool->linked_samplers ? count : std::max(pool->num_samplers, 2U);
+                budget += NumDescriptors(program.info.texture_descriptors);
+                budget += NumDescriptors(program.info.texture_buffer_descriptors);
+                std::array<bool, NUM_TEXTURE_TYPES * 2> arrays{};
+                for (const TextureInst& texture : to_replace) {
+                    if (eligible(texture) ||
+                        (texture.cbuf.is_direct && IsRuntimeSampled(*texture.inst))) {
+                        const IR::TextureInstInfo flags = texture.inst->Flags<IR::TextureInstInfo>();
+                        const size_t key = static_cast<size_t>(static_cast<TextureType>(flags.type)) * 2 +
+                                           (flags.is_depth != 0);
+                        if (!std::exchange(arrays[key], true)) {
+                            budget += count;
+                        }
+                    } else {
+                        // Conservative upper bound before the remaining bindings are deduplicated.
+                        budget += texture.cbuf.count;
+                    }
+                }
+                if (budget <= host_info.max_bindless_descriptors_per_stage) {
+                    for (TextureInst& texture : to_replace) {
+                        if (eligible(texture)) {
+                            texture.cbuf = ConstBufferAddr{
+                                .dynamic_offset = IR::U32{texture.inst->Arg(0)},
+                                .count = count,
+                                .is_direct = true};
+                        }
+                    }
+                }
+            }
         }
     }
     // Sort instructions to visit textures by constant buffer index, then by offset

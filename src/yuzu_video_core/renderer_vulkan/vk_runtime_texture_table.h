@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <compare>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -31,7 +32,7 @@ public:
         uint32_t num_images; ///< 0 for a sampler array
         uint32_t num_samplers;
 
-        auto operator<=>(const Array&) const = default;
+        std::strong_ordering operator<=>(const Array&) const = default;
     };
     using Arrays = std::vector<Array>;
 

@@ -133,6 +133,7 @@ struct RuntimeTableState {
     uint64_t msaa_overlap_epoch{};
     uint64_t alias_dirty_epoch{};
     uint64_t dirty_aliases_seen{};
+    bool has_deferred_rt_aliases{};
     uint64_t mapping_generation{};
     const void* channel{};
     GPUVAddr tic_addr{};
@@ -1066,6 +1067,7 @@ private:
     void InvalidateImageTables();
 
     /// Remove image views references from the cache
+    void LogChangedViews(std::span<const ImageViewId> views);
     void RemoveImageViewReferences(std::span<const ImageViewId> removed_views);
 
     ImageViewDescriptorIndex<ImageViewId, TICEntry> image_view_descriptors;
@@ -1427,13 +1429,10 @@ private:
     /// Chooses how often the images of the runtime tables are marked used
     void UpdateRuntimeTableTouchFrames() noexcept;
 
-    // Frames in which every image of a runtime table is marked used once, and since when
+    // Frames in which every image of a runtime table is marked used once
     uint64_t runtime_touch_frames = RUNTIME_TABLE_IDLE_TOUCH_FRAMES;
-    uint64_t runtime_touch_since = 0;
     // The garbage collector needs this pace until that frame
     uint64_t runtime_touch_until = 0;
-    // No image of a runtime table in use looks older than this
-    uint64_t runtime_age_bound = RUNTIME_TABLE_IDLE_TOUCH_FRAMES;
     RuntimeTableState graphics_runtime_table;
     RuntimeTableState compute_runtime_table;
     // Images the CPU modified, one per value of cpu_modified_epoch from cpu_modified_first on
@@ -1468,7 +1467,10 @@ private:
     bool defer_bound_rt_aliases{};
     /// Set while the images of a guest texture table are prepared
     bool preparing_runtime_table{};
-    bool runtime_has_deferred_rt_aliases{};
+    void DeferRuntimeAliases() noexcept {
+        graphics_runtime_table.has_deferred_rt_aliases = true;
+        compute_runtime_table.has_deferred_rt_aliases = true;
+    }
     std::vector<std::pair<DAddr, size_t>> table_ranges;
     std::vector<std::pair<DAddr, size_t>> runtime_table_ranges;
     std::vector<ImageViewId> gc_removed_views;

@@ -240,6 +240,9 @@ void ChangedEntries() {
     f.WriteTexture(1, MakeTexture(OTHER_ADDRESS + 0x600000, TEXTURE_HEIGHT));
     f.CheckTable(prepare(), ALIASED_TABLE);
     Check(table.version != version && only(1, version), "a moved texture is the only change");
+    const uint64_t published = table.version;
+    prepare();
+    Check(table.version == published && only(1, version), "another layout sees the same delta");
     version = table.version;
     f.WriteTexture(2, TICEntry{});
     constexpr std::array<uint32_t, 3> without_second{0, 1, 3};
@@ -1687,6 +1690,46 @@ void TargetInAnotherFormat() {
     Check(f.Replaced() == 1, "once");
 }
 
+void RuntimeViewReplacement() {
+    LimitedFormats f;
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+    f.cache->SynchronizeGraphicsDescriptors();
+    const RuntimeTextureTable& table = f.cache->PrepareGraphicsTextureTable(1, 1);
+    const uint64_t version = table.version;
+    const uint32_t storage = f.cache->GetImageView(table.views[0]).storage;
+    f.SetTarget(PixelFormat::R32_UINT);
+    f.BindTargets();
+    f.cache->SynchronizeGraphicsDescriptors();
+    f.cache->PrepareGraphicsTextureTable(1, 1);
+    Check(f.cache->GetImageView(table.views[0]).storage != storage && table.version != version,
+          "replacing storage republishes even a reused view ID");
+}
+
+void ComputeBetweenDraws() {
+    Fixture f;
+    videoSettings.resolution_info = {};
+    WriteAliasedTable(f);
+    f.targets.colors[0] = Fixture::MakeSurface(OTHER_ADDRESS, PixelFormat::A8B8G8R8_UNORM);
+    f.BindTargets();
+    const auto prepare = [&] {
+        f.cache->SynchronizeGraphicsDescriptors();
+        f.CheckTable(f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1), ALIASED_TABLE);
+    };
+    prepare();
+    f.cache->MarkRenderTargetsWritten(1, false);
+    VideoCommon::IR::ComputeCommand compute{};
+    compute.texture_table = TABLE_ADDRESS;
+    compute.texture_table_size = 1;
+    compute.sampler_table = TABLE_ADDRESS + 0x10000;
+    compute.sampler_table_size = 1;
+    f.cache->SynchronizeComputeDescriptors(compute);
+    f.cache->PrepareComputeTextureTable(compute, 1, 1);
+    const uint32_t before = f.runtime.copies;
+    f.UnbindTargets();
+    prepare();
+    Check(f.runtime.copies == before + 1, "compute did not consume the graphics alias update");
+}
+
 void NewTargetInAnotherFormat() {
     LimitedFormats f;
     f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
@@ -1817,7 +1860,9 @@ struct Scenario {
     void (*run)();
 };
 
-constexpr std::array<Scenario, 53> SCENARIOS{{
+constexpr std::array<Scenario, 55> SCENARIOS{{
+    {"runtime_view_replacement", RuntimeViewReplacement},
+    {"compute_between_draws", ComputeBetweenDraws},
     {"graphics_table", GraphicsTable},
     {"changed_entries", ChangedEntries},
     {"table_aliases", TableAliases},
