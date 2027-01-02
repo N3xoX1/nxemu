@@ -46,6 +46,7 @@
     <ClInclude Include="view_cache.h" />
     <ClInclude Include="texel_view_key.h" />
     <ClInclude Include="shader_code_scan.h" />
+    <ClInclude Include="simd_x64.h" />
     <ClInclude Include="shader_cache_index.h" />
     <ClInclude Include="renderer_vulkan\pipeline_transitions.h" />
     <ClInclude Include="renderer_vulkan\graphics_pipeline_key.h" />

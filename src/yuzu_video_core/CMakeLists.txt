@@ -430,6 +430,7 @@ add_library(video_core STATIC
     shader_cache.h
     shader_cache_index.h
     shader_code_scan.h
+    simd_x64.h
     shader_memory_writes.h
     shader_environment.cpp
     shader_environment.h
