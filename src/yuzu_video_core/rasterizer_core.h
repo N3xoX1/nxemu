@@ -345,11 +345,16 @@ public:
         Self().DropQueryResults(*cpu_addr, copy_size);
     }
 
+    bool PrepareCpuWrite(DAddr addr, uint64_t size) override {
+        Self().Buffers().WaitForPublication(addr, size);
+        Self().DropQueryResultsOnCpuWrite(addr, size);
+        return Self().IsCachedOnlyForQueryResults(addr, size);
+    }
+
     bool OnCPUWrite(DAddr addr, uint64_t size) override {
         if (addr == 0 || size == 0) {
             return false;
         }
-        Self().DropQueryResultsOnCpuWrite(addr, size);
         const CacheType caches = Self().DeviceMemory().FilterFlushCaches(
             addr, size, CacheType::BufferCache | CacheType::TextureCache);
         if (True(caches & CacheType::BufferCache)) {

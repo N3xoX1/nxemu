@@ -336,9 +336,8 @@ public:
     /// sensible, false otherwise
     bool OnCPUWrite(DAddr addr, uint64_t size);
 
-    /// Lock-free: true when the region is cached only to keep pending query results
-    /// unreadable
-    bool IsCachedOnlyForQueryResults(DAddr addr, uint64_t size);
+    /// Order the store against pending GPU writes. True if no dirty tracking is needed.
+    bool PrepareCpuWrite(DAddr addr, uint64_t size);
     bool IsReadCachedOnlyForQueryResults(DAddr addr, uint64_t size);
 
     void WaitInPlaceReads(DAddr addr, uint64_t size);

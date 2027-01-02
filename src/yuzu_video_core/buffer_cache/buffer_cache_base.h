@@ -319,6 +319,14 @@ public:
 
     bool OnCPUWrite(DAddr device_addr, uint64_t size);
 
+    /// Repeated stores on a dirty page can skip OnCPUWrite entirely.
+    void WaitForPublication(DAddr addr, uint64_t size) {
+        if (publication.Active()) [[unlikely]] {
+            std::scoped_lock lock{mutex};
+            publication.Wait(addr, size);
+        }
+    }
+
     template <typename Wait>
     void WaitInPlaceReads(DAddr device_addr, uint64_t size, Wait&& wait) {
         device_memory.ReleaseInPlaceReads(device_addr, size, std::forward<Wait>(wait));

@@ -707,9 +707,9 @@ struct GPU::Impl :
     {
         return rasterizer->IsReadCachedOnlyForQueryResults(addr, size);
     }
-    bool IsCachedOnlyForQueryResults(DAddr addr, uint64_t size)
+    bool PrepareCpuWrite(DAddr addr, uint64_t size)
     {
-        return rasterizer->IsCachedOnlyForQueryResults(addr, size);
+        return rasterizer->PrepareCpuWrite(addr, size);
     }
 
     void WaitInPlaceReads(DAddr addr, uint64_t size)
@@ -1271,9 +1271,9 @@ bool GPU::IsReadCachedOnlyForQueryResults(DAddr addr, uint64_t size)
 {
     return impl->IsReadCachedOnlyForQueryResults(addr, size);
 }
-bool GPU::IsCachedOnlyForQueryResults(DAddr addr, uint64_t size)
+bool GPU::PrepareCpuWrite(DAddr addr, uint64_t size)
 {
-    return impl->IsCachedOnlyForQueryResults(addr, size);
+    return impl->PrepareCpuWrite(addr, size);
 }
 
 void GPU::WaitInPlaceReads(DAddr addr, uint64_t size)

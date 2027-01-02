@@ -97,7 +97,7 @@ public:
     bool HasPendingResult(DAddr addr, uint64_t size) override;
     void GpuWrittenResults(DAddr addr, uint64_t size,
                            std::vector<std::pair<DAddr, uint64_t>>& ranges) override;
-    bool IsCachedOnlyForQueryResults(DAddr addr, uint64_t size) const override;
+    bool IsCachedOnlyForQueryResults(DAddr addr, uint64_t size) const;
     void WaitInPlaceReads(DAddr addr, uint64_t size) override;
     void ServiceInPlaceWaits() override;
     void StopInPlaceWaits() override;
@@ -148,7 +148,9 @@ private:
     void DropQueryResults(DAddr addr, uint64_t size) {
         query_cache.InvalidateRegion(addr, size);
     }
-    void DropQueryResultsOnCpuWrite(DAddr, uint64_t) {}
+    void DropQueryResultsOnCpuWrite(DAddr addr, uint64_t size) {
+        query_cache.InvalidateRegion(addr, size, /*deferred_payloads_only=*/true);
+    }
     [[nodiscard]] bool ProtectsQueryResults(DAddr addr, uint64_t size) const {
         return query_cache.AwaitsProtectedResult(addr, size);
     }

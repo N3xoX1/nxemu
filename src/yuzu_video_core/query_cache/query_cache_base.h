@@ -82,7 +82,7 @@ public:
 
     ~QueryCacheBase();
 
-    void InvalidateRegion(DAddr addr, std::size_t size);
+    void InvalidateRegion(DAddr addr, std::size_t size, bool deferred_payloads_only = false);
 
     void FlushRegion(DAddr addr, std::size_t size) {
         if (!TryWriteResults(addr, size)) {

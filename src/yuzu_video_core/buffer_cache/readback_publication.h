@@ -20,12 +20,16 @@ public:
     void Run(Mutex& mutex, DAddr addr, uint64_t size, Func&& copy) {
         begin = addr;
         end = addr + size;
-        running.store(true, std::memory_order_relaxed);
+        running.store(true, std::memory_order_release);
         mutex.unlock();
         copy();
         // Before the mutex: a waiting thread holds it
         running.store(false, std::memory_order_release);
         mutex.lock();
+    }
+
+    [[nodiscard]] bool Active() const noexcept {
+        return running.load(std::memory_order_acquire);
     }
 
     /// Waits for a copy to the range, before newer bytes go there. The caller holds the mutex.

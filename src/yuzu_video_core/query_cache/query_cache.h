@@ -220,6 +220,7 @@ struct QueryCacheBase<Traits>::QueryCacheBaseImpl {
     // Unprotected occlusion results must precede later fast visibility payloads.
     std::atomic<size_t> pending_unprotected_occlusion_reports{};
     std::atomic<size_t> pending_visibility_payloads{};
+    std::atomic<size_t> deferred_payloads{};
     PendingPayloads pending_payloads;
 };
 
@@ -499,10 +500,12 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
         if (!coherence_manager || coherence_manager->AnyQueryActiveAsyncPages(cpu_addr, result_size)) {
             impl->pending_payloads.Invalidate(cpu_addr, result_size);
         }
-        if (behind_readback) {
-            payload_ticket = impl->pending_payloads.Add(cpu_addr, payload);
-        }
         TrackActiveAsyncPagesLocked(cpu_addr, result_size, 1);
+        if (behind_readback) {
+            query->flags |= QueryFlagBits::DeferredPayload;
+            payload_ticket = impl->pending_payloads.Add(cpu_addr, payload);
+            impl->deferred_payloads.fetch_add(1, std::memory_order_release);
+        }
         if (protect) {
             pending_results.Add(cpu_addr, result_size, query_location.raw, behind_readback);
         }
@@ -560,6 +563,7 @@ void QueryCacheBase<Traits>::WriteReport(PendingReport& report) {
         }
         if (report.behind_readback) {
             impl->pending_payloads.Retire(report.payload_ticket);
+            impl->deferred_payloads.fetch_sub(1, std::memory_order_release);
         }
         if (report.track_unprotected_occlusion) {
             impl->pending_unprotected_occlusion_reports.fetch_sub(1, std::memory_order_release);
@@ -1373,7 +1377,13 @@ bool QueryCacheBase<Traits>::IsRegionGpuModified(DAddr addr, size_t size) {
 }
 
 template <typename Traits>
-void QueryCacheBase<Traits>::InvalidateRegion(DAddr addr, std::size_t size) {
+void QueryCacheBase<Traits>::InvalidateRegion(DAddr addr, std::size_t size,
+                                               bool deferred_payloads_only) {
+    // A partial store cancels the comparison, but subsequent stores must still mask
+    // individual bytes until the fence retires. Do not use the ticket list as this probe.
+    if (deferred_payloads_only && impl->deferred_payloads.load(std::memory_order_acquire) == 0) {
+        return;
+    }
     // Every report stays tracked here until its writeback is done and it is unregistered.
     if (size == 0 || !coherence_manager ||
         !coherence_manager->AnyQueryActiveAsyncPages(addr, size)) [[likely]] {
@@ -1394,6 +1404,9 @@ void QueryCacheBase<Traits>::InvalidateRegion(DAddr addr, std::size_t size) {
             QueryBase* const query_base = impl->ObtainQuery(loc);
             if (query_base == nullptr) {
                 return true;
+            }
+            if (deferred_payloads_only && !True(query_base->flags & QueryFlagBits::DeferredPayload)) {
+                return false;
             }
             const uint64_t q_begin = query_base->guest_address;
             const uint64_t q_size = query_base->ReportSize();

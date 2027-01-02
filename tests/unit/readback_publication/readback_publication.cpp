@@ -52,6 +52,7 @@ void OthersGoOn() {
         }
     }};
     publication.Run(mutex, BASE, 0x2000, [&] {
+        Check(publication.Active(), "a repeated store sees the publication during the copy");
         copying.store(true);
         while (!finish.load()) {
             std::this_thread::yield();
@@ -59,6 +60,7 @@ void OthersGoOn() {
         std::this_thread::sleep_for(std::chrono::milliseconds{20});
         copying.store(false);
     });
+    Check(!publication.Active(), "the fast path reopens after publication");
     Check(lock.owns_lock() && waited.load(), "an overlapping write waits for the copy, with the mutex");
     lock.unlock();
     other.join();

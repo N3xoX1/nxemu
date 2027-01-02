@@ -21,6 +21,7 @@ enum class QueryFlagBits : uint32_t {
     IsInvalidated = 1 << 6,      ///< Indicates the value of th query has been nullified.
     IsOrphan = 1 << 7,           ///< Indicates the query has not been set by a guest query.
     IsFence = 1 << 8,            ///< Indicates the query is a fence.
+    DeferredPayload = 1 << 9,    ///< A semaphore release waiting for a readback.
 };
 DECLARE_ENUM_FLAG_OPERATORS(QueryFlagBits)
 

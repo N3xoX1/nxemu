@@ -509,8 +509,9 @@ void VideoManager::Host1xGMMUUnmap(uint64_t address, uint64_t size)
     const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
     // Unmapping can publish deferred buffers through the GPU scheduler. Take execution
     // before the Host1x lock, unless this is already the draw thread.
-    const Tegra::ExecutionLock execution = VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Draw
-        ? Tegra::ExecutionLock{} : impl->m_gpuCore->LockExecution();
+    const Tegra::ExecutionLock execution =
+        !impl->m_gpuCore || VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Draw
+            ? Tegra::ExecutionLock{} : impl->m_gpuCore->LockExecution();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
     Tegra::MemoryManager & gmmu = impl->m_host1x->GMMU();
     gmmu.Unmap(static_cast<GPUVAddr>(address), size);
@@ -902,8 +903,8 @@ void VideoManager::HandleRasterizerWrite(const uint8_t * pointer, uint64_t size,
         // The bytes around the store have to be in guest memory before the page opens
         impl->m_gpuCore->FetchDeferredReadbacks(address, size);
         impl->m_gpuCore->WaitInPlaceReads(address, size);
-        // Only query results keep the page cached: no cache tracks the write
-        if (impl->m_gpuCore->IsCachedOnlyForQueryResults(address, size))
+        // Even stores on the same page can overwrite different pending GPU writes.
+        if (impl->m_gpuCore->PrepareCpuWrite(address, size))
         {
             return;
         }

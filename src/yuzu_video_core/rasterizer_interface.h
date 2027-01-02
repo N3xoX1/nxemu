@@ -251,9 +251,9 @@ public:
 
     virtual bool OnCPUWrite(DAddr addr, uint64_t size) = 0;
 
-    /// Lock-free: true when the region is cached only to keep pending query results
-    /// unreadable. No other cache tracks CPU accesses there.
-    virtual bool IsCachedOnlyForQueryResults(DAddr addr, uint64_t size) const {
+    /// Order every exact store before taking the query-only or repeated-page shortcut.
+    /// Returns true if no other cache tracks the store.
+    virtual bool PrepareCpuWrite(DAddr addr, uint64_t size) {
         return false;
     }
     virtual bool IsReadCachedOnlyForQueryResults(DAddr addr, uint64_t size) const {
