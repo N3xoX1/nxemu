@@ -32,6 +32,7 @@
 #include "yuzu_common/fs/path_util.h"
 #include "common/virtual_buffer.h"
 #include "yuzu_shader_recompiler/backend/spirv/emit_spirv.h"
+#include "yuzu_shader_recompiler/backend/spirv/quick_build.h"
 #include "yuzu_shader_recompiler/environment.h"
 #include "yuzu_shader_recompiler/ir_opt/passes.h"
 #include "yuzu_shader_recompiler/program_header.h"
@@ -3600,10 +3601,20 @@ std::unique_ptr<ComputePipeline> PipelineCache::CreateComputePipeline(
         spv_module.SetObjectNameEXT(name.c_str());
     }
     NativePipelineBuildQueue* const thread_worker{build_in_parallel ? &runtime_builds : nullptr};
+    // A dispatch waits for this build: start with the quick one when it saves time
+    vk::ShaderModule quick_module;
+    if (thread_worker && program.info.storage_buffer_array) {
+        const std::vector<uint32_t> quick_code{Shader::Backend::SPIRV::QuickBuildModule(
+            code, program.info.storage_buffers_descriptors.size())};
+        if (!quick_code.empty()) {
+            quick_module = BuildShader(device, quick_code);
+        }
+    }
     LOG_DEBUG(Render_Vulkan, "Queued compute pipeline {:016x}", key.Hash());
     std::unique_ptr<ComputePipeline> pipeline{std::make_unique<ComputePipeline>(
         device, driver_cache ? *driver_cache : vulkan_pipeline_cache, descriptor_pool, guest_descriptor_queue, thread_worker,
-        statistics, &shader_notify, program.info, std::move(spv_module), staging_pool, driver_cache ? SerialBuildLimit() : nullptr)};
+        statistics, &shader_notify, program.info, std::move(spv_module), staging_pool, driver_cache ? SerialBuildLimit() : nullptr,
+        std::move(quick_module))};
     if (pipeline && pipeline->HasNumericTypeBindings()) {
         if (is_numeric_variant) {
             pipeline->MarkNumericVariant();

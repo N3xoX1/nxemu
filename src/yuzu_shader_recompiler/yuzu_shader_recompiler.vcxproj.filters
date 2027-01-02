@@ -110,6 +110,9 @@
     <ClInclude Include="backend\spirv\emit_spirv_instructions.h">
       <Filter>Header Files\backend\spirv</Filter>
     </ClInclude>
+    <ClInclude Include="backend\spirv\quick_build.h">
+      <Filter>Header Files\backend\spirv</Filter>
+    </ClInclude>
     <ClInclude Include="backend\spirv\spirv_emit_context.h">
       <Filter>Header Files\backend\spirv</Filter>
     </ClInclude>
@@ -277,6 +280,9 @@
       <Filter>Source Files\backend\spirv</Filter>
     </ClCompile>
     <ClCompile Include="backend\spirv\emit_spirv_warp.cpp">
+      <Filter>Source Files\backend\spirv</Filter>
+    </ClCompile>
+    <ClCompile Include="backend\spirv\quick_build.cpp">
       <Filter>Source Files\backend\spirv</Filter>
     </ClCompile>
     <ClCompile Include="backend\spirv\spirv_emit_context.cpp">
