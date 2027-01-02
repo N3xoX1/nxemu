@@ -227,6 +227,9 @@ public:
     float PixelRatio() const override {
         return 1.0f;
     }
+    float RefreshRate() const override {
+        return 0.0f;
+    }
     void OnFramePresented(void*, uint32_t) override {}
 
 private:

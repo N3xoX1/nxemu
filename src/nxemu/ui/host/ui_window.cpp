@@ -420,6 +420,10 @@ void UiWindow::HandleEvent(const SDL_Event & event)
         return;
     }
 #endif
+    if (event.type == SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED)
+    {
+        UpdateDimensions();
+    }
     if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST)
     {
         switch (event.type)
@@ -529,12 +533,38 @@ bool UiWindow::Render(const PixelRect * gameArea)
 
 void UiWindow::PaceFrame()
 {
-    const uint64_t frequency = SDL_GetPerformanceFrequency();
-    const uint64_t elapsed = SDL_GetPerformanceCounter() - m_lastFrame;
-    if (elapsed < m_frameInterval)
+    const int delay = FrameDelay();
+    if (delay > 0)
     {
-        SDL_Delay(static_cast<Uint32>((m_frameInterval - elapsed) * 1000 / frequency));
+        SDL_Delay(static_cast<Uint32>(delay));
     }
+    m_lastFrame = SDL_GetPerformanceCounter();
+}
+
+int UiWindow::FrameDelay() const
+{
+    const uint64_t elapsed = SDL_GetPerformanceCounter() - m_lastFrame;
+    return elapsed < m_frameInterval ? static_cast<int>((m_frameInterval - elapsed) * 1000 / SDL_GetPerformanceFrequency()) : 0;
+}
+
+bool UiWindow::WaitEvents(int timeoutMs) const
+{
+    if (timeoutMs <= 0)
+    {
+        return false;
+    }
+#if defined(_WIN32)
+    // Wait on OS messages directly: SDL_WaitEventTimeout drops its sleep to 1 ms whenever any
+    // joystick driver is present, waking the main thread 1000 times/s even when idle.
+    const DWORD waitMs = static_cast<DWORD>(SDL_HasJoystick() ? std::min(timeoutMs, 4) : timeoutMs);
+    return MsgWaitForMultipleObjects(0, nullptr, FALSE, waitMs, QS_ALLINPUT) == WAIT_OBJECT_0;
+#else
+    return SDL_WaitEventTimeout(nullptr, timeoutMs);
+#endif
+}
+
+void UiWindow::MarkFrame()
+{
     m_lastFrame = SDL_GetPerformanceCounter();
 }
 
@@ -606,6 +636,11 @@ RenderWindowSystem UiWindow::WindowSystem() const
 float UiWindow::PixelRatio() const
 {
     return m_pixelScale;
+}
+
+float UiWindow::RefreshRate() const
+{
+    return m_refreshRate.load(std::memory_order_relaxed);
 }
 
 void UiWindow::SetTitle(const std::string & title)
@@ -860,7 +895,9 @@ void UiWindow::UpdateDimensions()
 {
     const SDL_DisplayID display = WindowDisplay(m_window);
     const SDL_DisplayMode * mode = SDL_GetCurrentDisplayMode(display);
-    const float rate = mode != nullptr && mode->refresh_rate > 0.0f ? mode->refresh_rate : 60.0f;
+    const float knownRate = mode != nullptr ? mode->refresh_rate : 0.0f;
+    m_refreshRate.store(knownRate, std::memory_order_relaxed);
+    const float rate = knownRate > 0.0f ? knownRate : 60.0f;
     m_frameInterval = static_cast<uint64_t>(static_cast<double>(SDL_GetPerformanceFrequency()) / rate);
     int width = 0, height = 0;
     SDL_GetWindowSize(m_window, &width, &height);

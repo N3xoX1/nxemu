@@ -67,7 +67,7 @@ void nvdisp_disp0::OnOpen(NvCore::SessionId session_id, DeviceFD fd) {}
 void nvdisp_disp0::OnClose(DeviceFD fd) {}
 
 void nvdisp_disp0::Composite(std::span<const Nvnflinger::HwcLayer> sorted_layers,
-                            uint32_t swap_interval, float compose_speed_scale) {
+                            uint32_t swap_interval, float compose_speed_scale, bool early) {
     uint32_t frame_interval_ns = 0;
 #ifdef __ANDROID__
     // Match VI's requested cadence and speed controls, including video playback.
@@ -124,9 +124,16 @@ void nvdisp_disp0::Composite(std::span<const Nvnflinger::HwcLayer> sorted_layers
     }
 
     system.GetVideo().RequestComposite(output_layers.data(), (uint32_t)output_layers.size(), output_fences.data(), (uint32_t)output_fences.size());
-    system.FrameStep().OnPresent(system.ApplicationMemory(), system.GetNVDECActive());
+    // The game gets its next time step at the refresh, as if the frame had been shown then
+    if (!early) {
+        system.FrameStep().OnPresent(system.ApplicationMemory(), system.GetNVDECActive());
+    }
     system.GetPerfStats().EndSystemFrame();
     system.GetPerfStats().BeginSystemFrame();
+}
+
+void nvdisp_disp0::OnEarlyFrameAcquired() {
+    system.FrameStep().OnPresent(system.ApplicationMemory(), system.GetNVDECActive());
 }
 
 void nvdisp_disp0::WaitForComposite() {

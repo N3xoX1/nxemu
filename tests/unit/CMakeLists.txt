@@ -513,6 +513,21 @@ add_executable(test_display_pace display_pace/main.cpp)
 target_include_directories(test_display_pace PRIVATE "${CMAKE_SOURCE_DIR}/src")
 nxemu_unit_test(test_display_pace LINUX)
 
+add_executable(test_early_frames display_pace/early_frames.cpp)
+target_include_directories(test_early_frames PRIVATE "${CMAKE_SOURCE_DIR}/src")
+nxemu_unit_test(test_early_frames LINUX)
+
+add_executable(test_frame_lead frame_lead/main.cpp)
+target_include_directories(test_frame_lead PRIVATE "${CMAKE_SOURCE_DIR}/src")
+nxemu_unit_test(test_frame_lead LINUX)
+
+add_executable(test_early_present early_present/main.cpp
+    "${CMAKE_SOURCE_DIR}/src/nxemu-os/core/hle/service/nvnflinger/hardware_composer.cpp")
+target_include_directories(test_early_present BEFORE PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/early_present/stubs" "${CMAKE_SOURCE_DIR}/src/nxemu-os"
+    "${CMAKE_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/external/boost")
+nxemu_unit_test(test_early_present LINUX)
+
 add_executable(test_frame_journal frame_journal/main.cpp)
 target_include_directories(test_frame_journal PRIVATE "${CMAKE_SOURCE_DIR}/src")
 target_link_libraries(test_frame_journal PRIVATE fmt::fmt)

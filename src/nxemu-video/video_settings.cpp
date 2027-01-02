@@ -32,6 +32,7 @@ constexpr bool kDefaultSkipReadbackWait = true;
 std::atomic<bool> runtime_skip_readback_wait{kDefaultSkipReadbackWait};
 std::atomic<RendererBackend> runtime_renderer_backend{DefaultRendererBackend};
 std::atomic<bool> runtime_fsr_legacy{false};
+std::atomic<int32_t> runtime_input_lag_mode{static_cast<int32_t>(InputLagMode::Balanced)};
 
 struct GpuBehavior
 {
@@ -107,6 +108,11 @@ std::string DescribeGpuSyncLevel()
 bool IsLegacyFsrEnabled()
 {
     return runtime_fsr_legacy.load(std::memory_order_relaxed);
+}
+
+InputLagMode CurrentInputLagMode()
+{
+    return static_cast<InputLagMode>(runtime_input_lag_mode.load(std::memory_order_relaxed));
 }
 
 bool IsGpuCommandSynchronizationEnabled()
@@ -357,6 +363,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::SystemBackgroundGpuReadbacks, "video", "background_gpu_readbacks", &videoSettings.global_background_gpu_readbacks, true},
     {NXVideoSetting::SystemSkipReadbackWait, "video", "skip_readback_wait", &videoSettings.global_skip_readback_wait, kDefaultSkipReadbackWait},
     {NXVideoSetting::SystemVSyncMode, "video", "vsync_mode", &videoSettings.global_vsync_mode, VSyncMode::Fifo},
+    {NXVideoSetting::SystemInputLagMode, "video", "input_lag_mode", &videoSettings.global_input_lag_mode, static_cast<int32_t>(InputLagMode::Balanced), 0, static_cast<int32_t>(InputLagMode::Minimal)},
     {NXVideoSetting::SystemNvdecEmulation, "video", "nvdec_emulation", &videoSettings.global_nvdec_emulation, NvdecEmulation::Gpu, true},
 #ifdef _WIN32
     {NXVideoSetting::FullscreenMode, "video", "fullscreen_mode", &videoSettings.fullscreen_mode, FullscreenMode::Borderless},
@@ -395,6 +402,7 @@ static VideoSetting settings[] = {
     {NXVideoSetting::GameBackgroundGpuReadbacks, "video", "background_gpu_readbacks", &videoSettings.background_gpu_readbacks, NXVideoSetting::SystemBackgroundGpuReadbacks},
     {NXVideoSetting::GameSkipReadbackWait, "video", "skip_readback_wait", &videoSettings.skip_readback_wait, NXVideoSetting::SystemSkipReadbackWait},
     {NXVideoSetting::GameVSyncMode, "video", "vsync_mode", &videoSettings.vsync_mode, NXVideoSetting::SystemVSyncMode},
+    {NXVideoSetting::GameInputLagMode, "video", "input_lag_mode", &videoSettings.input_lag_mode, NXVideoSetting::SystemInputLagMode},
     {NXVideoSetting::GameNvdecEmulation, "video", "nvdec_emulation", &videoSettings.nvdec_emulation, NXVideoSetting::SystemNvdecEmulation},
     {NXVideoSetting::GameAspectRatio, "video", "aspect_ratio", &videoSettings.aspect_ratio, NXVideoSetting::SystemAspectRatio},
     {NXVideoSetting::GameResolutionSetup, "video", "resolution_setup", &videoSettings.resolution_setup, NXVideoSetting::SystemResolutionSetup},
@@ -547,6 +555,11 @@ void VideoSettingChanged(const char * setting, void * /*userData*/)
     if (strcmp(setting, NXVideoSetting::GraphicsAPI) == 0)
     {
         runtime_renderer_backend.store(videoSettings.renderer_backend, std::memory_order_relaxed);
+        return;
+    }
+    if (strcmp(setting, NXVideoSetting::GameInputLagMode) == 0)
+    {
+        runtime_input_lag_mode.store(videoSettings.input_lag_mode, std::memory_order_relaxed);
         return;
     }
     if (strcmp(setting, NXVideoSetting::GameBackgroundGpuReadbacks) == 0)
@@ -928,6 +941,7 @@ void SetupVideoSetting(void)
     runtime_background_gpu_readbacks.store(videoSettings.background_gpu_readbacks, std::memory_order_relaxed);
     runtime_skip_readback_wait.store(videoSettings.skip_readback_wait, std::memory_order_relaxed);
     runtime_renderer_backend.store(videoSettings.renderer_backend, std::memory_order_relaxed);
+    runtime_input_lag_mode.store(videoSettings.input_lag_mode, std::memory_order_relaxed);
     Settings::UpdateRescalingInfo();
 }
 

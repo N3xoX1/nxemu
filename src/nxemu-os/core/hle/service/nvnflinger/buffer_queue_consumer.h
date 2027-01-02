@@ -27,6 +27,8 @@ public:
     ~BufferQueueConsumer() override;
 
     Status AcquireBuffer(BufferItem* out_buffer, std::chrono::nanoseconds expected_present);
+    /// Copies the last of the next `depth` buffers without acquiring it
+    bool PeekBuffer(BufferItem* out_buffer, std::size_t depth) const;
     std::pair<bool, bool> GetBufferQueueHints() const;
     Status ReleaseBufferIfNeeded(int32_t slot, uint64_t frame_number, const Fence& release_fence,
                                 bool& has_pending_buffer);

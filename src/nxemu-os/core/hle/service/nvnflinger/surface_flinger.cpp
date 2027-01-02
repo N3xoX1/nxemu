@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: Copyright 2024 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
+#include <array>
+#include <chrono>
+
 #include "core/core.h"
+#include "core/frame_lead.h"
 #include "core/hle/service/nvdrv/devices/nvdisp_disp0.h"
 #include "core/hle/service/nvdrv/nvdrv_interface.h"
 #include "core/hle/service/nvnflinger/display.h"
@@ -9,6 +14,7 @@
 #include "core/hle/service/nvnflinger/surface_flinger.h"
 #include "core/hle/service/sm/sm.h"
 #include "common/asserts.h"
+#include <nxemu-module-spec/video.h>
 
 #include "core/hle/service/nvnflinger/buffer_queue_consumer.h"
 #include "core/hle/service/nvnflinger/buffer_queue_core.h"
@@ -17,6 +23,45 @@
 #include "core/save_state/archive.h"
 
 namespace Service::Nvnflinger {
+
+namespace {
+
+int64_t HostTimeNs() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+
+/// Tells when each frame is ready to be shown: queued, and reached by the GPU thread
+void TrackFrame(Core::System& system, int32_t consumer_id, const android::BufferItem& item) {
+    Core::FrameLead& frame_lead = system.FrameLead();
+    if (!frame_lead.IsActive()) {
+        return;
+    }
+    std::array<Nvidia::NvFence, 4> fences;
+    uint32_t num_fences = 0;
+    for (std::size_t i = 0; i < std::min<std::size_t>(item.fence.num_fences, fences.size()); i++) {
+        const Nvidia::NvFence& fence = item.fence.fences[i];
+        if (fence.id >= 0 && static_cast<uint32_t>(fence.id) < Nvidia::MaxSyncPoints) {
+            fences[num_fences++] = fence;
+        }
+    }
+    frame_lead.OnFrameQueued();
+    if (num_fences == 0) {
+        frame_lead.OnFrameReady(HostTimeNs(), consumer_id, item.frame_number);
+        return;
+    }
+    const uint32_t ticket = frame_lead.ExpectFences(consumer_id, item.frame_number, num_fences);
+    const HostActionCallback on_reached = [](uint32_t ticket, void* lead) {
+        static_cast<Core::FrameLead*>(lead)->OnFenceReached(HostTimeNs(), ticket);
+    };
+    for (uint32_t i = 0; i < num_fences; i++) {
+        system.GetVideo().SyncpointRegisterGuestAction(fences[i].id, fences[i].value, on_reached,
+                                                       ticket, &frame_lead);
+    }
+}
+
+} // namespace
 
 SurfaceFlinger::SurfaceFlinger(Core::System& system, HosBinderDriverServer& server)
     : m_system(system), m_server(server), m_context(m_system, "SurfaceFlinger") {
@@ -74,6 +119,27 @@ bool SurfaceFlinger::ComposeDisplay(int32_t* out_swap_interval, float* out_compo
     return true;
 }
 
+std::optional<ShownFrame> SurfaceFlinger::GetShownFrame(uint64_t display_id) {
+    Display* const display = this->FindDisplay(display_id);
+    return display ? m_composer.GetShownFrame(*display) : std::nullopt;
+}
+
+bool SurfaceFlinger::HasEarlyFrame(uint64_t display_id, int32_t depth) {
+    Display* const display = this->FindDisplay(display_id);
+    return display && m_composer.HasEarlyFrame(*display, depth);
+}
+
+bool SurfaceFlinger::IsNextFrameShown(uint64_t display_id) {
+    Display* const display = this->FindDisplay(display_id);
+    return display && m_composer.IsNextFrameShown(*display);
+}
+
+void SurfaceFlinger::ShowEarly(uint64_t display_id, int32_t depth) {
+    if (Display* const display = this->FindDisplay(display_id)) {
+        m_composer.ShowEarlyLocked(*display, *m_nvdisp, depth);
+    }
+}
+
 void SurfaceFlinger::CreateLayer(int32_t consumer_binder_id) {
     auto binder = std::static_pointer_cast<android::BufferQueueConsumer>(
         m_server.TryGetBinder(consumer_binder_id));
@@ -81,7 +147,10 @@ void SurfaceFlinger::CreateLayer(int32_t consumer_binder_id) {
         return;
     }
 
-    auto buffer_item_consumer = std::make_shared<android::BufferItemConsumer>(std::move(binder));
+    std::shared_ptr<android::BufferItemConsumer> buffer_item_consumer = std::make_shared<android::BufferItemConsumer>(
+        std::move(binder), [&system = m_system, consumer_binder_id](const android::BufferItem& item) {
+            TrackFrame(system, consumer_binder_id, item);
+        });
     buffer_item_consumer->Connect(false);
 
     m_layers.layers.emplace_back(

@@ -202,6 +202,7 @@ void VideoSettingsChanged(const char * /*setting*/, void * /*userData*/)
 {
     osSettings.use_reactive_flushing = g_settings->GetBool(NXVideoSetting::GameEnableReactiveFlushing);
     osSettings.use_video_framerate = g_settings->GetBool(NXVideoSetting::GameSyncToFramerateOfVideoPlayback);
+    osSettings.input_lag_mode.store(g_settings->GetInt(NXVideoSetting::GameInputLagMode), std::memory_order_relaxed);
 }
 
 namespace
@@ -631,6 +632,7 @@ void SetupOsSetting(void)
     BackgroundGpuReadbacksChanged(nullptr, nullptr);
     g_settings->RegisterCallback(NXVideoSetting::GameBackgroundGpuReadbacks, BackgroundGpuReadbacksChanged, nullptr);
     g_settings->RegisterCallback(NXVideoSetting::GameSyncToFramerateOfVideoPlayback, VideoSettingsChanged, nullptr);
+    g_settings->RegisterCallback(NXVideoSetting::GameInputLagMode, VideoSettingsChanged, nullptr);
     PatchesWaitForGpuFencesChanged(nullptr, nullptr);
     g_settings->RegisterCallback(NXCoreSetting::GpuPatchesWaitForGpuFences, PatchesWaitForGpuFencesChanged, nullptr);
     AudioModeChanged(nullptr, nullptr);
@@ -644,6 +646,7 @@ void CleanupOsSetting(void)
     g_settings->UnregisterCallback(NXVideoSetting::GameEnableReactiveFlushing, VideoSettingsChanged, nullptr);
     g_settings->UnregisterCallback(NXVideoSetting::GameBackgroundGpuReadbacks, BackgroundGpuReadbacksChanged, nullptr);
     g_settings->UnregisterCallback(NXVideoSetting::GameSyncToFramerateOfVideoPlayback, VideoSettingsChanged, nullptr);
+    g_settings->UnregisterCallback(NXVideoSetting::GameInputLagMode, VideoSettingsChanged, nullptr);
     g_settings->UnregisterCallback(NXCoreSetting::GpuPatchesWaitForGpuFences, PatchesWaitForGpuFencesChanged, nullptr);
     g_settings->UnregisterCallback(NXOsSetting::SystemAudioMode, AudioModeChanged, nullptr);
     g_settings->UnregisterCallback(NXOsSetting::AirplaneMode, AirplaneModeChanged, nullptr);

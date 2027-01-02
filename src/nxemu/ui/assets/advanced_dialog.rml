@@ -100,6 +100,13 @@
                   </div>
                   <div class="row">
                     <div class="row-texts">
+                      <div class="row-label">Input lag</div>
+                      <div class="row-text">When the pictures are shown. Nothing changes when the speed is not limited.</div>
+                    </div>
+                    <select id="input-lag" />
+                  </div>
+                  <div class="row">
+                    <div class="row-texts">
                       <div class="row-label">Keep the graphics device busy</div>
                       <div class="row-text">So that it does not slow its clock. Uses more power.</div>
                     </div>

@@ -393,6 +393,11 @@ void UiActivity::BuildSelects()
           {"FIFO", 2, TrMark("No tearing. Recommended")},
           {TrMark("FIFO Relaxed"), 3, TrMark("Like FIFO, but tears briefly instead of stuttering when a frame is late")}},
          nullptr, nullptr},
+        {TrMark("Input lag"), NXVideoSetting::SystemInputLagMode,
+         {{TrMark("Minimal"), static_cast<int>(InputLagMode::Minimal), TrMark("No picture in reserve: when one is more than half a frame late, the one before it is shown again.")},
+          {TrMark("Balanced"), static_cast<int>(InputLagMode::Balanced), TrMark("One picture in reserve, so that one up to a frame late is not seen. A little more lag than Minimal.")},
+          {TrMark("Normal"), static_cast<int>(InputLagMode::Normal), TrMark("The most in reserve, for games that are often late, and the most lag.")}},
+         nullptr, nullptr},
         {TrMark("Window adapting filter"), NXVideoSetting::SystemScalingFilter,
          {{TrMark("Performance"), static_cast<int>(ScalingFilter::AutoPerformance), TrMark("Favors smoother gameplay. Edges may look more jagged.")},
           {TrMark("Balanced"), static_cast<int>(ScalingFilter::AutoQuality), TrMark("Keeps the picture sharp and smooths jagged edges, with some extra graphics work.")},
@@ -980,6 +985,7 @@ void UiActivity::RenderGraphicsSettings()
     AppendSelectSetting(SelectFor(NXVideoSetting::SystemAntiAliasing));
     AppendSelectSetting(SelectFor(NXVideoSetting::SystemAnisotropicFiltering));
     AppendSelectSetting(SelectFor(NXVideoSetting::SystemAspectRatio));
+    AppendSelectSetting(SelectFor(NXVideoSetting::SystemInputLagMode));
     if (!running)
     {
         AppendBoolSetting(Tr("Force maximum clocks"), NXVideoSetting::SystemForceMaximumClocks, Tr("Adreno GPUs. Can overheat the device"));

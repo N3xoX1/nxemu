@@ -30,6 +30,7 @@
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/os/event.h"
 #include "core/hle/service/services.h"
+#include "core/frame_lead.h"
 #include "core/frame_step.h"
 #include "core/internal_network/network.h"
 #include "core/perf_stats.h"
@@ -318,6 +319,7 @@ struct System::Impl {
 
     std::unique_ptr<Core::PerfStats> perf_stats;
     Core::SpeedLimiter speed_limiter;
+    Core::FrameLead frame_lead;
     Core::FrameStep frame_step;
     std::mutex cheat_mutex;
     bool cheats_started{};
@@ -613,6 +615,11 @@ Core::SpeedLimiter & System::SpeedLimiter()
 const Core::SpeedLimiter & System::SpeedLimiter() const
 {
     return impl->speed_limiter;
+}
+
+Core::FrameLead & System::FrameLead()
+{
+    return impl->frame_lead;
 }
 
 Core::FrameStep & System::FrameStep()

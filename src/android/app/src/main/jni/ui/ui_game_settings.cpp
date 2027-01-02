@@ -31,6 +31,7 @@ namespace
         {NXCoreSetting::SystemGpuAccuracy, NXCoreSetting::GameGpuAccuracy, false, true},
         {NXVideoSetting::SystemAnisotropicFiltering, NXVideoSetting::GameAnisotropicFiltering, false},
         {NXVideoSetting::SystemVSyncMode, NXVideoSetting::GameVSyncMode, false},
+        {NXVideoSetting::SystemInputLagMode, NXVideoSetting::GameInputLagMode, false},
         {NXVideoSetting::SystemAspectRatio, NXVideoSetting::GameAspectRatio, false},
         {NXVideoSetting::SystemResolutionSetup, NXVideoSetting::GameResolutionSetup, false},
         {NXVideoSetting::SystemScalingFilter, NXVideoSetting::GameScalingFilter, false},

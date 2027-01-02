@@ -5,7 +5,6 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -140,7 +139,7 @@ private:
     Device device;
     MemoryAllocator memory_allocator;
     Swapchain swapchain;
-    PresentWaitTimer present_timer{swapchain};
+    PresentWaitTimer present_timer{device, swapchain};
     uint64_t last_present_id{};
 
     /// Guards everything below, and the swapchain. With VSync the present
@@ -195,9 +194,6 @@ private:
     bool interface_ready{};
     DisplayArea game_area{};
     bool game_visible{};
-    uint64_t interface_serial{};
-    uint64_t presented_serial{};
-    std::condition_variable interface_presented;
 };
 
 } // namespace Vulkan
