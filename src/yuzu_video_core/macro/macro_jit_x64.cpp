@@ -12,7 +12,7 @@
 #include <cstdint>
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
-#include "yuzu_common/simd_x64.h"
+#include "yuzu_video_core/simd_x64.h"
 #include "yuzu_video_core/macro/xbyak_abi.h"
 #include "yuzu_video_core/macro/xbyak_util.h"
 #include "yuzu_video_core/engines/maxwell_3d.h"

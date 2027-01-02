@@ -10,6 +10,9 @@
     <ClInclude Include="shader_code_scan.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="simd_x64.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="shader_cache_index.h">
       <Filter>Header Files</Filter>
     </ClInclude>

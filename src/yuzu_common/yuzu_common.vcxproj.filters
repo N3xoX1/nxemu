@@ -27,9 +27,6 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="simd_x64.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="fs\file.h">
       <Filter>Header Files\fs</Filter>
     </ClInclude>
