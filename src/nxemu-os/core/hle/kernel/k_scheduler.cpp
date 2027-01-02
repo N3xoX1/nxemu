@@ -253,12 +253,12 @@ uint64_t KScheduler::UpdateHighestPriorityThreadsImpl(KernelCore & kernel)
     ClearSchedulerUpdateNeeded(kernel);
 
     uint64_t cores_needing_scheduling = 0, idle_cores = 0;
-    KThread * top_threads[Hardware::NUM_CPU_CORES];
+    KThread * top_threads[Hardware::MaxCoreCount];
     auto & priority_queue = GetPriorityQueue(kernel);
 
     // We want to go over all cores, finding the highest priority thread and determining if
     // scheduling is needed for that core.
-    for (size_t core_id = 0; core_id < Hardware::NUM_CPU_CORES; core_id++)
+    for (size_t core_id = 0; core_id < Hardware::EmulatedCoreCount(); core_id++)
     {
         KThread * top_thread = priority_queue.GetScheduledFront(static_cast<int32_t>(core_id));
         if (top_thread != nullptr)
@@ -304,7 +304,7 @@ uint64_t KScheduler::UpdateHighestPriorityThreadsImpl(KernelCore & kernel)
 
         if (KThread * suggested = priority_queue.GetSuggestedFront(core_id); suggested != nullptr)
         {
-            int32_t migration_candidates[Hardware::NUM_CPU_CORES];
+            int32_t migration_candidates[Hardware::MaxCoreCount];
             size_t num_candidates = 0;
 
             // While we have a suggested thread, try to migrate it!
@@ -333,7 +333,7 @@ uint64_t KScheduler::UpdateHighestPriorityThreadsImpl(KernelCore & kernel)
                 }
 
                 // Note this core as a candidate for migration.
-                ASSERT(num_candidates < Hardware::NUM_CPU_CORES);
+                ASSERT(num_candidates < Hardware::EmulatedCoreCount());
                 migration_candidates[num_candidates++] = suggested_core;
                 suggested = priority_queue.GetSuggestedNext(core_id, suggested);
             }
@@ -376,7 +376,7 @@ uint64_t KScheduler::UpdateHighestPriorityThreadsImpl(KernelCore & kernel)
 
     if (kernel.System().CoreTiming().CpuHleSynchronizationEnabled()) {
         uint32_t runnable_mask{};
-        for (uint32_t core = 0; core < Hardware::NUM_CPU_CORES; ++core) {
+        for (uint32_t core = 0; core < Hardware::EmulatedCoreCount(); ++core) {
             const auto* thread = top_threads[core];
             if (thread && thread->GetOwnerKProcess() && thread->GetOwnerKProcess()->Is64Bit())
                 runnable_mask |= 1U << core;
@@ -600,7 +600,7 @@ void KScheduler::Reload(KThread * thread)
 void KScheduler::ClearPreviousThread(KernelCore & kernel, KThread * thread)
 {
     ASSERT(IsSchedulerLockedByCurrentThread(kernel));
-    for (size_t i = 0; i < Hardware::NUM_CPU_CORES; ++i)
+    for (size_t i = 0; i < Hardware::EmulatedCoreCount(); ++i)
     {
         // Get an atomic reference to the core scheduler's previous thread.
         auto & prev_thread{kernel.Scheduler(i).m_state.prev_thread};
@@ -1061,7 +1061,7 @@ void KScheduler::RescheduleOtherCores(uint64_t cores_needing_scheduling)
 void KScheduler::RescheduleCores(KernelCore & kernel, uint64_t core_mask)
 {
     // Send IPI
-    for (size_t i = 0; i < Hardware::NUM_CPU_CORES; i++)
+    for (size_t i = 0; i < Hardware::EmulatedCoreCount(); i++)
     {
         if (core_mask & (1ULL << i))
         {

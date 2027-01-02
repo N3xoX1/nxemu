@@ -178,6 +178,8 @@ void AdspAudioRenderer::Main(std::stop_token stop_token)
                 continue;
             }
             std::array<bool, MaxRendererSessions> buffers_reset{};
+            // The game can close or pause session 0 and keep the other one
+            bool paced{false};
             const uint64_t start_time{host.GlobalTimeUs()};
 
             for (uint32_t index = 0; index < MaxRendererSessions; index++)
@@ -200,8 +202,9 @@ void AdspAudioRenderer::Main(std::stop_token stop_token)
                         buffers_reset[index] = true;
                     }
 
-                    if (index == 0)
+                    if (!paced && !streams[index]->IsPaused())
                     {
+                        paced = true;
                         streams[index]->WaitFreeSpace(stop_token);
                     }
 

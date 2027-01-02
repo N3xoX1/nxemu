@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Manual headless integration test with the Vulkan validation layer: every image's own format is
 // in its view format list, and transcoded sRGB images and their views are valid, for each ASTC
-// recompression mode.
+// recompression mode. A color image made for its own format and sRGB twin only keeps its contents
+// when it moves to storage with the full list, and can then be viewed in any of its formats.
 #include "module_common/log.h"
 #include "nxemu-video/video_settings.h"
 #include "common/dynamic_library.h"
@@ -21,6 +22,9 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <span>
+#include <vector>
 
 IModuleSettings* g_settings{};
 IModuleNotification* g_notify{};
@@ -71,6 +75,101 @@ void CheckSwapchainFormats() {
               "a format without an sRGB twin makes no mutable list");
         Check(SwapchainImageViewFormat(format) == format, "its view is the image format");
     }
+}
+
+constexpr int32_t LIMITED_LEVELS = 2;
+constexpr int32_t LIMITED_LAYERS = 2;
+constexpr uint32_t LIMITED_SIZE = 64;
+
+// Each subresource holds one color, so scaling keeps it exact
+std::vector<VideoCommon::BufferImageCopy> LimitedImageCopies() {
+    std::vector<VideoCommon::BufferImageCopy> copies;
+    size_t offset = 0;
+    for (int32_t level = 0; level < LIMITED_LEVELS; ++level) {
+        const uint32_t size = LIMITED_SIZE >> level;
+        for (int32_t layer = 0; layer < LIMITED_LAYERS; ++layer) {
+            copies.push_back({
+                .buffer_offset = offset,
+                .buffer_size = size * size * sizeof(uint32_t),
+                .buffer_row_length = size,
+                .buffer_image_height = size,
+                .image_subresource = {.base_level = level, .base_layer = layer, .num_layers = 1},
+                .image_offset = {},
+                .image_extent = {size, size, 1},
+            });
+            offset += copies.back().buffer_size;
+        }
+    }
+    return copies;
+}
+
+Vulkan::ImageView MakeView(Vulkan::TextureCacheRuntime& runtime, Vulkan::Image& image,
+                           PixelFormat format) {
+    const VideoCommon::ImageViewInfo info{VideoCommon::ImageViewType::e2D, format};
+    return Vulkan::ImageView{runtime, info, VideoCommon::ImageId{}, image};
+}
+
+void UploadPixels(Vulkan::TextureCacheRuntime& runtime, Vulkan::Image& image,
+                  std::span<const uint32_t> pixels,
+                  std::span<const VideoCommon::BufferImageCopy> copies) {
+    const Vulkan::StagingBufferRef staging = runtime.UploadStagingBuffer(pixels.size_bytes());
+    std::memcpy(staging.mapped_span.data(), pixels.data(), pixels.size_bytes());
+    image.UploadMemory(staging, copies);
+}
+
+void CheckLimitedViewFormats(Vulkan::TextureCacheRuntime& runtime, Vulkan::Scheduler& scheduler,
+                             bool upload, bool scale) {
+    constexpr PixelFormat format = PixelFormat::A8B8G8R8_UNORM;
+    // As the constructor does on a driver that needs it
+    runtime.limits_view_formats = true;
+    runtime.compressed_view_formats[static_cast<size_t>(format)] = {
+        VK_FORMAT_A8B8G8R8_UNORM_PACK32, VK_FORMAT_A8B8G8R8_SRGB_PACK32};
+
+    VideoCommon::ImageInfo info;
+    info.format = format;
+    info.type = VideoCommon::ImageType::e2D;
+    info.size = {LIMITED_SIZE, LIMITED_SIZE, 1};
+    info.resources = {.levels = LIMITED_LEVELS, .layers = LIMITED_LAYERS};
+    info.layer_stride = 0x10000;
+    Vulkan::Image image{runtime, info, 0, 0};
+    Check(runtime.CanView(image.info, format) &&
+              runtime.CanView(image.info, PixelFormat::A8B8G8R8_SRGB) &&
+              !runtime.CanView(image.info, PixelFormat::R32_UINT) &&
+              !runtime.CanView(image.info, PixelFormat::B8G8R8A8_UNORM),
+          "a new image takes views in its own format and sRGB twin");
+
+    const std::vector<VideoCommon::BufferImageCopy> copies = LimitedImageCopies();
+    const size_t bytes = copies.back().buffer_offset + copies.back().buffer_size;
+    std::vector<uint32_t> expected;
+    for (size_t index = 0; index < copies.size(); ++index) {
+        expected.insert(expected.end(), copies[index].buffer_size / sizeof(uint32_t),
+                        0x20406080U + static_cast<uint32_t>(index) * 0x11111111U);
+    }
+    if (upload) {
+        UploadPixels(runtime, image, expected, copies);
+    }
+    if (scale) {
+        Check(image.ScaleUp(), "the image is scaled up");
+    }
+    const Vulkan::ImageView twin = MakeView(runtime, image, PixelFormat::A8B8G8R8_SRGB);
+    const Vulkan::Image old_storage = image.AllowAllViewFormats();
+    Check(image.Handle() != old_storage.Handle() && image.IsRescaled() == scale,
+          "the image has new storage at the same scale");
+    Check(runtime.CanView(image.info, PixelFormat::R32_UINT), "it takes any compatible view");
+    const Vulkan::ImageView views[]{MakeView(runtime, image, format),
+                                    MakeView(runtime, image, PixelFormat::R32_UINT),
+                                    MakeView(runtime, image, PixelFormat::B8G8R8A8_UNORM)};
+    if (scale) {
+        Check(image.ScaleDown(), "the image is scaled down");
+    }
+    if (!upload) {
+        UploadPixels(runtime, image, expected, copies);
+    }
+    const Vulkan::StagingBufferRef readback = runtime.DownloadStagingBuffer(bytes);
+    image.DownloadMemory(readback, copies);
+    scheduler.Finish();
+    Check(std::memcmp(readback.mapped_span.data(), expected.data(), bytes) == 0,
+          "every level and layer keeps its contents");
 }
 
 } // namespace
@@ -144,7 +243,10 @@ int main(int argc, char** argv) {
                     Vulkan::MaxwellToVK::SurfaceFormat(device, Vulkan::FormatType::Optimal, false,
                                                        format)
                         .format;
-                const auto list = runtime.ViewFormats(format);
+                VideoCommon::ImageInfo list_info;
+                list_info.format = format;
+                list_info.all_view_formats = true;
+                const std::span<const VkFormat> list = runtime.ViewFormats(list_info);
                 if (std::ranges::find(list, image_format) == list.end()) {
                     std::fprintf(stderr, "  mode %u: pixel format %u (VkFormat %d) not in its list\n",
                                  static_cast<uint32_t>(mode), index, image_format);
@@ -175,6 +277,18 @@ int main(int argc, char** argv) {
             std::printf("mode %u: %u views, %u formats missing from their list, %u validation errors\n",
                         static_cast<uint32_t>(mode), views, missing, errors);
             Check(errors == 0, "no validation errors");
+        }
+        {
+            const unsigned errors_before = validation_errors;
+            videoSettings.resolution_info = {
+                .up_scale = 2, .up_factor = 2.0f, .down_factor = 0.5f, .active = true};
+            Vulkan::TextureCacheRuntime runtime{device,  scheduler,     allocator,
+                                                staging, blitter,       render_passes,
+                                                descriptors, descriptor_queue};
+            CheckLimitedViewFormats(runtime, scheduler, true, false);
+            CheckLimitedViewFormats(runtime, scheduler, false, false);
+            CheckLimitedViewFormats(runtime, scheduler, true, true);
+            Check(validation_errors == errors_before, "no validation errors with limited formats");
         }
         scheduler.Finish();
     }

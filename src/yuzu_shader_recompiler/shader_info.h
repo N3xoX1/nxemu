@@ -363,6 +363,9 @@ struct Info {
     /// Written storage and image buffers that mark the pages they write. Zero when the shader
     /// has a store that cannot be tracked.
     uint32_t write_tracking_slots{};
+    /// The storage buffers are one descriptor array, at the binding of the first one. The bindings
+    /// after them keep their numbers.
+    bool storage_buffer_array{};
     /// Size of the sampler array combined with direct texture descriptors. Zero when unused.
     uint32_t runtime_sampler_count{};
     bool runtime_samplers_linked{};
@@ -402,6 +405,8 @@ struct Info {
     bool stores_sample_mask{};
     bool stores_frag_depth{};
 
+    bool loads_tess_level_outer{};
+    bool loads_tess_level_inner{};
     bool stores_tess_level_outer{};
     bool stores_tess_level_inner{};
 
@@ -521,6 +526,13 @@ uint32_t NumDescriptors(const Descriptors& descriptors) {
         num += desc.count;
     }
     return num;
+}
+
+/// Whether storage buffer atomics run as compare-exchange loops, functions that take the buffer
+[[nodiscard]] inline bool UsesStorageCasLoops(const Info& info) noexcept {
+    return info.uses_global_increment || info.uses_global_decrement || info.uses_atomic_f32_add ||
+           info.uses_atomic_f16x2_add || info.uses_atomic_f16x2_min || info.uses_atomic_f16x2_max ||
+           info.uses_atomic_f32x2_add || info.uses_atomic_f32x2_min || info.uses_atomic_f32x2_max;
 }
 
 } // namespace Shader

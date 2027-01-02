@@ -898,7 +898,7 @@ void RasterizerMetal::Clear(const VideoCommon::IR::ClearCommand& clear) {
         .layer = clear.layer,
         .layer_count = clear.layer_count,
         .color_mask = color_mask,
-        .stencil_mask = ir_draw->depth_stencil->front.write_mask & 0xffu,
+        .stencil_mask = clear.stencil_mask,
         .indirect_buffer = cond_indirect_buffer,
         .indirect_offset = cond_indirect_offset,
     };

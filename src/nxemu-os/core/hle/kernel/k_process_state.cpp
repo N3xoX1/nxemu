@@ -39,7 +39,7 @@ void ForgetModuleCode(KProcess & process)
     {
         if (info.GetState() == KMemoryState::AliasCode)
         {
-            for (std::uint32_t core = 0; core < Hardware::NUM_CPU_CORES; ++core)
+            for (std::uint32_t core = 0; core < Hardware::EmulatedCoreCount(); ++core)
             {
                 if (ICpuCore * const interface = process.GetCpuCore(core))
                 {

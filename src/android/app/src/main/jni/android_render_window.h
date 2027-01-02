@@ -23,6 +23,7 @@ public:
     void * DisplayConnection() const override;
     RenderWindowSystem WindowSystem() const override;
     float PixelRatio() const override;
+    float RefreshRate() const override { return 0.0f; }
     void OnFramePresented(void * surface, uint32_t frame_interval_ns) override;
 
 private:

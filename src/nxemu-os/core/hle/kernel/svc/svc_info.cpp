@@ -3,6 +3,7 @@
 
 #include "core/core.h"
 #include "core/core_timing.h"
+#include "core/hardware_properties.h"
 #include "core/hle/kernel/k_process.h"
 #include "core/hle/kernel/k_resource_limit.h"
 #include "core/hle/kernel/svc.h"
@@ -234,7 +235,7 @@ Result GetInfo(Core::System& system, uint64_t* result, InfoType info_id_type, Ha
         R_SUCCEED();
 
     case InfoType::ThreadTickCount: {
-        constexpr uint64_t num_cpus = 4;
+        const uint64_t num_cpus = Hardware::EmulatedCoreCount();
         if (info_sub_id != 0xFFFFFFFFFFFFFFFF && info_sub_id >= num_cpus) {
             LOG_ERROR(Kernel_SVC, "Core count is out of range, expected {} but got {}", num_cpus,
                       info_sub_id);

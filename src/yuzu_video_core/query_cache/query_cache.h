@@ -291,8 +291,12 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     size_t streamer_id = static_cast<size_t>(counter_type);
     StreamerInterface* streamer = impl->streamers[streamer_id];
     if (streamer == nullptr) [[unlikely]] {
+        // The 32-bit pixel count report starts with the payload the guest sent, and NVIDIA's guest
+        // OpenGL driver waits for that value. The other reports start with their count.
+        if (counter_type != QueryType::ZPassPixelCount) {
+            payload = 1U;
+        }
         counter_type = QueryType::Payload;
-        payload = 1U;
         streamer_id = static_cast<size_t>(counter_type);
         streamer = impl->streamers[streamer_id];
     }

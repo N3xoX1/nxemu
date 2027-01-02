@@ -33,7 +33,6 @@
 #include "core/internal_network/sockets.h"
 #include "module_common/assert_format.h"
 #include "module_common/log.h"
-#include "network/network.h"
 
 namespace Network {
 
@@ -594,12 +593,13 @@ uint32_t IPv4AddressToInteger(IPv4Address ip_addr) {
 }
 
 Common::Expected<std::vector<AddrInfo>, GetAddrInfoError> GetAddressInfo(
-    const std::string& host, const std::optional<std::string>& service) {
+    const std::string& host, const std::optional<std::string>& service, bool passive) {
     addrinfo hints{};
     hints.ai_family = AF_INET; // Switch only supports IPv4.
+    hints.ai_flags = passive ? AI_PASSIVE : 0;
     addrinfo* addrinfo;
-    int32_t gai_err = getaddrinfo(host.c_str(), service.has_value() ? service->c_str() : nullptr,
-                              &hints, &addrinfo);
+    int32_t gai_err = getaddrinfo(host.empty() && service.has_value() ? nullptr : host.c_str(),
+                                  service.has_value() ? service->c_str() : nullptr, &hints, &addrinfo);
     if (gai_err != 0) {
         return Common::Unexpected(TranslateGetAddrInfoErrorFromNative(gai_err));
     }
@@ -875,6 +875,11 @@ std::pair<int32_t, Errno> Socket::SendTo(uint32_t flags, std::span<const uint8_t
                                      const SockAddrIn* addr) {
     ASSERT(flags == 0);
 
+    int native_flags = 0;
+#if YUZU_UNIX
+    native_flags |= MSG_NOSIGNAL; // a connected socket can send us SIGPIPE here too
+#endif
+
     const sockaddr* to = nullptr;
     const int to_len = addr ? sizeof(sockaddr) : 0;
     sockaddr host_addr_in;
@@ -885,7 +890,7 @@ std::pair<int32_t, Errno> Socket::SendTo(uint32_t flags, std::span<const uint8_t
     }
 
     const auto result = sendto(fd, reinterpret_cast<const char*>(message.data()),
-                               static_cast<int>(message.size()), 0, to, to_len);
+                               static_cast<int>(message.size()), native_flags, to, to_len);
     if (result != SOCKET_ERROR) {
         return {static_cast<int32_t>(result), Errno::SUCCESS};
     }
@@ -948,10 +953,6 @@ Errno Socket::SetNonBlock(bool enable) {
 
 bool Socket::IsOpened() const {
     return fd != INVALID_SOCKET;
-}
-
-void Socket::HandleProxyPacket(const ProxyPacket& packet) {
-    LOG_WARNING(Network, "ProxyPacket received, but not in Proxy mode!");
 }
 
 } // namespace Network

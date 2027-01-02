@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: Copyright 2018 yuzu Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <array>
+#include <cstring>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -256,6 +259,17 @@ static std::vector<uint8_t> SerializeAddrInfo(const std::vector<Network::AddrInf
     return data;
 }
 
+// The hints come serialized like the results: a magic, then ai_flags. The rest is ignored for now.
+static bool HasPassiveHint(std::span<const uint8_t> buffer) {
+    constexpr uint32_t AiPassive = 1;
+    std::array<u32_be, 2> hints{};
+    if (buffer.size() < sizeof(hints)) {
+        return false;
+    }
+    std::memcpy(hints.data(), buffer.data(), sizeof(hints));
+    return hints[0] == 0xBEEFCAFE && (hints[1] & AiPassive) != 0;
+}
+
 static std::pair<uint32_t, GetAddrInfoError> GetAddrInfoRequestImpl(HLERequestContext& ctx) {
     struct InputParameters {
         uint8_t use_nsd_resolve;
@@ -272,13 +286,24 @@ static std::pair<uint32_t, GetAddrInfoError> GetAddrInfoRequestImpl(HLERequestCo
         "called, use_nsd_resolve={}, ignored: cancel_handle={}, process_id={}",
         parameters.use_nsd_resolve, parameters.cancel_handle, parameters.process_id);
 
-    const auto host_buffer = ctx.ReadBuffer(0);
-    std::string host = stdstr().FromNulTerminated(host_buffer);
-    if (parameters.use_nsd_resolve) {
+    // A game that wants a local address sends a service and no host. ReadBuffer would then take the
+    // options of GetAddrInfoRequestWithOptions, which can be in the first X buffer, for the host.
+    std::string host;
+    if (!ctx.BufferDescriptorA().empty() && ctx.BufferDescriptorA()[0].Size() != 0) {
+        host = stdstr().FromNulTerminated(ctx.ReadBufferA(0));
+    }
+    if (parameters.use_nsd_resolve && !host.empty()) {
         host = ResolveNsdFqdn(host);
     }
 
-    if (!IsInternetAccessEnabled() && host != "localhost") {
+    std::optional<std::string> service = std::nullopt;
+    if (ctx.CanReadBuffer(1)) {
+        const std::span<const uint8_t> service_buffer = ctx.ReadBuffer(1);
+        service = stdstr().FromNulTerminated(service_buffer);
+    }
+
+    const bool is_local = host == "localhost" || (host.empty() && service.has_value());
+    if (!IsInternetAccessEnabled() && !is_local) {
         LOG_DEBUG(Network, "Guest Internet access is disabled, refusing DNS lookup for {}", host);
         return {0, GetAddrInfoError::NODATA};
     }
@@ -289,15 +314,9 @@ static std::pair<uint32_t, GetAddrInfoError> GetAddrInfoRequestImpl(HLERequestCo
         return {0, GetAddrInfoError::AGAIN};
     }
 
-    std::optional<std::string> service = std::nullopt;
-    if (ctx.CanReadBuffer(1)) {
-        const std::span<const uint8_t> service_buffer = ctx.ReadBuffer(1);
-        service = stdstr().FromNulTerminated(service_buffer);
-    }
-
-    // Serialized hints are also passed in a buffer, but are ignored for now.
-
-    auto res = Network::GetAddressInfo(host, service);
+    const bool passive = ctx.CanReadBuffer(2) && HasPassiveHint(ctx.ReadBuffer(2));
+    const Common::Expected<std::vector<Network::AddrInfo>, Network::GetAddrInfoError> res =
+        Network::GetAddressInfo(host, service, passive);
     if (!res.has_value()) {
         return {0, Translate(res.error())};
     }

@@ -24,9 +24,9 @@
 
 #include "nxemu-module-spec/operating_system.h"
 #include "nxemu-module-spec/video.h"
-#include "yuzu_common/hardware_properties.h"
 
 #include "nxemu-os/core/gpu_dirty_memory_manager.h"
+#include "nxemu-os/core/hardware_properties.h"
 
 namespace {
 constexpr uint64_t PAGE_SIZE = 0x1000;
@@ -130,7 +130,7 @@ struct Impl {
 
 #include "impl.inc"
 
-    std::array<GPUDirtyState, Hardware::NUM_CPU_CORES> rasterizer_write_areas{};
+    std::array<GPUDirtyState, Hardware::MaxCoreCount> rasterizer_write_areas{};
     std::span<Core::GPUDirtyMemoryManager> gpu_dirty_managers;
 };
 
@@ -170,7 +170,7 @@ struct Fixture {
 
     std::vector<uint8_t> memory = std::vector<uint8_t>(PAGES * PAGE_SIZE);
     FakeSystem system;
-    std::array<Core::GPUDirtyMemoryManager, Hardware::NUM_CPU_CORES> managers;
+    std::array<Core::GPUDirtyMemoryManager, Hardware::MaxCoreCount> managers;
     Impl impl;
 };
 
@@ -222,7 +222,7 @@ void HarvestDuringWrite(const char* what, size_t writer, bool collects,
     if (collects) {
         expected.insert(expected.begin(), {WRITTEN, 4, false});
     }
-    if (f.Gather(Hardware::NUM_CPU_CORES - 1) != expected) {
+    if (f.Gather(Hardware::EmulatedCoreCount() - 1) != expected) {
         ++failures;
         std::fprintf(stderr, "FAIL %s: the last core's dirty memory lost a write\n", what);
     }

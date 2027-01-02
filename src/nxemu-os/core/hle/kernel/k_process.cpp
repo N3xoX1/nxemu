@@ -242,7 +242,7 @@ Result KProcess::Initialize(const Svc::CreateProcessParameter & params, KResourc
     m_is_application = True(params.flags & Svc::CreateProcessFlag::IsApplication);
 
     // Set thread fields.
-    for (size_t i = 0; i < Hardware::NUM_CPU_CORES; i++)
+    for (size_t i = 0; i < Hardware::EmulatedCoreCount(); i++)
     {
         m_running_threads[i] = nullptr;
         m_pinned_threads[i] = nullptr;
@@ -1499,7 +1499,7 @@ void KProcess::InitializeInterfaces()
 {
     ICpu & cpu = m_kernel.System().GetSystemModules().Cpu();
     m_exclusive_monitor.reset(cpu.CreateExclusiveMonitor(this->GetCoreMemory()));
-    for (uint32_t i = 0; i < Hardware::NUM_CPU_CORES; i++)
+    for (uint32_t i = 0; i < Hardware::EmulatedCoreCount(); i++)
     {
         m_cpucore[i].reset(cpu.CreateCpuCore(m_kernel.System(), this->Is64Bit(), m_kernel.IsMulticore(), *this, i));
     }

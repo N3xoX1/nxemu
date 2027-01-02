@@ -12,7 +12,7 @@
 #if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
 #include <arm_neon.h>
 #elif defined(__x86_64__) || defined(_M_X64)
-#include "yuzu_common/simd_x64.h"
+#include "yuzu_video_core/simd_x64.h"
 #endif
 
 namespace VideoCommon {

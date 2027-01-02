@@ -100,6 +100,9 @@ struct TestCache : VideoCommon::QueryCacheBase<Params> {
     void Report(GPUVAddr address, uint32_t value) {
         CounterReport(address, QueryType::ZPassPixelCount64, {}, value, 0, 0);
     }
+    void ReportPayload(GPUVAddr address, QueryType type, uint32_t payload) {
+        CounterReport(address, type, {}, payload, 0, 0);
+    }
     bool IsPending(DAddr address) {
         std::scoped_lock lock{cache_mutex};
         return pending_results.Any(address, sizeof(uint32_t));
@@ -196,8 +199,22 @@ void CheckReadDuringReport(GPUVAddr late) {
 
 } // namespace
 
+// A backend without a counter for a report still answers it. The guest OpenGL driver of NVIDIA waits
+// for the payload of its 32-bit pixel counts.
+void CheckReportsWithoutCounter() {
+    Fixture f;
+    f.cache.ReportPayload(OTHER_PAGE, QueryType::ZPassPixelCount, 77);
+    f.cache.ReportPayload(SAME_PAGE, QueryType::VerticesGenerated, 77);
+    (void)f.cache.HasPendingResult(OTHER_PAGE, 4);
+    (void)f.cache.HasPendingResult(SAME_PAGE, 4);
+    f.rasterizer.RetireFence();
+    Check(f.Guest(OTHER_PAGE) == 77, "a 32-bit pixel count leads with its payload");
+    Check(f.Guest(SAME_PAGE) == 1, "the other reports give a count of one");
+}
+
 int main() {
     CheckReadWritesCompletedResults();
+    CheckReportsWithoutCounter();
     CheckReadDuringReport(OTHER_PAGE);
     CheckReadDuringReport(SAME_PAGE);
     if (failures == 0) {

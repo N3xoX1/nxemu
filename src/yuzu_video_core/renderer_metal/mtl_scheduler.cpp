@@ -132,7 +132,8 @@ void CommandContext::InvalidateRenderCache() const {
 }
 
 Scheduler::Scheduler(const Device& device_)
-    : device{device_}, master_semaphore{std::make_unique<MasterSemaphore>(device_)} {
+    : device{device_}, master_semaphore{std::make_unique<MasterSemaphore>(device_)},
+      tile_memory{std::make_unique<TileMemory>(device_)} {
     CreateMetal4Bindings();
     AcquireNewChunk();
     AllocateNewCommandBuffer();
@@ -560,7 +561,10 @@ uint64_t Scheduler::FlushLocked(std::unique_lock<std::mutex>& lock,
     const uint64_t signal_tick = master_semaphore->NextTick();
 
     auto commit = [this, signal_tick,
-                   after_commit = std::move(after_commit)](CommandContext& context) {
+                   tile_binds = tile_memory->Take(
+                       signal_tick,
+                       [this](uint64_t used) { return master_semaphore->IsFree(used); }),
+                   after_commit = std::move(after_commit)](CommandContext& context) mutable {
         context.EndEncoding();
 
         if (on_submit) {
@@ -586,6 +590,7 @@ uint64_t Scheduler::FlushLocked(std::unique_lock<std::mutex>& lock,
             // MTL4 executes buffers within a commit array in order.
             MTL4::CommandBuffer* const upload_buf = WorkerFinishUpload();
             const uint64_t carried = pending_signal_tick.load(std::memory_order_relaxed);
+            tile_memory->Submit(device.GetMTL4Queue(), std::move(tile_binds));
             master_semaphore->SignalAndCommitMTL4(
                 device.GetMTL4Queue(), mtl4_command_buffer.get(), signal_tick,
                 carried, encoder.opened, upload_buf);
@@ -609,6 +614,7 @@ uint64_t Scheduler::FlushLocked(std::unique_lock<std::mutex>& lock,
             }
             commit_cv.notify_all();
         } else {
+            tile_memory->Defer(std::move(tile_binds));
             // We claimed a tick with nothing to attach it to. Leaving it strands
             // every later Wait on a value nothing signals.
             {

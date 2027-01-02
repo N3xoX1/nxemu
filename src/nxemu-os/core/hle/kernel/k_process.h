@@ -137,12 +137,12 @@ private:
     bool m_is_suspended{};
     bool m_is_immortal{};
     bool m_is_handle_table_initialized{};
-    std::array<std::unique_ptr<ICpuCore, CpuCoreReleaser>, Hardware::NUM_CPU_CORES> m_cpucore{};
-    std::array<KThread *, Hardware::NUM_CPU_CORES> m_running_threads{};
-    std::array<uint64_t, Hardware::NUM_CPU_CORES> m_running_thread_idle_counts{};
-    std::array<uint64_t, Hardware::NUM_CPU_CORES> m_running_thread_switch_counts{};
-    std::array<KThread *, Hardware::NUM_CPU_CORES> m_pinned_threads{};
-    std::array<CpuDebugWatchpoint, Hardware::NUM_WATCHPOINTS> m_watchpoints{};
+    std::array<std::unique_ptr<ICpuCore, CpuCoreReleaser>, Hardware::MaxCoreCount> m_cpucore{};
+    std::array<KThread *, Hardware::MaxCoreCount> m_running_threads{};
+    std::array<uint64_t, Hardware::MaxCoreCount> m_running_thread_idle_counts{};
+    std::array<uint64_t, Hardware::MaxCoreCount> m_running_thread_switch_counts{};
+    std::array<KThread *, Hardware::MaxCoreCount> m_pinned_threads{};
+    std::array<CpuDebugWatchpoint, Hardware::NumWatchpoints> m_watchpoints{};
     std::map<KProcessAddress, uint64_t> m_debug_page_refcounts{};
     std::atomic<int64_t> m_cpu_time{};
     std::atomic<int64_t> m_num_process_switches{};
@@ -199,7 +199,7 @@ private:
 
     void PinThread(int32_t core_id, KThread * thread)
     {
-        ASSERT(0 <= core_id && core_id < static_cast<int32_t>(Hardware::NUM_CPU_CORES));
+        ASSERT(0 <= core_id && core_id < static_cast<int32_t>(Hardware::EmulatedCoreCount()));
         ASSERT(thread != nullptr);
         ASSERT(m_pinned_threads[core_id] == nullptr);
         m_pinned_threads[core_id] = thread;
@@ -207,7 +207,7 @@ private:
 
     void UnpinThread(int32_t core_id, KThread * thread)
     {
-        ASSERT(0 <= core_id && core_id < static_cast<int32_t>(Hardware::NUM_CPU_CORES));
+        ASSERT(0 <= core_id && core_id < static_cast<int32_t>(Hardware::EmulatedCoreCount()));
         ASSERT(thread != nullptr);
         ASSERT(m_pinned_threads[core_id] == thread);
         m_pinned_threads[core_id] = nullptr;
@@ -397,7 +397,7 @@ public:
 
     KThread * GetPinnedThread(int32_t core_id) const
     {
-        ASSERT(0 <= core_id && core_id < static_cast<int32_t>(Hardware::NUM_CPU_CORES));
+        ASSERT(0 <= core_id && core_id < static_cast<int32_t>(Hardware::EmulatedCoreCount()));
         return m_pinned_threads[core_id];
     }
 
@@ -795,7 +795,7 @@ public:
     // Attempts to remove the watchpoint specified by the given parameters.
     bool RemoveWatchpoint(KProcessAddress addr, uint64_t size, CpuDebugWatchpointType type);
 
-    const std::array<CpuDebugWatchpoint, Hardware::NUM_WATCHPOINTS> & GetWatchpoints() const
+    const std::array<CpuDebugWatchpoint, Hardware::NumWatchpoints> & GetWatchpoints() const
     {
         return m_watchpoints;
     }

@@ -108,7 +108,8 @@ public:
     /// either way, the queue was ignoring it.
     [[nodiscard]] bool RecreateMTL4Queue() const;
 
-    /// Metal 4 compiler whose results are not serialized, for shader libraries.
+    /// Metal 4 compiler whose results are not serialized, for shader libraries and for the
+    /// pipelines built while an archive is written.
     [[nodiscard]] MTL4::Compiler* GetMTL4UtilityCompiler() const noexcept {
         return mtl4_utility_compiler.get();
     }
@@ -118,6 +119,8 @@ public:
     /// cross-stage contention while SaveMetal4Archive() takes an exclusive lock only on
     /// the serializer it is currently flushing (MTL4PipelineDataSetSerializer::
     /// serializeAsArchiveAndFlushToURL is not safe concurrently with active compilation).
+    /// A build never waits for that lock: it goes to the utility compiler instead, and enters
+    /// the serializer before the next write.
     [[nodiscard]] Owned<MTL::RenderPipelineState> NewRenderPipelineState(
         const MTL4::PipelineDescriptor* descriptor, NS::Error** error) const;
     [[nodiscard]] Owned<MTL::ComputePipelineState> NewComputePipelineState(
@@ -249,6 +252,10 @@ private:
     mutable std::mutex archive_mutex;
     mutable std::shared_mutex graphics_compiler_rw_mutex;
     mutable std::shared_mutex compute_compiler_rw_mutex;
+    /// Pipelines built while their archive was written, which their serializer does not have yet
+    mutable std::mutex uncaptured_mutex;
+    mutable std::vector<Owned<MTL4::PipelineDescriptor>> uncaptured_graphics;
+    mutable std::vector<Owned<MTL4::ComputePipelineDescriptor>> uncaptured_compute;
     Owned<MTL::ResidencySet> mtl4_residency_set;
     struct PendingResidencyOp {
         MTL::Allocation* allocation;

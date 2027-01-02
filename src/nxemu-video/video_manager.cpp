@@ -712,7 +712,7 @@ bool VideoManager::CaptureLoadState(uint16_t type, const uint8_t * data, uint32_
         {
             if (channel->bind_id == bindId && channel->initialized)
             {
-                gpu.BindChannel(bindId);
+                gpu.BindChannel(*channel);
                 result = VideoCapture::StateAccess::LoadChannel(*channel, payload.subspan(sizeof(int32_t)));
                 return;
             }
@@ -1008,9 +1008,20 @@ void VideoManager::ContinueShadersInBackground()
     }
 }
 
-uint32_t VideoManager::DisplayStretchPpm()
+int32_t VideoManager::DisplayStretchPpm()
 {
+    // Asked for at each emulated refresh: the window may have gone to another display
+    if (impl != nullptr)
+    {
+        VideoCore::display_pace.SetDisplayRate(impl->m_window.RefreshRate());
+    }
+    VideoCore::display_pace.KeepOneMore(Settings::CurrentInputLagMode() == InputLagMode::Normal);
     return VideoCore::display_pace.StretchPpm();
+}
+
+bool VideoManager::DisplayIsPaced()
+{
+    return VideoCore::display_pace.IsPaced();
 }
 
 void VideoManager::BackgroundShaderProgress(uint32_t & done, uint32_t & total)

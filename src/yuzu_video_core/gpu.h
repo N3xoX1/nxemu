@@ -179,7 +179,7 @@ public:
 
     void InitChannel(Control::ChannelState& to_init, uint64_t program_id);
 
-    void BindChannel(int32_t channel_id);
+    void BindChannel(Control::ChannelState& channel);
 
     void ReleaseChannel(Control::ChannelState& to_release);
 

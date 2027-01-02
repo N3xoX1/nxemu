@@ -118,6 +118,7 @@ public:
     void * DisplayConnection() const override { return nullptr; }
     RenderWindowSystem WindowSystem() const override { return RenderWindowSystem::Default; }
     float PixelRatio() const override { return 1.0f; }
+    float RefreshRate() const override { return 0.0f; }
     void OnFramePresented(void *, uint32_t) override {}
 };
 
@@ -422,16 +423,19 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
     uint64_t lastRender = 0;
     while (!mainWindow.QuitRequested())
     {
-        // Input polling keeps its normal cadence while a game runs, even
-        // when the interface image can be reused for several game frames.
-        window.PaceFrame();
         SDL_Event event;
         bool changed = false;
-        bool pending = !session.IsRunning() && SDL_GetTicks() - lastChange >= kStillAfterMs ? SDL_WaitEventTimeout(&event, kStillFrameMs) != 0 : SDL_PollEvent(&event) != 0;
-        for (; pending; pending = SDL_PollEvent(&event) != 0)
-        {
+        const auto handleEvent = [&] {
             liveResize.busy = true;
-            changed = true;
+            const bool isControllerMotion =
+                event.type == SDL_EVENT_JOYSTICK_AXIS_MOTION ||
+                event.type == SDL_EVENT_JOYSTICK_BALL_MOTION ||
+                event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION ||
+                event.type == SDL_EVENT_GAMEPAD_SENSOR_UPDATE;
+            if (!isControllerMotion || !session.IsRunning())
+            {
+                changed = true;
+            }
             if (event.type == SDL_EVENT_QUIT || closesMainWindow(event))
             {
                 mainWindow.RequestQuit();
@@ -441,6 +445,32 @@ int Run(UiNotification & notification, const CliOptions & options, StartupGuard 
                 mainWindow.HandleEvent(event);
             }
             liveResize.busy = false;
+        };
+        // The interface is drawn at the pace of the display, but the keys and the controllers
+        // reach the game as soon as they come.
+        bool pumped = false;
+        for (int delay = window.FrameDelay(); delay > 0 && !mainWindow.QuitRequested(); delay = window.FrameDelay())
+        {
+            const bool woke = window.WaitEvents(delay);
+            if (woke || SDL_HasJoystick())
+            {
+                pumped = true;
+                while (SDL_PollEvent(&event))
+                {
+                    handleEvent();
+                }
+            }
+        }
+        window.MarkFrame();
+        // Nothing to draw soon, unless an event has just come
+        const bool still = !changed && !session.IsRunning() && SDL_GetTicks() - lastChange >= kStillAfterMs;
+        if (!pumped || still)
+        {
+            bool pending = still ? SDL_WaitEventTimeout(&event, kStillFrameMs) != 0 : SDL_PollEvent(&event) != 0;
+            for (; pending; pending = SDL_PollEvent(&event) != 0)
+            {
+                handleEvent();
+            }
         }
         liveResize.busy = true;
         window.SyncNativeState();

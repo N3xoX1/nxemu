@@ -5,6 +5,7 @@
 #include "common/literals.h"
 #include <array>
 #include <cstdint>
+#include <unordered_set>
 #include "arm_dynarmic.h"
 #include "arm_dynarmic_32.h"
 #include "host_float_mode.h"
@@ -137,7 +138,11 @@ public:
                 return;
             }
 
-            m_process.LogBacktrace(m_parent);
+            // Only once for each place, see arm_dynarmic_64.cpp
+            if (m_traced_exceptions.insert(pc).second)
+            {
+                m_process.LogBacktrace(m_parent);
+            }
             LOG_CRITICAL(Core_ARM, "ExceptionRaised(exception = {}, pc = {:#010x}, code = {:#010x}, thumb = {})", exception, pc, m_memory.Read32(pc), m_parent.IsInThumbMode());
         }
     }
@@ -157,7 +162,7 @@ public:
         // if not all cores are doing a similar amount of work. Instead of doing this, we should
         // device a way so that timing is consistent across all cores without increasing the ticks 4
         // times.
-        uint64_t amortized_ticks = ticks / Hardware::NUM_CPU_CORES;
+        uint64_t amortized_ticks = ticks / m_parent.m_core_count;
         // Always execute at least one tick.
         amortized_ticks = std::max<uint64_t>(amortized_ticks, 1);
 
@@ -206,6 +211,7 @@ public:
     IMemory & m_memory;
     IKernelProcess & m_process;
     const bool m_debugger_enabled{};
+    std::unordered_set<uint32_t> m_traced_exceptions;
     const bool m_check_memory_access{};
     static constexpr uint64_t MinimumRunCycles = 10000U;
 };
@@ -470,12 +476,13 @@ void ArmDynarmic32::SetWatchpointArray(const CpuDebugWatchpoint * watchpoints, u
     }
 }
 
-ArmDynarmic32::ArmDynarmic32(ICoreSystem & system, bool uses_wall_clock, IKernelProcess & process, Dynarmic::ExclusiveMonitor & monitor, uint32_t core_index) :
+ArmDynarmic32::ArmDynarmic32(ICoreSystem & system, bool uses_wall_clock, IKernelProcess & process, Dynarmic::ExclusiveMonitor & monitor, uint32_t core_index, uint32_t core_count) :
     m_system{system}, 
     m_monitor{monitor},
     m_cb(std::make_unique<DynarmicCallbacks32>(*this, process)),
     m_cp15(std::make_shared<Core::DynarmicCP15>(*this)), 
     m_core_index{core_index},
+    m_core_count{core_count},
     m_uses_wall_clock(uses_wall_clock)
 {
     m_jit = MakeJit(process);

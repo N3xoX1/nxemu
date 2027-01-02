@@ -428,7 +428,7 @@ bool IsStorageWrite(IR::Opcode opcode) {
 
 void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
                  Id StorageDefinitions::*member_type, const Info& info, uint32_t binding, Id type,
-                 uint32_t stride) {
+                 uint32_t stride, bool is_aliased) {
     const Id array_type{ctx.TypeStridedRuntimeArray(type, stride)};
     const Id struct_type{ctx.TypeBlock(array_type)};
 
@@ -436,6 +436,24 @@ void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
     type_def.array = struct_pointer;
     type_def.element = ctx.TypePointer(spv::StorageClass::StorageBuffer, type);
 
+    if (ctx.storage_buffer_array) {
+        const uint32_t count{NumDescriptors(info.storage_buffers_descriptors)};
+        const Id buffers{ctx.TypeArray(struct_type, ctx.Const(count))};
+        const Id id{ctx.AddGlobalVariable(
+            ctx.TypePointer(spv::StorageClass::StorageBuffer, buffers),
+            spv::StorageClass::StorageBuffer)};
+        ctx.Decorate(id, spv::Decoration::Binding, binding);
+        ctx.Decorate(id, spv::Decoration::DescriptorSet, ctx.descriptor_set);
+        ctx.Name(id, "ssbos");
+        if (std::all_of(ctx.ssbo_read_only.begin(), ctx.ssbo_read_only.begin() + count,
+                        [](bool read_only) { return read_only; })) {
+            ctx.Decorate(id, spv::Decoration::NonWritable);
+        }
+        for (uint32_t i = 0; i < count; ++i) {
+            ctx.ssbos[i].*member_type = id;
+        }
+        return;
+    }
     uint32_t index{};
     for (const StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         const Id id{ctx.AddGlobalVariable(struct_pointer, spv::StorageClass::StorageBuffer)};
@@ -445,6 +463,10 @@ void DefineSsbos(EmitContext& ctx, StorageTypeDefinition& type_def,
         if (ctx.ssbo_read_only[index]) {
             // Lets the driver read it through its read-only caches
             ctx.Decorate(id, spv::Decoration::NonWritable);
+        } else if (is_aliased) {
+            // Without it, the driver may assume that a write through one type does not change what
+            // the others read
+            ctx.Decorate(id, spv::Decoration::Aliased);
         }
         for (size_t i = 0; i < desc.count; ++i) {
             ctx.ssbos[index + i].*member_type = id;
@@ -592,6 +614,7 @@ EmitContext::EmitContext(const Profile& profile_, const RuntimeInfo& runtime_inf
       stage{program.stage}, texture_rescaling_index{bindings.texture_scaling_index},
       image_rescaling_index{bindings.image_scaling_index} {
     descriptor_set = bindings.descriptor_set;
+    storage_buffer_array = program.info.storage_buffer_array;
     // Restrict this to a dedicated counter buffer. Multiple descriptors could alias the same
     // allocation, making a read through another binding observe a partially updated value.
     if (!profile.support_int64_atomics && !program.info.uses_global_memory &&
@@ -1157,6 +1180,12 @@ void EmitContext::DefineAttributeMemAccess(const Info& info) {
     }
 }
 
+Id EmitContext::StorageBuffer(uint32_t index, const StorageTypeDefinition& type_def,
+                              Id StorageDefinitions::*member) {
+    const Id ssbo{ssbos[index].*member};
+    return storage_buffer_array ? OpAccessChain(type_def.array, ssbo, Const(index)) : ssbo;
+}
+
 void EmitContext::DefineWriteStorageCasLoopFunction(const IR::Program& program) {
     const Info& info{program.info};
     const bool native_8bit = profile.SupportsNativeStorage8Bit();
@@ -1209,8 +1238,9 @@ void EmitContext::DefineWriteStorageCasLoopFunction(const IR::Program& program) 
         const Id bit_count{OpFunctionParameter(U32[1])};
 
         AddLabel();
-        const Id pointer{OpAccessChain(storage_types.U32.element, ssbos[binding_idx].U32,
-                                       u32_zero_value, index)};
+        const Id ssbo{StorageBuffer(static_cast<uint32_t>(binding_idx), storage_types.U32,
+                                    &StorageDefinitions::U32)};
+        const Id pointer{OpAccessChain(storage_types.U32.element, ssbo, u32_zero_value, index)};
         const Id scope_device{Const(1u)};
         const Id ordering_relaxed{u32_zero_value};
         const Id body_label{OpLabel()};
@@ -1256,6 +1286,8 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                                       ? spv::FunctionControlMask::DontInline
                                       : spv::FunctionControlMask::MaskNone;
     using DefPtr = Id StorageDefinitions::*;
+    // Address, size and padding of a buffer
+    static constexpr uint32_t STORAGE_TABLE_STRIDE{16};
     const Id zero{u32_zero_value};
     const bool supports_uniform_aliasing{profile.SupportsUniformBufferDescriptorAliasing()};
     // Without 64-bit integers, LowerInt64ToInt32 has made every address a pair of 32-bit words
@@ -1276,130 +1308,223 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                            OpLogicalAnd(U1, high_equal,
                                         OpUGreaterThanEqual(U1, low_word(lhs), low_word(rhs))));
     }};
-    const auto define_body{[&](DefPtr ssbo_member, Id addr, Id element_pointer, uint32_t shift,
-                               uint32_t scalar_components, bool is_write, auto&& callback) {
+    // Guest address and size of a storage buffer
+    const auto load_range{[&](const StorageBufferDescriptor& ssbo) -> std::pair<Id, Id> {
+        Id unaligned_pair{};
+        Id ssbo_size_word{};
+        if (ssbo.is_pointer_window) {
+            // The window's base, aligned by the host, and size are in the push constants
+            const Id window{OpLoad(
+                U32[NUM_POINTER_WINDOW_WORDS],
+                OpAccessChain(TypePointer(spv::StorageClass::PushConstant,
+                                          U32[NUM_POINTER_WINDOW_WORDS]),
+                              rescaling_push_constants, Const(pointer_windows_member_index),
+                              Const(ssbo.cbuf_offset)))};
+            unaligned_pair = OpVectorShuffle(U32[2], window, window, 0U, 1U);
+            ssbo_size_word = OpCompositeExtract(U32[1], window, 2U);
+        } else if (!supports_uniform_aliasing) {
+            // The canonical uniform view has no U32/U32x2 descriptor aliases.
+            const IR::Value cbuf_index{ssbo.cbuf_index};
+            unaligned_pair = EmitGetCbufU32x2(*this, cbuf_index, IR::Value{ssbo.cbuf_offset});
+            ssbo_size_word =
+                EmitGetCbufU32(*this, cbuf_index, IR::Value{ssbo.cbuf_offset + 8});
+        } else {
+            const Id ssbo_addr_cbuf_offset{Const(ssbo.cbuf_offset / 8)};
+            const Id ssbo_size_cbuf_offset{Const(ssbo.cbuf_offset / 4 + 2)};
+            const Id ssbo_addr_pointer{OpAccessChain(
+                uniform_types.U32x2, cbufs[ssbo.cbuf_index].U32x2, zero, ssbo_addr_cbuf_offset)};
+            const Id ssbo_size_pointer{OpAccessChain(
+                uniform_types.U32, cbufs[ssbo.cbuf_index].U32, zero, ssbo_size_cbuf_offset)};
+            unaligned_pair = OpLoad(U32[2], ssbo_addr_pointer);
+            ssbo_size_word = OpLoad(U32[1], ssbo_size_pointer);
+        }
+        return {unaligned_pair, ssbo_size_word};
+    }};
+    // Whether a buffer holds the whole access, and the offset of the access in its descriptor
+    const auto locate{[&](const StorageBufferDescriptor& ssbo, Id addr,
+                          uint32_t shift) -> std::pair<Id, Id> {
+        const auto [unaligned_pair, ssbo_size_word]{load_range(ssbo)};
+        const uint64_t ssbo_align_mask{~(profile.min_ssbo_alignment - 1U)};
+        Id cond{};
+        Id ssbo_offset{};
+        if (profile.support_int64) {
+            const Id unaligned_addr{OpBitcast(U64, unaligned_pair)};
+            const Id ssbo_addr{
+                OpBitwiseAnd(U64, unaligned_addr, Constant(U64, ssbo_align_mask))};
+            const Id ssbo_size{OpUConvert(U64, ssbo_size_word)};
+            // Validate the complete access against the guest range, not the host
+            // binding's alignment padding. Subtraction avoids overflowing its end.
+            const Id guest_offset{OpISub(U64, addr, unaligned_addr)};
+            const Id offset_in_range{
+                OpLogicalAnd(U1, OpUGreaterThanEqual(U1, addr, unaligned_addr),
+                             OpULessThanEqual(U1, guest_offset, ssbo_size))};
+            const Id access_size{Constant(U64, uint64_t{1} << shift)};
+            const Id host_offset{OpISub(U64, addr, ssbo_addr)};
+            // Storage buffer byte offsets are 32-bit; do not truncate a large offset.
+            const Id max_host_offset{Constant(U64, uint64_t{0x1'0000'0000} - (uint64_t{1} << shift))};
+            cond = OpLogicalAnd(
+                U1, offset_in_range,
+                OpLogicalAnd(U1, OpULessThanEqual(U1, host_offset, max_host_offset),
+                             OpULessThanEqual(U1, access_size,
+                                              OpISub(U64, ssbo_size, guest_offset))));
+            ssbo_offset = OpUConvert(U32[1], host_offset);
+        } else {
+            // The alignment mask clears only low bits, so the aligned base keeps the high word
+            const Id ssbo_addr{OpCompositeConstruct(
+                U32[2],
+                OpBitwiseAnd(U32[1], low_word(unaligned_pair),
+                             Const(static_cast<uint32_t>(ssbo_align_mask))),
+                high_word(unaligned_pair))};
+            const Id guest_offset{subtract_pairs(addr, unaligned_pair)};
+            const Id offset_in_range{OpLogicalAnd(
+                U1, pair_at_least(addr, unaligned_pair),
+                OpLogicalAnd(U1, OpIEqual(U1, high_word(guest_offset), zero),
+                             OpULessThanEqual(U1, low_word(guest_offset), ssbo_size_word)))};
+            const Id access_size{Const(1u << shift)};
+            const Id host_offset{subtract_pairs(addr, ssbo_addr)};
+            const Id max_host_offset{Const(0u - (1u << shift))};
+            cond = OpLogicalAnd(
+                U1, offset_in_range,
+                OpLogicalAnd(
+                    U1,
+                    OpLogicalAnd(U1, OpIEqual(U1, high_word(host_offset), zero),
+                                 OpULessThanEqual(U1, low_word(host_offset), max_host_offset)),
+                    OpULessThanEqual(U1, access_size,
+                                     OpISub(U32[1], ssbo_size_word, low_word(guest_offset)))));
+            ssbo_offset = low_word(host_offset);
+        }
+        return {cond, ssbo_offset};
+    }};
+    // A table of buffers in one constant buffer, as games lay them out: the address of a buffer can
+    // be read again from its index
+    bool is_buffer_table{supports_uniform_aliasing};
+    for (size_t i = 0; i < info.storage_buffers_descriptors.size(); ++i) {
+        const StorageBufferDescriptor& first{info.storage_buffers_descriptors.front()};
+        const StorageBufferDescriptor& ssbo{info.storage_buffers_descriptors[i]};
+        is_buffer_table &= !ssbo.is_pointer_window && ssbo.cbuf_index == first.cbuf_index &&
+                           ssbo.cbuf_offset == first.cbuf_offset + i * STORAGE_TABLE_STRIDE;
+    }
+    const auto define_body{[&](DefPtr ssbo_member, Id addr, const StorageTypeDefinition& type_def,
+                               uint32_t shift, uint32_t scalar_components, bool is_write,
+                               auto&& callback) {
         AddLabel();
-        const size_t num_buffers{info.storage_buffers_descriptors.size()};
-        for (size_t index = 0; index < num_buffers; ++index) {
-            // Indirect reads can also reference explicitly tracked buffers outside
-            // the NVN descriptor table. Test every bound guest range at runtime.
-            // Writes only reach buffers already known to be written.
-            const StorageBufferDescriptor& ssbo{info.storage_buffers_descriptors[index]};
-            if (is_write && !ssbo.is_written) {
+        const uint32_t num_buffers{static_cast<uint32_t>(info.storage_buffers_descriptors.size())};
+        const auto element_index{[&](Id ssbo_offset) {
+            const Id index{OpShiftRightLogical(U32[1], ssbo_offset, Const(shift))};
+            // Keep the vector view's alignment when indexing the canonical U32 view.
+            return scalar_components == 1
+                       ? index
+                       : OpShiftLeftLogical(U32[1], index,
+                                            Const(static_cast<uint32_t>(
+                                                std::countr_zero(scalar_components))));
+        }};
+        // Indirect reads can also reference explicitly tracked buffers outside
+        // the NVN descriptor table. Test every bound guest range at runtime.
+        // Writes only reach buffers already known to be written.
+        const auto is_candidate{[&](uint32_t index) {
+            return !is_write || info.storage_buffers_descriptors[index].is_written;
+        }};
+        if (storage_buffer_array) {
+            bool has_candidate{};
+            for (uint32_t index = 0; index < num_buffers; ++index) {
+                has_candidate |= is_candidate(index);
+            }
+            if (!has_candidate) {
+                // No buffer is written: the array is read-only, and a store to it is not valid
+                return;
+            }
+            // Find the buffer first, then access it once. The first one that matches is kept. This
+            // is inlined at every access: one comparison per buffer, as an address below a buffer
+            // is a large offset, and a buffer smaller than the access holds no offset.
+            // The limit, computed once, covers the two cases where this would wrap around: a buffer
+            // above the address that ends past 2^64, as its offset is more than the address, and an
+            // offset in the descriptor, which starts up to one alignment lower, past 32 bits.
+            const uint64_t last_offset{0x1'0000'0000ULL - (1ULL << shift) -
+                                       (profile.min_ssbo_alignment - 1ULL)};
+            const Id limit{OpIAdd(
+                U32[1], OpUConvert(U32[1], OpUMin(U64, addr, Constant(U64, last_offset))), Const(1U))};
+            const Id access_end{Const((1U << shift) - 1U)};
+            Id found{Const(num_buffers)};
+            Id found_base{zero};
+            for (uint32_t index = num_buffers; index-- > 0;) {
+                if (is_candidate(index)) {
+                    const auto [base, size]{load_range(info.storage_buffers_descriptors[index])};
+                    const Id num_offsets{OpUMin(
+                        U32[1], OpISub(U32[1], size, OpUMin(U32[1], size, access_end)), limit)};
+                    const Id cond{OpULessThan(U1, OpISub(U64, addr, OpBitcast(U64, base)),
+                                              OpUConvert(U64, num_offsets))};
+                    found = OpSelect(U32[1], cond, Const(index), found);
+                    if (!is_buffer_table) {
+                        found_base = OpSelect(U32[1], cond, low_word(base), found_base);
+                    }
+                }
+            }
+            const Id is_found{OpULessThan(U1, found, Const(num_buffers))};
+            const Id then_label{OpLabel()};
+            const Id else_label{OpLabel()};
+            OpSelectionMerge(else_label, spv::SelectionControlMask::MaskNone);
+            OpBranchConditional(is_found, then_label, else_label);
+            AddLabel(then_label);
+            if (is_buffer_table) {
+                const StorageBufferDescriptor& first{info.storage_buffers_descriptors.front()};
+                const Id word{OpIAdd(U32[1],
+                                     OpIMul(U32[1], found, Const(STORAGE_TABLE_STRIDE / 4)),
+                                     Const(first.cbuf_offset / 4))};
+                found_base = OpLoad(U32[1], OpAccessChain(uniform_types.U32,
+                                                          cbufs[first.cbuf_index].U32, zero, word));
+            }
+            // The descriptor starts at the aligned address below the buffer
+            const Id host_base{OpBitwiseAnd(
+                U32[1], found_base, Const(static_cast<uint32_t>(~(profile.min_ssbo_alignment - 1U))))};
+            const Id found_offset{OpISub(U32[1], OpUConvert(U32[1], addr), host_base)};
+            const Id ssbo_id{OpAccessChain(type_def.array, ssbos[0].*ssbo_member, found)};
+            Decorate(ssbo_id, spv::Decoration::NonUniform);
+            callback([&, ssbo_id, ssbo_index = element_index(found_offset)](uint32_t component) {
+                const Id index{component == 0
+                                   ? ssbo_index
+                                   : OpIAdd(U32[1], ssbo_index, Const(component))};
+                const Id pointer{OpAccessChain(type_def.element, ssbo_id, zero, index)};
+                Decorate(pointer, spv::Decoration::NonUniform);
+                return pointer;
+            });
+            AddLabel(else_label);
+            return;
+        }
+        for (uint32_t index = 0; index < num_buffers; ++index) {
+            if (!is_candidate(index)) {
                 continue;
             }
-            Id unaligned_pair{};
-            Id ssbo_size_word{};
-            if (ssbo.is_pointer_window) {
-                // The window's base, aligned by the host, and size are in the push constants
-                const Id window{OpLoad(
-                    U32[NUM_POINTER_WINDOW_WORDS],
-                    OpAccessChain(TypePointer(spv::StorageClass::PushConstant,
-                                              U32[NUM_POINTER_WINDOW_WORDS]),
-                                  rescaling_push_constants, Const(pointer_windows_member_index),
-                                  Const(ssbo.cbuf_offset)))};
-                unaligned_pair = OpVectorShuffle(U32[2], window, window, 0U, 1U);
-                ssbo_size_word = OpCompositeExtract(U32[1], window, 2U);
-            } else if (!supports_uniform_aliasing) {
-                // The canonical uniform view has no U32/U32x2 descriptor aliases.
-                const IR::Value cbuf_index{ssbo.cbuf_index};
-                unaligned_pair = EmitGetCbufU32x2(*this, cbuf_index, IR::Value{ssbo.cbuf_offset});
-                ssbo_size_word =
-                    EmitGetCbufU32(*this, cbuf_index, IR::Value{ssbo.cbuf_offset + 8});
-            } else {
-                const Id ssbo_addr_cbuf_offset{Const(ssbo.cbuf_offset / 8)};
-                const Id ssbo_size_cbuf_offset{Const(ssbo.cbuf_offset / 4 + 2)};
-                const Id ssbo_addr_pointer{OpAccessChain(
-                    uniform_types.U32x2, cbufs[ssbo.cbuf_index].U32x2, zero, ssbo_addr_cbuf_offset)};
-                const Id ssbo_size_pointer{OpAccessChain(
-                    uniform_types.U32, cbufs[ssbo.cbuf_index].U32, zero, ssbo_size_cbuf_offset)};
-                unaligned_pair = OpLoad(U32[2], ssbo_addr_pointer);
-                ssbo_size_word = OpLoad(U32[1], ssbo_size_pointer);
-            }
-            const uint64_t ssbo_align_mask{~(profile.min_ssbo_alignment - 1U)};
-            Id cond{};
-            Id ssbo_offset{};
-            if (profile.support_int64) {
-                const Id unaligned_addr{OpBitcast(U64, unaligned_pair)};
-                const Id ssbo_addr{
-                    OpBitwiseAnd(U64, unaligned_addr, Constant(U64, ssbo_align_mask))};
-                const Id ssbo_size{OpUConvert(U64, ssbo_size_word)};
-                // Validate the complete access against the guest range, not the host
-                // binding's alignment padding. Subtraction avoids overflowing its end.
-                const Id guest_offset{OpISub(U64, addr, unaligned_addr)};
-                const Id offset_in_range{
-                    OpLogicalAnd(U1, OpUGreaterThanEqual(U1, addr, unaligned_addr),
-                                 OpULessThanEqual(U1, guest_offset, ssbo_size))};
-                const Id access_size{Constant(U64, uint64_t{1} << shift)};
-                const Id host_offset{OpISub(U64, addr, ssbo_addr)};
-                // Storage buffer byte offsets are 32-bit; do not truncate a large offset.
-                const Id max_host_offset{Constant(U64, uint64_t{0x1'0000'0000} - (uint64_t{1} << shift))};
-                cond = OpLogicalAnd(
-                    U1, offset_in_range,
-                    OpLogicalAnd(U1, OpULessThanEqual(U1, host_offset, max_host_offset),
-                                 OpULessThanEqual(U1, access_size,
-                                                  OpISub(U64, ssbo_size, guest_offset))));
-                ssbo_offset = OpUConvert(U32[1], host_offset);
-            } else {
-                // The alignment mask clears only low bits, so the aligned base keeps the high word
-                const Id ssbo_addr{OpCompositeConstruct(
-                    U32[2],
-                    OpBitwiseAnd(U32[1], low_word(unaligned_pair),
-                                 Const(static_cast<uint32_t>(ssbo_align_mask))),
-                    high_word(unaligned_pair))};
-                const Id guest_offset{subtract_pairs(addr, unaligned_pair)};
-                const Id offset_in_range{OpLogicalAnd(
-                    U1, pair_at_least(addr, unaligned_pair),
-                    OpLogicalAnd(U1, OpIEqual(U1, high_word(guest_offset), zero),
-                                 OpULessThanEqual(U1, low_word(guest_offset), ssbo_size_word)))};
-                const Id access_size{Const(1u << shift)};
-                const Id host_offset{subtract_pairs(addr, ssbo_addr)};
-                const Id max_host_offset{Const(0u - (1u << shift))};
-                cond = OpLogicalAnd(
-                    U1, offset_in_range,
-                    OpLogicalAnd(
-                        U1,
-                        OpLogicalAnd(U1, OpIEqual(U1, high_word(host_offset), zero),
-                                     OpULessThanEqual(U1, low_word(host_offset), max_host_offset)),
-                        OpULessThanEqual(U1, access_size,
-                                         OpISub(U32[1], ssbo_size_word, low_word(guest_offset)))));
-                ssbo_offset = low_word(host_offset);
-            }
+            const auto [cond, ssbo_offset]{
+                locate(info.storage_buffers_descriptors[index], addr, shift)};
             const Id then_label{OpLabel()};
             const Id else_label{OpLabel()};
             OpSelectionMerge(else_label, spv::SelectionControlMask::MaskNone);
             OpBranchConditional(cond, then_label, else_label);
             AddLabel(then_label);
             const Id ssbo_id{ssbos[index].*ssbo_member};
-            Id ssbo_index{OpShiftRightLogical(U32[1], ssbo_offset, Const(shift))};
-            if (scalar_components > 1) {
-                // Keep the vector view's alignment when indexing the canonical U32 view.
-                ssbo_index = OpShiftLeftLogical(
-                    U32[1], ssbo_index,
-                    Const(static_cast<uint32_t>(std::countr_zero(scalar_components))));
-            }
-            const Id ssbo_pointer{OpAccessChain(element_pointer, ssbo_id, zero, ssbo_index)};
-            callback(ssbo_pointer, ssbo_id, ssbo_index);
+            callback([&, ssbo_id, ssbo_index = element_index(ssbo_offset)](uint32_t component) {
+                const Id component_index{component == 0
+                                             ? ssbo_index
+                                             : OpIAdd(U32[1], ssbo_index, Const(component))};
+                return OpAccessChain(type_def.element, ssbo_id, zero, component_index);
+            });
             AddLabel(else_label);
         }
     }};
-    const auto define_load{[&](DefPtr ssbo_member, Id element_pointer, Id type, uint32_t shift,
-                               uint32_t scalar_components) {
+    const auto define_load{[&](DefPtr ssbo_member, const StorageTypeDefinition& type_def, Id type,
+                               uint32_t shift, uint32_t scalar_components) {
         const Id function_type{TypeFunction(type, address_type)};
         const Id func_id{OpFunction(type, function_control, function_type)};
         const Id addr{OpFunctionParameter(address_type)};
-        define_body(ssbo_member, addr, element_pointer, shift, scalar_components, false,
-                    [&](Id ssbo_pointer, Id ssbo_id, Id ssbo_index) {
+        define_body(ssbo_member, addr, type_def, shift, scalar_components, false,
+                    [&](auto&& pointer) {
                         if (scalar_components == 1) {
-                            OpReturnValue(OpLoad(type, ssbo_pointer));
+                            OpReturnValue(OpLoad(type, pointer(0)));
                             return;
                         }
                         std::array<Id, 4> components;
-                        components[0] = OpLoad(U32[1], ssbo_pointer);
-                        for (uint32_t i = 1; i < scalar_components; ++i) {
-                            const Id index{OpIAdd(U32[1], ssbo_index, Const(i))};
-                            const Id pointer{OpAccessChain(element_pointer, ssbo_id, zero, index)};
-                            components[i] = OpLoad(U32[1], pointer);
+                        for (uint32_t i = 0; i < scalar_components; ++i) {
+                            components[i] = OpLoad(U32[1], pointer(i));
                         }
                         OpReturnValue(OpCompositeConstruct(
                             type, std::span{components.data(), scalar_components}));
@@ -1408,23 +1533,19 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
         OpFunctionEnd();
         return func_id;
     }};
-    const auto define_write{[&](DefPtr ssbo_member, Id element_pointer, Id type, uint32_t shift,
-                                uint32_t scalar_components) {
+    const auto define_write{[&](DefPtr ssbo_member, const StorageTypeDefinition& type_def, Id type,
+                                uint32_t shift, uint32_t scalar_components) {
         const Id function_type{TypeFunction(void_id, address_type, type)};
         const Id func_id{OpFunction(void_id, function_control, function_type)};
         const Id addr{OpFunctionParameter(address_type)};
         const Id data{OpFunctionParameter(type)};
-        define_body(ssbo_member, addr, element_pointer, shift, scalar_components, true,
-                    [&](Id ssbo_pointer, Id ssbo_id, Id ssbo_index) {
+        define_body(ssbo_member, addr, type_def, shift, scalar_components, true,
+                    [&](auto&& pointer) {
                         if (scalar_components == 1) {
-                            OpStore(ssbo_pointer, data);
+                            OpStore(pointer(0), data);
                         } else {
-                            OpStore(ssbo_pointer, OpCompositeExtract(U32[1], data, 0U));
-                            for (uint32_t i = 1; i < scalar_components; ++i) {
-                                const Id index{OpIAdd(U32[1], ssbo_index, Const(i))};
-                                const Id pointer{
-                                    OpAccessChain(element_pointer, ssbo_id, zero, index)};
-                                OpStore(pointer, OpCompositeExtract(U32[1], data, i));
+                            for (uint32_t i = 0; i < scalar_components; ++i) {
+                                OpStore(pointer(i), OpCompositeExtract(U32[1], data, i));
                             }
                         }
                         OpReturn();
@@ -1435,17 +1556,16 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
     }};
     const auto define{[&](DefPtr ssbo_member, const StorageTypeDefinition& type_def, Id type,
                           size_t size) {
-        Id element_type{type_def.element};
+        const StorageTypeDefinition* view{&type_def};
         const uint32_t shift{static_cast<uint32_t>(std::countr_zero(size))};
         uint32_t scalar_components{1};
         if (!profile.support_descriptor_aliasing && size > sizeof(uint32_t)) {
             ssbo_member = &StorageDefinitions::U32;
-            element_type = storage_types.U32.element;
+            view = &storage_types.U32;
             scalar_components = static_cast<uint32_t>(size / sizeof(uint32_t));
         }
-        const Id load_func{define_load(ssbo_member, element_type, type, shift, scalar_components)};
-        const Id write_func{
-            define_write(ssbo_member, element_type, type, shift, scalar_components)};
+        const Id load_func{define_load(ssbo_member, *view, type, shift, scalar_components)};
+        const Id write_func{define_write(ssbo_member, *view, type, shift, scalar_components)};
         return std::make_pair(load_func, write_func);
     }};
     std::tie(load_global_func_u32, write_global_func_u32) =
@@ -1502,10 +1622,10 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
         const Id func_id{OpFunction(U32[1], function_control, function_type)};
         const Id addr{OpFunctionParameter(address_type)};
         const Id value{OpFunctionParameter(U32[1])};
-        define_body(&StorageDefinitions::U32, addr, storage_types.U32.element, 2, 1, true,
-                    [&](Id ssbo_pointer, Id, Id) {
+        define_body(&StorageDefinitions::U32, addr, storage_types.U32, 2, 1, true,
+                    [&](auto&& pointer) {
                         OpReturnValue((this->*global_atomics[i].atomic_func)(
-                            U32[1], ssbo_pointer, scope, zero, value));
+                            U32[1], pointer(0), scope, zero, value));
                     });
         // No bound buffer holds the address: the access is dropped like a global write.
         OpReturnValue(zero);
@@ -1530,9 +1650,9 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
         const Id addr{OpFunctionParameter(address_type)};
         const Id value{OpFunctionParameter(U32[1])};
         const Id compare{OpFunctionParameter(U32[1])};
-        define_body(&StorageDefinitions::U32, addr, storage_types.U32.element, 2, 1, true,
-                    [&](Id ssbo_pointer, Id, Id) {
-                        OpReturnValue(OpAtomicCompareExchange(U32[1], ssbo_pointer, scope, zero,
+        define_body(&StorageDefinitions::U32, addr, storage_types.U32, 2, 1, true,
+                    [&](auto&& pointer) {
+                        OpReturnValue(OpAtomicCompareExchange(U32[1], pointer(0), scope, zero,
                                                               zero, value, compare));
                     });
         OpReturnValue(zero);
@@ -1965,46 +2085,54 @@ void EmitContext::DefineStorageBuffers(const Info& info, uint32_t& binding) {
         (!profile.SupportsNativeStorage16Bit() && True(used_types & IR::Type::U16))) {
         used_types |= IR::Type::U32;
     }
-    if (profile.SupportsNativeStorage8Bit() && True(used_types & IR::Type::U8)) {
-        DefineSsbos(*this, storage_types.U8, &StorageDefinitions::U8, info, binding, U8,
-                    sizeof(uint8_t));
-        DefineSsbos(*this, storage_types.S8, &StorageDefinitions::S8, info, binding, S8,
-                    sizeof(uint8_t));
+    // One binding is declared once per type that the program uses. The 8 and 16-bit types always
+    // come as a signed and an unsigned one.
+    const bool has_native_8bit{profile.SupportsNativeStorage8Bit() &&
+                               True(used_types & IR::Type::U8)};
+    const bool has_native_16bit{profile.SupportsNativeStorage16Bit() &&
+                                True(used_types & IR::Type::U16)};
+    uint32_t num_types{};
+    for (const IR::Type type : {IR::Type::U32, IR::Type::F32, IR::Type::U64, IR::Type::U32x2,
+                                IR::Type::U32x4}) {
+        num_types += True(used_types & type) ? 1 : 0;
     }
-    if (profile.SupportsNativeStorage16Bit() && True(used_types & IR::Type::U16)) {
+    const bool is_aliased{has_native_8bit || has_native_16bit || num_types > 1};
+    if (has_native_8bit) {
+        DefineSsbos(*this, storage_types.U8, &StorageDefinitions::U8, info, binding, U8,
+                    sizeof(uint8_t), is_aliased);
+        DefineSsbos(*this, storage_types.S8, &StorageDefinitions::S8, info, binding, S8,
+                    sizeof(uint8_t), is_aliased);
+    }
+    if (has_native_16bit) {
         DefineSsbos(*this, storage_types.U16, &StorageDefinitions::U16, info, binding, U16,
-                    sizeof(uint16_t));
+                    sizeof(uint16_t), is_aliased);
         DefineSsbos(*this, storage_types.S16, &StorageDefinitions::S16, info, binding, S16,
-                    sizeof(uint16_t));
+                    sizeof(uint16_t), is_aliased);
     }
     if (True(used_types & IR::Type::U32)) {
         DefineSsbos(*this, storage_types.U32, &StorageDefinitions::U32, info, binding, U32[1],
-                    sizeof(uint32_t));
+                    sizeof(uint32_t), is_aliased);
     }
     if (True(used_types & IR::Type::F32)) {
         DefineSsbos(*this, storage_types.F32, &StorageDefinitions::F32, info, binding, F32[1],
-                    sizeof(float));
+                    sizeof(float), is_aliased);
     }
     if (True(used_types & IR::Type::U64)) {
         DefineSsbos(*this, storage_types.U64, &StorageDefinitions::U64, info, binding, U64,
-                    sizeof(uint64_t));
+                    sizeof(uint64_t), is_aliased);
     }
     if (True(used_types & IR::Type::U32x2)) {
         DefineSsbos(*this, storage_types.U32x2, &StorageDefinitions::U32x2, info, binding, U32[2],
-                    sizeof(uint32_t[2]));
+                    sizeof(uint32_t[2]), is_aliased);
     }
     if (True(used_types & IR::Type::U32x4)) {
         DefineSsbos(*this, storage_types.U32x4, &StorageDefinitions::U32x4, info, binding, U32[4],
-                    sizeof(uint32_t[4]));
+                    sizeof(uint32_t[4]), is_aliased);
     }
     for (const StorageBufferDescriptor& desc : info.storage_buffers_descriptors) {
         binding += desc.count;
     }
-    const bool needs_function{
-        info.uses_global_increment || info.uses_global_decrement || info.uses_atomic_f32_add ||
-        info.uses_atomic_f16x2_add || info.uses_atomic_f16x2_min || info.uses_atomic_f16x2_max ||
-        info.uses_atomic_f32x2_add || info.uses_atomic_f32x2_min || info.uses_atomic_f32x2_max};
-    if (needs_function) {
+    if (UsesStorageCasLoops(info)) {
         AddCapability(spv::Capability::VariablePointersStorageBuffer);
     }
     if (info.uses_global_increment) {
@@ -2427,6 +2555,16 @@ void EmitContext::DefineInputs(const IR::Program& program) {
         }
     }
     if (stage == Stage::TessellationEval) {
+        if (info.loads_tess_level_outer) {
+            const Id type{TypeArray(F32[1], Const(4U))};
+            input_tess_level_outer = DefineInput(*this, type, false, spv::BuiltIn::TessLevelOuter);
+            Decorate(input_tess_level_outer, spv::Decoration::Patch);
+        }
+        if (info.loads_tess_level_inner) {
+            const Id type{TypeArray(F32[1], Const(2U))};
+            input_tess_level_inner = DefineInput(*this, type, false, spv::BuiltIn::TessLevelInner);
+            Decorate(input_tess_level_inner, spv::Decoration::Patch);
+        }
         for (size_t index = 0; index < info.uses_patches.size(); ++index) {
             if (!info.uses_patches[index]) {
                 continue;
@@ -2499,13 +2637,13 @@ void EmitContext::DefineOutputs(const IR::Program& program) {
     }
     switch (stage) {
     case Stage::TessellationControl:
-        if (info.stores_tess_level_outer) {
+        if (info.stores_tess_level_outer || info.loads_tess_level_outer) {
             const Id type{TypeArray(F32[1], Const(4U))};
             output_tess_level_outer =
                 DefineOutput(*this, type, std::nullopt, spv::BuiltIn::TessLevelOuter);
             Decorate(output_tess_level_outer, spv::Decoration::Patch);
         }
-        if (info.stores_tess_level_inner) {
+        if (info.stores_tess_level_inner || info.loads_tess_level_inner) {
             const Id type{TypeArray(F32[1], Const(2U))};
             output_tess_level_inner =
                 DefineOutput(*this, type, std::nullopt, spv::BuiltIn::TessLevelInner);

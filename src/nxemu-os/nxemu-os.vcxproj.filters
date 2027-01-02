@@ -2100,6 +2100,9 @@
     <ClInclude Include="core\hle\service\filesystem\fsp\save_data_transfer_prohibiter.h">
       <Filter>Header Files\core\hle\service\filesystem\fsp</Filter>
     </ClInclude>
+    <ClInclude Include="core\frame_lead.h">
+      <Filter>Header Files\core</Filter>
+    </ClInclude>
     <ClInclude Include="core\frame_step.h">
       <Filter>Header Files\core</Filter>
     </ClInclude>
@@ -2310,10 +2313,10 @@
     <ClInclude Include="core\internal_network\network_interface.h">
       <Filter>Header Files\core\internal_network</Filter>
     </ClInclude>
-    <ClInclude Include="core\internal_network\socket_proxy.h">
+    <ClInclude Include="core\internal_network\sockets.h">
       <Filter>Header Files\core\internal_network</Filter>
     </ClInclude>
-    <ClInclude Include="core\internal_network\sockets.h">
+    <ClInclude Include="core\internal_network\socket_types.h">
       <Filter>Header Files\core\internal_network</Filter>
     </ClInclude>
     <ClInclude Include="core\hle\service\sockets\bsd.h">
@@ -4022,9 +4025,6 @@
       <Filter>Source Files\core\internal_network</Filter>
     </ClCompile>
     <ClCompile Include="core\internal_network\network_interface.cpp">
-      <Filter>Source Files\core\internal_network</Filter>
-    </ClCompile>
-    <ClCompile Include="core\internal_network\socket_proxy.cpp">
       <Filter>Source Files\core\internal_network</Filter>
     </ClCompile>
     <ClCompile Include="core\hle\service\sockets\bsd.cpp">

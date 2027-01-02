@@ -333,7 +333,13 @@ public:
     [[nodiscard]] Id TexelBufferCoord(Id coords, Id image, Id size_image);
 
     std::array<UniformDefinitions, Info::MAX_CBUFS> cbufs{};
+    /// The storage buffer at `index`, a pointer to its block
+    [[nodiscard]] Id StorageBuffer(uint32_t index, const StorageTypeDefinition& type_def,
+                                   Id StorageDefinitions::*member);
+
+    /// Read through StorageBuffer: with storage_buffer_array, every entry is the whole array
     std::array<StorageDefinitions, Info::MAX_SSBOS> ssbos{};
+    bool storage_buffer_array{};
     /// Buffers accessed only by non-returning 64-bit additions in this shader.
     std::bitset<Info::MAX_SSBOS> atomic64_add_reduction_buffers;
     std::vector<TextureBufferDefinition> texture_buffers;
@@ -455,6 +461,8 @@ public:
     Id output_position{};
     std::array<std::array<GenericElementInfo, 4>, 32> output_generics{};
 
+    Id input_tess_level_outer{};
+    Id input_tess_level_inner{};
     Id output_tess_level_outer{};
     Id output_tess_level_inner{};
     std::array<Id, 30> patches{};

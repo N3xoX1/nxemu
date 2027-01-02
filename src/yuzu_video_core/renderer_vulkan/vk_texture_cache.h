@@ -19,6 +19,7 @@
 #include "yuzu_video_core/renderer_vulkan/vk_compute_pass.h"
 #include "yuzu_video_core/renderer_vulkan/vk_render_pass_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_staging_buffer_pool.h"
+#include "yuzu_video_core/renderer_vulkan/vk_tile_memory.h"
 #include "yuzu_video_core/texture_cache/image_view_base.h"
 #include "yuzu_video_core/vulkan_common/vulkan_memory_allocator.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -159,9 +160,17 @@ public:
 
     [[nodiscard]] VkBuffer GetTemporaryBuffer(size_t needed_size);
 
-    std::span<const VkFormat> ViewFormats(PixelFormat format) {
-        return view_formats[static_cast<std::size_t>(format)];
+    [[nodiscard]] bool LimitsViewFormats() const noexcept
+    {
+        return limits_view_formats;
     }
+
+    [[nodiscard]] std::span<const VkFormat> ViewFormats(const VideoCommon::ImageInfo & info) const;
+
+    [[nodiscard]] bool HasLimitedViewFormats(const VideoCommon::ImageInfo & info) const;
+
+    [[nodiscard]] bool CanView(const VideoCommon::ImageInfo & info, VkFormat view_format) const;
+    [[nodiscard]] bool CanView(const VideoCommon::ImageInfo & info, PixelFormat view_format) const;
 
     const Device& device;
     MemoryAllocator& memory_allocator;
@@ -175,6 +184,8 @@ public:
     std::unique_ptr<BindlessHeap> bindless_heap;
     const Settings::ResolutionScalingInfo& resolution;
     std::array<std::vector<VkFormat>, VideoCore::Surface::MaxPixelFormat> view_formats;
+    std::array<std::vector<VkFormat>, VideoCore::Surface::MaxPixelFormat> compressed_view_formats;
+    bool limits_view_formats{};
 
     struct MsaaScratchKey {
         VkFormat format{};
@@ -259,8 +270,9 @@ public:
 
 class Image : public VideoCommon::ImageBase {
 public:
+    /// With `with_tiles`, only the tiles given to BindTiles have memory, when the device can do it
     explicit Image(TextureCacheRuntime&, const VideoCommon::ImageInfo& info, GPUVAddr gpu_addr,
-                   DAddr cpu_addr);
+                   DAddr cpu_addr, bool with_tiles = false);
     explicit Image(const VideoCommon::NullImageParams&);
 
     ~Image();
@@ -293,6 +305,13 @@ public:
     /// Whether downloads read depth and stencil apart and pack them into the guest's D24S8 texels.
     [[nodiscard]] bool CanPackDepthStencil() const;
 
+    /// Gives memory full of zeros to tiles. The first call makes the image ready for use.
+    void BindTiles(std::span<const uint32_t> indices);
+
+    void UnbindTiles(std::span<const uint32_t> indices);
+    /// The image will not be used any more: its tiles keep their memory until it is destroyed
+    void KeepTiles();
+
     [[nodiscard]] VkImage Handle() const noexcept {
         return current_image;
     }
@@ -316,7 +335,13 @@ public:
 
     bool ScaleDown(bool ignore = false);
 
+    /// Moves the contents to storage with the full view format list. Returns the old storage
+    [[nodiscard]] Image AllowAllViewFormats();
+
 private:
+    [[nodiscard]] vk::Image CloneStorage(VkImage source, const VideoCommon::ImageInfo & storage_info,
+                                         bool has_contents);
+
     [[nodiscard]] VkFormat PackedDepthStencilHostFormat() const;
 
     struct ScaleHelperTarget {
@@ -335,6 +360,10 @@ private:
     TextureCacheRuntime* runtime{};
 
     vk::Image original_image;
+    /// Of original_image, when it has tiles
+    std::unique_ptr<TiledImage> tiled_image;
+    /// The GPU was waited for once to find memory for its tiles
+    bool waited_for_tile_memory = false;
     std::vector<vk::ImageView> storage_image_views;
     VkImageAspectFlags aspect_mask = 0;
     bool initialized = false;
@@ -381,6 +410,8 @@ public:
 
     [[nodiscard]] VkImageView StorageView(Shader::TextureType texture_type,
                                           Shader::ImageFormat image_format);
+
+    [[nodiscard]] VkFormat StorageFormat(Shader::ImageFormat image_format) const;
 
     [[nodiscard]] bool IsRescaled() const noexcept;
 

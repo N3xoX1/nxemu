@@ -193,6 +193,15 @@ Choices AstcRecompressions()
     };
 }
 
+Choices InputLagModes()
+{
+    return {
+        Numbered(Tr("Minimal"), static_cast<int>(InputLagMode::Minimal), Tr("No picture in reserve: when one is more than half a frame late, the one before it is shown again.")),
+        Numbered(Tr("Balanced"), static_cast<int>(InputLagMode::Balanced), Tr("One picture in reserve, so that one up to a frame late is not seen. A little more lag than Minimal.")),
+        Numbered(Tr("Normal"), static_cast<int>(InputLagMode::Normal), Tr("The most in reserve, for games that are often late, and the most lag.")),
+    };
+}
+
 Choices VramUsages()
 {
     return {
@@ -293,6 +302,7 @@ constexpr List kLists[] = {
     {"dma", NXCoreSetting::SystemDmaAccuracy, true, MemoryReads, false, true},
     {"astc", NXVideoSetting::SystemAstcDecodeMode, false, AstcDecodings},
     {"astc-recompression", NXVideoSetting::SystemASTCRecompressionMethod, false, AstcRecompressions},
+    {"input-lag", NXVideoSetting::SystemInputLagMode, true, InputLagModes},
     {"vram", NXVideoSetting::SystemVRAMUsageMode, false, VramUsages},
     {"graphics-api", NXVideoSetting::GraphicsAPI, false, GraphicsApis},
     {"nvdec", NXVideoSetting::SystemNvdecEmulation, false, VideoDecodings},

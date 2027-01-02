@@ -6,6 +6,7 @@
 
 #include <limits>
 #include <array>
+#include <memory>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -22,6 +23,7 @@
 #include "yuzu_video_core/renderer_metal/mtl_blit_image.h"
 #include "yuzu_video_core/renderer_metal/mtl_render_pass_state.h"
 #include "yuzu_video_core/renderer_metal/mtl_staging_buffer_pool.h"
+#include "yuzu_video_core/renderer_metal/mtl_tile_memory.h"
 #include "video_settings.h"
 #include "yuzu_video_core/texture_cache/texture_cache_base.h"
 
@@ -218,8 +220,9 @@ private:
 
 class Image : public VideoCommon::ImageBase {
 public:
+    /// With `with_tiles`, only the tiles given to BindTiles have memory, when the device can do it
     explicit Image(TextureCacheRuntime&, const VideoCommon::ImageInfo& info, GPUVAddr gpu_addr,
-                   DAddr cpu_addr);
+                   DAddr cpu_addr, bool with_tiles = false);
     explicit Image(const VideoCommon::NullImageParams&);
     ~Image();
 
@@ -239,6 +242,13 @@ public:
                         std::span<const VideoCommon::BufferImageCopy> copies);
     void DownloadMemory(const StagingBufferRef& map,
                         std::span<const VideoCommon::BufferImageCopy> copies);
+
+    /// Gives memory full of zeros to tiles. The first call makes the image ready for use.
+    void BindTiles(std::span<const uint32_t> indices);
+
+    void UnbindTiles(std::span<const uint32_t> indices);
+    /// The image will not be used any more: its tiles keep their memory until it is destroyed
+    void KeepTiles();
 
     /// The texture the rest of the backend should use. That's the scaled copy
     /// while this image is rescaled.
@@ -293,6 +303,9 @@ private:
 
     TextureCacheRuntime* runtime{};
     Owned<MTL::Texture> texture;
+    /// Of `texture`, when it has tiles
+    std::unique_ptr<TiledTexture> tiled_texture;
+    bool is_tail_cleared{false};
     /// Allocated on the first ScaleUp and kept. Scaling toggles with whatever
     /// the guest is drawing, reallocating each way would churn.
     Owned<MTL::Texture> scaled_texture;

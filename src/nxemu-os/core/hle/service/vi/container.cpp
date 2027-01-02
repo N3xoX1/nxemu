@@ -259,6 +259,11 @@ bool Container::ComposeOnDisplay(int32_t* out_swap_interval, float* out_compose_
             return m_surface_flinger->ComposeDisplay(out_swap_interval, out_compose_speed_scale,
                                                      display_id, false);
         }
+        if (m_surface_flinger->IsNextFrameShown(display_id)) {
+            // Nothing to show, so there is no need to wait for the GPU thread
+            return m_surface_flinger->ComposeDisplay(out_swap_interval, out_compose_speed_scale,
+                                                     display_id, true);
+        }
     }
 
     m_surface_flinger->WaitForComposite();
@@ -269,6 +274,28 @@ bool Container::ComposeOnDisplay(int32_t* out_swap_interval, float* out_compose_
     }
     return m_surface_flinger->ComposeDisplay(out_swap_interval, out_compose_speed_scale,
                                              display_id, true);
+}
+
+bool Container::ShowEarlyOnDisplay(uint64_t display_id, int32_t depth) {
+    {
+        std::scoped_lock lk{m_lock};
+        if (m_is_shut_down || !m_surface_flinger->HasEarlyFrame(display_id, depth)) {
+            return false;
+        }
+    }
+
+    m_surface_flinger->WaitForComposite();
+
+    std::scoped_lock lk{m_lock};
+    if (!m_is_shut_down) {
+        m_surface_flinger->ShowEarly(display_id, depth);
+    }
+    return true;
+}
+
+std::optional<Nvnflinger::ShownFrame> Container::GetShownFrame(uint64_t display_id) {
+    std::scoped_lock lk{m_lock};
+    return m_is_shut_down ? std::nullopt : m_surface_flinger->GetShownFrame(display_id);
 }
 
 bool Container::IsIdle() const {

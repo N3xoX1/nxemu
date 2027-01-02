@@ -7,6 +7,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <utility>
 
@@ -20,12 +21,21 @@ class BufferItem;
 
 class BufferItemConsumer final : public ConsumerBase {
 public:
-    explicit BufferItemConsumer(std::shared_ptr<BufferQueueConsumer> consumer);
+    using FrameAvailable = std::function<void(const BufferItem&)>;
+
+    explicit BufferItemConsumer(std::shared_ptr<BufferQueueConsumer> consumer,
+                                FrameAvailable frame_available);
     Status AcquireBuffer(BufferItem* item, std::chrono::nanoseconds present_when,
                          bool wait_for_fence = true);
+    bool PeekBuffer(BufferItem* item, std::size_t depth) const;
     std::pair<bool, bool> GetBufferQueueHints() const;
     Status ReleaseBufferIfNeeded(const BufferItem& item, bool& has_pending_buffer);
     Status ReleaseBuffer(const BufferItem& item, const Fence& release_fence);
+
+private:
+    void OnFrameAvailable(const BufferItem& item) override;
+
+    const FrameAvailable frame_available;
 };
 
 } // namespace Service::android

@@ -109,10 +109,6 @@ namespace Core::HID {
 class HIDCore;
 }
 
-namespace Network {
-class RoomNetwork;
-}
-
 namespace Tools {
 class RenderdocAPI;
 }
@@ -122,6 +118,7 @@ namespace Core {
 class CpuManager;
 class Debugger;
 class DeviceMemory;
+class FrameLead;
 class FrameStep;
 class GPUDirtyMemoryManager;
 class PerfStats;
@@ -313,6 +310,9 @@ public:
     /// Provides a constant reference to the speed limiter
     [[nodiscard]] const Core::SpeedLimiter & SpeedLimiter() const;
 
+    /// How early the frames can be shown (core/frame_lead.h)
+    [[nodiscard]] Core::FrameLead & FrameLead();
+
     /// The frame step patch sets read (core/frame_step.h)
     [[nodiscard]] Core::FrameStep & FrameStep();
 
@@ -359,12 +359,6 @@ public:
 
     [[nodiscard]] Core::Debugger & GetDebugger();
     [[nodiscard]] const Core::Debugger & GetDebugger() const;
-
-    /// Gets a mutable reference to the Room Network.
-    [[nodiscard]] Network::RoomNetwork & GetRoomNetwork();
-
-    /// Gets an immutable reference to the Room Network.
-    [[nodiscard]] const Network::RoomNetwork & GetRoomNetwork() const;
 
     [[nodiscard]] Tools::RenderdocAPI & GetRenderdocAPI();
 

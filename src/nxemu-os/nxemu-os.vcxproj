@@ -392,7 +392,6 @@
     <ClCompile Include="core\hle\service\ssl\ssl_backend_schannel.cpp" />
     <ClCompile Include="core\internal_network\network.cpp" />
     <ClCompile Include="core\internal_network\network_interface.cpp" />
-    <ClCompile Include="core\internal_network\socket_proxy.cpp" />
     <ClCompile Include="core\memory\cheat_engine.cpp" />
     <ClCompile Include="core\memory\dmnt_cheat_vm.cpp" />
     <ClCompile Include="core\fiber.cpp" />
@@ -1344,7 +1343,7 @@
     <ClInclude Include="core\internal_network\network.h" />
     <ClInclude Include="core\internal_network\network_interface.h" />
     <ClInclude Include="core\internal_network\sockets.h" />
-    <ClInclude Include="core\internal_network\socket_proxy.h" />
+    <ClInclude Include="core\internal_network\socket_types.h" />
     <ClInclude Include="core\loader\loader.h" />
     <ClInclude Include="core\loader\nso.h" />
     <ClInclude Include="core\guest_page_protection.h" />
@@ -1354,6 +1353,7 @@
     <ClInclude Include="core\memory\nce_cheat_instruction.h" />
     <ClInclude Include="core\memory\cheat_text_parser.h" />
     <ClInclude Include="core\memory\dmnt_cheat_types.h" />
+    <ClInclude Include="core\frame_lead.h" />
     <ClInclude Include="core\frame_step.h" />
     <ClInclude Include="core\perf_stats.h" />
     <ClInclude Include="default_profile_image.h" />
@@ -1381,9 +1381,6 @@
     <ClInclude Include="core\save_state\stop_point.h" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\external\enet.vcxproj">
-      <Project>{acee0671-79f0-43da-ab02-d3d0a52cc22a}</Project>
-    </ProjectReference>
     <ProjectReference Include="..\..\external\fmt.vcxproj">
       <Project>{d58bdfc6-1f1e-4c55-9296-1c2411b0fda7}</Project>
     </ProjectReference>
@@ -1404,9 +1401,6 @@
     </ProjectReference>
     <ProjectReference Include="..\module_common\module_common.vcxproj">
       <Project>{f9c8770c-0a8c-4237-a7d2-1cdf9fd4bc9c}</Project>
-    </ProjectReference>
-    <ProjectReference Include="..\network\network.vcxproj">
-      <Project>{286ff3b0-952d-4193-94ab-c8c300bc85f0}</Project>
     </ProjectReference>
     <ProjectReference Include="..\yuzu_common\yuzu_common.vcxproj">
       <Project>{250224f2-2e89-410e-8bdb-875959daba2c}</Project>

@@ -10,6 +10,9 @@
     <ClInclude Include="shader_code_scan.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="simd_x64.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="shader_cache_index.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -579,6 +582,9 @@
     <ClInclude Include="pointer_windows.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="loading_detector.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="mapping_changes.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -720,7 +726,13 @@
     <ClInclude Include="renderer_vulkan\vk_fence_manager.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
+    <ClInclude Include="renderer_vulkan\vk_clock_waker.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_gpu_timer.h">
+      <Filter>Header Files\renderer_vulkan</Filter>
+    </ClInclude>
+    <ClInclude Include="renderer_vulkan\vk_tile_memory.h">
       <Filter>Header Files\renderer_vulkan</Filter>
     </ClInclude>
     <ClInclude Include="renderer_vulkan\vk_pass_counters.h">
@@ -853,6 +865,15 @@
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
     <ClInclude Include="texture_cache\readback_schedule.h">
+      <Filter>Header Files\texture_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="texture_cache\image_tiles.h">
+      <Filter>Header Files\texture_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="texture_cache\tile_blocks.h">
+      <Filter>Header Files\texture_cache</Filter>
+    </ClInclude>
+    <ClInclude Include="texture_cache\tile_changes.h">
       <Filter>Header Files\texture_cache</Filter>
     </ClInclude>
     <ClInclude Include="texture_cache\image_info.h">
@@ -1283,7 +1304,13 @@
     <ClCompile Include="renderer_vulkan\vk_draw_verify.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
+    <ClCompile Include="renderer_vulkan\vk_clock_waker.cpp">
+      <Filter>Source Files\renderer_vulkan</Filter>
+    </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_gpu_timer.cpp">
+      <Filter>Source Files\renderer_vulkan</Filter>
+    </ClCompile>
+    <ClCompile Include="renderer_vulkan\vk_tile_memory.cpp">
       <Filter>Source Files\renderer_vulkan</Filter>
     </ClCompile>
     <ClCompile Include="renderer_vulkan\vk_graphics_pipeline.cpp">
@@ -1383,6 +1410,9 @@
       <Filter>Source Files\texture_cache</Filter>
     </ClCompile>
     <ClCompile Include="texture_cache\sampler_info.cpp">
+      <Filter>Source Files\texture_cache</Filter>
+    </ClCompile>
+    <ClCompile Include="texture_cache\image_tiles.cpp">
       <Filter>Source Files\texture_cache</Filter>
     </ClCompile>
     <ClCompile Include="texture_cache\image_info.cpp">

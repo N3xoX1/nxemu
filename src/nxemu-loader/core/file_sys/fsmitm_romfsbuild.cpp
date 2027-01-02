@@ -87,7 +87,7 @@ static uint32_t romfs_calc_path_hash(uint32_t parent, std::string_view path, uin
     uint32_t hash = parent ^ 123456789;
     for (uint32_t i = 0; i < path_len; i++) {
         hash = (hash >> 5) | (hash << 27);
-        hash ^= path[start + i];
+        hash ^= static_cast<uint8_t>(path[start + i]);
     }
 
     return hash;
@@ -346,8 +346,8 @@ std::vector<std::pair<uint64_t, VirtualFile>> RomFSBuildContext::Build() {
     out.emplace_back(header.dir_hash_table_ofs,
                      std::make_shared<VectorVfsFile>(std::move(metadata)));
 
-    // Sort the output.
-    std::sort(out.begin(), out.end(),
+    // Sort the output. An empty file has the offset of the file after it and must stay before it.
+    std::stable_sort(out.begin(), out.end(),
               [](const auto& a, const auto& b) { return a.first < b.first; });
 
     return out;

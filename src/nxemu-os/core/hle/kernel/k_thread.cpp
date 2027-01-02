@@ -121,8 +121,8 @@ Result KThread::Initialize(KThreadFunction func, uintptr_t arg, KProcessAddress 
     ASSERT(0 <= virt_core && virt_core < static_cast<int32_t>(Common::BitSize<uint64_t>()));
 
     // Convert the virtual core to a physical core.
-    const int32_t phys_core = Hardware::VirtualToPhysicalCoreMap[virt_core];
-    ASSERT(0 <= phys_core && phys_core < static_cast<int32_t>(Hardware::NUM_CPU_CORES));
+    const int32_t phys_core = Hardware::VirtualToPhysicalCore(virt_core);
+    ASSERT(0 <= phys_core && phys_core < static_cast<int32_t>(Hardware::EmulatedCoreCount()));
 
     // First, clear the TLS address.
     m_tls_address = {};
@@ -567,7 +567,7 @@ void KThread::StartTermination() {
 void KThread::FinishTermination() {
     // Ensure that the thread is not executing on any core.
     if (m_parent != nullptr) {
-        for (std::size_t i = 0; i < static_cast<std::size_t>(Hardware::NUM_CPU_CORES); ++i) {
+        for (std::size_t i = 0; i < static_cast<std::size_t>(Hardware::EmulatedCoreCount()); ++i) {
             KThread* core_thread{};
             do {
                 core_thread = m_kernel.Scheduler(i).GetSchedulerCurrentThread();
@@ -773,14 +773,14 @@ Result KThread::SetCoreMask(int32_t core_id, uint64_t v_affinity_mask) {
 
         // Translate the virtual core to a physical core.
         if (core_id >= 0) {
-            core_id = Hardware::VirtualToPhysicalCoreMap[core_id];
+            core_id = Hardware::VirtualToPhysicalCore(core_id);
         }
 
         // Translate the virtual affinity mask to a physical one.
         while (v_affinity_mask != 0) {
             const uint64_t next = std::countr_zero(v_affinity_mask);
             v_affinity_mask &= ~(1ULL << next);
-            p_affinity_mask |= (1ULL << Hardware::VirtualToPhysicalCoreMap[next]);
+            p_affinity_mask |= (1ULL << Hardware::VirtualToPhysicalCore(next));
         }
 
         // If we haven't disabled migration, perform an affinity change.
@@ -835,7 +835,7 @@ Result KThread::SetCoreMask(int32_t core_id, uint64_t v_affinity_mask) {
                 thread_core = static_cast<int32_t>(m_kernel.CurrentPhysicalCoreIndex());
                 thread_is_current = true;
             } else {
-                for (thread_core = 0; thread_core < static_cast<int32_t>(Hardware::NUM_CPU_CORES);
+                for (thread_core = 0; thread_core < static_cast<int32_t>(Hardware::EmulatedCoreCount());
                      ++thread_core) {
                     if (m_kernel.Scheduler(thread_core).GetSchedulerCurrentThread() == this) {
                         thread_is_current = true;
@@ -1048,7 +1048,7 @@ Result KThread::SetActivity(Svc::ThreadActivity activity) {
             } else {
                 // Check if the thread is currently running.
                 // If it is, we'll need to retry.
-                for (int32_t i = 0; i < static_cast<int32_t>(Hardware::NUM_CPU_CORES); ++i) {
+                for (int32_t i = 0; i < static_cast<int32_t>(Hardware::EmulatedCoreCount()); ++i) {
                     if (m_kernel.Scheduler(i).GetSchedulerCurrentThread() == this) {
                         thread_is_current = true;
                         break;

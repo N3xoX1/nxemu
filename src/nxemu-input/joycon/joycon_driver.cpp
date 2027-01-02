@@ -91,6 +91,7 @@ InputDriverResult JoyconDriver::InitializeDevice()
     m_ringProtocol = std::make_unique<Joycon_RingConProtocol>(m_hidapiHandle);
     m_rumbleProtocol = std::make_unique<Joycon_RumbleProtocol>(m_hidapiHandle);
 
+    m_deviceType = m_handleDeviceType;
     if (m_genericProtocol->GetVersionNumber(m_version) != InputDriverResult::Success)
     {
         // If this command fails the device doesn't accept configuration commands
@@ -104,11 +105,11 @@ InputDriverResult JoyconDriver::InitializeDevice()
         if (m_handleDeviceType == Joycon_ControllerType::Pro)
         {
             // Some third-party controllers tell hidapi they are a Pro Controller
-            m_genericProtocol->GetControllerType(m_deviceType);
-        }
-        else
-        {
-            m_deviceType = m_handleDeviceType;
+            Joycon_ControllerType deviceType{};
+            if (m_genericProtocol->GetControllerType(deviceType) == InputDriverResult::Success)
+            {
+                m_deviceType = deviceType;
+            }
         }
         m_genericProtocol->GetSerialNumber(m_serialNumber);
     }

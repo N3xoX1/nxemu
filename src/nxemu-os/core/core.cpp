@@ -7,7 +7,7 @@
 #include <optional>
 
 #include "core/audio/audio_core.h"
-#include "yuzu_common/hardware_properties.h"
+#include "core/hardware_properties.h"
 #include "core/core.h"
 #include "os_settings.h"
 #include "core/core_timing.h"
@@ -30,12 +30,13 @@
 #include "core/hle/service/kernel_helpers.h"
 #include "core/hle/service/os/event.h"
 #include "core/hle/service/services.h"
+#include "core/frame_lead.h"
 #include "core/frame_step.h"
 #include "core/internal_network/network.h"
 #include "core/perf_stats.h"
 #include "hid_core/hid_core.h"
-#include "network/network.h"
 #include <nxemu-module-spec/system_loader.h>
+#include <nxemu-core/settings/identifiers.h>
 #include <nxemu-cpu/cpu_settings_identifiers.h>
 #include <nxemu-video/video_settings_identifiers.h>
 
@@ -52,7 +53,6 @@ struct System::Impl {
         kernel{system_},
         hid_core{modules_.Input()},
         cpu_manager{system_},
-        room_network{},
         applet_manager{system_},
         frontend_applets{system_},
         modules(modules_)
@@ -188,6 +188,15 @@ struct System::Impl {
         // frontend applets remain the instances registered during OS startup.
         ReconfigureIfNecessary(system);
 
+        // The kernel and the CPU manager create their cores from this count.
+        uint32_t core_count = static_cast<uint32_t>(g_settings->GetInt(NXCoreSetting::EmulatedCoreCount));
+        if (core_count < 1 || core_count > Hardware::MaxCoreCount)
+        {
+            LOG_ERROR(Core, "Emulated core count {} is not supported, using {}", core_count, Hardware::MaxCoreCount);
+            core_count = Hardware::MaxCoreCount;
+        }
+        Hardware::SetEmulatedCoreCount(core_count);
+
         kernel.Initialize();
         Kernel::HleZstd::Reset();
         cpu_manager.Initialize();
@@ -262,12 +271,6 @@ struct System::Impl {
         stop_event = {};
         Network::RestartSocketOperations();
 
-        if (auto room_member = room_network.GetRoomMember().lock())
-        {
-            Network::GameInfo game_info{};
-            room_member->SendGameInfo(game_info);
-        }
-
         LOG_DEBUG(Core, "Shutdown OK");
     }
 
@@ -293,7 +296,6 @@ struct System::Impl {
     std::unique_ptr<Core::DeviceMemory> device_memory;
     std::unique_ptr<AudioCore::AudioCore> audio_core;
     Core::HID::HIDCore hid_core;
-    Network::RoomNetwork room_network;
 
     CpuManager cpu_manager;
     std::atomic_bool is_powered_on{};
@@ -327,6 +329,7 @@ struct System::Impl {
 
     std::unique_ptr<Core::PerfStats> perf_stats;
     Core::SpeedLimiter speed_limiter;
+    Core::FrameLead frame_lead;
     Core::FrameStep frame_step;
     std::mutex cheat_mutex;
     bool cheats_started{};
@@ -344,7 +347,7 @@ struct System::Impl {
     void * exit_user_data{};
     std::stop_source stop_event;
 
-    std::array<Core::GPUDirtyMemoryManager, Hardware::NUM_CPU_CORES>
+    std::array<Core::GPUDirtyMemoryManager, Hardware::MaxCoreCount>
         gpu_dirty_memory_managers;
 
     std::deque<std::vector<uint8_t>> user_channel;
@@ -624,6 +627,11 @@ const Core::SpeedLimiter & System::SpeedLimiter() const
     return impl->speed_limiter;
 }
 
+Core::FrameLead & System::FrameLead()
+{
+    return impl->frame_lead;
+}
+
 Core::FrameStep & System::FrameStep()
 {
     return impl->frame_step;
@@ -814,16 +822,6 @@ const Core::Debugger & System::GetDebugger() const
     UNIMPLEMENTED();
     static Core::Debugger * ptr = nullptr;
     return *ptr;
-}
-
-Network::RoomNetwork & System::GetRoomNetwork()
-{
-    return impl->room_network;
-}
-
-const Network::RoomNetwork & System::GetRoomNetwork() const
-{
-    return impl->room_network;
 }
 
 bool System::RunServer(std::unique_ptr<Service::ServerManager> && server_manager)

@@ -32,7 +32,6 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="simd_x64.h" />
     <ClInclude Include="address_space.h" />
     <ClInclude Include="android\java_bridge.h" />
     <ClInclude Include="common_funcs.h" />
@@ -44,10 +43,8 @@
     <ClInclude Include="fs\fs_types.h" />
     <ClInclude Include="fs\fs_util.h" />
     <ClInclude Include="fs\path_util.h" />
-    <ClInclude Include="hardware_properties.h" />
     <ClInclude Include="page_table.h" />
     <ClInclude Include="param_package.h" />
-    <ClInclude Include="socket_types.h" />
     <ClInclude Include="typed_address.h" />
   </ItemGroup>
   <ItemGroup>

@@ -5,7 +5,7 @@
 #include <string_view>
 
 #include <cstdint>
-#include "yuzu_common/simd_x64.h"
+#include "yuzu_video_core/simd_x64.h"
 
 namespace Tegra::Texture::X64 {
 

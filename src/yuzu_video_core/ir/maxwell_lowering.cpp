@@ -321,7 +321,13 @@ ClearCommand LowerClear(const MaxwellRegs& regs, std::uint32_t layers) {
     result.target_count = regs.rt_control.count;
     result.color_mask = surface.R | surface.G << 1 | surface.B << 2 | surface.A << 3;
     result.depth = surface.Z != 0;
-    result.stencil = surface.S != 0;
+    // The clear has its own switch for the write mask of the draws
+    if (surface.S != 0) {
+        result.stencil_mask = regs.clear_control.respect_stencil_mask != 0
+                                  ? static_cast<std::uint8_t>(regs.stencil_front_mask)
+                                  : std::uint8_t{0xFF};
+    }
+    result.stencil = result.stencil_mask != 0;
     result.use_scissor = regs.clear_control.use_scissor != 0;
     result.viewport_clip = regs.clear_control.use_viewport_clip0 != 0;
     result.upper_left = regs.window_origin.mode == MaxwellRegs::WindowOrigin::Mode::UpperLeft;
@@ -901,7 +907,8 @@ void Lower(const MaxwellRegs& regs, TransformFeedbackBlock& block) {
             .size = src.size,
             .stride = control.stride,
             .stream = control.stream,
-            .output_count = control.varying_count,
+            .output_count = (std::min)(control.varying_count.Value(),
+                                       static_cast<std::uint32_t>(TransformFeedbackBlock::MaxOutputs)),
             .enable = ToFlag(src.enable),
             .pad = 0,
         };

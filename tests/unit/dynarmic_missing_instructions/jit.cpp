@@ -108,7 +108,8 @@ public:
     }
 
     // Runs `instruction Vd/Rd=0, Vn=1, Vm=2, Va=3`
-    Result Run(std::uint32_t instruction, std::uint64_t n, std::uint64_t m, std::uint64_t a) {
+    Result Run(std::uint32_t instruction, std::uint64_t n, std::uint64_t m, std::uint64_t a,
+               std::optional<Dynarmic::A64::Vector> d = std::nullopt) {
         std::size_t index = 0;
         while (index < env.code.size() && env.code[index] != instruction) {
             index += 2;
@@ -121,7 +122,7 @@ public:
         jit->SetVector(1, {n, garbage});
         jit->SetVector(2, {m, garbage});
         jit->SetVector(3, {a, garbage});
-        jit->SetVector(0, {garbage, garbage});
+        jit->SetVector(0, d.value_or(Dynarmic::A64::Vector{garbage, garbage}));
         jit->SetRegister(0, garbage);
         jit->SetFpsr(0);
         jit->SetPC(index * 4);
@@ -135,9 +136,10 @@ private:
     std::optional<Dynarmic::A64::Jit> jit;
 };
 
-Result RunA64(std::uint32_t instruction, std::uint64_t n, std::uint64_t m = 0, std::uint64_t a = 0) {
+Result RunA64(std::uint32_t instruction, std::uint64_t n, std::uint64_t m = 0, std::uint64_t a = 0,
+              std::optional<Dynarmic::A64::Vector> d = std::nullopt) {
     static A64Machine machine;
-    return machine.Run(instruction, n, m, a);
+    return machine.Run(instruction, n, m, a, d);
 }
 
 constexpr std::uint32_t Operands = 2u << 16 | 1u << 5;
@@ -206,6 +208,56 @@ void TestScalarSaturation() {
                                              static_cast<std::uint64_t>(m) & mask);
                 Require(result.v0 == Dynarmic::A64::Vector{static_cast<std::uint64_t>(high) & mask, 0}, "SQDMULH scalar: result");
                 Require(((result.fpsr & FPSR_QC) != 0) == saturated, "SQDMULH scalar: QC");
+            }
+        }
+    }
+}
+
+// SQDMLAL and SQDMLSL by element: accumulator +- 2 * n * m[index], saturated after each step
+void TestSaturatingMultiplyAccumulate() {
+    constexpr std::uint64_t upper_n = 0x7FFF7FFF7FFF7FFF;  // What Run leaves above the operand
+    constexpr std::array<std::uint64_t, 4> operands{0x8000000080007FFF, 0x0001FFFF12348000, 0x7FFFFFFF00000003, 0xFFFFFFFF80000000};
+    constexpr std::array<std::uint64_t, 5> accumulators{0, 0x7FFFFFFFFFFFFFFF, 0x8000000000000000, 0x7FFFFFF080000010, 0x123456789ABCDEF0};
+    for (const std::uint32_t size : {1u, 2u}) {
+        const unsigned bits = 8u << size;
+        const std::uint64_t mask = (std::uint64_t{1} << bits) - 1;
+        const std::uint64_t wide_mask = bits == 32 ? ~std::uint64_t{0} : 0xFFFFFFFF;
+        const std::uint64_t minimum = std::uint64_t{1} << (bits - 1);
+        const auto extend = [&](std::uint64_t value) { return static_cast<std::int64_t>((value ^ minimum) - minimum); };
+        for (const bool subtract : {false, true}) {
+            for (const int form : {0, 1, 2}) {  // Scalar, vector, vector with the upper half of n
+                for (std::uint32_t index = 0; index < 64 / bits; ++index) {
+                    const std::uint32_t position = size == 1 ? (index >> 1 & 1) << 21 | (index & 1) << 20 : (index & 1) << 21;
+                    const std::uint32_t base = form == 0 ? 0x5F003000 : form == 1 ? 0x0F003000 : 0x4F003000;
+                    const std::uint32_t instruction = base | (subtract ? 0x4000 : 0) | size << 22 | position | Operands;
+                    for (const std::uint64_t n : operands) {
+                        for (const std::uint64_t m : operands) {
+                            for (const std::uint64_t a : accumulators) {
+                                const Dynarmic::A64::Vector accumulator{a, ~a};
+                                const std::uint64_t source = form == 2 ? upper_n : n;
+                                const std::uint64_t element = m >> (index * bits) & mask;
+                                Dynarmic::A64::Vector expected{};
+                                bool saturated = false;
+                                for (unsigned lane = 0; lane < (form == 0 ? 1 : 64 / bits); ++lane) {
+                                    const std::uint64_t value = source >> (lane * bits) & mask;
+                                    const bool limit = value == minimum && element == minimum;
+                                    const std::uint64_t product = limit ? wide_mask >> 1
+                                                                        : static_cast<std::uint64_t>(extend(value) * extend(element)) * 2 & wide_mask;
+                                    const unsigned offset = lane * 2 * bits;
+                                    const Saturated sum = Reference(false, subtract, 2 * bits, accumulator[offset / 64] >> offset % 64, product);
+                                    expected[offset / 64] |= sum.value << offset % 64;
+                                    saturated |= limit || sum.saturated;
+                                }
+                                const Result result = RunA64(instruction, n, m, 0, accumulator);
+                                const std::string name = std::string{subtract ? "SQDMLSL" : "SQDMLAL"} + " by element, "
+                                                         + std::to_string(bits) + " bits, form " + std::to_string(form);
+                                Require(!result.exception, name + ": not implemented");
+                                Require(result.v0 == expected, name + ": result");
+                                Require(((result.fpsr & FPSR_QC) != 0) == saturated, name + ": QC");
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -381,12 +433,71 @@ void TestSha1A32() {
             "SHA-1 of \"abc\" with the A32 instructions");
 }
 
+// D0 = D1 op D2 and Q0 = Q1 op Q2 on 64-bit lanes, which the decoder refused
+void TestSaturate64A32() {
+    constexpr std::uint64_t smax = 0x7FFFFFFFFFFFFFFF, smin = 0x8000000000000000, umax = ~std::uint64_t{0};
+    using Lanes = std::array<std::uint64_t, 2>;
+    struct Case {
+        const char* name;
+        std::uint32_t instruction;
+        Lanes n, m, expected;
+        bool saturated;
+    };
+    // The Q registers are Q0, Q2 and Q3. The second lane of the D forms keeps its value.
+    constexpr std::uint64_t old = 0x1122334455667788;
+    const std::array cases{
+        Case{"VQADD.S64 Q", 0xF2340056, {smax, 0xFFFFFFFF}, {1, 1}, {smax, 0x100000000}, true},
+        Case{"VQADD.S64 Q", 0xF2340056, {smin, 5}, {umax, umax}, {smin, 4}, true},
+        Case{"VQADD.U64 Q", 0xF3340056, {umax, 0xFFFFFFFF}, {1, 1}, {umax, 0x100000000}, true},
+        Case{"VQADD.U64 Q", 0xF3340056, {2, 3}, {4, 5}, {6, 8}, false},
+        Case{"VQSUB.S64 Q", 0xF2340256, {smin, 0x100000000}, {1, 1}, {smin, 0xFFFFFFFF}, true},
+        Case{"VQSUB.U64 Q", 0xF3340256, {0, 0x100000000}, {1, 1}, {0, 0xFFFFFFFF}, true},
+        Case{"VQADD.S64 D", 0xF2340016, {smax, 9}, {1, 9}, {smax, old}, true},
+        Case{"VQSUB.U64 D", 0xF3340216, {7, 9}, {3, 9}, {4, old}, false},
+    };
+    A32Env env;
+    for (const Case& test : cases) {
+        env.code.insert(env.code.end(), {test.instruction, SVC_A32});
+    }
+    Dynarmic::A32::UserConfig config{};
+    config.callbacks = &env;
+    config.arch_version = Dynarmic::A32::ArchVersion::v8;
+    config.optimizations = Dynarmic::all_safe_optimizations;
+    Dynarmic::A32::Jit jit{config};
+    env.jit = &jit;
+    jit.SetCpsr(0x10);
+    for (std::size_t i = 0; i < cases.size(); ++i) {
+        const Case& test = cases[i];
+        std::array<std::uint32_t, 64>& registers = jit.ExtRegs();
+        const auto set = [&registers](std::size_t d, std::uint64_t value) {
+            registers[d * 2] = static_cast<std::uint32_t>(value);
+            registers[d * 2 + 1] = static_cast<std::uint32_t>(value >> 32);
+        };
+        const auto get = [&registers](std::size_t d) {
+            return registers[d * 2] | std::uint64_t{registers[d * 2 + 1]} << 32;
+        };
+        set(0, old);
+        set(1, old);
+        set(4, test.n[0]);
+        set(5, test.n[1]);
+        set(6, test.m[0]);
+        set(7, test.m[1]);
+        jit.SetFpscr(0);
+        jit.Regs()[15] = static_cast<std::uint32_t>(i * 8);
+        jit.Run();
+        Require(get(0) == test.expected[0] && get(1) == test.expected[1], std::string{test.name} + " result");
+        Require(((jit.Fpscr() & FPSR_QC) != 0) == test.saturated, std::string{test.name} + " QC flag");
+    }
+}
+
 }  // namespace
 
 int main() {
     TestSystemRegisters();
     TestSha1A32();
+    TestSaturate64A32();
     TestHalfPrecision();
     TestScalarSaturation();
+    TestSaturatingMultiplyAccumulate();
     std::puts("dynarmic missing instructions: OK");
 }

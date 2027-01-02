@@ -280,6 +280,7 @@ add_library(video_core STATIC
     lock_order.h
     lru_cache.h
     memory_budget.h
+    loading_detector.h
     mapping_changes.cpp
     mapping_changes.h
     memory_manager.cpp
@@ -381,6 +382,8 @@ add_library(video_core STATIC
     renderer_vulkan/vk_draw_state.h
     renderer_vulkan/vk_draw_verify.cpp
     renderer_vulkan/vk_fence_manager.h
+    renderer_vulkan/vk_clock_waker.cpp
+    renderer_vulkan/vk_clock_waker.h
     renderer_vulkan/vk_gpu_timer.cpp
     renderer_vulkan/vk_gpu_timer.h
     renderer_vulkan/vk_pass_counters.h
@@ -421,6 +424,8 @@ add_library(video_core STATIC
     renderer_vulkan/quad_index_table.h
     renderer_vulkan/vk_texture_cache.cpp
     renderer_vulkan/vk_texture_cache.h
+    renderer_vulkan/vk_tile_memory.cpp
+    renderer_vulkan/vk_tile_memory.h
     renderer_vulkan/vk_texture_cache_base.cpp
     renderer_vulkan/vk_turbo_mode.cpp
     renderer_vulkan/vk_turbo_mode.h
@@ -430,6 +435,7 @@ add_library(video_core STATIC
     shader_cache.h
     shader_cache_index.h
     shader_code_scan.h
+    simd_x64.h
     shader_memory_writes.h
     shader_environment.cpp
     shader_environment.h
@@ -465,6 +471,8 @@ add_library(video_core STATIC
     texture_cache/image_base.cpp
     texture_cache/image_base.h
     texture_cache/sampler_info.cpp
+    texture_cache/image_tiles.cpp
+    texture_cache/image_tiles.h
     texture_cache/image_info.cpp
     texture_cache/sampler_info.h
     texture_cache/image_info.h
@@ -483,6 +491,8 @@ add_library(video_core STATIC
     texture_cache/types.h
     texture_cache/reinterpret_copies.cpp
     texture_cache/reinterpret_copies.h
+    texture_cache/tile_blocks.h
+    texture_cache/tile_changes.h
     texture_cache/util.cpp
     texture_cache/util.h
     textures/astc.h
@@ -773,6 +783,8 @@ if (APPLE)
         renderer_metal/mtl_texture_cache.cpp
         renderer_metal/mtl_texture_cache.h
         renderer_metal/mtl_texture_cache_base.cpp
+        renderer_metal/mtl_tile_memory.cpp
+        renderer_metal/mtl_tile_memory.h
         renderer_metal/mtl_transform_feedback.cpp
         renderer_metal/mtl_transform_feedback.h
         renderer_metal/renderer_metal.cpp

@@ -57,6 +57,7 @@ VK_DEFINE_HANDLE(VmaAllocator)
     FEATURE(EXT, IndexTypeUint8, INDEX_TYPE_UINT8, index_type_uint8)                               \
     FEATURE(EXT, LineRasterization, LINE_RASTERIZATION, line_rasterization)                        \
     FEATURE(KHR, PortabilitySubset, PORTABILITY_SUBSET, portability_subset)                        \
+    FEATURE(EXT, PrimitiveRestartIndex, PRIMITIVE_RESTART_INDEX, primitive_restart_index)          \
     FEATURE(EXT, PrimitiveTopologyListRestart, PRIMITIVE_TOPOLOGY_LIST_RESTART,                    \
             primitive_topology_list_restart)                                                       \
     FEATURE(EXT, MemoryPriority, MEMORY_PRIORITY, memory_priority)                                 \
@@ -177,6 +178,7 @@ VK_DEFINE_HANDLE(VmaAllocator)
     FEATURE_NAME(extended_dynamic_state, extendedDynamicState)                                     \
     FEATURE_NAME(format_a4b4g4r4, formatA4B4G4R4)                                                  \
     FEATURE_NAME(index_type_uint8, indexTypeUint8)                                                 \
+    FEATURE_NAME(primitive_restart_index, primitiveRestartIndex)                                   \
     FEATURE_NAME(primitive_topology_list_restart, primitiveTopologyListRestart)                    \
     FEATURE_NAME(provoking_vertex, provokingVertexLast)                                            \
     FEATURE_NAME(robustness2, nullDescriptor)                                                      \
@@ -429,6 +431,10 @@ public:
         return features.descriptor_indexing.shaderStorageImageArrayNonUniformIndexing != VK_FALSE;
     }
 
+    bool IsStorageBufferArrayNonUniformIndexingSupported() const {
+        return features.descriptor_indexing.shaderStorageBufferArrayNonUniformIndexing != VK_FALSE;
+    }
+
     /// Returns true if the device supports float64 natively.
     bool IsFloat64Supported() const {
         return features.features.shaderFloat64;
@@ -650,9 +656,20 @@ public:
         return extensions.workgroup_memory_explicit_layout;
     }
 
+    /// Returns true if images can have memory for some of their tiles only, with zeros elsewhere.
+    bool IsSparseResidencySupported() const;
+
+    /// Returns true if an image like this one can be cut into tiles.
+    bool SupportsSparseImage(const VkImageCreateInfo& ci) const;
+
     /// Returns true if the device supports VK_KHR_image_format_list.
     bool IsKhrImageFormatListSupported() const {
         return extensions.image_format_list || instance_version >= VK_API_VERSION_1_2;
+    }
+
+    /// Returns true if the device supports VK_EXT_primitive_restart_index.
+    bool IsExtPrimitiveRestartIndexSupported() const {
+        return features.primitive_restart_index.primitiveRestartIndex;
     }
 
     /// Returns true if the device supports VK_EXT_primitive_topology_list_restart.
@@ -1036,6 +1053,7 @@ private:
     vk::Queue present_queue;     ///< Main present queue.
     uint32_t instance_version{};      ///< Vulkan instance version.
     uint32_t graphics_family{};       ///< Main graphics queue family index.
+    VkQueueFlags graphics_flags{};    ///< What the graphics queue can do.
     uint32_t present_family{};        ///< Main present queue family index.
 
     /// Separate image heaps on MoltenVK.

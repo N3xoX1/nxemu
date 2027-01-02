@@ -47,6 +47,7 @@ add_library(nxemu-cpu SHARED
     cpu_halt_reason.h
     cpu_settings.h
     cpu_settings_identifiers.h
+    hardware_properties.h
     host_float_mode.h
     recompiler_log.cpp
     recompiler_log.h

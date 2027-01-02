@@ -29,6 +29,8 @@ struct ThreadManager {
     struct Rasterizer {
         void StopInPlaceWaits() {}
     } *rasterizer = nullptr;
+    std::mutex loading_mutex;
+    void* loading_listener = nullptr;
     std::jthread thread, decode_thread;
     void StopThread();
 };

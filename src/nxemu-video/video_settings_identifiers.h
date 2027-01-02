@@ -10,6 +10,7 @@ namespace NXVideoSetting
     constexpr const char * SystemUseAsynchronousGPUEmulation = "nxvideo:SystemUseAsynchronousGPUEmulation";
     constexpr const char * SystemAstcDecodeMode = "nxvideo:SystemAstcDecodeMode";
     constexpr const char * SystemVSyncMode = "nxvideo:SystemVSyncMode";
+    constexpr const char * SystemInputLagMode = "nxvideo:SystemInputLagMode";
     constexpr const char * SystemNvdecEmulation = "nxvideo:SystemNvdecEmulation";
     constexpr const char * FullscreenMode = "nxvideo:FullscreenMode";
     constexpr const char * SystemAspectRatio = "nxvideo:SystemAspectRatio";
@@ -58,6 +59,7 @@ namespace NXVideoSetting
     constexpr const char * GameIgnoreD24DepthBias = "nxvideo:GameIgnoreD24DepthBias";
     constexpr const char * GameCopyBackCpuReadTextures = "nxvideo:GameCopyBackCpuReadTextures";
     constexpr const char * GameVSyncMode = "nxvideo:GameVSyncMode";
+    constexpr const char * GameInputLagMode = "nxvideo:GameInputLagMode";
     constexpr const char * GameNvdecEmulation = "nxvideo:GameNvdecEmulation";
     constexpr const char * GameAspectRatio = "nxvideo:GameAspectRatio";
     constexpr const char * GameResolutionSetup = "nxvideo:GameResolutionSetup";

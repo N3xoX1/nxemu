@@ -24,7 +24,7 @@ Result KCapabilities::InitializeForKip(std::span<const uint32_t> kern_caps,
 
     // Initial processes may run on all cores.
     constexpr uint64_t VirtMask = Hardware::VirtualCoreMask;
-    constexpr uint64_t PhysMask = Hardware::ConvertVirtualCoreMaskToPhysical(VirtMask);
+    const uint64_t PhysMask = Hardware::ConvertVirtualCoreMaskToPhysical(VirtMask);
 
     m_core_mask = VirtMask;
     m_phys_core_mask = PhysMask;

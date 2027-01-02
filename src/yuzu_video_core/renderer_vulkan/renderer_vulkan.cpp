@@ -142,6 +142,17 @@ try :
         turbo_mode.emplace(display.GetInstance(), display.GetDispatch());
         scheduler.RegisterOnSubmit([this] { turbo_mode->QueueSubmitted(); });
     }
+    else if (device.ShouldBoostClocks() && !device.IsIntegrated())
+    {
+        try
+        {
+            clock_waker.emplace(device, memory_allocator);
+        }
+        catch (const vk::Exception & exception)
+        {
+            LOG_WARNING(Render_Vulkan, "The GPU clocks are left alone: {}", exception.what());
+        }
+    }
     InitializeWatermark();
     Report();
 }
@@ -153,6 +164,7 @@ catch (const vk::Exception & exception)
 
 RendererVulkan::~RendererVulkan()
 {
+    clock_waker.reset();
     scheduler.RegisterOnSubmit([] {});
     rasterizer.WaitForShaderBuilds();
     scheduler.Finish();
@@ -161,6 +173,14 @@ RendererVulkan::~RendererVulkan()
         void(device.GetLogical().WaitIdle());
     }
     CleanupWatermark();
+}
+
+void RendererVulkan::OnGameLoading()
+{
+    if (clock_waker)
+    {
+        clock_waker->Wake();
+    }
 }
 
 void RendererVulkan::Composite(std::span<const Tegra::FramebufferConfig> framebuffers)

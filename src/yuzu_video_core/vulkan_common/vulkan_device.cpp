@@ -1131,6 +1131,22 @@ bool Device::ShouldBoostClocks() const
     return validated_driver && !is_steam_deck && !is_debugging;
 }
 
+bool Device::IsSparseResidencySupported() const
+{
+    return features.features.sparseBinding &&
+           properties.properties.sparseProperties.residencyNonResidentStrict &&
+           (graphics_flags & VK_QUEUE_SPARSE_BINDING_BIT) != 0 && HasTimelineSemaphore();
+}
+
+bool Device::SupportsSparseImage(const VkImageCreateInfo & ci) const
+{
+    const VkBool32 type_supported = ci.imageType == VK_IMAGE_TYPE_3D
+                                        ? features.features.sparseResidencyImage3D
+                                        : features.features.sparseResidencyImage2D;
+    return IsSparseResidencySupported() && type_supported && ci.imageType != VK_IMAGE_TYPE_1D &&
+           physical.SupportsSparseImage(ci);
+}
+
 bool Device::HasTimelineSemaphore() const
 {
     if (GetDriverID() == VK_DRIVER_ID_QUALCOMM_PROPRIETARY ||
@@ -1527,6 +1543,7 @@ void Device::SetupFamilies(VkSurfaceKHR surface)
     if (graphics)
     {
         graphics_family = *graphics;
+        graphics_flags = queue_family_properties[*graphics].queueFlags;
     }
     if (present)
     {

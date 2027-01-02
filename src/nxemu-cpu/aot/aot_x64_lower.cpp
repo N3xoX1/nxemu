@@ -4,6 +4,7 @@
 // Per-instruction IR -> x86-64 lowering (ALU, memory, SIMD, FP, crypto, system).
 #if defined(_M_X64) || defined(__x86_64__)
 #include "aot_x64_internal.h"
+#include "../hardware_properties.h"
 
 namespace NxCpu::Aot::Internal::X64 {
 
@@ -3564,7 +3565,7 @@ bool OwnCompiler::LowerInst(u32 g) {
     }
     case Op::A64GetCNTFRQ: {
         const Reg64 d = DefGpr(g);
-        c.mov(d.cvt32(), 19200000u);  // Hardware::CNTFREQ, as configured for Dynarmic
+        c.mov(d.cvt32(), CounterFrequency);
         break;
     }
     case Op::A64GetDCZID: {

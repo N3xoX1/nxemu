@@ -5,7 +5,7 @@
 
 #include "common/asserts.h"
 #include <cstdint>
-#include "yuzu_common/hardware_properties.h"
+#include "core/hardware_properties.h"
 
 namespace Kernel {
 
@@ -17,16 +17,16 @@ public:
         return m_mask;
     }
 
-    constexpr void SetAffinityMask(uint64_t new_mask) {
-        ASSERT((new_mask & ~AllowedAffinityMask) == 0);
+    void SetAffinityMask(uint64_t new_mask) {
+        ASSERT((new_mask & ~AllowedAffinityMask()) == 0);
         m_mask = new_mask;
     }
 
-    constexpr bool GetAffinity(int32_t core) const {
+    bool GetAffinity(int32_t core) const {
         return (m_mask & GetCoreBit(core)) != 0;
     }
 
-    constexpr void SetAffinity(int32_t core, bool set) {
+    void SetAffinity(int32_t core, bool set) {
         if (set) {
             m_mask |= GetCoreBit(core);
         } else {
@@ -34,17 +34,19 @@ public:
         }
     }
 
-    constexpr void SetAll() {
-        m_mask = AllowedAffinityMask;
+    void SetAll() {
+        m_mask = AllowedAffinityMask();
     }
 
 private:
-    static constexpr uint64_t GetCoreBit(int32_t core) {
-        ASSERT(0 <= core && core < static_cast<int32_t>(Hardware::NUM_CPU_CORES));
+    static uint64_t GetCoreBit(int32_t core) {
+        ASSERT(0 <= core && core < static_cast<int32_t>(Hardware::MaxCoreCount));
         return (1ULL << core);
     }
 
-    static constexpr uint64_t AllowedAffinityMask = (1ULL << Hardware::NUM_CPU_CORES) - 1;
+    static uint64_t AllowedAffinityMask() {
+        return (1ULL << Hardware::EmulatedCoreCount()) - 1;
+    }
 
     uint64_t m_mask{};
 };

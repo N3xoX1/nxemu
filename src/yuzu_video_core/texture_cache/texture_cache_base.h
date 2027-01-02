@@ -62,6 +62,10 @@ struct ComputeCommand;
 struct DrawBlocks;
 }
 
+namespace Shader {
+enum class ImageFormat : uint32_t;
+}
+
 namespace VideoCommon {
 
 class CpuReadTextures;
@@ -74,6 +78,7 @@ using namespace Common::Literals;
 struct ImageViewInOut {
     uint32_t index{};
     bool blacklist{};
+    std::optional<Shader::ImageFormat> storage_format{};
     /// Entry of a table indexed by the shader, which may never sample it
     bool is_table{};
     /// Compute shadow instructions need a depth-capable view even for an R32F TIC.
@@ -853,6 +858,10 @@ private:
     void WriteBackImage(Tegra::MemoryManager& image_memory, const ImageBase& image,
                         std::span<const BufferImageCopy> copies, std::span<const uint8_t> memory);
 
+    /// Writes what the GPU put in the image to guest memory, when it has not been yet: another
+    /// image is about to take its place without a copy between them.
+    void SaveContents(Image& image);
+
     /// Uploads a large image in 32 MiB chunks instead of one staging buffer of its size.
     bool UploadInChunks(Image& image);
 
@@ -865,6 +874,13 @@ private:
 
     /// Uploads sorted guest ranges in chunks. The plan must handle the layout of the image.
     void UploadSpansInChunks(Image& image, std::span<const DirtyByteSpan> spans);
+
+    /// Whether a new sparse image is worth memory for its tiles in use only
+    bool WantsTiles(const ImageInfo& info, GPUVAddr gpu_addr) const;
+
+    /// Gives memory to the tiles of the image that these sorted guest ranges touch. Returns true
+    /// when some that lacked it can have it now: their contents must be uploaded again.
+    [[nodiscard]] bool UpdateTiles(Image& image, std::span<const DirtyByteSpan> mapped);
 
     /// Whether UploadSparseImage handles the image
     bool CanUploadSparsePages(const Image& image) const;
@@ -975,6 +991,11 @@ private:
 
     /// Find or create an image view in the given image with the passed parameters
     [[nodiscard]] ImageViewId FindOrEmplaceImageView(ImageId image_id, const ImageViewInfo& info);
+
+    /// Moves an image to storage with the full view format list. Its views keep their ids
+    void AllowAllViewFormats(ImageId image_id);
+
+    void PrepareTargetViewFormats();
 
     /// Register image in the page table
     void RegisterImage(ImageId image);
@@ -1399,6 +1420,8 @@ private:
     // Join caching
     boost::container::small_vector<ImageId, 4> join_overlap_ids;
     std::unordered_set<ImageId> join_overlaps_found;
+    /// Addresses of the images read in a way that those with tiles do not allow
+    std::unordered_set<GPUVAddr> images_without_tiles;
     boost::container::small_vector<ImageId, 4> join_left_aliased_ids;
     boost::container::small_vector<ImageId, 4> join_right_aliased_ids;
     std::unordered_set<ImageId> join_ignore_textures;

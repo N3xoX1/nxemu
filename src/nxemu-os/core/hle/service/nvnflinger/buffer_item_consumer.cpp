@@ -12,8 +12,20 @@
 
 namespace Service::android {
 
-BufferItemConsumer::BufferItemConsumer(std::shared_ptr<BufferQueueConsumer> consumer_)
-    : ConsumerBase{std::move(consumer_)} {}
+BufferItemConsumer::BufferItemConsumer(std::shared_ptr<BufferQueueConsumer> consumer_,
+                                       FrameAvailable frame_available_)
+    : ConsumerBase{std::move(consumer_)}, frame_available{std::move(frame_available_)} {}
+
+void BufferItemConsumer::OnFrameAvailable(const BufferItem& item) {
+    if (frame_available) {
+        frame_available(item);
+    }
+}
+
+bool BufferItemConsumer::PeekBuffer(BufferItem* item, std::size_t depth) const {
+    std::scoped_lock lock{mutex};
+    return consumer != nullptr && consumer->PeekBuffer(item, depth) && item->graphic_buffer != nullptr;
+}
 
 std::pair<bool, bool> BufferItemConsumer::GetBufferQueueHints() const {
     return consumer->GetBufferQueueHints();
