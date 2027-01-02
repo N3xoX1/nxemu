@@ -652,6 +652,12 @@ public:
         return extensions.workgroup_memory_explicit_layout;
     }
 
+    /// Returns true if images can have memory for some of their tiles only, with zeros elsewhere.
+    bool IsSparseResidencySupported() const;
+
+    /// Returns true if an image like this one can be cut into tiles.
+    bool SupportsSparseImage(const VkImageCreateInfo& ci) const;
+
     /// Returns true if the device supports VK_KHR_image_format_list.
     bool IsKhrImageFormatListSupported() const {
         return extensions.image_format_list || instance_version >= VK_API_VERSION_1_2;
@@ -1043,6 +1049,7 @@ private:
     vk::Queue present_queue;     ///< Main present queue.
     uint32_t instance_version{};      ///< Vulkan instance version.
     uint32_t graphics_family{};       ///< Main graphics queue family index.
+    VkQueueFlags graphics_flags{};    ///< What the graphics queue can do.
     uint32_t present_family{};        ///< Main present queue family index.
 
     /// Separate image heaps on MoltenVK.

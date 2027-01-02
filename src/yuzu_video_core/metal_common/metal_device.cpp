@@ -291,18 +291,38 @@ void Device::LoadMetal4Archive(uint64_t title_id) const {
 
 Owned<MTL::RenderPipelineState> Device::NewRenderPipelineState(
     const MTL4::PipelineDescriptor* descriptor, NS::Error** error) const {
-    std::shared_lock lock{graphics_compiler_rw_mutex};
+    const std::shared_lock lock{graphics_compiler_rw_mutex, std::try_to_lock};
     const VideoCore::NativeBuildTimer timer;
-    return Adopt(mtl4_compiler->newRenderPipelineState(descriptor, mtl4_lookup_options.get(),
-                                                       error));
+    if (lock) {
+        return Adopt(mtl4_compiler->newRenderPipelineState(descriptor, mtl4_lookup_options.get(),
+                                                           error));
+    }
+    // An archive is being written, which can take over a second: the game would freeze
+    Owned<MTL::RenderPipelineState> pipeline = Adopt(mtl4_utility_compiler->newRenderPipelineState(
+        descriptor, mtl4_lookup_options.get(), error));
+    if (pipeline) {
+        std::scoped_lock uncaptured_lock{uncaptured_mutex};
+        uncaptured_graphics.push_back(Adopt(descriptor->copy()));
+    }
+    return pipeline;
 }
 
 Owned<MTL::ComputePipelineState> Device::NewComputePipelineState(
     const MTL4::ComputePipelineDescriptor* descriptor, NS::Error** error) const {
-    std::shared_lock lock{compute_compiler_rw_mutex};
+    const std::shared_lock lock{compute_compiler_rw_mutex, std::try_to_lock};
     const VideoCore::NativeBuildTimer timer;
-    return Adopt(mtl4_compute_compiler->newComputePipelineState(
-        descriptor, mtl4_compute_lookup_options.get(), error));
+    if (lock) {
+        return Adopt(mtl4_compute_compiler->newComputePipelineState(
+            descriptor, mtl4_compute_lookup_options.get(), error));
+    }
+    Owned<MTL::ComputePipelineState> pipeline =
+        Adopt(mtl4_utility_compiler->newComputePipelineState(
+            descriptor, mtl4_compute_lookup_options.get(), error));
+    if (pipeline) {
+        std::scoped_lock uncaptured_lock{uncaptured_mutex};
+        uncaptured_compute.push_back(Adopt(descriptor->copy()));
+    }
+    return pipeline;
 }
 
 void Device::SaveMetal4Archive(bool save_graphics, bool save_compute) const {
@@ -340,16 +360,35 @@ void Device::SaveMetal4Archive(bool save_graphics, bool save_compute) const {
         LOG_INFO(Render_Metal, "Wrote the Metal 4 {} archive to {}", kind, path);
     };
 
+    NS::Error* error = nullptr;
+    const auto take_uncaptured = [this](auto& pipelines) {
+        std::scoped_lock lock{uncaptured_mutex};
+        return std::exchange(pipelines, {});
+    };
+
     // Exclusive lock per serializer: MTL4PipelineDataSetSerializer::
     // serializeAsArchiveAndFlushToURL crashes if shader builder workers concurrently
     // compile pipelines into the same serializer, while locking graphics and compute
     // independently avoids blocking one stage while flushing the other.
     if (save_graphics) {
         std::scoped_lock lock{archive_mutex, graphics_compiler_rw_mutex};
+        // Metal already has their code: this only adds them to the serializer
+        for (const Owned<MTL4::PipelineDescriptor>& descriptor :
+             take_uncaptured(uncaptured_graphics)) {
+            const Owned<MTL::RenderPipelineState> pipeline =
+                Adopt(mtl4_compiler->newRenderPipelineState(
+                    descriptor.get(), mtl4_lookup_options.get(), &error));
+        }
         save_one(mtl4_serializer, mtl4_archive_path, "graphics");
     }
     if (save_compute) {
         std::scoped_lock lock{archive_mutex, compute_compiler_rw_mutex};
+        for (const Owned<MTL4::ComputePipelineDescriptor>& descriptor :
+             take_uncaptured(uncaptured_compute)) {
+            const Owned<MTL::ComputePipelineState> pipeline =
+                Adopt(mtl4_compute_compiler->newComputePipelineState(
+                    descriptor.get(), mtl4_compute_lookup_options.get(), &error));
+        }
         save_one(mtl4_compute_serializer, mtl4_compute_archive_path, "compute");
     }
 }

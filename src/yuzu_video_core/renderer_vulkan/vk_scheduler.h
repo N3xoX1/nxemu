@@ -347,6 +347,11 @@ public:
     }
 
     /// Returns the master timeline semaphore.
+    /// Memory of the image tiles, changed between submissions
+    [[nodiscard]] TileMemory& GetTileMemory() const noexcept {
+        return *tile_memory;
+    }
+
     [[nodiscard]] MasterSemaphore& GetMasterSemaphore() const noexcept {
         return *master_semaphore;
     }
@@ -487,6 +492,7 @@ private:
     std::unique_ptr<MasterSemaphore> master_semaphore;
     std::unique_ptr<CommandPool> command_pool;
     std::unique_ptr<GpuTimer> gpu_timer;
+    std::unique_ptr<TileMemory> tile_memory;
 
     VideoCommon::QueryCacheBase<QueryCacheParams>* query_cache = nullptr;
 

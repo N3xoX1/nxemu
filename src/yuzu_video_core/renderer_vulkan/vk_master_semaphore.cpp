@@ -144,11 +144,12 @@ void MasterSemaphore::MarkDeviceLost() {
 
 VkResult MasterSemaphore::SubmitQueue(vk::CommandBuffer& cmdbuf, VkCommandBuffer upload_cmdbuf,
                                       VkSemaphore signal_semaphore, VkSemaphore wait_semaphore,
-                                      uint64_t host_tick) {
+                                      uint64_t host_tick, TimelinePoint tile_binds) {
     if (semaphore) {
         return SubmitQueueTimeline(cmdbuf, upload_cmdbuf, signal_semaphore, wait_semaphore,
-                                   host_tick);
+                                   host_tick, tile_binds);
     } else {
+        // Tiles are only used with timeline semaphores
         return SubmitQueueFence(cmdbuf, upload_cmdbuf, signal_semaphore, wait_semaphore, host_tick);
     }
 }
@@ -178,7 +179,8 @@ VkResult MasterSemaphore::SubmitOrSignal(const VkSubmitInfo& submit_info, VkFenc
 VkResult MasterSemaphore::SubmitQueueTimeline(vk::CommandBuffer& cmdbuf,
                                               VkCommandBuffer upload_cmdbuf,
                                               VkSemaphore signal_semaphore,
-                                              VkSemaphore wait_semaphore, uint64_t host_tick) {
+                                              VkSemaphore wait_semaphore, uint64_t host_tick,
+                                              TimelinePoint tile_binds) {
     const StallProfile profile{"driver_submit", host_tick};
     const VkSemaphore timeline_semaphore = *semaphore;
 
@@ -190,12 +192,25 @@ VkResult MasterSemaphore::SubmitQueueTimeline(vk::CommandBuffer& cmdbuf,
     const std::array cmdbuffers{upload_cmdbuf, *cmdbuf};
     const bool has_upload = upload_cmdbuf != VK_NULL_HANDLE;
 
-    const uint32_t num_wait_semaphores = wait_semaphore ? 1 : 0;
+    static constexpr std::array<VkPipelineStageFlags, 2> wait_stages{
+        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+        VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+    };
+    std::array<VkSemaphore, 2> wait_semaphores{};
+    std::array<uint64_t, 2> wait_values{};
+    uint32_t num_wait_semaphores = 0;
+    if (wait_semaphore) {
+        wait_semaphores[num_wait_semaphores++] = wait_semaphore;
+    }
+    if (tile_binds.semaphore) {
+        wait_semaphores[num_wait_semaphores] = tile_binds.semaphore;
+        wait_values[num_wait_semaphores++] = tile_binds.value;
+    }
     const VkTimelineSemaphoreSubmitInfo timeline_si{
         .sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
         .pNext = nullptr,
-        .waitSemaphoreValueCount = 0,
-        .pWaitSemaphoreValues = nullptr,
+        .waitSemaphoreValueCount = num_wait_semaphores,
+        .pWaitSemaphoreValues = wait_values.data(),
         .signalSemaphoreValueCount = num_signal_semaphores,
         .pSignalSemaphoreValues = signal_values.data(),
     };
@@ -203,8 +218,8 @@ VkResult MasterSemaphore::SubmitQueueTimeline(vk::CommandBuffer& cmdbuf,
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .pNext = &timeline_si,
         .waitSemaphoreCount = num_wait_semaphores,
-        .pWaitSemaphores = &wait_semaphore,
-        .pWaitDstStageMask = wait_stage_masks.data(),
+        .pWaitSemaphores = wait_semaphores.data(),
+        .pWaitDstStageMask = wait_stages.data(),
         .commandBufferCount = has_upload ? 2U : 1U,
         .pCommandBuffers = has_upload ? cmdbuffers.data() : &cmdbuffers[1],
         .signalSemaphoreCount = num_signal_semaphores,
