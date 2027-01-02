@@ -22,6 +22,8 @@ class Environment final : public Shader::Environment {
 public:
   Environment() { stage = Stage::Fragment; }
   uint32_t size = 16384;
+  std::optional<TexturePoolInfo> pool;
+  std::optional<TexturePoolInfo> ReadTexturePoolInfo() override { return pool; }
   uint64_t ReadInstruction(uint32_t) override { return 0; }
   uint32_t ReadCbufValue(uint32_t, uint32_t offset) override {
     if (offset > size || size - offset < 4)
@@ -197,6 +199,52 @@ void Case(uint32_t stride, uint32_t base, unsigned mode, bool shift = false,
   }
 }
 
+// A large array is read from the guest texture table instead of one descriptor per handle.
+bool SelectsTable(uint32_t stride, std::optional<TexturePoolInfo> pool,
+                  bool reads_table = false, bool separate_sampler = true, bool two_types = false) {
+  ObjectPool<IR::Inst> insts;
+  IR::Block block{insts};
+  IR::IREmitter ir{block};
+  ir.Prologue();
+  IR::TextureInstInfo flags{};
+  flags.type.Assign(TextureType::Color2D);
+  const auto fetch = [&](const IR::U32 &handle) {
+    const IR::Value color = ir.ImageSampleImplicitLod(
+        handle, ir.CompositeConstruct(ir.Imm32(0.0f), ir.Imm32(0.0f)), {}, {}, {}, flags);
+    ir.SetFragColor(0, 0, IR::F32{ir.CompositeExtract(color, 0)});
+  };
+  // 32 records of 304 bytes, or as many as the buffer holds
+  IR::U32 index = ir.GetCbuf(ir.Imm32(3), ir.Imm32(0));
+  if (stride > 4)
+    index = ir.BitwiseAnd(index, ir.Imm32(31));
+  fetch(ir.GetCbuf(ir.Imm32(2), ir.IMul(index, ir.Imm32(stride))));
+  if (two_types) {
+    flags.type.Assign(TextureType::Color1D);
+    fetch(ir.GetCbuf(ir.Imm32(2), ir.IMul(index, ir.Imm32(stride))));
+  }
+  if (reads_table) {
+    // A handle computed by the shader: nothing but the table can serve it
+    fetch(ir.BitCast<IR::U32>(ir.GetAttribute(IR::Attribute::Generic0X)));
+  }
+  ir.Epilogue();
+  IR::Program program{};
+  program.stage = Stage::Fragment;
+  program.blocks = {&block};
+  program.post_order_blocks = {&block};
+  program.syntax_list = {
+      {.data = {.block = &block}, .type = IR::AbstractSyntaxNode::Type::Block},
+      {.type = IR::AbstractSyntaxNode::Type::Return},
+  };
+  ::Environment env;
+  env.pool = pool;
+  HostTranslateInfo host{};
+  host.support_separate_sampler = separate_sampler;
+  host.max_bindless_descriptors_per_stage = 100000;
+  Optimization::TexturePass(env, program, host);
+  return std::ranges::all_of(program.info.texture_descriptors,
+                             [](const auto &desc) { return desc.is_direct; });
+}
+
 int main(int argc, char **argv) {
   if (argc == 3) {
     emit_directory = argv[2];
@@ -217,6 +265,15 @@ int main(int argc, char **argv) {
   Case(16, ~0U - 15U, 0, true);
   Case(192, 48, 1, false, HandlePacking::Or);
   Case(16, 12, 1, false, HandlePacking::Add);
+  const TexturePoolInfo pool{.num_textures = 65536, .num_samplers = 4096};
+  Check(!SelectsTable(4, pool, false, true, true), "two typed tables exceed the stage limit");
+  Check(SelectsTable(4, pool), "thousands of handles are read from the table");
+  Check(!SelectsTable(304, pool), "a small array keeps its own descriptors");
+  Check(SelectsTable(304, pool, true), "unless the shader reads the table anyway");
+  Check(!SelectsTable(4, std::nullopt), "no table to read from");
+  Check(!SelectsTable(4, TexturePoolInfo{.num_textures = 99000, .num_samplers = 4096}),
+        "a table beyond the host limit is not used");
+  Check(!SelectsTable(4, pool, false, false), "the table needs separate samplers");
   using Optimization::BindlessDescriptorCountStrided;
   Check(BindlessDescriptorCountStrided(3, 0, 4) == 0, "truncated word");
   Check(BindlessDescriptorCountStrided(16, 17, 4) == 0, "base beyond buffer");

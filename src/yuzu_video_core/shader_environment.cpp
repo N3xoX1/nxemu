@@ -874,6 +874,14 @@ std::optional<Shader::TexturePoolInfo> FileEnvironment::ReadTexturePoolInfo() {
     };
 }
 
+std::optional<Shader::TexturePoolInfo> FileEnvironment::RequireTexturePoolInfo() {
+    const std::optional<Shader::TexturePoolInfo> pool{ReadTexturePoolInfo()};
+    if (!pool && !reuse_hle.has_value()) {
+        throw Shader::NotImplementedException("Recorded without the sizes of the texture tables");
+    }
+    return pool;
+}
+
 uint32_t ComputeEnvironment::ReadCbufValue(uint32_t cbuf_index, uint32_t cbuf_offset) {
     const VideoCommon::IR::ComputeCommand& qmd = compute_command;
     uint32_t value{};

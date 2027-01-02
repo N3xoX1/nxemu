@@ -45,6 +45,7 @@ public:
 
     /// Changes on any CPU, engine, DMA or GPU write overlapping this buffer
     uint32_t write_version{1};
+    uint32_t cpu_write_version{1};
 
     /// Conservative for this buffer's lifetime: sparse part registration only sets this.
     bool has_sparse_references{};
@@ -120,6 +121,16 @@ public:
 
     void BumpWriteVersion() noexcept {
         ++write_version;
+    }
+
+    /// Moves only when the guest CPU dirties bytes of this buffer
+    [[nodiscard]] uint32_t CpuWriteVersion() const noexcept {
+        return cpu_write_version;
+    }
+
+    void BumpCpuWriteVersion() noexcept {
+        ++cpu_write_version;
+        BumpWriteVersion();
     }
 
     /// Returns the base CPU address of the buffer

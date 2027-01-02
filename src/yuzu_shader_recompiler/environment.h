@@ -84,6 +84,12 @@ public:
         return std::nullopt;
     }
 
+    // Same, for a shader that runs much slower without them. A record made before they were asked
+    // for throws: the shader is recorded again when the game uses it.
+    [[nodiscard]] virtual std::optional<TexturePoolInfo> RequireTexturePoolInfo() {
+        return ReadTexturePoolInfo();
+    }
+
     [[nodiscard]] virtual TextureType ReadTextureType(uint32_t raw_handle) = 0;
 
     [[nodiscard]] virtual TexturePixelFormat ReadTexturePixelFormat(uint32_t raw_handle) = 0;

@@ -120,6 +120,7 @@ void Manager::CancelBufferPendingGpuRanges(std::uint64_t addr, std::uint64_t siz
     if (size == 0) {
         return;
     }
+    m_recent_uncommitted_gpu_ranges.Forget();
     m_buffer_uncommitted_gpu_ranges.Subtract(addr, size);
     for (Common::RangeSet<std::uint64_t>& interval_set : m_buffer_committed_gpu_ranges) {
         interval_set.Subtract(addr, size);
@@ -130,6 +131,7 @@ void Manager::AccumulateBufferFlushes() {
     if (m_buffer_uncommitted_gpu_ranges.Empty()) {
         return;
     }
+    m_recent_uncommitted_gpu_ranges.Forget();
     m_buffer_committed_gpu_ranges.emplace_back(std::move(m_buffer_uncommitted_gpu_ranges));
 }
 

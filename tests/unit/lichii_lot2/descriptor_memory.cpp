@@ -3,6 +3,7 @@
 #include <stdexcept>
 #include "../fast_copy/fixture.h"
 #include "yuzu_video_core/address_types.h"
+#include "yuzu_video_core/texture_cache/descriptor_snapshot.h"
 #include "yuzu_video_core/texture_cache/descriptor_table.h"
 
 struct Descriptor {
@@ -24,6 +25,24 @@ void Compare(CopyFixture& fixture, GPUVAddr address) {
     table.Invalidate();
     Check(table.Read(0).second && table.Read(0).first == reference);
 }
+void Snapshot(CopyFixture& fixture, GPUVAddr address) {
+    constexpr size_t COUNT = 200;
+    std::vector<Descriptor> snapshot;
+    std::vector<Descriptor> scratch;
+    std::vector<uint32_t> changed;
+    const auto refresh = [&](size_t count) {
+        changed.clear();
+        return VideoCommon::RefreshDescriptorSnapshot(fixture.gpu, address, count, snapshot,
+                                                      scratch, &changed);
+    };
+    Check(refresh(COUNT) && changed.empty()); // A new size lists no entry: all of them are new
+    Check(!refresh(COUNT) && changed.empty());
+    for (const size_t index : {size_t{0}, size_t{63}, size_t{64}, COUNT - 1})
+        fixture.physical.bytes[CopyFixture::Source + index * sizeof(Descriptor) + 31] ^= 1;
+    Check(refresh(COUNT) && changed == std::vector<uint32_t>{0, 63, 64, COUNT - 1});
+    Check(!refresh(COUNT) && changed.empty());
+    Check(refresh(COUNT - 1) && changed.empty() && snapshot.size() == COUNT - 1);
+}
 int main() {
     CopyFixture fixture;
     for (size_t i = 0; i < fixture.physical.bytes.size(); ++i)
@@ -31,6 +50,7 @@ int main() {
     const auto source = CopyFixture::Source;
     for (uint64_t offset : {0ULL, 1ULL, 4064ULL, 4080ULL, 4095ULL, 65520ULL})
         Compare(fixture, source + offset);
+    Snapshot(fixture, source);
     // Adjacent GPU pages may map to entirely separate physical pages.
     constexpr GPUVAddr fragmented = 0x6000000;
     fixture.gpu.Map(fragmented, source, 4096, Tegra::PTEKind::INVALID, false);

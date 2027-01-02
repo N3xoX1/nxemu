@@ -376,6 +376,8 @@ add_library(video_core STATIC
     renderer_vulkan/vk_compute_pipeline.h
     renderer_vulkan/vk_descriptor_pool.cpp
     renderer_vulkan/vk_descriptor_pool.h
+    renderer_vulkan/vk_runtime_texture_table.cpp
+    renderer_vulkan/vk_runtime_texture_table.h
     renderer_vulkan/vk_display.cpp
     renderer_vulkan/vk_display.h
     renderer_vulkan/vk_draw_state.cpp
@@ -391,6 +393,7 @@ add_library(video_core STATIC
     renderer_vulkan/vk_graphics_pipeline.cpp
     renderer_vulkan/vk_graphics_pipeline.h
     renderer_vulkan/vk_master_semaphore.cpp
+    renderer_vulkan/vk_image_copy_batch.h
     renderer_vulkan/vk_master_semaphore.h
     renderer_vulkan/vk_pipeline_cache.cpp
     renderer_vulkan/vk_pipeline_cache.h

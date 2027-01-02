@@ -52,6 +52,11 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
     // Compute has no texture arrays in set 1, and runtime samplers come with direct textures
     ASSERT(num_combined_samplers + num_direct_textures == num_textures);
     ASSERT(info.runtime_sampler_count == 0 || num_direct_textures != 0);
+    if (num_direct_textures != 0) {
+        RuntimeTextureSet::Arrays arrays;
+        RuntimeTextureSet::AddStage(arrays, VK_SHADER_STAGE_COMPUTE_BIT, info);
+        texture_set = &descriptor_pool.TextureSets().Get(arrays);
+    }
     // Direct texture entries come from the texture cache table, not from the view list
     num_image_elements = num_textures - num_direct_textures +
                          Shader::NumDescriptors(info.texture_buffer_descriptors) +
@@ -85,10 +90,8 @@ ComputePipeline::ComputePipeline(const Device& device_, vk::PipelineCache& pipel
             descriptor_set_layout = *layouts.set;
             pipeline_layout = *layouts.pipeline;
             if (builder.HasTextureTable()) {
-                const std::span<const VkDescriptorSetLayoutBinding> table_bindings{builder.TextureTableBindings()};
-                texture_table_bindings.assign(table_bindings.begin(), table_bindings.end());
-                texture_table_allocator = descriptor_pool.Allocator(
-                    *layouts.texture_table_set, TextureTableBankInfo(table_bindings));
+                texture_set->CreateAllocator(descriptor_pool, *layouts.texture_table_set,
+                                             builder.TextureTableBindings());
             }
             descriptor_update_template =
                 builder.CreateTemplate(descriptor_set_layout, pipeline_layout, false);
@@ -279,7 +282,7 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
             const VideoCommon::RuntimeTextureTable& table = texture_cache.PrepareComputeTextureTable(
                 qmd, max_direct_textures, info.runtime_sampler_count);
             if (views.empty() || view_epoch == texture_cache.ImageViewEpoch()) {
-                UpdateRuntimeTextureTable(texture_cache, table);
+                texture_set->Update(texture_cache, table);
                 break;
             }
             // Resolving a table entry can replace a view used by a regular binding
@@ -368,7 +371,10 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
     const VideoCommon::SamplerId* samplers_it{samplers.data()};
     const VideoCommon::ImageViewInOut* views_it{views.data()};
     // Set 1 was already built from the texture cache table
-    std::span<const uint8_t> cached_table_scales{runtime_table_scales};
+    std::span<const uint8_t> cached_table_scales;
+    if (texture_set) {
+        cached_table_scales = texture_set->Scales();
+    }
     texture_cache.SetComputeBinding(true);
     PushImageDescriptors(texture_cache, guest_descriptor_queue, info, rescaling, samplers_it,
                          views_it, nullptr,
@@ -440,8 +446,8 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
     const uint64_t descriptor_tick{scheduler.CurrentTick()};
     scheduler.RecordNonExecuting([this, descriptor_data, is_rescaling, rescaling_data = rescaling.Data(),
                       write_tracking, tracking_bytes, descriptor_tick,
-                      table_data = texture_table_data,
-                      table_version = texture_table_version](vk::CommandBuffer cmdbuf) {
+                      table = texture_set ? texture_set->Current() : RuntimeTextureSet::Contents{}](
+                                    vk::CommandBuffer cmdbuf) {
         if (build_failed) {
             return;
         }
@@ -464,33 +470,12 @@ ComputePipeline* ComputePipeline::ConfigureSelf(const VideoCommon::IR::ComputeCo
         dev.UpdateDescriptorSet(descriptor_set, *descriptor_update_template, descriptor_data);
         cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout, 0,
                                   descriptor_set, nullptr);
-        if (table_data) {
-            if (texture_table_set_version != table_version) {
-                texture_table_set = texture_table_allocator.Commit(texture_table_set_index);
-                WriteTextureTableSet(dev, texture_table_set, texture_table_bindings, *table_data);
-                texture_table_set_version = table_version;
-            }
-            // The set is reused while its entries stay the same
-            texture_table_allocator.MarkUsed(texture_table_set_index, descriptor_tick);
+        if (table.entries) {
             cmdbuf.BindDescriptorSets(VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_layout, 1,
-                                      texture_table_set, nullptr);
+                                      texture_set->Set(dev, table, descriptor_tick), nullptr);
         }
     });
     return this;
-}
-
-void ComputePipeline::UpdateRuntimeTextureTable(TextureCache& texture_cache,
-                                                const VideoCommon::RuntimeTextureTable& table) {
-    if (texture_table_data && runtime_table_version == table.version) {
-        return;
-    }
-    std::shared_ptr<std::vector<VkDescriptorImageInfo>> entries = std::make_shared<std::vector<VkDescriptorImageInfo>>();
-    entries->reserve(num_direct_textures + static_cast<size_t>(info.runtime_sampler_count));
-    runtime_table_scales.clear();
-    AppendRuntimeTextureTable(texture_cache, info, table, *entries, runtime_table_scales);
-    texture_table_data = std::move(entries);
-    runtime_table_version = table.version;
-    ++texture_table_version;
 }
 
 void ComputePipeline::FinishRuntimeImageWrites(Scheduler& scheduler, TextureCache& texture_cache) {

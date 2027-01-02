@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <functional>
 #include <utility>
 
@@ -12,6 +14,35 @@
 #include "common/range_sets.h"
 
 namespace VideoCommon {
+
+/// The last ranges added to a set. Draws of a batch write the same few buffers again and again:
+/// adding a range the set still holds changes nothing. Forget them when the set loses a range.
+template <typename AddressType>
+class RecentRanges {
+public:
+    /// True when one of the ranges covers [addr, addr + size)
+    [[nodiscard]] bool Covers(AddressType addr, uint64_t size) const noexcept {
+        for (const std::pair<AddressType, AddressType>& range : ranges) {
+            if (range.first <= addr && addr + size <= range.second) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void Add(AddressType addr, uint64_t size) noexcept {
+        ranges[next] = {addr, addr + size};
+        next = (next + 1) % ranges.size();
+    }
+
+    void Forget() noexcept {
+        ranges.fill({});
+    }
+
+private:
+    std::array<std::pair<AddressType, AddressType>, 4> ranges{};
+    size_t next{};
+};
 
 /// The bytes the GPU wrote that guest memory doesn't hold yet. Calls on_pages(addr, size, 1)
 /// for pages that gain their first range and on_pages(addr, size, -1) for pages that lose
@@ -26,6 +57,10 @@ public:
     }
 
     void Add(AddressType addr, uint64_t size) {
+        if (recent.Covers(addr, size)) {
+            return;
+        }
+        recent.Add(addr, size);
         ranges.Add(addr, size);
         const AddressType pages_start = Common::AlignDown(addr, PAGE_SIZE);
         const AddressType pages_end = Common::AlignUp(addr + size, PAGE_SIZE);
@@ -36,6 +71,7 @@ public:
     }
 
     void Subtract(AddressType addr, uint64_t size) {
+        recent.Forget();
         ranges.Subtract(addr, size);
         // Only the first and the last page can still hold other ranges
         AddressType pages_start = Common::AlignDown(addr, PAGE_SIZE);
@@ -56,6 +92,7 @@ public:
     }
 
     void Clear() {
+        recent.Forget();
         ranges.Clear();
         pages.Clear();
     }
@@ -110,6 +147,7 @@ private:
 
     Common::RangeSet<AddressType> ranges;
     Common::RangeSet<AddressType> pages;
+    RecentRanges<AddressType> recent;
     OnPages on_pages;
 };
 

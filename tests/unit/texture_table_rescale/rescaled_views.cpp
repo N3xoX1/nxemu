@@ -117,6 +117,11 @@ struct Fixture {
                     sizeof(TICEntry));
     }
 
+    /// Tells the cache that the guest wrote its table within a frame
+    void NotifyTableWrite() {
+        cache->WriteMemory(memory.gpu.GpuToCpuAddress(TABLE_ADDRESS).value(), 0x1000);
+    }
+
     static TargetsBlock::Surface MakeSurface(GPUVAddr address,
                                              VideoCore::Surface::PixelFormat format) {
         return {
@@ -180,6 +185,8 @@ struct Fixture {
             Check(view.gpu_addr == tic.Address() && view.size.height == tic.Height(),
                   "an entry is the view of its own descriptor");
             Check(view.IsCurrent(), "an entry does not read a storage its image left");
+            Check(!(*view.images)[view.image_id].aliases_dirty,
+                  "an entry has the contents of its newest alias");
         }
     }
 };
@@ -212,6 +219,138 @@ void GraphicsTable() {
     const uint64_t scaled_version = table.version;
     f.CheckTable(f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1), ALIASED_TABLE);
     Check(table.version == scaled_version, "an unchanged table keeps its version");
+}
+
+/// Only the entries that changed are listed, and only for the version just before
+void ChangedEntries() {
+    Fixture f;
+    WriteAliasedTable(f);
+    const auto prepare = [&]() -> const RuntimeTextureTable& {
+        f.NotifyTableWrite();
+        f.cache->SynchronizeGraphicsDescriptors();
+        return f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1);
+    };
+    const RuntimeTextureTable& table = prepare();
+    const auto only = [&](uint32_t index, uint64_t since) {
+        return table.changed_since == since && !table.changed_entries.empty() &&
+               std::ranges::all_of(table.changed_entries,
+                                   [&](uint32_t changed) { return changed == index; });
+    };
+    uint64_t version = table.version;
+    f.WriteTexture(1, MakeTexture(OTHER_ADDRESS + 0x600000, TEXTURE_HEIGHT));
+    f.CheckTable(prepare(), ALIASED_TABLE);
+    Check(table.version != version && only(1, version), "a moved texture is the only change");
+    const uint64_t published = table.version;
+    prepare();
+    Check(table.version == published && only(1, version), "another layout sees the same delta");
+    version = table.version;
+    f.WriteTexture(2, TICEntry{});
+    constexpr std::array<uint32_t, 3> without_second{0, 1, 3};
+    f.CheckTable(prepare(), without_second);
+    Check(table.version != version && only(2, version), "a removed texture is the only change");
+    version = table.version;
+    WriteAliasedTable(f);
+    f.CheckTable(prepare(), ALIASED_TABLE);
+    Check(table.version != version, "textures can come back");
+}
+
+/// A game can keep one descriptor per size its target may have, and read one of them: the table
+/// copies a drawn target to its aliases once, when a draw uses the table
+void TableAliases() {
+    Fixture f;
+    videoSettings.resolution_info = {};
+    WriteAliasedTable(f);
+    const auto prepare = [&] {
+        f.cache->SynchronizeGraphicsDescriptors();
+        f.CheckTable(f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1), ALIASED_TABLE);
+    };
+    const auto draw = [&](GPUVAddr address) {
+        f.targets.colors[0] =
+            Fixture::MakeSurface(address, VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+        f.BindTargets();
+        f.cache->MarkRenderTargetsWritten(1, false);
+        f.UnbindTargets();
+    };
+    prepare();
+    const uint32_t before = f.runtime.copies;
+    draw(SHARED_ADDRESS);
+    draw(OTHER_ADDRESS);
+    draw(SHARED_ADDRESS);
+    Check(f.runtime.copies == before, "leaving a target copies nothing for a table");
+    prepare();
+    Check(f.runtime.copies == before + 2, "the table copies each target once");
+    prepare();
+    Check(f.runtime.copies == before + 2, "the copies are not made again");
+    draw(SHARED_ADDRESS);
+    Check(f.runtime.copies == before + 2, "not even after the table made a copy of it");
+    prepare();
+    Check(f.runtime.copies == before + 3, "a target drawn again is copied again");
+    f.cache->TickFrame();
+    prepare();
+    Check(f.runtime.copies == before + 3, "a new frame copies nothing by itself");
+}
+
+/// Descriptors that move, vanish and alias a target, against the guest table
+void RandomTable(bool scaled) {
+    Fixture f;
+    if (!scaled) {
+        videoSettings.resolution_info = {};
+    }
+    uint32_t state = 0x2545F491;
+    const auto random = [&](uint32_t limit) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        return state % limit;
+    };
+    std::array<bool, LAST_IMAGE + 1> used{};
+    for (uint32_t step = 0; step < 400; ++step) {
+        for (uint32_t writes = random(3); writes != 0; --writes) {
+            const uint32_t index = random(LAST_IMAGE + 1);
+            used[index] = random(4) != 0;
+            f.WriteTexture(index, used[index]
+                                      ? MakeTexture(random(3) == 0 ? SHARED_ADDRESS
+                                                                   : OTHER_ADDRESS + random(6) * 0x100000,
+                                                    TEXTURE_HEIGHT)
+                                      : TICEntry{});
+        }
+        if (random(scaled ? 8 : 3) == 0) {
+            if (scaled) {
+                f.DrawScaledTarget(SHARED_ADDRESS);
+            } else {
+                f.targets.colors[0] =
+                    Fixture::MakeSurface(random(2) == 0 ? SHARED_ADDRESS
+                                                        : OTHER_ADDRESS + random(6) * 0x100000,
+                                         VideoCore::Surface::PixelFormat::A8B8G8R8_UNORM);
+                f.BindTargets();
+                f.cache->MarkRenderTargetsWritten(1, false);
+                f.UnbindTargets();
+            }
+        }
+        if (random(4) == 0) {
+            f.cache->WriteMemory(f.memory.gpu.GpuToCpuAddress(OTHER_ADDRESS).value(), 0x1000);
+        }
+        if (random(3) == 0) {
+            f.cache->TickFrame();
+        }
+        std::vector<uint32_t> indices;
+        for (uint32_t index = 0; index < used.size(); ++index) {
+            if (used[index]) {
+                indices.push_back(index);
+            }
+        }
+        f.NotifyTableWrite();
+        f.cache->SynchronizeGraphicsDescriptors();
+        f.CheckTable(f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1), indices);
+    }
+}
+
+void RandomScaledTable() {
+    RandomTable(true);
+}
+
+void RandomNativeTable() {
+    RandomTable(false);
 }
 
 void ComputeTable() {
@@ -1551,6 +1690,58 @@ void TargetInAnotherFormat() {
     Check(f.Replaced() == 1, "once");
 }
 
+void RuntimeViewReplacement() {
+    LimitedFormats f;
+    f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
+    f.cache->SynchronizeGraphicsDescriptors();
+    const RuntimeTextureTable& table = f.cache->PrepareGraphicsTextureTable(1, 1);
+    const uint64_t version = table.version;
+    const uint32_t storage = f.cache->GetImageView(table.views[0]).storage;
+    f.SetTarget(PixelFormat::R32_UINT);
+    f.BindTargets();
+    f.cache->SynchronizeGraphicsDescriptors();
+    f.cache->PrepareGraphicsTextureTable(1, 1);
+    Check(f.cache->GetImageView(table.views[0]).storage != storage && table.version != version,
+          "replacing storage republishes even a reused view ID");
+}
+
+void ComputeBetweenDraws() {
+    Fixture f;
+    videoSettings.resolution_info = {};
+    WriteAliasedTable(f);
+    const auto prepare = [&]() -> const RuntimeTextureTable& {
+        f.cache->SynchronizeGraphicsDescriptors();
+        const RuntimeTextureTable& table = f.cache->PrepareGraphicsTextureTable(LAST_IMAGE + 1, 1);
+        f.CheckTable(table, ALIASED_TABLE);
+        return table;
+    };
+    const RuntimeTextureTable& table = prepare();
+    f.targets.colors[0] = Fixture::MakeSurface(OTHER_ADDRESS, PixelFormat::A8B8G8R8_UNORM);
+    f.BindTargets();
+    // Start the frame with a synchronized alias, then write again without changing targets.
+    f.cache->TickFrame();
+    prepare();
+    const ImageViewId target = f.cache->CurrentRenderTargets().color_buffer_ids[0];
+    f.cache->MarkModification(f.cache->GetImageView(target).image_id);
+    f.cache->MarkRenderTargetsWritten(1, false);
+    const auto dirty = [&] {
+        return f.cache->GetImage(f.cache->GetImageView(table.views[1]).image_id).aliases_dirty;
+    };
+    Check(dirty(), "a second write to the bound target leaves the alias dirty");
+    VideoCommon::IR::ComputeCommand compute{};
+    compute.texture_table = TABLE_ADDRESS;
+    compute.texture_table_size = 1;
+    compute.sampler_table = TABLE_ADDRESS + 0x10000;
+    compute.sampler_table_size = 1;
+    f.cache->SynchronizeComputeDescriptors(compute);
+    f.cache->PrepareComputeTextureTable(compute, 1, 1);
+    Check(dirty(), "the compute table does not include this alias");
+    const uint32_t before = f.runtime.copies;
+    f.UnbindTargets();
+    prepare();
+    Check(f.runtime.copies == before + 1, "compute did not consume the graphics alias update");
+}
+
 void NewTargetInAnotherFormat() {
     LimitedFormats f;
     f.WriteTexture(0, MakeTexture(SHARED_ADDRESS, TARGET_HEIGHT));
@@ -1681,8 +1872,14 @@ struct Scenario {
     void (*run)();
 };
 
-constexpr std::array<Scenario, 49> SCENARIOS{{
+constexpr std::array<Scenario, 55> SCENARIOS{{
+    {"runtime_view_replacement", RuntimeViewReplacement},
+    {"compute_between_draws", ComputeBetweenDraws},
     {"graphics_table", GraphicsTable},
+    {"changed_entries", ChangedEntries},
+    {"table_aliases", TableAliases},
+    {"random_scaled_table", RandomScaledTable},
+    {"random_native_table", RandomNativeTable},
     {"compute_table", ComputeTable},
     {"image_view_by_index", ImageViewByIndex},
     {"blacklisted_images", BlacklistedImages},

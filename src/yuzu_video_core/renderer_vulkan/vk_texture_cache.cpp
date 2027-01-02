@@ -20,6 +20,7 @@
 #include <cstdint>
 #include "video_settings.h"
 
+#include "yuzu_video_core/renderer_vulkan/vk_image_copy_batch.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/renderer_vulkan/null_image.h"
 #include "yuzu_video_core/renderer_vulkan/present/scale_trace.h"
@@ -1604,123 +1605,73 @@ void TextureCacheRuntime::ConvertImage(Framebuffer* dst, ImageView& dst_view, Im
     UNIMPLEMENTED_MSG("Unimplemented format copy from {} to {}", src_view.format, dst_view.format);
 }
 
-namespace {
-constexpr bool IndependentSlices(const VkImageSubresourceLayers& a,
-                                 const VkImageSubresourceLayers& b) noexcept {
-    return a.layerCount && b.layerCount &&
-           (a.mipLevel != b.mipLevel ||
-            uint64_t{a.baseArrayLayer} + a.layerCount <= b.baseArrayLayer ||
-            uint64_t{b.baseArrayLayer} + b.layerCount <= a.baseArrayLayer);
-}
-
-static_assert(IndependentSlices({1, 0, 0, 2}, {1, 0, 2, 1}));
-static_assert(IndependentSlices({1, 1, 0, 1}, {1, 0, 0, 1}));
-static_assert(!IndependentSlices({1, 0, 1, 2}, {1, 0, 0, 2}));
-static_assert(!IndependentSlices({1, 0, 1, 0}, {1, 0, 0, 1}));
-
-struct ImageCopyBatch {
-    static constexpr size_t Capacity = 6;
-    struct Job {
-        VkImage dst_image;
-        VkImage src_image;
-        size_t first;
-        size_t count;
+void ImageCopyBatch::operator()(vk::CommandBuffer cmdbuf, vk::CommandBuffer) const {
+    // Transition each image once, even when several jobs read it or write
+    // disjoint slices. Same-image copies must keep both sides in GENERAL.
+    struct Use {
+        VkImage image;
+        VkImageAspectFlags aspects{};
+        VkAccessFlags access{};
+        RangedBarrierRange range{};
     };
-    boost::container::static_vector<Job, Capacity> jobs;
-    // All jobs share one inline region array; size 6 avoids heap spills for single-region batches.
-    boost::container::small_vector<VkImageCopy, Capacity> regions;
-
-    bool TryAppend(ImageCopyBatch& next) {
-        if (jobs.size() == Capacity) {
-            return false;
-        }
-        Job incoming = next.jobs.front();
-        for (const Job& job : jobs) {
-            if (job.dst_image == incoming.src_image || job.src_image == incoming.dst_image) {
-                return false;
-            }
-            if (job.dst_image == incoming.dst_image &&
-                (job.count != 1 || incoming.count != 1 ||
-                 !IndependentSlices(regions[job.first].dstSubresource,
-                                    next.regions.front().dstSubresource))) {
-                return false;
+    boost::container::static_vector<Use, 2 * Capacity> uses;
+    const auto use = [&uses](VkImage image) -> Use& {
+        for (Use& entry : uses) {
+            if (entry.image == image) {
+                return entry;
             }
         }
-        incoming.first = regions.size();
-        regions.insert(regions.end(), next.regions.begin(), next.regions.end());
-        jobs.push_back(incoming);
-        return true;
+        return uses.emplace_back(Use{.image = image});
+    };
+    for (const Job& job : jobs) {
+        Use& src = use(job.src_image);
+        Use& dst = use(job.dst_image);
+        src.access |= VK_ACCESS_TRANSFER_READ_BIT;
+        dst.access |= VK_ACCESS_TRANSFER_WRITE_BIT;
+        for (size_t i = job.first; i < job.first + job.count; ++i) {
+            const VkImageCopy& region = regions[i];
+            src.aspects |= region.srcSubresource.aspectMask;
+            dst.aspects |= region.dstSubresource.aspectMask;
+            src.range.AddLayers(region.srcSubresource);
+            dst.range.AddLayers(region.dstSubresource);
+        }
     }
-
-    void operator()(vk::CommandBuffer cmdbuf, vk::CommandBuffer) const {
-        // Transition each image once, even when several jobs read it or write
-        // disjoint slices. Same-image copies must keep both sides in GENERAL.
-        struct Use {
-            VkImage image;
-            VkImageAspectFlags aspects{};
-            VkAccessFlags access{};
-            RangedBarrierRange range{};
-        };
-        boost::container::static_vector<Use, 2 * Capacity> uses;
-        const auto use = [&uses](VkImage image) -> Use& {
-            for (Use& entry : uses) {
-                if (entry.image == image) {
-                    return entry;
-                }
-            }
-            return uses.emplace_back(Use{.image = image});
-        };
-        for (const Job& job : jobs) {
-            Use& src = use(job.src_image);
-            Use& dst = use(job.dst_image);
-            src.access |= VK_ACCESS_TRANSFER_READ_BIT;
-            dst.access |= VK_ACCESS_TRANSFER_WRITE_BIT;
-            for (size_t i = job.first; i < job.first + job.count; ++i) {
-                const VkImageCopy& region = regions[i];
-                src.aspects |= region.srcSubresource.aspectMask;
-                dst.aspects |= region.dstSubresource.aspectMask;
-                src.range.AddLayers(region.srcSubresource);
-                dst.range.AddLayers(region.dstSubresource);
-            }
-        }
-        boost::container::static_vector<VkImageMemoryBarrier, 2 * Capacity> barriers;
-        for (const Use& entry : uses) {
-            const VkImageLayout layout = entry.access == VK_ACCESS_TRANSFER_READ_BIT
-                ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
-                : entry.access == VK_ACCESS_TRANSFER_WRITE_BIT
-                    ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
-            barriers.push_back(VkImageMemoryBarrier{
-                .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-                .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
-                .dstAccessMask = entry.access,
-                .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
-                .newLayout = layout,
-                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                .image = entry.image,
-                .subresourceRange = entry.range.SubresourceRange(entry.aspects),
-            });
-        }
-        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                               0, {}, {}, vk::Span(barriers.data(), barriers.size()));
-        for (const Job& job : jobs) {
-            const bool same = job.src_image == job.dst_image;
-            cmdbuf.CopyImage(job.src_image,
-                             same ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                             job.dst_image,
-                             same ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                             vk::Span(regions.data() + job.first, job.count));
-        }
-        for (VkImageMemoryBarrier& barrier : barriers) {
-            std::swap(barrier.oldLayout, barrier.newLayout);
-            barrier.srcAccessMask = barrier.dstAccessMask & VK_ACCESS_TRANSFER_WRITE_BIT;
-            barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
-        }
-        cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
-                               0, {}, {}, vk::Span(barriers.data(), barriers.size()));
+    boost::container::static_vector<VkImageMemoryBarrier, 2 * Capacity> barriers;
+    for (const Use& entry : uses) {
+        const VkImageLayout layout = entry.access == VK_ACCESS_TRANSFER_READ_BIT
+            ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+            : entry.access == VK_ACCESS_TRANSFER_WRITE_BIT
+                ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_GENERAL;
+        barriers.push_back(VkImageMemoryBarrier{
+            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+            .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+            .dstAccessMask = entry.access,
+            .oldLayout = VK_IMAGE_LAYOUT_GENERAL,
+            .newLayout = layout,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = entry.image,
+            .subresourceRange = entry.range.SubresourceRange(entry.aspects),
+        });
     }
-};
-} // namespace
+    cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                           0, {}, {}, vk::Span(barriers.data(), barriers.size()));
+    for (const Job& job : jobs) {
+        const bool same = job.src_image == job.dst_image;
+        cmdbuf.CopyImage(job.src_image,
+                         same ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                         job.dst_image,
+                         same ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                         vk::Span(regions.data() + job.first, job.count));
+    }
+    for (VkImageMemoryBarrier& barrier : barriers) {
+        std::swap(barrier.oldLayout, barrier.newLayout);
+        barrier.srcAccessMask = barrier.dstAccessMask & VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    }
+    cmdbuf.PipelineBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                           0, {}, {}, vk::Span(barriers.data(), barriers.size()));
+}
 
 void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
                                     std::span<const VideoCommon::ImageCopy> copies) {
@@ -1740,7 +1691,9 @@ void TextureCacheRuntime::CopyImage(Image& dst, Image& src,
         return;
     }
     ImageCopyBatch batch;
-    batch.jobs.push_back({dst.Handle(), src.Handle(), 0, copies.size()});
+    const bool has_blocks = VideoCore::Surface::DefaultBlockWidth(dst.info.format) != 1 ||
+                            VideoCore::Surface::DefaultBlockWidth(src.info.format) != 1;
+    batch.jobs.push_back({dst.Handle(), src.Handle(), 0, copies.size(), has_blocks});
     batch.regions.reserve(copies.size());
     for (const VideoCommon::ImageCopy& copy : copies) {
         batch.regions.push_back(MakeImageCopy(copy, aspect_mask));

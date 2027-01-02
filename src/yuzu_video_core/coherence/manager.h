@@ -391,7 +391,8 @@ public:
     }
 
     void AddBufferUncommittedGpuWrite(std::uint64_t addr, std::uint64_t size) {
-        if (size != 0) {
+        if (size != 0 && !m_recent_uncommitted_gpu_ranges.Covers(addr, size)) {
+            m_recent_uncommitted_gpu_ranges.Add(addr, size);
             m_buffer_uncommitted_gpu_ranges.Add(addr, size);
         }
     }
@@ -741,6 +742,8 @@ private:
     BufferModifiedPagesCallback m_buffer_on_pages;
     bool m_defer_device_page_clear = false;
     Common::RangeSet<std::uint64_t> m_buffer_uncommitted_gpu_ranges;
+    /// Forgotten each time the set above loses a range
+    RecentRanges<std::uint64_t> m_recent_uncommitted_gpu_ranges;
     std::deque<Common::RangeSet<std::uint64_t>> m_buffer_committed_gpu_ranges;
     Common::RangeSet<std::uint64_t> m_buffer_downloaded_scratch;
     Common::RangeSet<std::uint64_t> m_buffer_untracked_gpu_writes;

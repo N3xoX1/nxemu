@@ -22,6 +22,7 @@
 #include "yuzu_video_core/ir/compute_command.h"
 #include "yuzu_video_core/renderer_vulkan/vk_buffer_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_descriptor_pool.h"
+#include "yuzu_video_core/renderer_vulkan/vk_runtime_texture_table.h"
 #include "yuzu_video_core/renderer_vulkan/vk_texture_cache.h"
 #include "yuzu_video_core/renderer_vulkan/vk_update_descriptor.h"
 #include "yuzu_video_core/vulkan_common/vulkan_wrapper.h"
@@ -108,8 +109,6 @@ private:
                                                  TextureCache& texture_cache,
                                                  ComputeDispatchAccesses& out_accesses,
                                                  bool reject_on_mismatch);
-    void UpdateRuntimeTextureTable(TextureCache& texture_cache,
-                                   const VideoCommon::RuntimeTextureTable& table);
 
     const Device& device;
     vk::PipelineCache& pipeline_cache;
@@ -139,21 +138,10 @@ private:
     vk::Pipeline pipeline;
 
     /// Set 1: the TIC/TSC tables indexed by direct textures and runtime samplers
-    DescriptorAllocator texture_table_allocator;
-    std::vector<VkDescriptorSetLayoutBinding> texture_table_bindings;
-    std::shared_ptr<const std::vector<VkDescriptorImageInfo>> texture_table_data;
-    uint64_t texture_table_version{};
+    RuntimeTextureSet* texture_set{};
     /// Entries of the direct texture descriptors, and the largest one
     uint32_t num_direct_textures{};
     uint32_t max_direct_textures{};
-    /// Version of the texture cache table the set 1 data was built from
-    uint64_t runtime_table_version{};
-    /// Rescaling flag of each direct texture descriptor
-    std::vector<uint8_t> runtime_table_scales;
-    // Only used by the worker thread
-    VkDescriptorSet texture_table_set{};
-    size_t texture_table_set_index{};
-    uint64_t texture_table_set_version{};
 
     std::condition_variable build_condvar;
     std::mutex build_mutex;

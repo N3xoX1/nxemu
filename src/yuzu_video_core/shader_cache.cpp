@@ -51,9 +51,14 @@ void ShaderCache::OnCacheInvalidation(DAddr addr, size_t size) {
     }
     std::scoped_lock lock{invalidation_mutex};
     InvalidatePagesInRegion(addr, size);
+    has_pending_removals.store(shader_index.HasPending(), std::memory_order_release);
 }
 
 void ShaderCache::SyncGuestHost() {
+    // Called for every draw that follows a constant buffer update
+    if (!has_pending_removals.load(std::memory_order_acquire)) {
+        return;
+    }
     std::scoped_lock lock{invalidation_mutex};
     RemovePendingShaders();
 }
@@ -205,6 +210,7 @@ void ShaderCache::RemovePendingShaders() {
     std::vector<std::shared_ptr<const ShaderInfo>> removed;
     std::scoped_lock lock{lookup_mutex};
     removed = shader_index.RemovePending();
+    has_pending_removals.store(false, std::memory_order_release);
     shader_infos_stale.store(true, std::memory_order_release);
 }
 

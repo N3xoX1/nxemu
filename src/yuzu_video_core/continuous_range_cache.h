@@ -52,6 +52,16 @@ public:
         }
         return false;
     }
+    /// Bytes from the address to the end of a remembered range, 0 when none holds it
+    size_t BytesFrom(size_t owner_, uint64_t generation_, GPUVAddr address) {
+        Select(owner_, generation_);
+        for (const Range& range : ranges) {
+            if (address >= range.begin && address < range.end) {
+                return static_cast<size_t>(range.end - address);
+            }
+        }
+        return 0;
+    }
     void Remember(size_t owner_, uint64_t generation_, GPUVAddr address, size_t size) {
         Select(owner_, generation_);
         if (size == 0 || size > std::numeric_limits<GPUVAddr>::max() - address) {
