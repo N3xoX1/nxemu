@@ -83,6 +83,10 @@ struct Profile {
     bool has_broken_chained_undef{};
     /// Large global-memory dispatch helpers make Metal register allocation pathological when inlined.
     bool avoid_global_memory_helper_inlining{};
+    /// Compute programs index one descriptor array of their storage buffers where the buffer of an
+    /// access is only known when it runs. NVIDIA inlines the helpers of these accesses, and builds
+    /// for seconds a copy of the access per buffer. Needs non-uniform storage buffer indexing.
+    bool index_storage_buffer_array{};
     /// Ignores SPIR-V ordered vs unordered using GLSL semantics
     bool ignore_nan_fp_comparisons{};
     /// Some drivers have broken support for OpVectorExtractDynamic on subgroup mask inputs
