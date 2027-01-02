@@ -68,7 +68,8 @@ private:
     uint64_t GetRawImageOffset(const Tegra::FramebufferConfig& framebuffer, size_t image_index) const;
 
     void UpdateDescriptorSet(VkImageView image_view, VkSampler sampler, size_t image_index);
-    void UpdateRawImage(const Tegra::FramebufferConfig& framebuffer, size_t image_index);
+    void UpdateRawImage(const Tegra::FramebufferConfig& framebuffer, size_t image_index,
+                        RasterizerVulkan& rasterizer);
 
 private:
     const Device& device;

@@ -64,7 +64,11 @@ void Defer(DeferredReadbacks& readbacks, uint64_t first, uint64_t count) {
 
 Runs Take(DeferredReadbacks& readbacks, DAddr addr, uint64_t size) {
     Runs runs;
-    readbacks.Take(addr, size, [&](DAddr run, uint64_t bytes) { runs.emplace_back(run, bytes); });
+    readbacks.Take(addr, size, [&](DAddr run, uint64_t bytes) {
+        Check(readbacks.MayDefer(run, 1) && readbacks.MayDefer(run + bytes - 1, 1),
+              "the entire run is visible during publication");
+        runs.emplace_back(run, bytes);
+    });
     return runs;
 }
 
@@ -225,6 +229,20 @@ void Unmapped() {
     Check(readbacks.NumProtected() == 2, "blocks outside the range stay protected");
 }
 
+void Remapped() {
+    DeferredReadbacks readbacks;
+    Defer(readbacks, FIRST, 2);
+    Watch(readbacks, FIRST + 2, 1);
+    Runs opened;
+    readbacks.Remap(BASE + BLOCK / 2, 2 * BLOCK,
+                    [&](DAddr run, uint64_t bytes) { opened.emplace_back(run, bytes); });
+    Check(opened == Runs{{BASE + BLOCK, BLOCK}, {BASE + 2 * BLOCK, BLOCK}},
+          "a remap releases replaced blocks and watches without copying");
+    Check(readbacks.OnCommit(FIRST + 1) == Action::Copy, "a reused block has no protection");
+    Check(readbacks.OnCommit(FIRST) == Action::Resume, "a partial remap forces a full copy");
+    Check(readbacks.NumProtected() == 0, "every hold released once");
+}
+
 void Resume() {
     DeferredReadbacks readbacks;
     Defer(readbacks, FIRST, 2);
@@ -250,6 +268,7 @@ int main() {
         Watched();
         Learned();
         Unmapped();
+        Remapped();
         Resume();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL: %s\n", e.what());

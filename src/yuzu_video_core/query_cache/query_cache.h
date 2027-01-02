@@ -384,6 +384,7 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
                     [[likely]] {
                     // Publish first so any observer seeing updated PendingResults sees the new
                     // bytes already stored in guest RAM.
+                    impl->pending_payloads.Invalidate(addr_begin, report_size);
                     publish();
                     const auto mask_if_overlapping = [&](QueryLocation old_loc) {
                         QueryBase* const old_query = impl->ObtainQuery(old_loc);
@@ -449,8 +450,7 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
     if (behind_readback && order_visibility) {
         impl->pending_visibility_payloads.fetch_add(1, std::memory_order_relaxed);
     }
-    const uint64_t payload_ticket =
-        behind_readback ? impl->pending_payloads.Add(cpu_addr, payload) : 0;
+    uint64_t payload_ticket{};
     if (track_unprotected_occlusion) {
         impl->pending_unprotected_occlusion_reports.fetch_add(1, std::memory_order_relaxed);
     }
@@ -494,6 +494,14 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
             }
         }
         sub_container.insert_or_assign(base, query_location);
+        // The new report supersedes earlier releases, even when it will be published
+        // by a later fence. Register the ticket under the same lock as invalidation.
+        if (!coherence_manager || coherence_manager->AnyQueryActiveAsyncPages(cpu_addr, result_size)) {
+            impl->pending_payloads.Invalidate(cpu_addr, result_size);
+        }
+        if (behind_readback) {
+            payload_ticket = impl->pending_payloads.Add(cpu_addr, payload);
+        }
         TrackActiveAsyncPagesLocked(cpu_addr, result_size, 1);
         if (protect) {
             pending_results.Add(cpu_addr, result_size, query_location.raw, behind_readback);
@@ -1381,6 +1389,7 @@ void QueryCacheBase<Traits>::InvalidateRegion(DAddr addr, std::size_t size) {
     const uint64_t page_end = (addr_end - 1) >> Core::DEVICE_PAGEBITS;
     {
         std::scoped_lock lock(cache_mutex);
+        impl->pending_payloads.Invalidate(addr, size);
         const auto apply_invalidation = [&](QueryLocation loc) -> bool {
             QueryBase* const query_base = impl->ObtainQuery(loc);
             if (query_base == nullptr) {

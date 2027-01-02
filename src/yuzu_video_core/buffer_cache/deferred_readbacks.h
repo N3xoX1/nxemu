@@ -116,6 +116,25 @@ public:
         TakeExact(addr, size, State::Watched, open, false);
     }
 
+    // A device remap discards the old backing. Never record GPU work on the mapping
+    // thread. Keep protection for dirty neighbours of a partial block until they are
+    // read or the next full copy takes over. No new write to that block can be deferred.
+    template <typename Open>
+    void Remap(DAddr addr, uint64_t size, Open&& open) {
+        if (size == 0 || num_protected == 0) {
+            return;
+        }
+        ForEachProtected(addr, size, [&](uint64_t index, Block& block) {
+            const DAddr start = index << BLOCK_BITS;
+            if (block.state == State::Deferred && (start < addr || start + BLOCK_SIZE > addr + size)) {
+                block.accessed = true;
+                return;
+            }
+            open(start, BLOCK_SIZE);
+            Release(index, block);
+        });
+    }
+
     void TickFrame() {
         ++frame;
         if (frame % PRUNE_FRAMES == 0) {
@@ -190,6 +209,18 @@ private:
     void TakeExact(DAddr addr, uint64_t size, State state, Func&& func, bool accessed) {
         DAddr run_begin = 0;
         DAddr run_end = 0;
+        const auto publish = [&] {
+            if (run_begin == run_end) {
+                return;
+            }
+            // Readers probe without the cache lock. Keep the whole run visible until the
+            // callback has published guest memory, including when it has to wait for the GPU.
+            func(run_begin, run_end - run_begin);
+            for (DAddr current = run_begin; current < run_end; current += BLOCK_SIZE) {
+                const uint64_t index = current >> BLOCK_BITS;
+                Release(index, blocks.at(index));
+            }
+        };
         ForEachProtected(addr, size, [&](uint64_t index, Block& block) {
             if (block.state != state) {
                 return;
@@ -197,19 +228,14 @@ private:
             if (accessed) {
                 LearnWatch(block);
             }
-            Release(index, block);
             const DAddr block_addr = index << BLOCK_BITS;
             if (block_addr != run_end) {
-                if (run_begin != run_end) {
-                    func(run_begin, run_end - run_begin);
-                }
+                publish();
                 run_begin = block_addr;
             }
             run_end = block_addr + BLOCK_SIZE;
         });
-        if (run_begin != run_end) {
-            func(run_begin, run_end - run_begin);
-        }
+        publish();
     }
 
     template <typename Func>
@@ -222,7 +248,8 @@ private:
             if ((Probe(index).load(std::memory_order_relaxed) & ProbeBit(index)) == 0) {
                 continue;
             }
-            if (const auto it = blocks.find(index); it != blocks.end() && it->second.state != State::Open) {
+            const std::unordered_map<uint64_t, Block>::iterator it = blocks.find(index);
+            if (it != blocks.end() && it->second.state != State::Open) {
                 func(index, it->second);
             }
         }

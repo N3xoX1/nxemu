@@ -21,6 +21,19 @@ public:
         return last_ticket;
     }
 
+    /// A partial overwrite of the semaphore word invalidates the whole comparison.
+    /// The timestamp of a long report is independent of its low word.
+    void Invalidate(uint64_t address, uint64_t size) {
+        if (size == 0) {
+            return;
+        }
+        std::scoped_lock lock{mutex};
+        std::erase_if(entries, [=](const Entry& entry) {
+            return entry.address < address ? address - entry.address < sizeof(entry.value)
+                                           : entry.address - address < size;
+        });
+    }
+
     /// The value reached guest memory, or never will
     void Retire(uint64_t ticket) {
         std::scoped_lock lock{mutex};
@@ -30,9 +43,9 @@ public:
     /// Returns the last value released at the address
     [[nodiscard]] std::optional<uint32_t> Find(uint64_t address) const {
         std::scoped_lock lock{mutex};
-        const auto it = std::find_if(entries.rbegin(), entries.rend(), [address](const Entry& entry) {
-            return entry.address == address;
-        });
+        const std::vector<Entry>::const_reverse_iterator it =
+            std::find_if(entries.rbegin(), entries.rend(),
+                         [address](const Entry& entry) { return entry.address == address; });
         return it != entries.rend() ? std::optional{it->value} : std::nullopt;
     }
 

@@ -186,6 +186,8 @@ void Puller::ProcessSemaphoreAcquire() {
         rasterizer->ReleaseFences();
         // The guest thread that releases the semaphore may be waiting for recorded work
         rasterizer->ServiceInPlaceWaits();
+        // A CPU fault can be waiting for a deferred readback before releasing this semaphore.
+        gpu.TickWork();
         word = memory_manager.Read<uint32_t>(regs.semaphore_address.SemaphoreAddress());
         // TODO(kemathe73) figure out how to do the acquire_timeout
         regs.acquire_mode = false;

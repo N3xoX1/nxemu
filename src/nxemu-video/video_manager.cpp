@@ -507,6 +507,10 @@ void VideoManager::Host1xGMMUMap(uint64_t address, uint64_t virtual_address, uin
 void VideoManager::Host1xGMMUUnmap(uint64_t address, uint64_t size)
 {
     const VideoCapture::Recorder::Session capture = VideoCapture::Recorder::Acquire();
+    // Unmapping can publish deferred buffers through the GPU scheduler. Take execution
+    // before the Host1x lock, unless this is already the draw thread.
+    const Tegra::ExecutionLock execution = VideoCore::gpu_thread_role == VideoCore::GpuThreadRole::Draw
+        ? Tegra::ExecutionLock{} : impl->m_gpuCore->LockExecution();
     std::scoped_lock memory_lock{impl->m_host1x->MemoryMutex()};
     Tegra::MemoryManager & gmmu = impl->m_host1x->GMMU();
     gmmu.Unmap(static_cast<GPUVAddr>(address), size);
