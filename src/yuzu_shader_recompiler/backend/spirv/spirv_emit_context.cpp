@@ -1309,7 +1309,9 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                                         OpUGreaterThanEqual(U1, low_word(lhs), low_word(rhs))));
     }};
     // Guest address and size of a storage buffer
-    const auto load_range{[&](const StorageBufferDescriptor& ssbo) -> std::pair<Id, Id> {
+    const auto load_range{[&](uint32_t index) -> std::pair<Id, Id> {
+        const StorageBufferDescriptor& ssbo{info.storage_buffers_descriptors[index]};
+        const bool declared{StorageBufferDescriptor::HasDeclaredSize(ssbo.cbuf_index, ssbo.cbuf_offset)};
         Id unaligned_pair{};
         Id ssbo_size_word{};
         if (ssbo.is_pointer_window) {
@@ -1326,24 +1328,40 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
             // The canonical uniform view has no U32/U32x2 descriptor aliases.
             const IR::Value cbuf_index{ssbo.cbuf_index};
             unaligned_pair = EmitGetCbufU32x2(*this, cbuf_index, IR::Value{ssbo.cbuf_offset});
-            ssbo_size_word =
-                EmitGetCbufU32(*this, cbuf_index, IR::Value{ssbo.cbuf_offset + 8});
+            if (declared) {
+                ssbo_size_word =
+                    EmitGetCbufU32(*this, cbuf_index, IR::Value{ssbo.cbuf_offset + 8});
+            }
         } else {
-            const Id ssbo_addr_cbuf_offset{Const(ssbo.cbuf_offset / 8)};
-            const Id ssbo_size_cbuf_offset{Const(ssbo.cbuf_offset / 4 + 2)};
             const Id ssbo_addr_pointer{OpAccessChain(
-                uniform_types.U32x2, cbufs[ssbo.cbuf_index].U32x2, zero, ssbo_addr_cbuf_offset)};
-            const Id ssbo_size_pointer{OpAccessChain(
-                uniform_types.U32, cbufs[ssbo.cbuf_index].U32, zero, ssbo_size_cbuf_offset)};
+                uniform_types.U32x2, cbufs[ssbo.cbuf_index].U32x2, zero, Const(ssbo.cbuf_offset / 8))};
             unaligned_pair = OpLoad(U32[2], ssbo_addr_pointer);
-            ssbo_size_word = OpLoad(U32[1], ssbo_size_pointer);
+            if (declared) {
+                const Id ssbo_size_pointer{OpAccessChain(
+                    uniform_types.U32, cbufs[ssbo.cbuf_index].U32, zero, Const(ssbo.cbuf_offset / 4 + 2))};
+                ssbo_size_word = OpLoad(U32[1], ssbo_size_pointer);
+            }
+        }
+        if (!ssbo.is_pointer_window && !declared) {
+            // The bound U32 array includes the leading alignment bytes. Saturate the
+            // subtraction for empty descriptors and exclude null guest pointers.
+            const Id buffer{StorageBuffer(index, storage_types.U32, &StorageDefinitions::U32)};
+            const Id words{OpCompositeExtract(U32[1], buffer, 0U)};
+            array_lengths.push_back(words);
+            const Id bytes{OpShiftLeftLogical(U32[1], words, Const(2U))};
+            const Id padding{OpBitwiseAnd(U32[1], low_word(unaligned_pair),
+                                          Const(static_cast<uint32_t>(profile.min_ssbo_alignment - 1)))};
+            const Id available{OpISub(U32[1], bytes, OpUMin(U32[1], bytes, padding))};
+            const Id non_null{OpINotEqual(U1, OpBitwiseOr(U32[1], low_word(unaligned_pair),
+                                                          high_word(unaligned_pair)), zero)};
+            ssbo_size_word = OpSelect(U32[1], non_null,
+                OpUMin(U32[1], available, Const(StorageBufferDescriptor::MAX_UNDECLARED_SIZE)), zero);
         }
         return {unaligned_pair, ssbo_size_word};
     }};
     // Whether a buffer holds the whole access, and the offset of the access in its descriptor
-    const auto locate{[&](const StorageBufferDescriptor& ssbo, Id addr,
-                          uint32_t shift) -> std::pair<Id, Id> {
-        const auto [unaligned_pair, ssbo_size_word]{load_range(ssbo)};
+    const auto locate{[&](uint32_t index, Id addr, uint32_t shift, Id& distance) {
+        const auto [unaligned_pair, ssbo_size_word]{load_range(index)};
         const uint64_t ssbo_align_mask{~(profile.min_ssbo_alignment - 1U)};
         Id cond{};
         Id ssbo_offset{};
@@ -1393,7 +1411,14 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
                                      OpISub(U32[1], ssbo_size_word, low_word(guest_offset)))));
             ssbo_offset = low_word(host_offset);
         }
-        return {cond, ssbo_offset};
+        if (Sirit::ValidId(distance)) {
+            // A valid guest offset fits in 32 bits even across a 4 GiB boundary.
+            const Id low{profile.support_int64 ? OpUConvert(U32[1], addr) : low_word(addr)};
+            const Id delta{OpISub(U32[1], low, low_word(unaligned_pair))};
+            cond = OpLogicalAnd(U1, cond, OpULessThan(U1, delta, distance));
+            distance = OpSelect(U32[1], cond, delta, distance);
+        }
+        return std::pair{cond, ssbo_offset};
     }};
     // A table of buffers in one constant buffer, as games lay them out: the address of a buffer can
     // be read again from its index
@@ -1424,6 +1449,14 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
         const auto is_candidate{[&](uint32_t index) {
             return !is_write || info.storage_buffers_descriptors[index].is_written;
         }};
+        // Minimize the unsigned guest offset among complete matches. Ties keep the
+        // first descriptor. Declared-only helpers retain their original fast paths.
+        const bool closest = std::ranges::any_of(info.storage_buffers_descriptors,
+            [&](const StorageBufferDescriptor& desc) {
+                return !desc.is_pointer_window && (!is_write || desc.is_written) &&
+                       !StorageBufferDescriptor::HasDeclaredSize(desc.cbuf_index, desc.cbuf_offset);
+            });
+        Id distance{closest ? Const(~0U) : Id{}};
         if (storage_buffer_array) {
             bool has_candidate{};
             for (uint32_t index = 0; index < num_buffers; ++index) {
@@ -1446,13 +1479,18 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
             const Id access_end{Const((1U << shift) - 1U)};
             Id found{Const(num_buffers)};
             Id found_base{zero};
-            for (uint32_t index = num_buffers; index-- > 0;) {
+            for (uint32_t i = 0; i < num_buffers; ++i) {
+                const uint32_t index{closest ? i : num_buffers - 1 - i};
                 if (is_candidate(index)) {
-                    const auto [base, size]{load_range(info.storage_buffers_descriptors[index])};
+                    const auto [base, size]{load_range(index)};
                     const Id num_offsets{OpUMin(
                         U32[1], OpISub(U32[1], size, OpUMin(U32[1], size, access_end)), limit)};
-                    const Id cond{OpULessThan(U1, OpISub(U64, addr, OpBitcast(U64, base)),
-                                              OpUConvert(U64, num_offsets))};
+                    const Id delta{OpISub(U64, addr, OpBitcast(U64, base))};
+                    const Id count{closest ? OpUMin(U32[1], num_offsets, distance) : num_offsets};
+                    const Id cond{OpULessThan(U1, delta, OpUConvert(U64, count))};
+                    if (closest) {
+                        distance = OpSelect(U32[1], cond, OpUConvert(U32[1], delta), distance);
+                    }
                     found = OpSelect(U32[1], cond, Const(index), found);
                     if (!is_buffer_table) {
                         found_base = OpSelect(U32[1], cond, low_word(base), found_base);
@@ -1490,12 +1528,25 @@ void EmitContext::DefineGlobalMemoryFunctions(const IR::Program& program) {
             AddLabel(else_label);
             return;
         }
+        Id found{};
+        std::array<Id, Info::MAX_SSBOS> offsets;
+        if (closest) {
+            found = Const(num_buffers);
+            for (uint32_t index = 0; index < num_buffers; ++index) {
+                if (is_candidate(index)) {
+                    const auto [better, offset]{locate(index, addr, shift, distance)};
+                    found = OpSelect(U32[1], better, Const(index), found);
+                    offsets[index] = offset;
+                }
+            }
+        }
         for (uint32_t index = 0; index < num_buffers; ++index) {
             if (!is_candidate(index)) {
                 continue;
             }
-            const auto [cond, ssbo_offset]{
-                locate(info.storage_buffers_descriptors[index], addr, shift)};
+            const auto [cond, ssbo_offset]{closest
+                ? std::pair{OpIEqual(U1, found, Const(index)), offsets[index]}
+                : locate(index, addr, shift, distance)};
             const Id then_label{OpLabel()};
             const Id else_label{OpLabel()};
             OpSelectionMerge(else_label, spv::SelectionControlMask::MaskNone);

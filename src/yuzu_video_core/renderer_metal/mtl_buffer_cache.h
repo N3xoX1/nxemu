@@ -374,6 +374,9 @@ public:
 
     void BindStorageBuffer(MTL::Buffer* buffer, uint32_t offset, uint32_t size, bool is_written) {
         BindBuffer(buffer, offset, size, is_written);
+        if (!buffer) {
+            pending_bindings.back().size = 0;
+        }
     }
 
     void BindStorageBuffer(Buffer& buffer, uint32_t offset, uint32_t size, bool is_written) {
@@ -381,6 +384,9 @@ public:
             buffer.MarkGpuCopy();
         }
         BindBuffer(buffer.Handle(), offset, size, is_written, buffer.GpuAddress());
+        if (!buffer.Handle()) {
+            pending_bindings.back().size = 0;
+        }
     }
 
     void BindTextureBuffer(Buffer& buffer, uint32_t offset, uint32_t size,

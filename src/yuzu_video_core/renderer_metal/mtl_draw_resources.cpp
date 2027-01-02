@@ -84,6 +84,20 @@ void RasterizerMetal::BindTexelBuffers(
     }
 }
 
+uint64_t RasterizerMetal::BuildStorageBufferSizes() {
+    // MSL indexes by argument slot, including the uniform buffers preceding the SSBOs.
+    // Reuse the argument arena and its per-submission cache for identical size tables.
+    const std::span<const BufferBinding> buffers = m_buffer_cache_runtime.GetPendingBindings();
+    m_argument_buffer.Reset();
+    for (size_t i = 0; i < buffers.size(); i += 2) {
+        const uint64_t high = i + 1 < buffers.size() ? buffers[i + 1].size : 0;
+        m_argument_buffer.AddSlot(buffers[i].size | (high << 32));
+    }
+    const StagingBufferRef sizes = m_argument_buffer.Build();
+    m_argument_buffer.Reset();
+    return sizes.gpu_address;
+}
+
 void RasterizerMetal::AddTexelBufferArguments(
     std::span<const Shader::TextureBufferDescriptor> texture_buffers,
     std::span<const Shader::ImageBufferDescriptor> image_buffers, size_t& view_it) {
@@ -667,6 +681,7 @@ void RasterizerMetal::ConfigureGraphicsResources(
         const size_t first_view = view_it;
         m_buffer_cache.BindHostStageBuffers(stage);
         const std::span<const BufferBinding> pending = m_buffer_cache_runtime.GetPendingBindings();
+        const uint64_t sizes = info.needs_storage_buffer_sizes ? BuildStorageBufferSizes() : 0;
 
         for (const BufferBinding& bound : pending) {
             if (bound.gpu_address != 0) {
@@ -1011,6 +1026,13 @@ void RasterizerMetal::ConfigureGraphicsResources(
                 });
         }
 
+        if (info.needs_storage_buffer_sizes) {
+            if (sizes == 0) {
+                out[metal_index].resources_failed = true;
+                return;
+            }
+            m_argument_buffer.AddBufferAddress(sizes);
+        }
         // Nothing in Metal checks that the slots written line up with the ones
         // the shader declares, a mismatch silently samples the wrong resource.
         const uint32_t expected =

@@ -82,7 +82,7 @@ struct PredicatedFixture {
                                                       : predicate == Use::Not ? inverse
                                                                               : other);
         IR::IREmitter use_ir{use};
-        const auto address = use_ir.PackUint2x32(
+        const IR::U64 address = use_ir.PackUint2x32(
             use_ir.CompositeConstruct(IR::U32{IR::Value{&phi}}, cbuf(use_ir, 0x654)));
         (void)use_ir.GlobalAtomicIAdd(address, use_ir.Imm32(1));
 
@@ -125,7 +125,8 @@ struct PredicatedFixture {
         Shader::HostTranslateInfo host{};
         host.min_ssbo_alignment = 16;
         Shader::Optimization::GlobalMemoryToStorageBufferPass(program, host);
-        const auto& descriptors = program.info.storage_buffers_descriptors;
+        const boost::container::static_vector<Shader::StorageBufferDescriptor, Shader::Info::MAX_SSBOS>&
+            descriptors = program.info.storage_buffers_descriptors;
         const bool replaced = std::ranges::any_of(use.Instructions(), [](const IR::Inst& inst) {
             return inst.GetOpcode() == IR::Opcode::StorageAtomicIAdd32;
         });
@@ -138,6 +139,25 @@ int main() {
     const auto check = [&](bool ok, const char* label) {
         if (!ok) { ++failures; std::fprintf(stderr, "FAIL: %s\n", label); }
     };
+    {
+        Shader::Info info{};
+        info.uses_global_memory = true;
+        info.stores_global_memory = true;
+        info.nvn_buffer_base = 0x110;
+        info.nvn_buffer_used.set(0);
+        info.nvn_buffer_used.set(1);
+        for (uint32_t i = 0; i < Shader::Info::MAX_SSBOS - 1; ++i) {
+            info.storage_buffers_descriptors.push_back({.cbuf_index = 1, .cbuf_offset = i * 8, .count = 1});
+        }
+        info.storage_buffers_descriptors.push_back({.cbuf_index = 0, .cbuf_offset = 0x120, .count = 1});
+        Shader::Optimization::AddNVNStorageBuffers(info);
+        check(info.storage_buffers_descriptors.size() == Shader::Info::MAX_SSBOS &&
+                  info.storage_buffers_descriptors.back().is_written,
+              "a full table skips a missing fallback and still upgrades a later match");
+        check(info.constant_buffer_used_sizes[0] == 0x12c &&
+                  info.constant_buffer_used_sizes[1] == (Shader::Info::MAX_SSBOS - 1) * 8,
+              "only NVN descriptors need a size word");
+    }
     { Fixture f; check(f.Run(f.Base()), "direct base remains supported"); }
     for (bool identity : {false, true}) {
         Fixture f;

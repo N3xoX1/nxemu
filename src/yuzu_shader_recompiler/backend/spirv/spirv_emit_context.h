@@ -340,6 +340,8 @@ public:
     /// Read through StorageBuffer: with storage_buffer_array, every entry is the whole array
     std::array<StorageDefinitions, Info::MAX_SSBOS> ssbos{};
     bool storage_buffer_array{};
+    // Sirit has no OpArrayLength builder. Resolve the matching instructions after assembly.
+    std::vector<Id> array_lengths;
     /// Buffers accessed only by non-returning 64-bit additions in this shader.
     std::bitset<Info::MAX_SSBOS> atomic64_add_reduction_buffers;
     std::vector<TextureBufferDefinition> texture_buffers;

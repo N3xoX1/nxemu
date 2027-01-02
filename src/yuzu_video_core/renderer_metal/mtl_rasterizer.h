@@ -501,6 +501,7 @@ private:
                           std::span<const Shader::TextureBufferDescriptor> texture_buffers,
                           std::span<const Shader::ImageBufferDescriptor> image_buffers,
                           std::span<const VideoCommon::ImageViewInOut> views, size_t& view_it);
+    [[nodiscard]] uint64_t BuildStorageBufferSizes();
     void AddTexelBufferArguments(std::span<const Shader::TextureBufferDescriptor> texture_buffers,
                                  std::span<const Shader::ImageBufferDescriptor> image_buffers,
                                  size_t& view_it);

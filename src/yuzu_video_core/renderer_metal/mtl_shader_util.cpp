@@ -487,7 +487,7 @@ MslShader TranslateSpirvToMsl(const Device& device, std::span<const uint32_t> sp
         result.source = MslSource{std::move(source)};
         if (options.argument_buffers) {
             const ArgumentBufferSlotCounts counts = CountArgumentBufferSlots(compiler);
-            result.argument_buffer_slots = counts.set0;
+            result.argument_buffer_slots = counts.set0 + NeedsStorageBufferSizes(info);
             result.table_argument_buffer_slots = counts.set1;
         }
     } catch (const spirv_cross::CompilerError& error) {
@@ -964,7 +964,7 @@ MslShader TranslateVertexToCaptureKernel(const Device& device, std::span<const u
             compiler.get_entry_points_and_stages().front().name, spv::ExecutionModelVertex);
 
         const ArgumentBufferSlotCounts counts = CountArgumentBufferSlots(compiler);
-        result.argument_buffer_slots = counts.set0;
+        result.argument_buffer_slots = counts.set0 + NeedsStorageBufferSizes(info);
         result.table_argument_buffer_slots = counts.set1;
     } catch (const spirv_cross::CompilerError& error) {
         throw Exception(std::string{"SPIRV-Cross failed to build a capture kernel: "} +

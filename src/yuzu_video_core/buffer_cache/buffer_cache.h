@@ -3874,8 +3874,8 @@ Binding BufferCache<P>::ResolveStorageBuffer(GPUVAddr ssbo_addr, uint32_t cbuf_i
         // Other titles (notably Doom Eternal) may use STG/LDG on buffer addresses in custom defined
         // cbufs, which do not store the sizes adjacent to the addresses, so use the fully
         // mapped buffer size for now.
-        const uint32_t memory_layout_size = static_cast<uint32_t>(gpu_memory->GetMemoryLayoutSize(gpu_addr));
-        return std::min(memory_layout_size, Shader::StorageBufferDescriptor::MAX_UNDECLARED_SIZE);
+        return static_cast<uint32_t>(std::min<uint64_t>(
+            gpu_memory->GetMemoryLayoutSize(gpu_addr), Shader::StorageBufferDescriptor::MAX_UNDECLARED_SIZE));
     }();
     // A physical discontinuity is not necessarily the end of the guest buffer. Keep the
     // contiguous prefix for the linear path, then assemble later mapped pages below.
@@ -3963,7 +3963,9 @@ Binding BufferCache<P>::ResolveStorageBuffer(GPUVAddr ssbo_addr, uint32_t cbuf_i
 
     return Binding{
         .device_addr = *aligned_device_addr,
-        .size = is_written ? aligned_size : static_cast<uint32_t>(cpu_end - *aligned_device_addr),
+        // OpArrayLength supplies the bounds of unsized buffers. Exclude trailing page padding.
+        .size = is_written || !has_declared_size ? aligned_size
+                                                 : static_cast<uint32_t>(cpu_end - *aligned_device_addr),
         .buffer_id = BufferId{},
     };
 }

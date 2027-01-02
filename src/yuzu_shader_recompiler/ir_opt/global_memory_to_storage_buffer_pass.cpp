@@ -17,6 +17,7 @@
 
 #include "common/alignment.h"
 #include "module_common/log.h"
+#include "yuzu_shader_recompiler/exception.h"
 #include "yuzu_shader_recompiler/frontend/ir/basic_block.h"
 #include "yuzu_shader_recompiler/frontend/ir/breadth_first_search.h"
 #include "yuzu_shader_recompiler/frontend/ir/ir_emitter.h"
@@ -120,19 +121,19 @@ public:
 
     /// The conditions known in a block, to pass to NeverReaches
     [[nodiscard]] uint32_t Known(const IR::Block* block) const {
-        const auto it{blocks.find(block)};
+        const std::unordered_map<const IR::Block*, BlockFacts>::const_iterator it{blocks.find(block)};
         return it != blocks.end() ? it->second.facts : NONE;
     }
 
     /// True for a merge of forward branches only. The conditions of a loop change between its
     /// iterations, so nothing can be said about values that cross a loop header.
     [[nodiscard]] bool IsForwardMerge(const IR::Inst* phi) const {
-        const auto order{phi_orders.find(phi)};
+        const std::unordered_map<const IR::Inst*, uint32_t>::const_iterator order{phi_orders.find(phi)};
         if (order == phi_orders.end()) {
             return false;
         }
         for (size_t arg = 0; arg < phi->NumArgs(); ++arg) {
-            const auto from{blocks.find(phi->PhiBlock(arg))};
+            const std::unordered_map<const IR::Block*, BlockFacts>::const_iterator from{blocks.find(phi->PhiBlock(arg))};
             if (from == blocks.end() || from->second.order >= order->second) {
                 return false;
             }
@@ -142,7 +143,7 @@ public:
 
     /// True when a use under the known conditions never sees the value a merge takes from a block
     [[nodiscard]] bool NeverReaches(const IR::Block* from, uint32_t known) const {
-        const auto it{blocks.find(from)};
+        const std::unordered_map<const IR::Block*, BlockFacts>::const_iterator it{blocks.find(from)};
         if (it == blocks.end()) {
             return false;
         }
@@ -994,6 +995,49 @@ static uint32_t Add(Descriptors& descriptors, const Descriptor& desc, Func&& pre
     return static_cast<uint32_t>(descriptors.size()) - 1;
 }
 
+void AddNVNStorageBuffers(Info& info) {
+    if (!info.uses_global_memory) {
+        return;
+    }
+    boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>& descs{
+        info.storage_buffers_descriptors};
+    for (size_t nvn_index = 0; nvn_index < info.nvn_buffer_used.size(); ++nvn_index) {
+        if (!info.nvn_buffer_used[nvn_index]) {
+            continue;
+        }
+        const uint32_t offset{NvnStorageBufferOffset(info, nvn_index)};
+        const boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>::iterator it{std::ranges::find_if(descs, [offset](const StorageBufferDescriptor& desc) {
+            return desc.cbuf_index == Info::NVN_STORAGE_BUFFER_CBUF_INDEX &&
+                   desc.cbuf_offset == offset;
+        })};
+        if (it != descs.end()) {
+            if (!it->is_written) {
+                it->untracked_writes_only = info.stores_global_memory;
+            }
+            it->is_written |= info.stores_global_memory;
+            continue;
+        }
+        if (descs.size() == descs.capacity()) {
+            LOG_WARNING(Shader, "No storage buffer binding left for NVN offset {:#x}", offset);
+            continue;
+        }
+        descs.push_back({
+            .cbuf_index = Info::NVN_STORAGE_BUFFER_CBUF_INDEX,
+            .cbuf_offset = offset,
+            .count = 1,
+            .is_written = info.stores_global_memory,
+            .untracked_writes_only = info.stores_global_memory,
+        });
+    }
+    // Include the fallback descriptors too. Outside the NVN table only the address is read.
+    for (const StorageBufferDescriptor& desc : descs) {
+        const uint32_t bytes = StorageBufferDescriptor::HasDeclaredSize(desc.cbuf_index, desc.cbuf_offset)
+                                   ? 12U : 8U;
+        uint32_t& used_size = info.constant_buffer_used_sizes[desc.cbuf_index];
+        used_size = std::max(used_size, desc.cbuf_offset + bytes);
+    }
+}
+
 void JoinStorageInfo(Info& base, Info& source) {
     boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>& descriptors = base.storage_buffers_descriptors;
     for (StorageBufferDescriptor& desc : source.storage_buffers_descriptors) {
@@ -1022,6 +1066,10 @@ void JoinStorageInfo(Info& base, Info& source) {
                 it->write_range = desc.write_range;
             }
             continue;
+        }
+        if (descriptors.size() == descriptors.capacity()) {
+            // Unlike an optional fallback, a translated instruction already refers to this slot.
+            throw NotImplementedException("Dual vertex program exceeds the storage buffer limit");
         }
         descriptors.push_back(desc);
     }

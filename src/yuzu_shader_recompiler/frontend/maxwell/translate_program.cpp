@@ -85,46 +85,6 @@ void CollectInterpolationInfo(Environment& env, IR::Program& program) {
     }
 }
 
-void AddNVNStorageBuffers(IR::Program& program) {
-    if (!program.info.uses_global_memory) {
-        return;
-    }
-    Info& info{program.info};
-    boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>& descs{info.storage_buffers_descriptors};
-    for (StorageBufferDescriptor& desc : descs) {
-        // Runtime global reads may select any tracked buffer, including one outside
-        // the NVN table. Helpers also read its byte size at offset +8. Marking every
-        // buffer as written would make the GPU download buffers it only reads, over
-        // newer CPU writes.
-        uint32_t& used_size = info.constant_buffer_used_sizes[desc.cbuf_index];
-        used_size = std::max(used_size, desc.cbuf_offset + 12);
-    }
-    for (size_t nvn_index = 0; nvn_index < info.nvn_buffer_used.size(); ++nvn_index) {
-        if (!info.nvn_buffer_used[nvn_index]) {
-            continue;
-        }
-        const uint32_t offset{NvnStorageBufferOffset(info, nvn_index)};
-        const boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>::iterator it{std::ranges::find_if(descs, [offset](const StorageBufferDescriptor& desc) {
-            return desc.cbuf_index == Info::NVN_STORAGE_BUFFER_CBUF_INDEX &&
-                   desc.cbuf_offset == offset;
-        })};
-        if (it != descs.end()) {
-            if (!it->is_written) {
-                it->untracked_writes_only = info.stores_global_memory;
-            }
-            it->is_written |= info.stores_global_memory;
-            continue;
-        }
-        descs.push_back({
-            .cbuf_index = Info::NVN_STORAGE_BUFFER_CBUF_INDEX,
-            .cbuf_offset = offset,
-            .count = 1,
-            .is_written = info.stores_global_memory,
-            .untracked_writes_only = info.stores_global_memory,
-        });
-    }
-}
-
 // The pointer windows are the last storage buffers, so dropping them moves no other binding
 void AppendPointerWindows(Info& info, bool is_written) {
     boost::container::static_vector<StorageBufferDescriptor, Info::MAX_SSBOS>& descs{
@@ -441,7 +401,7 @@ IR::Program TranslateProgram(ObjectPool<IR::Inst>& inst_pool, ObjectPool<IR::Blo
     Optimization::VendorWorkaroundPass(program);
 
     CollectInterpolationInfo(env, program);
-    AddNVNStorageBuffers(program);
+    Optimization::AddNVNStorageBuffers(program.info);
     RejectSharedMemoryAccessWithoutSharedMemory(program);
     AddPointerWindowStorageBuffers(program);
     return program;
