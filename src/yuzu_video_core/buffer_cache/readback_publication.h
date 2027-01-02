@@ -34,7 +34,7 @@ public:
 
     /// Waits for a copy to the range, before newer bytes go there. The caller holds the mutex.
     void Wait(DAddr addr, uint64_t size) const noexcept {
-        if (addr >= end || begin >= addr + size) {
+        if (size == 0 || addr >= end || begin >= addr + size) {
             return;
         }
         while (running.load(std::memory_order_acquire)) {

@@ -260,10 +260,7 @@ struct GPU::Impl :
     {
         // TickWork also runs inside draws. Wait for older command lists before
         // making the callback visible, including work queued on the decode thread.
-        if (is_async)
-        {
-            gpu_thread.WaitForSubmittedCommands();
-        }
+        gpu_thread.WaitForSubmittedCommands();
         const uint64_t fence = RequestSyncOperation(std::move(action));
         gpu_thread.TickGPU();
         WaitForSyncOperation(fence);

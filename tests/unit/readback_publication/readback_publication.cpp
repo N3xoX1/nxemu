@@ -46,6 +46,7 @@ void OthersGoOn() {
             publication.Wait(BASE - 0x1000, 0x1000);
             publication.Wait(BASE + 0x2000, 0x1000);
             publication.Wait(BASE, 0);
+            publication.Wait(BASE + 0x1000, 0);
             finish.store(true);
             publication.Wait(BASE + 0x1FFF, 1);
             waited.store(!copying.load());

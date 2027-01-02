@@ -319,12 +319,14 @@ public:
 
     bool OnCPUWrite(DAddr device_addr, uint64_t size);
 
-    /// Repeated stores on a dirty page can skip OnCPUWrite entirely.
-    void WaitForPublication(DAddr addr, uint64_t size) {
-        if (publication.Active()) [[unlikely]] {
-            std::scoped_lock lock{mutex};
-            publication.Wait(addr, size);
+    /// Wait for any active publication and cancel queued download bytes overlapping an exact
+    /// CPU store before it lands in guest memory.
+    void PrepareCpuWrite(DAddr addr, uint64_t size) {
+        if (size == 0 || queued_downloads.load(std::memory_order_acquire) == 0 ||
+            !MayHaveGpuWrites(addr, size)) [[likely]] {
+            return;
         }
+        CancelPendingDownload(addr, size);
     }
 
     template <typename Wait>
@@ -1153,6 +1155,8 @@ private:
     [[nodiscard]] TextureBufferBinding GetTextureBufferBinding(GPUVAddr gpu_addr, uint32_t size,
                                                                PixelFormat format);
 
+    void CancelPendingDownload(DAddr base_addr, uint64_t size);
+
     void ClearDownload(DAddr base_addr, uint64_t size);
 
     void DiscardOverwrittenGpuData(DAddr device_addr, uint64_t size);
@@ -1388,6 +1392,7 @@ private:
     std::deque<std::vector<Common::ReadbackCpuCopy>> pending_readback_cpu_copies;
     /// Ranges of each pending download that guest memory did not get newer data for since
     std::deque<Common::RangeSet<DAddr>> pending_download_ranges;
+    std::atomic<uint32_t> queued_downloads{0};
     // Pages kept unreadable by the CPU (or tracked for store ordering) until their
     // asynchronous download is published.
     std::deque<boost::container::small_vector<std::pair<DAddr, uint64_t>, 4>> pending_protected_ranges;

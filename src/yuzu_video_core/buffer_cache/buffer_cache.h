@@ -523,6 +523,20 @@ void BufferCache<P>::InvalidateReadbackReferences(DAddr device_addr, uint64_t si
 }
 
 template <class P>
+void BufferCache<P>::CancelPendingDownload(DAddr device_addr, uint64_t size) {
+    std::scoped_lock lock{mutex};
+    publication.Wait(device_addr, size);
+    if (async_downloads.Empty()) {
+        return;
+    }
+    InvalidateReadbackReferences(device_addr, size);
+    async_downloads.DeleteAll(device_addr, size);
+    for (Common::RangeSet<DAddr>& ranges : pending_download_ranges) {
+        ranges.Subtract(device_addr, size);
+    }
+}
+
+template <class P>
 void BufferCache<P>::ClearDownload(DAddr device_addr, uint64_t size) {
     publication.Wait(device_addr, size);
     InvalidateReadbackReferences(device_addr, size);
@@ -1571,6 +1585,7 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
 
     // The bool tells that the bitmap of written pages records every GPU write of the copy
     boost::container::small_vector<std::tuple<BufferCopy, BufferId, bool>, 16> downloads;
+    boost::container::small_vector<std::pair<DAddr, uint64_t>, 4> cancelled_tracked_downloads;
     uint64_t total_size_bytes = 0;
     coherence_manager.ForEachCommittedBufferFlush([&](DAddr interval_lower, DAddr interval_upper) {
         const std::size_t size = interval_upper - interval_lower;
@@ -1630,10 +1645,28 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
                         // A smaller snapshot can be queued even after deferral. Cancel a
                         // contiguous run once so retiring it cannot clear newer writes.
                         if (!async_downloads.Empty()) {
-                            async_downloads.DeleteAll(deferred, block - deferred);
-                            for (Common::RangeSet<DAddr>& ranges : pending_download_ranges) {
+                            for (size_t i = 0; i < pending_download_ranges.size(); ++i) {
+                                Common::RangeSet<DAddr>& ranges = pending_download_ranges[i];
+                                const std::vector<uint64_t>& tracked_offsets =
+                                    pending_tracked_flag_offsets[i];
+                                const bool has_tracked = std::ranges::any_of(
+                                    tracked_offsets, [](uint64_t offset) {
+                                        return offset != std::numeric_limits<uint64_t>::max();
+                                    });
+                                if (has_tracked) {
+                                    // A cancelled tracked readback may already have cleared its GPU
+                                    // write bit without publishing the bytes: mark those ranges
+                                    // untracked so a later tracked readback cannot skip them.
+                                    ranges.ForEachInRange(
+                                        deferred, block - deferred,
+                                        [&](DAddr cancel_start, DAddr cancel_end) {
+                                            cancelled_tracked_downloads.emplace_back(
+                                                cancel_start, cancel_end - cancel_start);
+                                        });
+                                }
                                 ranges.Subtract(deferred, block - deferred);
                             }
+                            async_downloads.DeleteAll(deferred, block - deferred);
                         }
                         // The first non-deferred block was already visited above.
                         block += block_size;
@@ -1670,6 +1703,9 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
                 });
         });
     });
+    for (const auto& [cancel_addr, cancel_size] : cancelled_tracked_downloads) {
+        AddUntrackedGpuWrite(cancel_addr, cancel_size);
+    }
     coherence_manager.ClearCommittedBufferFlushes();
     if (downloads.empty()) {
         async_buffers.emplace_back(std::optional<Async_Buffer>{});
@@ -1771,6 +1807,7 @@ void BufferCache<P>::CommitAsyncFlushesHigh() {
     pending_tracked_flag_offsets.emplace_back(std::move(tracked_flag_offsets));
     pending_readback_cpu_copies.emplace_back(std::move(cpu_copies));
     pending_download_ranges.emplace_back(std::move(download_ranges));
+    queued_downloads.fetch_add(1, std::memory_order_release);
     {
         // A CPU access before publication faults and waits for this copy, so the fence need not.
         // Above the limit, those faults cost more than the fence wait they save.
@@ -2018,6 +2055,7 @@ void BufferCache<P>::PopAsyncBuffers() {
     pending_tracked_flag_offsets.pop_front();
     pending_readback_cpu_copies.pop_front();
     pending_download_ranges.pop_front();
+    queued_downloads.fetch_sub(1, std::memory_order_release);
     unprotected_downloads -= pending_unprotected_downloads.front() ? 1 : 0;
     pending_unprotected_downloads.pop_front();
     const boost::container::small_vector<std::pair<DAddr, uint64_t>, 4>& released_ranges = pending_protected_ranges.front();

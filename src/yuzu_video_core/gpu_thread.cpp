@@ -752,9 +752,12 @@ void ThreadManager::FlushAndInvalidateRegion(DAddr addr, uint64_t size)
 
 uint64_t ThreadManager::PushCommand(CommandData && command_data, bool block)
 {
-    if (!is_async)
+    if (!is_async && !std::holds_alternative<GPUTickCommand>(command_data))
     {
-        // In synchronous GPU mode, block the caller until the command has executed
+        // In synchronous GPU mode, block the caller until the command has executed.
+        // GPUTickCommand only wakes the GPU thread to service sync requests; callers that need
+        // completion wait on their sync fence (or pass block = true explicitly), avoiding a
+        // deadlock when a CPU fault fires while the GPU thread polls a semaphore acquire.
         block = true;
     }
 

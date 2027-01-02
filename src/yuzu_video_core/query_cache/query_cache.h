@@ -503,7 +503,12 @@ void QueryCacheBase<Traits>::CounterReport(GPUVAddr addr, QueryType counter_type
         TrackActiveAsyncPagesLocked(cpu_addr, result_size, 1);
         if (behind_readback) {
             query->flags |= QueryFlagBits::DeferredPayload;
-            payload_ticket = impl->pending_payloads.Add(cpu_addr, payload);
+            // Only register a pending-release ticket when CPU overwrites to the semaphore
+            // page are synchronously observed; otherwise a direct CPU store could replace
+            // the word in guest memory while the ticket stays valid.
+            if (protect) {
+                payload_ticket = impl->pending_payloads.Add(cpu_addr, payload);
+            }
             impl->deferred_payloads.fetch_add(1, std::memory_order_release);
         }
         if (protect) {
@@ -562,7 +567,9 @@ void QueryCacheBase<Traits>::WriteReport(PendingReport& report) {
             impl->pending_visibility_payloads.fetch_sub(1, std::memory_order_release);
         }
         if (report.behind_readback) {
-            impl->pending_payloads.Retire(report.payload_ticket);
+            if (report.payload_ticket != 0) {
+                impl->pending_payloads.Retire(report.payload_ticket);
+            }
             impl->deferred_payloads.fetch_sub(1, std::memory_order_release);
         }
         if (report.track_unprotected_occlusion) {

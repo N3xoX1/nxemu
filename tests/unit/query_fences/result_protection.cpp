@@ -183,6 +183,19 @@ void CheckDeferredPayloadOverwrite() {
     Check(f.Guest(A) == 99, "the older fence cannot undo the inline release");
 }
 
+void CheckUnprotectedPayloadHasNoTicket() {
+    Fixture f;
+    f.memory.physical.protects_query_results = false;
+    f.rasterizer.early_signal = true;
+    f.cache.Report(OTHER_PAGE, 55);
+    f.cache.ReportPayload(A, QueryType::Payload, 7);
+    Check(!f.cache.PendingPayload(A),
+          "a payload without query protection does not register a pending ticket");
+    f.rasterizer.RetireFence();
+    Check(f.Guest(A) == 7 && f.Guest(OTHER_PAGE) == 55,
+          "the fence still writes both unprotected reports");
+}
+
 void CheckReadWritesCompletedResults() {
     Fixture f;
     f.cache.Report(A, 11);
@@ -245,6 +258,7 @@ void CheckReportsWithoutCounter() {
 
 int main() {
     CheckDeferredPayloadOverwrite();
+    CheckUnprotectedPayloadHasNoTicket();
     CheckReadWritesCompletedResults();
     CheckReportsWithoutCounter();
     CheckReadDuringReport(OTHER_PAGE);

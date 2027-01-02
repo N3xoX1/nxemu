@@ -346,7 +346,7 @@ public:
     }
 
     bool PrepareCpuWrite(DAddr addr, uint64_t size) override {
-        Self().Buffers().WaitForPublication(addr, size);
+        Self().Buffers().PrepareCpuWrite(addr, size);
         Self().DropQueryResultsOnCpuWrite(addr, size);
         return Self().IsCachedOnlyForQueryResults(addr, size);
     }
@@ -383,6 +383,7 @@ public:
         if (addr == 0 || size == 0) {
             return;
         }
+        Self().DropQueryResultsOnCpuWrite(addr, size);
         {
             std::scoped_lock lock{Self().Textures().mutex};
             Self().Textures().WriteMemory(addr, size);
